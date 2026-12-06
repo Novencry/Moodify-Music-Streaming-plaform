@@ -30,17 +30,17 @@ QMainWindow, QWidget#RootWindow, QWidget#TitleBar {
     background: transparent;
 }
 QFrame#Sidebar, QFrame#RightPanel {
-    background-color: rgba(26, 26, 36, 176);
+    background-color: rgba(26, 26, 36, 122);
     border-radius: 16px;
     border: 1px solid rgba(255, 255, 255, 36);
 }
 QFrame#ContentCard {
-    background-color: rgba(22, 22, 30, 152);
+    background-color: rgba(22, 22, 30, 108);
     border-radius: 16px;
     border: 1px solid rgba(255, 255, 255, 30);
 }
 QFrame#PlayerBar {
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0, rgba(58, 58, 74, 218), stop:1, rgba(20, 20, 28, 212));
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0, rgba(58, 58, 74, 198), stop:1, rgba(20, 20, 28, 194));
     border: 1px solid rgba(255, 255, 255, 42);
     border-radius: 16px;
 }
@@ -255,7 +255,7 @@ QComboBox::drop-down {
     width: 20px;
 }
 QComboBox QAbstractItemView {
-    background-color: rgba(34, 34, 44, 248);
+    background-color: rgba(34, 34, 44, 240);
     border: 1px solid rgba(255, 255, 255, 32);
     border-radius: 10px;
     selection-background-color: rgba(255, 255, 255, 28);
@@ -264,7 +264,7 @@ QComboBox QAbstractItemView {
     color: #F5F5F7;
 }
 QListView#SearchCompleterPopup {
-    background-color: rgba(34, 34, 44, 252);
+    background-color: rgba(34, 34, 44, 238);
     border: 1px solid #1DB954;
     border-top: none;
     border-radius: 0px 0px 12px 12px;
@@ -273,7 +273,7 @@ QListView#SearchCompleterPopup {
     color: #F5F5F7;
 }
 QLineEdit#GlobalSearch[dropdownOpen="true"] {
-    background-color: rgba(34, 34, 44, 252);
+    background-color: rgba(34, 34, 44, 238);
     border: 1px solid #1DB954;
     border-bottom: none;
     border-bottom-left-radius: 0px;
@@ -351,7 +351,7 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
     width: 0;
 }
 QMenu {
-    background-color: rgba(34, 34, 44, 248);
+    background-color: rgba(34, 34, 44, 240);
     border: 1px solid rgba(255, 255, 255, 32);
     border-radius: 12px;
     padding: 4px;
@@ -574,10 +574,10 @@ namespace Theme {
 static QColor s_accent = QColor(0x1D, 0xB9, 0x54);
 // Dark liquid-glass palette: translucent dark surfaces tinted by the
 // dynamic accent (see setAccent), light text on top.
-static QColor s_surface = QColor(26, 26, 36, 176);
-static QColor s_content = QColor(22, 22, 30, 152);
-static QColor s_card = QColor(34, 34, 44, 208);
-static QColor s_hover = QColor(58, 58, 74, 235);
+static QColor s_surface = QColor(26, 26, 36, 122);
+static QColor s_content = QColor(22, 22, 30, 108);
+static QColor s_card = QColor(34, 34, 44, 160);
+static QColor s_hover = QColor(58, 58, 74, 200);
 static QColor s_text = QColor(0xF5, 0xF5, 0xF7);
 static QColor s_muted = QColor(0xA7, 0xA7, 0xB3);
 
@@ -672,10 +672,12 @@ void setAccent(const QColor &accent)
         result.setAlpha(alpha);
         return result;
     };
-    s_surface = glass(mix(darkBase, accent, 0.08), 176);
-    s_content = glass(mix(darkBase, accent, 0.05), 152);
-    s_card = glass(mix(darkBase, accent, 0.04), 208);
-    s_hover = glass(mix(QColor(0x3A, 0x3A, 0x4A), accent, 0.10), 235);
+    // Lower alphas than before: panels are frosted glass over the blurred
+    // artwork backdrop, so the artwork tints through the surfaces.
+    s_surface = glass(mix(darkBase, accent, 0.08), 122);
+    s_content = glass(mix(darkBase, accent, 0.05), 108);
+    s_card = glass(mix(darkBase, accent, 0.04), 160);
+    s_hover = glass(mix(QColor(0x3A, 0x3A, 0x4A), accent, 0.10), 200);
     qInfo() << "Theme accent:" << s_accent.name();
     if (QApplication *app = qobject_cast<QApplication *>(QCoreApplication::instance()))
         app->setStyleSheet(styleSheet());

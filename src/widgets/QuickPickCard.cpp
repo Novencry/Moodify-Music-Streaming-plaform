@@ -62,16 +62,28 @@ void QuickPickCard::paintEvent(QPaintEvent *)
     const qreal hover = m_hoverProgress;
     const QColor cardColor = Theme::card();
     const QColor hoverColor = Theme::hover();
+    const QColor baseColor(
+        int(cardColor.red() + (hoverColor.red() - cardColor.red()) * hover),
+        int(cardColor.green() + (hoverColor.green() - cardColor.green()) * hover),
+        int(cardColor.blue() + (hoverColor.blue() - cardColor.blue()) * hover),
+        int(cardColor.alpha() + (hoverColor.alpha() - cardColor.alpha()) * hover));
+    // Frosted glass: vertical gradient with a specular top edge.
+    QColor topColor = baseColor.lighter(112);
+    topColor.setAlpha(qMin(255, baseColor.alpha() + 16));
+    QLinearGradient glass(rect().topLeft(), rect().bottomLeft());
+    glass.setColorAt(0.0, topColor);
+    glass.setColorAt(1.0, baseColor);
     painter.setPen(Qt::NoPen);
-    painter.setBrush(QColor(int(cardColor.red() + (hoverColor.red() - cardColor.red()) * hover),
-                            int(cardColor.green() + (hoverColor.green() - cardColor.green()) * hover),
-                            int(cardColor.blue() + (hoverColor.blue() - cardColor.blue()) * hover),
-                            int(cardColor.alpha() + (hoverColor.alpha() - cardColor.alpha()) * hover)));
-    painter.drawRoundedRect(QRectF(rect()).adjusted(0, 0, -1, -1), 4, 4);
+    painter.setBrush(glass);
+    painter.drawRoundedRect(QRectF(rect()).adjusted(0, 0, -1, -1), 8, 8);
+    painter.setPen(QColor(255, 255, 255, 26));
+    painter.drawLine(rect().left() + 10, rect().top() + 1, rect().right() - 10,
+                     rect().top() + 1);
+    painter.setPen(Qt::NoPen);
 
     const QRect cover(0, 0, height(), height());
     QPainterPath clip;
-    clip.addRoundedRect(QRectF(cover), 4, 4);
+    clip.addRoundedRect(QRectF(cover), 8, 8);
     painter.save();
     painter.setClipPath(clip);
     painter.drawPixmap(cover, Theme::cover(m_data.coverKey, m_data.color1, m_data.color2,

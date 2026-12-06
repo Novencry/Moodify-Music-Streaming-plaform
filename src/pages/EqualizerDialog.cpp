@@ -38,9 +38,11 @@ protected:
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
 
-        QColor bg(255, 255, 255, 14);
+        QLinearGradient bgGrad(rect().topLeft(), rect().bottomLeft());
+        bgGrad.setColorAt(0.0, QColor(255, 255, 255, 22));
+        bgGrad.setColorAt(1.0, QColor(255, 255, 255, 8));
         painter.setPen(QPen(QColor(255, 255, 255, 28), 1.0));
-        painter.setBrush(bg);
+        painter.setBrush(bgGrad);
         painter.drawRoundedRect(rect().adjusted(0, 0, -1, -1), 10.0, 10.0);
 
         const int count = Player::kBandCount;
