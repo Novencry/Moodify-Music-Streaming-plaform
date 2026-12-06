@@ -59,9 +59,9 @@ void BrowseTile::paintEvent(QPaintEvent *)
     painter.setClipPath(tile);
     // Frosted glass tile: translucent vertical gradient + specular edge.
     QColor gradTop = fillColor.lighter(112);
-    gradTop.setAlpha(215);
+    gradTop.setAlpha(150);
     QColor gradBottom = fillColor;
-    gradBottom.setAlpha(185);
+    gradBottom.setAlpha(120);
     QLinearGradient glass(QPointF(0, 0), QPointF(0, height()));
     glass.setColorAt(0.0, gradTop);
     glass.setColorAt(1.0, gradBottom);
