@@ -43,9 +43,21 @@ void TrackDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
     painter->setRenderHint(QPainter::Antialiasing);
     painter->setRenderHint(QPainter::SmoothPixmapTransform);
 
-    if (hovered || selected) {
-        painter->fillRect(option.rect.adjusted(0, 1, 0, -1),
-                          QColor(0, 0, 0, hovered ? 12 : 7));
+    // Frosted pill row background, painted once from the first column
+    // (cells paint left-to-right, so later columns draw on top of it).
+    if (index.column() == TrackTableModel::IndexColumn && option.widget) {
+        const auto *scrollArea = qobject_cast<const QAbstractScrollArea *>(option.widget);
+        const int rowWidth = scrollArea ? scrollArea->viewport()->width()
+                                        : option.rect.width();
+        const QRect pill(6, option.rect.y() + 3, qMax(0, rowWidth - 12),
+                         option.rect.height() - 6);
+        QPainterPath path;
+        path.addRoundedRect(QRectF(pill), 10, 10);
+        painter->fillPath(path, QColor(0, 0, 0, selected ? 38 : 20));
+        painter->setPen(QColor(255, 255, 255, selected ? 36 : 20));
+        painter->drawLine(pill.left() + 10, pill.top() + 1, pill.right() - 10,
+                          pill.top() + 1);
+        painter->setPen(Qt::NoPen);
     }
 
     const QRect r = option.rect.adjusted(6, 0, -6, 0);
@@ -107,7 +119,7 @@ void TrackDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
             painter->setBrush(fill);
             painter->drawRoundedRect(QRectF(badge), 7, 7);
             painter->setFont(Theme::font(10, QFont::Bold));
-            painter->setPen(Theme::green().darker(145));
+            painter->setPen(Theme::green().lighter(115));
             painter->drawText(badge, Qt::AlignCenter, variant);
         }
 

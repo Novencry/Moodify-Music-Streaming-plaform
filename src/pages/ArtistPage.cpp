@@ -175,9 +175,9 @@ protected:
         QColor mid = mixColor(m_artist.color1, m_artist.color2, 0.45);
         QColor bottom("#14141C");
         if (hasBanner) {
-            top.setAlpha(165);
-            mid.setAlpha(190);
-            bottom.setAlpha(250);
+            top.setAlpha(120);
+            mid.setAlpha(150);
+            bottom.setAlpha(242);
         }
         gradient.setColorAt(0.0, top);
         gradient.setColorAt(0.55, mid);

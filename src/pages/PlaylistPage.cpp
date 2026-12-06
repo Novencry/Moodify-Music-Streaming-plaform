@@ -138,13 +138,13 @@ protected:
 
         QLinearGradient gradient(0, 0, width(), height());
         QColor top = m_color1.lighter(108);
-        top.setAlpha(205);
+        top.setAlpha(150);
         gradient.setColorAt(0.0, top);
         QColor mid = mixColor(m_color1, QColor("#14141C"), 0.68);
-        mid.setAlpha(218);
+        mid.setAlpha(168);
         gradient.setColorAt(0.55, mid);
         QColor bottom("#14141C");
-        bottom.setAlpha(248);
+        bottom.setAlpha(242);
         gradient.setColorAt(1.0, bottom);
         painter.fillRect(rect(), gradient);
 

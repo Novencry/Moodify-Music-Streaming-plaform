@@ -30,19 +30,19 @@ QMainWindow, QWidget#RootWindow, QWidget#TitleBar {
     background: transparent;
 }
 QFrame#Sidebar, QFrame#RightPanel {
-    background-color: rgba(26, 26, 36, 122);
-    border-radius: 16px;
-    border: 1px solid rgba(255, 255, 255, 36);
+    background-color: rgba(26, 26, 36, 94);
+    border-radius: 20px;
+    border: 1px solid rgba(255, 255, 255, 44);
 }
 QFrame#ContentCard {
-    background-color: rgba(22, 22, 30, 108);
-    border-radius: 16px;
-    border: 1px solid rgba(255, 255, 255, 30);
+    background-color: rgba(22, 22, 30, 66);
+    border-radius: 20px;
+    border: 1px solid rgba(255, 255, 255, 36);
 }
 QFrame#PlayerBar {
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0, rgba(58, 58, 74, 198), stop:1, rgba(20, 20, 28, 194));
-    border: 1px solid rgba(255, 255, 255, 42);
-    border-radius: 16px;
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0, rgba(58, 58, 74, 172), stop:1, rgba(20, 20, 28, 168));
+    border: 1px solid rgba(255, 255, 255, 52);
+    border-radius: 20px;
 }
 QFrame#PlayerBar QLabel {
     color: #FFFFFF;
@@ -574,10 +574,10 @@ namespace Theme {
 static QColor s_accent = QColor(0x1D, 0xB9, 0x54);
 // Dark liquid-glass palette: translucent dark surfaces tinted by the
 // dynamic accent (see setAccent), light text on top.
-static QColor s_surface = QColor(26, 26, 36, 122);
-static QColor s_content = QColor(22, 22, 30, 108);
-static QColor s_card = QColor(34, 34, 44, 160);
-static QColor s_hover = QColor(58, 58, 74, 200);
+static QColor s_surface = QColor(26, 26, 36, 94);
+static QColor s_content = QColor(22, 22, 30, 66);
+static QColor s_card = QColor(34, 34, 44, 134);
+static QColor s_hover = QColor(58, 58, 74, 182);
 static QColor s_text = QColor(0xF5, 0xF5, 0xF7);
 static QColor s_muted = QColor(0xA7, 0xA7, 0xB3);
 
@@ -674,10 +674,10 @@ void setAccent(const QColor &accent)
     };
     // Lower alphas than before: panels are frosted glass over the blurred
     // artwork backdrop, so the artwork tints through the surfaces.
-    s_surface = glass(mix(darkBase, accent, 0.08), 122);
-    s_content = glass(mix(darkBase, accent, 0.05), 108);
-    s_card = glass(mix(darkBase, accent, 0.04), 160);
-    s_hover = glass(mix(QColor(0x3A, 0x3A, 0x4A), accent, 0.10), 200);
+    s_surface = glass(mix(darkBase, accent, 0.08), 94);
+    s_content = glass(mix(darkBase, accent, 0.05), 66);
+    s_card = glass(mix(darkBase, accent, 0.04), 134);
+    s_hover = glass(mix(QColor(0x3A, 0x3A, 0x4A), accent, 0.10), 182);
     qInfo() << "Theme accent:" << s_accent.name();
     if (QApplication *app = qobject_cast<QApplication *>(QCoreApplication::instance()))
         app->setStyleSheet(styleSheet());

@@ -59,10 +59,17 @@ void TrackRowWidget::paintEvent(QPaintEvent *)
     painter.setRenderHint(QPainter::SmoothPixmapTransform);
 
     const qreal hover = m_hoverProgress;
-    if (hover > 0.01) {
+    // Frosted pill row: translucent base fill always, brighter on hover,
+    // with a specular top edge (reference-style track rows).
+    {
+        const QRect pill = QRect(rect()).adjusted(2, 2, -2, -2);
         painter.setPen(Qt::NoPen);
-        painter.setBrush(QColor(255, 255, 255, int(14 * hover)));
-        painter.drawRoundedRect(QRectF(rect()).adjusted(0, 1, -1, -1), 4, 4);
+        painter.setBrush(QColor(0, 0, 0, int(20 + 14 * hover)));
+        painter.drawRoundedRect(QRectF(pill), 10, 10);
+        painter.setPen(QColor(255, 255, 255, int(18 + 22 * hover)));
+        painter.drawLine(pill.left() + 10, pill.top() + 1, pill.right() - 10,
+                         pill.top() + 1);
+        painter.setPen(Qt::NoPen);
     }
 
     int x = 8;
@@ -129,7 +136,7 @@ void TrackRowWidget::paintEvent(QPaintEvent *)
         painter.setBrush(badgeFill);
         painter.drawRoundedRect(QRectF(badge), 8, 8);
         painter.setFont(badgeFont);
-        painter.setPen(Theme::green().darker(145));
+        painter.setPen(Theme::green().lighter(115));
         painter.drawText(badge, Qt::AlignCenter, variant);
     }
     painter.setFont(Theme::font(11));

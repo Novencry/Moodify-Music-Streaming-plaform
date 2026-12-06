@@ -45,6 +45,8 @@
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
+#include <QRegion>
 #include <QWindow>
 #include <QResizeEvent>
 #include <QSet>
@@ -1134,6 +1136,14 @@ void MainWindow::toggleFullscreen()
 void MainWindow::resizeEvent(QResizeEvent *event)
 {
     QMainWindow::resizeEvent(event);
+    // Rounded floating-window corners (cleared when maximized/fullscreen).
+    if (isMaximized() || isFullScreen()) {
+        clearMask();
+    } else if (width() > 48 && height() > 48) {
+        QPainterPath rounded;
+        rounded.addRoundedRect(QRectF(rect()), 24, 24);
+        setMask(QRegion(rounded.toFillPolygon().toPolygon()));
+    }
     if (m_fullscreenPlayer && m_fullscreenPlayer->isVisible())
         m_fullscreenPlayer->setGeometry(rect());
     if (m_stack && (!m_pageSlideAnimation
@@ -1223,13 +1233,14 @@ void MainWindow::regenerateBackdrop()
         QImage backdrop(target, QImage::Format_RGB32);
         QPainter painter(&backdrop);
         painter.drawImage(0, 0, full);
-        // Dark-mode wash: deepen the blurred artwork so the dark glass
-        // panels sit readably on it. The crossfade animation in
-        // paintEvent (old backdrop -> new backdrop) is unchanged.
-        painter.fillRect(backdrop.rect(), QColor(10, 10, 16, 110));
+        // Dark-mode wash: deepen the blurred artwork just enough for the
+        // dark glass panels to stay readable while the artwork color
+        // shows through (reference-style full-window backdrop). The
+        // crossfade animation in paintEvent is unchanged.
+        painter.fillRect(backdrop.rect(), QColor(10, 10, 16, 55));
         QLinearGradient wash(0, 0, 0, backdrop.height());
-        wash.setColorAt(0.0, QColor(10, 10, 16, 85));
-        wash.setColorAt(1.0, QColor(10, 10, 16, 35));
+        wash.setColorAt(0.0, QColor(10, 10, 16, 42));
+        wash.setColorAt(1.0, QColor(10, 10, 16, 18));
         painter.fillRect(backdrop.rect(), wash);
         return backdrop;
     }).then(this, [this, generation, sourceKey](const QFuture<QImage> &future) {
