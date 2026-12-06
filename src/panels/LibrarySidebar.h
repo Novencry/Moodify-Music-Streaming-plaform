@@ -9,9 +9,11 @@
 
 
 class QComboBox;
+class QGridLayout;
 class QLineEdit;
 class QListWidget;
 class QPushButton;
+class QResizeEvent;
 class QWidget;
 
 
@@ -62,7 +64,11 @@ private:
     void removeSavedItemsOfKind(const QString &kind);
     void rebuildList();
     void applyFilterState();
+    void relayoutChips();
     QString activeKindFilter() const;
+
+protected:
+    void resizeEvent(QResizeEvent *event) override;
 
     QWidget *m_content = nullptr;
     QWidget *m_rail = nullptr;
@@ -73,6 +79,9 @@ private:
     QPushButton *m_artistsChip = nullptr;
     QPushButton *m_albumsChip = nullptr;
     QPushButton *m_podcastsChip = nullptr;
+    QGridLayout *m_chipsLayout = nullptr;
+    QVector<QPushButton *> m_chips;
+    int m_chipsColumns = 0;
 
     QVector<ItemData> m_items;
     bool m_collapsed = false;

@@ -163,40 +163,43 @@ LibrarySidebar::LibrarySidebar(QWidget *parent)
         }
     });
 
-    auto *chips = new QHBoxLayout;
-    chips->setSpacing(6);
+    // Filter chips live in a wrapping grid: one row when the sidebar is
+    // wide, 2x2 when narrow, so they are never clipped by the panel edge.
+    m_chipsLayout = new QGridLayout;
+    m_chipsLayout->setContentsMargins(0, 0, 0, 0);
+    m_chipsLayout->setHorizontalSpacing(6);
+    m_chipsLayout->setVerticalSpacing(6);
     auto makeChip = [this](const QString &text) {
         auto *chip = new QPushButton(text, m_content);
         chip->setProperty("chip", true);
         chip->setCheckable(true);
         chip->setCursor(Qt::PointingHandCursor);
         chip->setFixedHeight(28);
+        chip->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         connect(chip, &QPushButton::clicked, this, &LibrarySidebar::applyFilterState);
+        m_chips.append(chip);
         return chip;
     };
     m_playlistsChip = makeChip(QStringLiteral("Playlists"));
     m_artistsChip = makeChip(QStringLiteral("Artists"));
     m_albumsChip = makeChip(QStringLiteral("Albums"));
     m_podcastsChip = makeChip(QStringLiteral("Podcasts"));
-    chips->addWidget(m_playlistsChip);
-    chips->addWidget(m_artistsChip);
-    chips->addWidget(m_albumsChip);
-    chips->addWidget(m_podcastsChip);
-    chips->addStretch(1);
-    contentLayout->addLayout(chips);
+    contentLayout->addLayout(m_chipsLayout);
+    relayoutChips();
 
     auto *searchRow = new QHBoxLayout;
     searchRow->setSpacing(6);
     m_search = new QLineEdit(m_content);
     m_search->setObjectName(QStringLiteral("SidebarSearch"));
-    m_search->setPlaceholderText(QStringLiteral("Search in Your Library"));
+    m_search->setPlaceholderText(QStringLiteral("Search library"));
+    m_search->setMinimumWidth(0);
     m_search->addAction(Theme::icon(QStringLiteral("search"), Theme::muted(), 14),
                         QLineEdit::LeadingPosition);
     m_search->setClearButtonEnabled(true);
     m_sort = new QComboBox(m_content);
     m_sort->addItems({QStringLiteral("Recents"), QStringLiteral("Recently Added"),
                       QStringLiteral("Alphabetical")});
-    m_sort->setFixedWidth(124);
+    m_sort->setFixedWidth(112);
     searchRow->addWidget(m_search, 1);
     searchRow->addWidget(m_sort);
     contentLayout->addLayout(searchRow);
@@ -288,6 +291,32 @@ void LibrarySidebar::populateItems()
 
 
 
+}
+
+void LibrarySidebar::relayoutChips()
+{
+    if (!m_chipsLayout)
+        return;
+
+    const int available = m_content ? m_content->width() - 8 : width() - 24;
+    const int columns = available >= 330 ? 4 : 2;
+    if (columns == m_chipsColumns && m_chipsLayout->count() == m_chips.size())
+        return;
+    m_chipsColumns = columns;
+
+    while (QLayoutItem *item = m_chipsLayout->takeAt(0))
+        delete item;
+
+    for (int i = 0; i < m_chips.size(); ++i)
+        m_chipsLayout->addWidget(m_chips.at(i), i / columns, i % columns);
+    for (int column = 0; column < 4; ++column)
+        m_chipsLayout->setColumnStretch(column, column < columns ? 1 : 0);
+}
+
+void LibrarySidebar::resizeEvent(QResizeEvent *event)
+{
+    QFrame::resizeEvent(event);
+    relayoutChips();
 }
 
 void LibrarySidebar::applyFilterState()
