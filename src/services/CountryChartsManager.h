@@ -101,6 +101,9 @@ private:
     QList<ChartTrack> m_tracks;
     QStringList m_history;
     QString m_country = QStringLiteral("philippines");
+    // When the popup was last dismissed; auto-show is suppressed briefly
+    // after a dismissal so Esc / click-back doesn't instantly reopen it.
+    qint64 m_lastPopupDismissedMs = 0;
 };
 
 } // namespace moodify

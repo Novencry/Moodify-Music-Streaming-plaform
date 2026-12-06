@@ -246,7 +246,10 @@ bool forwardToRunningInstance(const QString &serverName, const QStringList &argu
     if (!socket.waitForConnected(250))
         return false;
     const QString payload = arguments.mid(1).join(QLatin1Char('\n'));
-    socket.write(payload.toUtf8());
+    // Always send at least a newline: with no arguments the payload would
+    // be empty and the running instance's readyRead might never fire, so
+    // a tray-minimized window would not be raised on plain relaunch.
+    socket.write(payload.isEmpty() ? QByteArray("\n") : payload.toUtf8());
     socket.waitForBytesWritten(1000);
     socket.disconnectFromServer();
     return true;

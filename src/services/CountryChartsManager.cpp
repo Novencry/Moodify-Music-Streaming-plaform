@@ -4,6 +4,7 @@
 #include "Theme.h"
 
 #include <QCompleter>
+#include <QDateTime>
 #include <QEvent>
 #include <QFontMetrics>
 #include <QJsonArray>
@@ -189,6 +190,7 @@ CountryChartsManager::CountryChartsManager(QObject *parent)
     // on the popup it is given, so ours must be set afterwards to stick.
     m_completer->setPopup(popup);
     popup->setItemDelegate(new SearchSuggestionDelegate(popup));
+    popup->installEventFilter(this);
     connect(ArtworkCache::instance(), &ArtworkCache::artworkReady, this,
             [this, popup](const QString &key) {
                 if (key.startsWith(QStringLiteral("chart:")) && popup->isVisible())
@@ -278,14 +280,27 @@ void CountryChartsManager::attachToSearchBar(QLineEdit *searchBar)
 
 bool CountryChartsManager::eventFilter(QObject *watched, QEvent *event)
 {
+    if (watched == m_completer->popup()) {
+        if (event->type() == QEvent::Hide)
+            m_lastPopupDismissedMs = QDateTime::currentMSecsSinceEpoch();
+        return QObject::eventFilter(watched, event);
+    }
+
     if (watched == m_searchBar && m_searchBar
         && (event->type() == QEvent::FocusIn || event->type() == QEvent::MouseButtonPress)
         && m_searchBar->text().trimmed().isEmpty()) {
         // Show search history + the full Top 50 immediately; defer so
-        // focus/click handling in the line edit finishes first.
+        // focus/click handling in the line edit finishes first. The
+        // cooldown check at fire time is essential: closing the popup
+        // (Esc, selection, clicking back into the bar) returns focus to
+        // the line edit, and without it this handler would instantly
+        // reopen the dropdown so it could never be dismissed.
         QTimer::singleShot(0, this, [this] {
+            const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
             if (m_searchBar && m_searchBar->text().trimmed().isEmpty()
-                && m_completer->model()->rowCount() > 0) {
+                && !m_completer->popup()->isVisible()
+                && m_completer->model()->rowCount() > 0
+                && nowMs - m_lastPopupDismissedMs > 700) {
                 m_completer->popup()->setMinimumWidth(
                     qMax(m_searchBar->width(), 480));
                 m_completer->complete();
