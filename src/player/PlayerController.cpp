@@ -79,7 +79,7 @@ PlayerController::PlayerController(QObject *parent)
 
     {
         QSettings settings;
-        m_volume = 40;
+        m_volume = qBound(0, settings.value(QStringLiteral("moodify/volume"), 40).toInt(), 100);
         settings.setValue(QStringLiteral("moodify/volume"), m_volume);
         m_muted = settings.value(QStringLiteral("moodify/muted"), false).toBool();
         m_shuffle = settings.value(QStringLiteral("moodify/shuffle"), false).toBool();
