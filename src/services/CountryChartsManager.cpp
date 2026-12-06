@@ -7,6 +7,9 @@
 #include <QDateTime>
 #include <QEvent>
 #include <QFontMetrics>
+#include <QGraphicsOpacityEffect>
+#include <QPropertyAnimation>
+#include <QStyle>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -197,6 +200,16 @@ CountryChartsManager::CountryChartsManager(QObject *parent)
                     popup->viewport()->update();
             });
 
+    // Fade-in animation for the popup (started on Show in eventFilter).
+    m_popupFade = new QGraphicsOpacityEffect(popup);
+    m_popupFade->setOpacity(1.0);
+    popup->setGraphicsEffect(m_popupFade);
+    m_popupFadeAnim = new QPropertyAnimation(m_popupFade, "opacity", this);
+    m_popupFadeAnim->setDuration(180);
+    m_popupFadeAnim->setStartValue(0.0);
+    m_popupFadeAnim->setEndValue(1.0);
+    m_popupFadeAnim->setEasingCurve(QEasingCurve::OutCubic);
+
     connect(m_completer, QOverload<const QString &>::of(&QCompleter::activated), this,
             &CountryChartsManager::onCompleterActivated);
 }
@@ -278,11 +291,33 @@ void CountryChartsManager::attachToSearchBar(QLineEdit *searchBar)
         refresh();
 }
 
+void CountryChartsManager::setDropdownOpen(bool open)
+{
+    if (!m_searchBar)
+        return;
+    if (m_searchBar->property("dropdownOpen").toBool() == open)
+        return;
+    m_searchBar->setProperty("dropdownOpen", open);
+    if (QStyle *style = m_searchBar->style()) {
+        style->unpolish(m_searchBar);
+        style->polish(m_searchBar);
+    }
+}
+
 bool CountryChartsManager::eventFilter(QObject *watched, QEvent *event)
 {
     if (watched == m_completer->popup()) {
-        if (event->type() == QEvent::Hide)
+        if (event->type() == QEvent::Hide) {
             m_lastPopupDismissedMs = QDateTime::currentMSecsSinceEpoch();
+            setDropdownOpen(false);
+        } else if (event->type() == QEvent::Show) {
+            setDropdownOpen(true);
+            if (m_popupFade && m_popupFadeAnim && m_popupFade->opacity() < 0.9) {
+                m_popupFadeAnim->stop();
+                m_popupFade->setOpacity(0.0);
+                m_popupFadeAnim->start();
+            }
+        }
         return QObject::eventFilter(watched, event);
     }
 
@@ -301,8 +336,10 @@ bool CountryChartsManager::eventFilter(QObject *watched, QEvent *event)
                 && !m_completer->popup()->isVisible()
                 && m_completer->model()->rowCount() > 0
                 && nowMs - m_lastPopupDismissedMs > 700) {
-                m_completer->popup()->setMinimumWidth(
-                    qMax(m_searchBar->width(), 480));
+                // Flush with the search bar so bar + popup read as one
+                // continuous shape (square joining corners in Theme.qss).
+                m_completer->popup()->setMinimumWidth(m_searchBar->width());
+                m_completer->popup()->setMaximumWidth(m_searchBar->width());
                 m_completer->complete();
             }
         });

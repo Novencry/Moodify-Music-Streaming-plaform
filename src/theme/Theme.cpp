@@ -263,10 +263,16 @@ QComboBox QAbstractItemView {
 QListView#SearchCompleterPopup {
     background-color: rgba(255, 255, 255, 248);
     border: 1px solid rgba(0, 0, 0, 26);
-    border-radius: 12px;
+    border-top: none;
+    border-radius: 0px 0px 12px 12px;
     padding: 6px;
     outline: none;
     color: #1B1B1B;
+}
+QLineEdit#GlobalSearch[dropdownOpen="true"] {
+    background-color: rgba(255, 255, 255, 248);
+    border-bottom-left-radius: 0px;
+    border-bottom-right-radius: 0px;
 }
 QListView#SearchCompleterPopup::item {
     border: none;

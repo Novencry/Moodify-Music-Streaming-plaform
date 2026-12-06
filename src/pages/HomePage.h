@@ -1,10 +1,12 @@
 #pragma once
 
+#include "CountryChartsManager.h"
 #include "MediaCardWidget.h"
 
 #include <QVector>
 #include <QWidget>
 
+class QGridLayout;
 class QHBoxLayout;
 class QLabel;
 class QPushButton;
@@ -21,7 +23,9 @@ public:
     void setRecentTracks(const QVector<Track> &tracks);
 
 
-    void setCountryTopTracks(const QVector<Track> &tracks, const QString &heading);
+    // Top 50 chart (rank order) as album cards; country is a display name
+    // or 2-letter code used for the section heading.
+    void setChartTracks(const QList<moodify::ChartTrack> &tracks, const QString &country);
 
 private:
     struct Section {
@@ -29,6 +33,8 @@ private:
         QString category;
     };
 
+    QWidget *makeQuickPicks();
+    void refreshQuickPicks();
     QWidget *makeLiveRecentRow();
     QWidget *makeCountryTopRow();
     QWidget *makeCardRow(const QString &title, const QVector<CardData> &cards,
@@ -36,6 +42,11 @@ private:
     void applyFilter(const QString &filter);
 
     QVector<Section> m_sections;
+    QWidget *m_quickPicksSection = nullptr;
+    QGridLayout *m_quickPicksGrid = nullptr;
+    QVector<Track> m_recentTracks;
+    QList<moodify::ChartTrack> m_chartTracks;
+    QVector<Track> m_chartPlayList;
     QWidget *m_liveRecentSection = nullptr;
     QHBoxLayout *m_liveRecentRow = nullptr;
     QWidget *m_countrySection = nullptr;

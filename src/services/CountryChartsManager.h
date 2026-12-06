@@ -7,9 +7,11 @@
 
 class QCompleter;
 class QEvent;
+class QGraphicsOpacityEffect;
 class QLineEdit;
 class QNetworkAccessManager;
 class QNetworkReply;
+class QPropertyAnimation;
 class QStringListModel;
 
 namespace moodify {
@@ -90,6 +92,7 @@ private:
     void onCompleterActivated(const QString &displayText);
     void parseReply(QNetworkReply *reply);
     void rebuildModel();
+    void setDropdownOpen(bool open);
     static QString formatTrack(const ChartTrack &track);
     static QString storefrontCodeForCountry(const QString &country);
 
@@ -104,6 +107,8 @@ private:
     // When the popup was last dismissed; auto-show is suppressed briefly
     // after a dismissal so Esc / click-back doesn't instantly reopen it.
     qint64 m_lastPopupDismissedMs = 0;
+    QGraphicsOpacityEffect *m_popupFade = nullptr;
+    QPropertyAnimation *m_popupFadeAnim = nullptr;
 };
 
 } // namespace moodify

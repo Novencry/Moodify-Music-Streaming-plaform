@@ -2,6 +2,8 @@
 
 #include "CardActions.h"
 #include "CardFactory.h"
+#include "ArtworkCache.h"
+#include "PlayerController.h"
 #include "QuickPickCard.h"
 #include "Theme.h"
 #include "TrackRegistry.h"
@@ -11,7 +13,9 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
+#include <QRandomGenerator>
 #include <QScrollArea>
+#include <QSet>
 #include <QVBoxLayout>
 
 HomePage::HomePage(QWidget *parent)
@@ -64,15 +68,112 @@ HomePage::HomePage(QWidget *parent)
     contentLayout->setContentsMargins(24, 8, 24, 24);
     contentLayout->setSpacing(26);
 
-    // Home shows only real data: the user's recent listening and the live
-    // country chart. (The former Quick Picks / Made For You rows were
-    // built from placeholder sample playlists and have been removed.)
+    // Home shows only real data: shuffled Quick Picks (recent + chart),
+    // the user's recent listening, and the live Top 50 chart.
+    contentLayout->addWidget(makeQuickPicks());
     contentLayout->addWidget(makeLiveRecentRow());
     contentLayout->addWidget(makeCountryTopRow());
 
     contentLayout->addStretch(1);
     scroll->setWidget(content);
     root->addWidget(scroll, 1);
+}
+
+QWidget *HomePage::makeQuickPicks()
+{
+    auto *section = new QWidget(this);
+    auto *layout = new QVBoxLayout(section);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(12);
+
+    auto *title = new QLabel(QStringLiteral("Quick picks"), section);
+    title->setObjectName(QStringLiteral("SectionTitle"));
+    layout->addWidget(title);
+
+    m_quickPicksGrid = new QGridLayout;
+    m_quickPicksGrid->setContentsMargins(0, 0, 0, 0);
+    m_quickPicksGrid->setHorizontalSpacing(8);
+    m_quickPicksGrid->setVerticalSpacing(8);
+    layout->addLayout(m_quickPicksGrid);
+
+    section->hide();
+    m_quickPicksSection = section;
+    m_sections.append({section, QStringLiteral("music")});
+    return section;
+}
+
+void HomePage::refreshQuickPicks()
+{
+    if (!m_quickPicksGrid || !m_quickPicksSection)
+        return;
+
+    while (QLayoutItem *item = m_quickPicksGrid->takeAt(0)) {
+        if (QWidget *widget = item->widget())
+            delete widget;
+        delete item;
+    }
+
+    // Pool = recently played + Top 50 chart tracks (de-duplicated), shown
+    // in random order like Spotify's Quick picks. Refreshed whenever the
+    // underlying data loads/updates.
+    QVector<Track> pool;
+    QSet<QString> seen;
+    const auto addToPool = [&pool, &seen](Track track) {
+        const QString key = track.title.toLower() + QLatin1Char('|')
+            + track.artist.toLower();
+        if (seen.contains(key))
+            return;
+        seen.insert(key);
+        ensureDisplayData(track);
+        pool.append(track);
+    };
+    for (const Track &track : m_recentTracks)
+        addToPool(track);
+    for (const moodify::ChartTrack &chart : m_chartTracks) {
+        Track track;
+        track.title = chart.title;
+        track.artist = chart.artist;
+        track.artworkUrl = chart.artworkUrl;
+        track.coverKey = QStringLiteral("chart:#%1  %2%3")
+                             .arg(chart.rank)
+                             .arg(chart.title,
+                                  chart.artist.isEmpty()
+                                      ? QString()
+                                      : QStringLiteral(" - ") + chart.artist);
+        addToPool(track);
+    }
+
+    for (int i = pool.size() - 1; i > 0; --i) {
+        const int j = int(QRandomGenerator::global()->bounded(quint32(i + 1)));
+        pool.swapItemsAt(i, j);
+    }
+
+    const int shown = qMin(8, pool.size());
+    for (int i = 0; i < shown; ++i) {
+        const Track &track = pool.at(i);
+        moodify::ArtworkCache::instance()->requestArtwork(track);
+
+        CardData card;
+        card.title = track.title;
+        card.subtitle = track.artist;
+        card.coverKey = track.coverKey.isEmpty()
+            ? moodify::ArtworkCache::keyFor(track)
+            : track.coverKey;
+        card.color1 = track.color1;
+        card.color2 = track.color2;
+        card.representative = track;
+        card.kind = CardData::Song;
+
+        auto *cardWidget = new QuickPickCard(m_quickPicksSection);
+        cardWidget->setData(card);
+        connect(cardWidget, &QuickPickCard::activated, this, [card] { playCard(card); });
+        connect(cardWidget, &QuickPickCard::playRequested, this, [card] { playCard(card); });
+        m_quickPicksGrid->addWidget(cardWidget, i / 4, i % 4);
+    }
+    for (int column = 0; column < 4; ++column)
+        m_quickPicksGrid->setColumnStretch(column, 1);
+
+    m_quickPicksSection->setVisible(shown > 0);
 }
 
 QWidget *HomePage::makeLiveRecentRow()
@@ -108,6 +209,7 @@ QWidget *HomePage::makeLiveRecentRow()
 
 void HomePage::setRecentTracks(const QVector<Track> &tracks)
 {
+    m_recentTracks = tracks;
     if (!m_liveRecentRow || !m_liveRecentSection)
         return;
 
@@ -142,6 +244,7 @@ void HomePage::setRecentTracks(const QVector<Track> &tracks)
     }
     m_liveRecentRow->addStretch(1);
     m_liveRecentSection->setVisible(shown > 0);
+    refreshQuickPicks();
 }
 
 QWidget *HomePage::makeCountryTopRow()
@@ -175,8 +278,10 @@ QWidget *HomePage::makeCountryTopRow()
     return section;
 }
 
-void HomePage::setCountryTopTracks(const QVector<Track> &tracks, const QString &heading)
+void HomePage::setChartTracks(const QList<moodify::ChartTrack> &tracks,
+                              const QString &country)
 {
+    m_chartTracks = tracks;
     if (!m_countryRow || !m_countrySection)
         return;
 
@@ -186,19 +291,35 @@ void HomePage::setCountryTopTracks(const QVector<Track> &tracks, const QString &
         delete item;
     }
 
-    if (!heading.trimmed().isEmpty() && m_countryTitle)
-        m_countryTitle->setText(heading);
+    if (m_countryTitle) {
+        const QString label = country.trimmed().isEmpty()
+            ? QStringLiteral("your country")
+            : country.trimmed().left(1).toUpper() + country.trimmed().mid(1);
+        m_countryTitle->setText(QStringLiteral("Top 50 in %1").arg(label));
+    }
 
-
-    TrackRegistry::instance()->remember(tracks);
-
-    int shown = 0;
-    for (const Track &source : tracks) {
-        if (shown >= 10)
-            break;
-        Track track = source;
+    // Convertible playback context: clicking a card plays that track with
+    // the whole chart as its queue (Next follows chart order).
+    m_chartPlayList.clear();
+    m_chartPlayList.reserve(tracks.size());
+    for (const moodify::ChartTrack &chart : tracks) {
+        Track track;
+        track.title = chart.title;
+        track.artist = chart.artist;
+        track.artworkUrl = chart.artworkUrl;
+        track.coverKey = QStringLiteral("chart:#%1  %2%3")
+                             .arg(chart.rank)
+                             .arg(chart.title,
+                                  chart.artist.isEmpty()
+                                      ? QString()
+                                      : QStringLiteral(" - ") + chart.artist);
         ensureDisplayData(track);
+        m_chartPlayList.append(track);
+    }
+    TrackRegistry::instance()->remember(m_chartPlayList);
 
+    // Album-style cards (square cover, title, artist) in chart order.
+    for (const Track &track : m_chartPlayList) {
         CardData card;
         card.title = track.title;
         card.subtitle = track.artist;
@@ -210,13 +331,17 @@ void HomePage::setCountryTopTracks(const QVector<Track> &tracks, const QString &
 
         auto *cardWidget = new MediaCardWidget(m_countrySection);
         cardWidget->setData(card);
-        connect(cardWidget, &MediaCardWidget::activated, this, [card] { openCard(card); });
-        connect(cardWidget, &MediaCardWidget::playRequested, this, [card] { playCard(card); });
+        connect(cardWidget, &MediaCardWidget::activated, this, [this, track] {
+            moodify::PlayerController::instance()->playTrack(track, m_chartPlayList);
+        });
+        connect(cardWidget, &MediaCardWidget::playRequested, this, [this, track] {
+            moodify::PlayerController::instance()->playTrack(track, m_chartPlayList);
+        });
         m_countryRow->addWidget(cardWidget);
-        ++shown;
     }
     m_countryRow->addStretch(1);
-    m_countrySection->setVisible(shown > 0);
+    m_countrySection->setVisible(!m_chartPlayList.isEmpty());
+    refreshQuickPicks();
 }
 
 QWidget *HomePage::makeCardRow(const QString &titleText, const QVector<CardData> &cards,

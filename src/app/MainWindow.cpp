@@ -121,6 +121,10 @@ MainWindow::MainWindow(QWidget *parent)
                 m_titleBar->searchEdit()->setText(query);
                 m_titleBar->searchEdit()->setFocus();
             });
+    connect(m_countryCharts, &moodify::CountryChartsManager::chartsUpdated, this,
+            [this](const QList<moodify::ChartTrack> &tracks) {
+                m_homePage->setChartTracks(tracks, m_countryCharts->country());
+            });
     m_sidebar->setSavedAlbums(SavedLibrary::instance()->albums());
     m_sidebar->setSavedArtists(SavedLibrary::instance()->artists());
     m_sidebar->setSavedPlaylists(SavedLibrary::instance()->playlists());
@@ -416,18 +420,8 @@ void MainWindow::connectSignals()
     });
 
 
-    CountryChartClient *countryChart = Backend::instance()->countryChart();
-    connect(countryChart, &CountryChartClient::topSongsLoaded, this,
-            [this](const QVector<Track> &tracks, const QString &heading, bool) {
-                m_homePage->setCountryTopTracks(tracks, heading);
-            });
-    connect(countryChart, &CountryChartClient::chartFailed, this,
-            [](const QString &error) {
-                qWarning() << "Country chart unavailable:" << error;
-            });
-    countryChart->fetchTopSongs();
-
-
+    // The home Top 50 row is fed by CountryChartsManager (see ctor);
+    // CountryChartClient remains available via Backend for other uses.
 
 
     AlbumClient *albumClient = Backend::instance()->albumClient();
