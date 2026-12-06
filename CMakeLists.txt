@@ -49,6 +49,8 @@ qt_add_executable(MusicPlayer WIN32
     src/widgets/CoverWidget.h
     src/widgets/MediaCardWidget.cpp
     src/widgets/MediaCardWidget.h
+    src/widgets/ModalDialog.cpp
+    src/widgets/ModalDialog.h
     src/widgets/QuickPickCard.cpp
     src/widgets/QuickPickCard.h
     src/widgets/ToggleSwitch.cpp

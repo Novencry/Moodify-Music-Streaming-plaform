@@ -152,7 +152,7 @@ QLabel#GreenBadge {
 QLineEdit {
     background-color: rgba(255, 255, 255, 24);
     border: 1px solid rgba(255, 255, 255, 34);
-    border-radius: 18px;
+    border-radius: 12px;
     padding: 8px 14px;
     color: #F5F5F7;
     placeholder-text-color: rgba(255, 255, 255, 130);
@@ -164,7 +164,7 @@ QLineEdit:focus {
 }
 QLineEdit#GlobalSearch {
     background-color: rgba(255, 255, 255, 28);
-    border-radius: 18px;
+    border-radius: 12px;
     padding: 9px 16px;
     font-size: 13px;
 }
@@ -176,7 +176,7 @@ QLineEdit#SidebarSearch {
 QPushButton {
     background: transparent;
     border: none;
-    border-radius: 6px;
+    border-radius: 10px;
     padding: 6px 10px;
     color: #C9C9D1;
     font-weight: 600;
@@ -337,7 +337,7 @@ QScrollArea > QWidget > QWidget {
 }
 QScrollBar:vertical {
     background: transparent;
-    width: 10px;
+    width: 8px;
     margin: 0;
 }
 QScrollBar::handle:vertical {
@@ -356,7 +356,7 @@ QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
 }
 QScrollBar:horizontal {
     background: transparent;
-    height: 10px;
+    height: 8px;
     margin: 0;
 }
 QScrollBar::handle:horizontal {
@@ -428,6 +428,56 @@ QToolTip {
     color: #F5F5F7;
     border: 1px solid rgba(255, 255, 255, 40);
     padding: 5px;
+}
+QFrame#ModalCard {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0, rgba(54, 54, 66, 244), stop:1, rgba(30, 30, 40, 244));
+    border: 1px solid rgba(255, 255, 255, 48);
+    border-radius: 18px;
+}
+QPushButton#ModalPrimary {
+    background-color: #1DB954;
+    color: #FFFFFF;
+    border: none;
+    border-radius: 18px;
+    padding: 8px 18px;
+    font-weight: 700;
+}
+QPushButton#ModalPrimary:hover {
+    background-color: #1ED760;
+}
+QPushButton#ModalDestructive {
+    background-color: #FA2D48;
+    color: #FFFFFF;
+    border: none;
+    border-radius: 18px;
+    padding: 8px 18px;
+    font-weight: 700;
+}
+QPushButton#ModalDestructive:hover {
+    background-color: #FF3755;
+}
+QPushButton#ModalCancel {
+    background-color: rgba(255, 255, 255, 16);
+    border: 1px solid rgba(255, 255, 255, 36);
+    border-radius: 18px;
+    padding: 8px 18px;
+    color: #F5F5F7;
+    font-weight: 600;
+}
+QPushButton#ModalCancel:hover {
+    background-color: rgba(255, 255, 255, 28);
+}
+QPushButton#PlayButton {
+    background-color: #1DB954;
+    border: none;
+    border-radius: 20px;
+    padding: 0;
+}
+QPushButton#PlayButton:hover {
+    background-color: #1ED760;
+}
+QPushButton#PlayButton:pressed {
+    background-color: #1DB954;
 }
 QDialog {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0, #262633, stop:1, #1B1B24);
@@ -588,13 +638,15 @@ const QHash<QString, QString> &svgIcons()
 
 namespace Theme {
 
-static QColor s_accent = QColor(0x1D, 0xB9, 0x54);
-// Dark liquid-glass palette: translucent dark surfaces tinted by the
-// dynamic accent (see setAccent), light text on top.
-static QColor s_surface = QColor(26, 26, 36, 102);
-static QColor s_content = QColor(22, 22, 30, 102);
-static QColor s_card = QColor(34, 34, 44, 102);
-static QColor s_hover = QColor(58, 58, 74, 138);
+// iTunes/Apple-style default accent; replaced by the dynamic artwork
+// accent in setAccent() as soon as a track plays.
+static QColor s_accent = QColor(0xFA, 0x2D, 0x48);
+// Dark liquid-glass palette: translucent neutral-dark surfaces tinted by
+// the dynamic accent (see setAccent), light text on top.
+static QColor s_surface = QColor(30, 30, 36, 102);
+static QColor s_content = QColor(24, 24, 30, 102);
+static QColor s_card = QColor(42, 42, 50, 102);
+static QColor s_hover = QColor(64, 64, 74, 138);
 static QColor s_text = QColor(0xF5, 0xF5, 0xF7);
 static QColor s_muted = QColor(0xA7, 0xA7, 0xB3);
 
@@ -683,7 +735,7 @@ void setAccent(const QColor &accent)
     if (!accent.isValid())
         return;
     s_accent = accent;
-    const QColor darkBase(0x1C, 0x1C, 0x26);
+    const QColor darkBase(0x1E, 0x1E, 0x24);
     auto glass = [](const QColor &color, int alpha) {
         QColor result = color;
         result.setAlpha(alpha);
@@ -694,7 +746,7 @@ void setAccent(const QColor &accent)
     s_surface = glass(mix(darkBase, accent, 0.08), 102);
     s_content = glass(mix(darkBase, accent, 0.05), 102);
     s_card = glass(mix(darkBase, accent, 0.04), 102);
-    s_hover = glass(mix(QColor(0x3A, 0x3A, 0x4A), accent, 0.10), 138);
+    s_hover = glass(mix(QColor(0x3E, 0x3E, 0x48), accent, 0.10), 138);
     qInfo() << "Theme accent:" << s_accent.name();
     if (QApplication *app = qobject_cast<QApplication *>(QCoreApplication::instance()))
         app->setStyleSheet(styleSheet());

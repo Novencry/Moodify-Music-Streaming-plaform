@@ -2,18 +2,17 @@
 
 #include "ArtworkCache.h"
 #include "LocalLibrary.h"
+#include "ModalDialog.h"
 
 #include "Theme.h"
 
 #include <QComboBox>
 #include <QContextMenuEvent>
 #include <QHBoxLayout>
-#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
-#include <QMessageBox>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
@@ -377,10 +376,10 @@ void LibrarySidebar::reloadLocalPlaylists()
 void LibrarySidebar::createLocalPlaylist()
 {
     bool ok = false;
-    const QString name = QInputDialog::getText(this, QStringLiteral("Create playlist"),
-                                               QStringLiteral("Playlist name"),
-                                               QLineEdit::Normal,
-                                               QStringLiteral("My Playlist"), &ok)
+    const QString name = ModalDialog::getText(this, QStringLiteral("Create playlist"),
+                                              QStringLiteral("Playlist name"),
+                                              QStringLiteral("My Playlist"),
+                                              QStringLiteral("Create"), &ok)
                              .trimmed();
     if (!ok || name.isEmpty())
         return;
@@ -389,9 +388,9 @@ void LibrarySidebar::createLocalPlaylist()
     if (id > 0) {
         emit openLocalPlaylistRequested(id);
     } else {
-        QMessageBox::warning(this, QStringLiteral("Create playlist"),
-                             QStringLiteral("Could not create the playlist "
-                                            "(local database unavailable)."));
+        ModalDialog::inform(this, QStringLiteral("Create playlist"),
+                            QStringLiteral("Could not create the playlist "
+                                           "(local database unavailable)."));
     }
 }
 
@@ -416,16 +415,16 @@ void LibrarySidebar::contextMenuEvent(QContextMenuEvent *event)
             emit openLocalPlaylistRequested(playlistId);
         } else if (chosen == renameAction) {
             bool ok = false;
-            const QString name = QInputDialog::getText(
+            const QString name = ModalDialog::getText(
                 this, QStringLiteral("Rename playlist"), QStringLiteral("Playlist name"),
-                QLineEdit::Normal, title, &ok);
+                title, QStringLiteral("Rename"), &ok);
             if (ok)
                 LocalLibrary::instance()->renamePlaylist(playlistId, name);
         } else if (chosen == deleteAction) {
-            const auto answer = QMessageBox::question(
-                this, QStringLiteral("Delete playlist"),
-                QStringLiteral("Delete \"%1\"? This cannot be undone.").arg(title));
-            if (answer == QMessageBox::Yes)
+            if (ModalDialog::confirm(
+                    this, QStringLiteral("Delete playlist"),
+                    QStringLiteral("Delete \"%1\"? This cannot be undone.").arg(title),
+                    QStringLiteral("Delete"), true))
                 LocalLibrary::instance()->deletePlaylist(playlistId);
         }
         event->accept();

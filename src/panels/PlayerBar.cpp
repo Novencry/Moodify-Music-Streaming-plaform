@@ -136,13 +136,11 @@ PlayerBar::PlayerBar(QWidget *parent)
 
 
     m_playPause = new QPushButton(center);
-    m_playPause->setFixedSize(32, 32);
+    m_playPause->setObjectName(QStringLiteral("PlayButton"));
+    m_playPause->setFixedSize(40, 40);
     m_playPause->setCursor(Qt::PointingHandCursor);
     m_playPause->setIcon(Theme::icon(QStringLiteral("play"), Qt::white, 22));
     m_playPause->setIconSize(QSize(22, 22));
-    m_playPause->setStyleSheet(QStringLiteral(
-        "QPushButton { background: transparent; border: none; border-radius: 16px; padding: 0; }"
-        "QPushButton:hover { background: rgba(255,255,255,28); }"));
     
     controls->addWidget(m_playPause);
 
@@ -375,9 +373,6 @@ void PlayerBar::updateTrack(const Track &track)
 void PlayerBar::updatePlayback(bool playing)
 {
     m_playing = playing;
-    m_playPause->setStyleSheet(QStringLiteral(
-        "QPushButton { background: transparent; border: none; border-radius: 16px; padding: 0; }"
-        "QPushButton:hover { background: rgba(255,255,255,28); }"));
     m_playPause->setIcon(Theme::icon(playing ? QStringLiteral("pause") : QStringLiteral("play"),
                                      Qt::white, 22));
     m_playPause->setToolTip(playing ? QStringLiteral("Pause") : QStringLiteral("Play"));

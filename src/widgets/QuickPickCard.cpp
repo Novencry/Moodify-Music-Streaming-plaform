@@ -75,7 +75,7 @@ void QuickPickCard::paintEvent(QPaintEvent *)
     glass.setColorAt(1.0, baseColor);
     painter.setPen(Qt::NoPen);
     painter.setBrush(glass);
-    painter.drawRoundedRect(QRectF(rect()).adjusted(0, 0, -1, -1), 8, 8);
+    painter.drawRoundedRect(QRectF(rect()).adjusted(0, 0, -1, -1), 12, 12);
     painter.setPen(QColor(255, 255, 255, 26));
     painter.drawLine(rect().left() + 10, rect().top() + 1, rect().right() - 10,
                      rect().top() + 1);
@@ -83,7 +83,7 @@ void QuickPickCard::paintEvent(QPaintEvent *)
 
     const QRect cover(0, 0, height(), height());
     QPainterPath clip;
-    clip.addRoundedRect(QRectF(cover), 8, 8);
+    clip.addRoundedRect(QRectF(cover), 10, 10);
     painter.save();
     painter.setClipPath(clip);
     painter.drawPixmap(cover, Theme::cover(m_data.coverKey, m_data.color1, m_data.color2,

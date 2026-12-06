@@ -95,7 +95,7 @@ void MediaCardWidget::paintEvent(QPaintEvent *)
     glass.setColorAt(1.0, baseColor);
     painter.setPen(Qt::NoPen);
     painter.setBrush(glass);
-    painter.drawRoundedRect(QRectF(rect()).adjusted(0, 0, -1, -1), 8, 8);
+    painter.drawRoundedRect(QRectF(rect()).adjusted(0, 0, -1, -1), 12, 12);
     painter.setPen(QColor(255, 255, 255, 26));
     painter.drawLine(rect().left() + 10, rect().top() + 1, rect().right() - 10,
                      rect().top() + 1);
@@ -108,7 +108,7 @@ void MediaCardWidget::paintEvent(QPaintEvent *)
     if (m_data.circular)
         clip.addEllipse(QRectF(cover));
     else
-        clip.addRoundedRect(QRectF(cover), 6, 6);
+        clip.addRoundedRect(QRectF(cover), 10, 10);
     painter.save();
     painter.setClipPath(clip);
     const int zoom = int(6 * hover);

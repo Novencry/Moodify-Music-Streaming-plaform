@@ -257,6 +257,12 @@ bool forwardToRunningInstance(const QString &serverName, const QStringList &argu
 
 int main(int argc, char *argv[])
 {
+    // Rendering/perf: keep full-resolution pixmaps and compress
+    // high-frequency pointer events (hover tracking on custom-painted
+    // widgets) so animations stay smooth without burning CPU.
+    QCoreApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);
+    QCoreApplication::setAttribute(Qt::AA_CompressHighFrequencyEvents);
+
     QApplication app(argc, argv);
 
 

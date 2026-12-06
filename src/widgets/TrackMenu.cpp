@@ -1,14 +1,13 @@
 #include "TrackMenu.h"
 
 #include "LocalLibrary.h"
+#include "ModalDialog.h"
 #include "Navigation.h"
 #include "PlayerController.h"
 #include "Theme.h"
 
 #include <QApplication>
 #include <QClipboard>
-#include <QInputDialog>
-#include <QLineEdit>
 #include <QMenu>
 
 
@@ -72,10 +71,10 @@ void show(QWidget *parent, const Track &track, const QPoint &globalPosition, int
     QObject::connect(newPlaylistAction, &QAction::triggered, menu,
                      [parent, track] {
                          bool ok = false;
-                         const QString name = QInputDialog::getText(
+                         const QString name = ModalDialog::getText(
                              parent, QStringLiteral("New playlist"),
-                             QStringLiteral("Playlist name"), QLineEdit::Normal,
-                             QStringLiteral("My Playlist"), &ok)
+                             QStringLiteral("Playlist name"), QStringLiteral("My Playlist"),
+                             QStringLiteral("Create"), &ok)
                                                 .trimmed();
                          if (!ok || name.isEmpty())
                              return;
