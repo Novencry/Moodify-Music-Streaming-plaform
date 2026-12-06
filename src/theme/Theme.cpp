@@ -298,7 +298,7 @@ QSlider::sub-page:horizontal {
     border-radius: 2px;
 }
 QSlider::handle:horizontal {
-    background: #FFFFFF;
+    background: rgba(255, 255, 255, 230);
     border: 1px solid rgba(0, 0, 0, 80);
     width: 11px;
     margin: -5px 0;
@@ -413,10 +413,10 @@ QToolTip {
     padding: 5px;
 }
 QDialog {
-    background-color: #1E1E28;
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0, #262633, stop:1, #1B1B24);
 }
 QMessageBox {
-    background-color: #1E1E28;
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0, #262633, stop:1, #1B1B24);
 }
 QCheckBox {
     color: #F5F5F7;

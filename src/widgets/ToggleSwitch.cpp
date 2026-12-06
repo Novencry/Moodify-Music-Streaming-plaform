@@ -66,7 +66,15 @@ void ToggleSwitch::paintEvent(QPaintEvent *)
         int(track.blue() + (active.blue() - track.blue()) * position));
 
     painter.setPen(Qt::NoPen);
-    painter.setBrush(isEnabled() ? track : QColor(0x3A, 0x3A, 0x3A));
+    if (isEnabled()) {
+        QColor top = track.lighter(112);
+        QLinearGradient glass(QPointF(0, 0), QPointF(0, h));
+        glass.setColorAt(0.0, top);
+        glass.setColorAt(1.0, track);
+        painter.setBrush(glass);
+    } else {
+        painter.setBrush(QColor(0x3A, 0x3A, 0x3A));
+    }
     painter.drawRoundedRect(QRectF(0, 0, w, h), radius, radius);
 
     const qreal knobSize = h - 6.0;

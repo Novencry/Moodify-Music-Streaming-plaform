@@ -57,7 +57,19 @@ void BrowseTile::paintEvent(QPaintEvent *)
     QPainterPath tile;
     tile.addRoundedRect(QRectF(rect()).adjusted(0, 0, -1, -1), 8, 8);
     painter.setClipPath(tile);
-    painter.fillPath(tile, fillColor);
+    // Frosted glass tile: translucent vertical gradient + specular edge.
+    QColor gradTop = fillColor.lighter(112);
+    gradTop.setAlpha(215);
+    QColor gradBottom = fillColor;
+    gradBottom.setAlpha(185);
+    QLinearGradient glass(QPointF(0, 0), QPointF(0, height()));
+    glass.setColorAt(0.0, gradTop);
+    glass.setColorAt(1.0, gradBottom);
+    painter.fillPath(tile, glass);
+    painter.setPen(QColor(255, 255, 255, 46));
+    painter.drawLine(rect().left() + 10, rect().top() + 1, rect().right() - 10,
+                     rect().top() + 1);
+    painter.setPen(Qt::NoPen);
 
 
 
@@ -78,6 +90,9 @@ void BrowseTile::paintEvent(QPaintEvent *)
     painter.fillRect(rect(), shade);
 
     painter.setFont(Theme::font(qMax(15, height() / 6), QFont::Bold));
+    painter.setPen(QColor(0, 0, 0, 90));
+    painter.drawText(QRect(16, 13, width() - 24, 34), Qt::AlignLeft | Qt::AlignVCenter,
+                     m_title);
     painter.setPen(Qt::white);
     painter.drawText(QRect(16, 12, width() - 24, 34), Qt::AlignLeft | Qt::AlignVCenter, m_title);
 }

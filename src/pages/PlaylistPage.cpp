@@ -140,10 +140,10 @@ protected:
         QColor top = m_color1.lighter(108);
         top.setAlpha(205);
         gradient.setColorAt(0.0, top);
-        QColor mid = mixColor(m_color1, QColor("#F4F2F7"), 0.68);
+        QColor mid = mixColor(m_color1, QColor("#14141C"), 0.68);
         mid.setAlpha(218);
         gradient.setColorAt(0.55, mid);
-        QColor bottom("#F4F2F7");
+        QColor bottom("#14141C");
         bottom.setAlpha(248);
         gradient.setColorAt(1.0, bottom);
         painter.fillRect(rect(), gradient);

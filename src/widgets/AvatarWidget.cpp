@@ -50,6 +50,14 @@ void AvatarWidget::paintEvent(QPaintEvent *)
         painter.drawPixmap(circle.topLeft(), Theme::avatar(m_name, m_color1, m_color2, side));
     }
 
+    // Frosted-glass gloss over the avatar.
+    QRadialGradient gloss(QPointF(circle.center().x() - side * 0.18,
+                                  circle.center().y() - side * 0.28),
+                          side * 0.55);
+    gloss.setColorAt(0.0, QColor(255, 255, 255, 42));
+    gloss.setColorAt(1.0, QColor(255, 255, 255, 0));
+    painter.fillRect(circle, gloss);
+
     if (m_hover) {
         painter.fillRect(circle, QColor(0, 0, 0, 150));
         painter.setPen(Qt::white);

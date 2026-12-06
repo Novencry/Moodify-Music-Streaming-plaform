@@ -143,7 +143,13 @@ void CoverWidget::paintEvent(QPaintEvent *)
                            m_scaledCover);
         painter.restore();
     } else {
-        painter.fillRect(rect(), Theme::hover());
+        const QColor hover = Theme::hover();
+        QColor gradTop = hover.lighter(112);
+        gradTop.setAlpha(qMin(255, hover.alpha() + 16));
+        QLinearGradient glass(rect().topLeft(), rect().bottomLeft());
+        glass.setColorAt(0.0, gradTop);
+        glass.setColorAt(1.0, hover);
+        painter.fillRect(rect(), glass);
         painter.drawPixmap(rect().center() - QPoint(16, 16),
                            Theme::iconPixmap(QStringLiteral("music"), Theme::muted(), 32));
     }

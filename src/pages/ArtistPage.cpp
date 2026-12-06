@@ -173,7 +173,7 @@ protected:
         QLinearGradient gradient(0, 0, width(), height());
         QColor top = m_artist.color1.darker(120);
         QColor mid = mixColor(m_artist.color1, m_artist.color2, 0.45);
-        QColor bottom("#F4F2F7");
+        QColor bottom("#14141C");
         if (hasBanner) {
             top.setAlpha(165);
             mid.setAlpha(190);
@@ -192,7 +192,7 @@ protected:
 
         if (!hasBanner) {
             painter.setFont(Theme::font(170, QFont::Black));
-            painter.setPen(QColor(0, 0, 0, 14));
+            painter.setPen(QColor(255, 255, 255, 18));
             painter.drawText(rect().adjusted(0, -30, -30, 0), Qt::AlignRight | Qt::AlignVCenter,
                              Theme::initials(m_artist.name));
         }
@@ -204,7 +204,7 @@ protected:
 
         QFont nameFont = Theme::font(54, QFont::Black);
         painter.setFont(nameFont);
-        painter.setPen(QColor("#111111"));
+        painter.setPen(QColor("#FFFFFF"));
         const QFontMetrics nameMetrics(nameFont);
         const QString name = nameMetrics.elidedText(m_artist.name, Qt::ElideRight, width() - 48);
         painter.drawText(QRect(left, nameY, width() - 48, 64), Qt::AlignLeft | Qt::AlignVCenter,
@@ -217,12 +217,12 @@ protected:
         const QPixmap check = Theme::iconPixmap(QStringLiteral("check"), Qt::white, 11);
         painter.drawPixmap(left + 10 - check.width() / 2, badgeCenterY - check.height() / 2, check);
         painter.setFont(Theme::font(13, QFont::DemiBold));
-        painter.setPen(QColor("#222222"));
+        painter.setPen(Theme::text());
         painter.drawText(QRect(left + 26, verifiedY, width() - 50, 24),
                          Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("Verified Artist"));
 
         painter.setFont(Theme::font(13));
-        painter.setPen(QColor("#444444"));
+        painter.setPen(Theme::muted());
         if (m_artist.monthlyListeners > 0) {
             painter.drawText(QRect(left, listenersY, width() - 48, 20),
                              Qt::AlignLeft | Qt::AlignVCenter,
