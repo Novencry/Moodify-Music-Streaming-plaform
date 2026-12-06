@@ -112,6 +112,8 @@ qt_add_executable(MusicPlayer WIN32
     src/services/ArtworkCache.h
     src/services/CountryChartClient.cpp
     src/services/CountryChartClient.h
+    src/services/CountryChartsManager.cpp
+    src/services/CountryChartsManager.h
     src/services/DeezerAlbumClient.cpp
     src/services/DeezerAlbumClient.h
     src/services/DiscordRichPresence.cpp

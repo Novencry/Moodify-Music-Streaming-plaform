@@ -5,6 +5,7 @@
 #include "ArtworkCache.h"
 #include "Backend.h"
 #include "CountryChartClient.h"
+#include "CountryChartsManager.h"
 #include "DeezerAlbumClient.h"
 #include "DiscordRichPresence.h"
 #include "EqualizerDialog.h"
@@ -95,6 +96,28 @@ MainWindow::MainWindow(QWidget *parent)
     setupPages();
     setupTray();
     connectSignals();
+
+    // Last.fm country Top 50 in the global search bar dropdown. The API key
+    // is optional (Settings key "moodify/lastfm/apiKey"); without one the
+    // manager stays inert and logs a single warning.
+    m_countryCharts = new moodify::CountryChartsManager(this);
+    {
+        const QSettings settings;
+        m_countryCharts->setApiKey(
+            settings.value(QStringLiteral("moodify/lastfm/apiKey"), QString()).toString());
+        m_countryCharts->setCountry(
+            settings.value(QStringLiteral("moodify/lastfm/country"),
+                           QStringLiteral("philippines"))
+                .toString());
+    }
+    m_countryCharts->attachToSearchBar(m_titleBar->searchEdit());
+    connect(m_countryCharts, &moodify::CountryChartsManager::trackSelected, this,
+            [this](const QString &title, const QString &artist) {
+                m_titleBar->searchEdit()->setText(
+                    artist.isEmpty() ? title
+                                     : title + QStringLiteral(" - ") + artist);
+                m_titleBar->searchEdit()->setFocus();
+            });
     m_sidebar->setSavedAlbums(SavedLibrary::instance()->albums());
     m_sidebar->setSavedArtists(SavedLibrary::instance()->artists());
     m_sidebar->setSavedPlaylists(SavedLibrary::instance()->playlists());

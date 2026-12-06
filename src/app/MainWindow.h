@@ -30,6 +30,10 @@ class SearchPage;
 class SettingsPage;
 class TitleBar;
 
+namespace moodify {
+class CountryChartsManager;
+} // namespace moodify
+
 
 
 class MainWindow : public QMainWindow, public QAbstractNativeEventFilter
@@ -133,6 +137,7 @@ private:
     bool m_pendingAlbumNavigate = false;
     QVector<Track> m_remoteRecentTracks;
     QString m_pendingJoinToken;
+    moodify::CountryChartsManager *m_countryCharts = nullptr;
     QWidget *m_currentPage = nullptr;
     QHash<QString, QString> m_spotifyPlaylistNames;
     bool m_pendingLikedSongsOpen = false;
