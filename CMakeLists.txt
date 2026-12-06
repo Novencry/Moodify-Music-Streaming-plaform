@@ -120,6 +120,8 @@ qt_add_executable(MusicPlayer WIN32
     src/services/DiscordRichPresence.h
     src/services/JamendoClient.cpp
     src/services/JamendoClient.h
+    src/services/LocalLibrary.cpp
+    src/services/LocalLibrary.h
     src/services/LyricaClient.cpp
     src/services/LyricaClient.h
     src/services/ListeningStats.cpp

@@ -1,19 +1,22 @@
 #include "TrackMenu.h"
 
+#include "LocalLibrary.h"
 #include "Navigation.h"
 #include "PlayerController.h"
-#include "SavedLibrary.h"
 #include "Theme.h"
 
 #include <QApplication>
 #include <QClipboard>
+#include <QInputDialog>
+#include <QLineEdit>
 #include <QMenu>
 
 
 using namespace moodify;
 namespace TrackMenus {
 
-void show(QWidget *parent, const Track &track, const QPoint &globalPosition, int queueIndex)
+void show(QWidget *parent, const Track &track, const QPoint &globalPosition, int queueIndex,
+          int localPlaylistId)
 {
     auto *menu = new QMenu(parent);
     menu->setAttribute(Qt::WA_DeleteOnClose);
@@ -34,23 +37,55 @@ void show(QWidget *parent, const Track &track, const QPoint &globalPosition, int
         PlayerController::instance()->addToQueue(track);
     });
 
+    if (localPlaylistId >= 0) {
+        QAction *removeAction = menu->addAction(QStringLiteral("Remove from playlist"));
+        QObject::connect(removeAction, &QAction::triggered, menu,
+                         [localPlaylistId, track] {
+                             if (LocalLibrary::instance()->removeTrack(localPlaylistId, track))
+                                 emit PlayerController::instance()->statusChanged(
+                                     QStringLiteral("Removed from playlist"));
+                         });
+        menu->addSeparator();
+    }
+
     QMenu *playlists = menu->addMenu(QStringLiteral("Add to playlist"));
     playlists->setIcon(Theme::icon(QStringLiteral("plus"), Theme::muted(), 16));
-    // Real user-saved playlists only (the former placeholder sample
-    // playlists are gone).
-    const QVector<SavedPlaylist> savedPlaylists = SavedLibrary::instance()->playlists();
-    if (savedPlaylists.isEmpty()) {
-        QAction *noneAction = playlists->addAction(QStringLiteral("No saved playlists"));
+    // Local database playlists (created in Your Library).
+    const QVector<LocalPlaylist> localPlaylists = LocalLibrary::instance()->playlists();
+    if (localPlaylists.isEmpty()) {
+        QAction *noneAction = playlists->addAction(QStringLiteral("No playlists yet"));
         noneAction->setEnabled(false);
     }
-    for (const SavedPlaylist &playlist : savedPlaylists) {
-        QAction *action = playlists->addAction(playlist.title);
-        QObject::connect(action, &QAction::triggered, menu, [title = playlist.title, track] {
-            PlayerController::instance()->addToPlaylist(title, track);
-            emit PlayerController::instance()->statusChanged(
-                QStringLiteral("Added to %1").arg(title));
-        });
+    for (const LocalPlaylist &playlist : localPlaylists) {
+        QAction *action = playlists->addAction(playlist.name);
+        QObject::connect(action, &QAction::triggered, menu,
+                         [playlistId = playlist.id, name = playlist.name, track] {
+                             const bool added =
+                                 LocalLibrary::instance()->addTrack(playlistId, track);
+                             emit PlayerController::instance()->statusChanged(
+                                 added ? QStringLiteral("Added to %1").arg(name)
+                                       : QStringLiteral("Already in %1").arg(name));
+                         });
     }
+    playlists->addSeparator();
+    QAction *newPlaylistAction = playlists->addAction(QStringLiteral("New playlist…"));
+    QObject::connect(newPlaylistAction, &QAction::triggered, menu,
+                     [parent, track] {
+                         bool ok = false;
+                         const QString name = QInputDialog::getText(
+                             parent, QStringLiteral("New playlist"),
+                             QStringLiteral("Playlist name"), QLineEdit::Normal,
+                             QStringLiteral("My Playlist"), &ok)
+                                                .trimmed();
+                         if (!ok || name.isEmpty())
+                             return;
+                         const int id = LocalLibrary::instance()->createPlaylist(name);
+                         if (id > 0) {
+                             LocalLibrary::instance()->addTrack(id, track);
+                             emit PlayerController::instance()->statusChanged(
+                                 QStringLiteral("Added to %1").arg(name));
+                         }
+                     });
     playlists->addSeparator();
     QAction *likedAction = playlists->addAction(QStringLiteral("Liked Songs"));
     QObject::connect(likedAction, &QAction::triggered, menu, [track] {

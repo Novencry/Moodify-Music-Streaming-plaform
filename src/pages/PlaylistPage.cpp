@@ -374,7 +374,7 @@ void PlaylistPage::setup(const QString &badge, const QString &title, const QStri
     connect(m_table, &TrackTableView::likeRequested, player, &PlayerController::toggleLike);
     connect(m_table, &TrackTableView::menuRequested, this, [this](const Track &track,
                                                                  const QPoint &position) {
-        TrackMenus::show(m_table, track, position);
+        TrackMenus::show(m_table, track, position, -1, m_localPlaylistId);
     });
     connect(player, &PlayerController::likedSongsChanged, m_table->viewport(),
             qOverload<>(&QWidget::update));

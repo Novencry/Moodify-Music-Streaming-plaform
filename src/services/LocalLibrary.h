@@ -1,0 +1,62 @@
+#pragma once
+
+#include "Track.h"
+
+#include <QObject>
+#include <QSqlDatabase>
+#include <QString>
+#include <QVector>
+
+namespace moodify {
+
+struct LocalPlaylist
+{
+    int id = -1;
+    QString name;
+    int trackCount = 0;
+    qint64 updatedAt = 0;
+    QString firstArtworkUrl;
+    QString firstCoverKey;
+};
+
+// Local, database-backed user library (SQLite via Qt SQL, stored as
+// moodify.db in the app-data directory). Owns user-created playlists and
+// their tracks so they persist across restarts without any account.
+// All operations are synchronous on the GUI thread (small local DB) and
+// failures degrade to qWarning() with available() == false.
+class LocalLibrary : public QObject
+{
+    Q_OBJECT
+public:
+    static LocalLibrary *instance();
+
+    bool available() const { return m_available; }
+    QString databasePath() const;
+
+    QVector<LocalPlaylist> playlists() const;
+    QVector<Track> tracks(int playlistId) const;
+
+    // Returns the new playlist id, or -1 on failure/empty name.
+    int createPlaylist(const QString &name);
+    bool renamePlaylist(int playlistId, const QString &name);
+    bool deletePlaylist(int playlistId);
+
+    // Appends unless an entry with the same title+artist already exists.
+    // Returns false when skipped/failed.
+    bool addTrack(int playlistId, const Track &track);
+    // Removes the first entry matching the track's title+artist.
+    bool removeTrack(int playlistId, const Track &track);
+
+signals:
+    void libraryChanged();
+
+private:
+    explicit LocalLibrary(QObject *parent = nullptr);
+    bool openDatabase();
+    bool touchPlaylist(int playlistId);
+
+    QSqlDatabase m_db;
+    bool m_available = false;
+};
+
+} // namespace moodify

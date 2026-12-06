@@ -9,6 +9,7 @@
 
 
 class QComboBox;
+class QContextMenuEvent;
 class QGridLayout;
 class QLineEdit;
 class QListWidget;
@@ -41,6 +42,7 @@ signals:
     void openAlbumRequested(int albumId);
     void openLikedSongsRequested();
     void openSpotifyPlaylistRequested(const QString &playlistId);
+    void openLocalPlaylistRequested(int playlistId);
     void openYouTubeLikedRequested();
     void openSavedAlbumRequested(const QString &title);
     void openSavedArtistRequested(const QString &name);
@@ -61,6 +63,8 @@ private:
     };
 
     void populateItems();
+    void reloadLocalPlaylists();
+    void createLocalPlaylist();
     void removeSavedItemsOfKind(const QString &kind);
     void rebuildList();
     void applyFilterState();
@@ -69,6 +73,7 @@ private:
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
+    void contextMenuEvent(QContextMenuEvent *event) override;
 
     QWidget *m_content = nullptr;
     QWidget *m_rail = nullptr;

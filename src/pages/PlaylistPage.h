@@ -23,6 +23,9 @@ public:
 
 
     void setTracks(const QVector<Track> &tracks);
+    // Marks this page as backed by a LocalLibrary playlist (id >= 0):
+    // track menus gain "Remove from playlist".
+    void setLocalPlaylistId(int playlistId) { m_localPlaylistId = playlistId; }
     int trackCount() const { return m_tracks.size(); }
     void setLibraryKey(const QString &kind, const QString &id, const QString &title,
                        const QString &artist = {});
@@ -46,4 +49,5 @@ private:
     QString m_libraryArtist;
     std::function<QString(int, const QString &)> m_metaFormatter;
     QVector<Track> m_tracks;
+    int m_localPlaylistId = -1;
 };

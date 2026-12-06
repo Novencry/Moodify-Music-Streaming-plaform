@@ -80,6 +80,7 @@ private:
     void clearPendingAlbum();
     void openArtist(const QString &artistName);
     void openLikedSongs();
+    void openLocalPlaylist(int playlistId);
     void openLyrics();
     void closeLyrics();
     void openEqualizer();

@@ -1,10 +1,12 @@
 #include "LibrarySidebar.h"
 
 #include "ArtworkCache.h"
+#include "LocalLibrary.h"
 
 #include "Theme.h"
 
 #include <QComboBox>
+#include <QContextMenuEvent>
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QLabel>
@@ -85,18 +87,27 @@ public:
 
         const int x = cover.right() + 12;
         const int width = pill.right() - x - 24;
+        const QString titleText = index.data(TitleRole).toString();
+        const QString subtitleText = index.data(SubtitleRole).toString();
+        // Soft dark shadow keeps text readable over bright frosted art.
         painter->setFont(Theme::font(13, QFont::DemiBold));
+        painter->setPen(QColor(0, 0, 0, 110));
+        painter->drawText(QRect(x, row.center().y() - 14, width, 18),
+                          Qt::AlignLeft | Qt::AlignVCenter,
+                          painter->fontMetrics().elidedText(titleText, Qt::ElideRight, width));
         painter->setPen(Theme::text());
         painter->drawText(QRect(x, row.center().y() - 15, width, 18),
                           Qt::AlignLeft | Qt::AlignVCenter,
-                          painter->fontMetrics().elidedText(index.data(TitleRole).toString(),
-                                                            Qt::ElideRight, width));
+                          painter->fontMetrics().elidedText(titleText, Qt::ElideRight, width));
         painter->setFont(Theme::font(11));
+        painter->setPen(QColor(0, 0, 0, 110));
+        painter->drawText(QRect(x, row.center().y() + 4, width, 16),
+                          Qt::AlignLeft | Qt::AlignVCenter,
+                          painter->fontMetrics().elidedText(subtitleText, Qt::ElideRight, width));
         painter->setPen(Theme::muted());
         painter->drawText(QRect(x, row.center().y() + 3, width, 16),
                           Qt::AlignLeft | Qt::AlignVCenter,
-                          painter->fontMetrics().elidedText(index.data(SubtitleRole).toString(),
-                                                            Qt::ElideRight, width));
+                          painter->fontMetrics().elidedText(subtitleText, Qt::ElideRight, width));
 
         if (index.data(PinRole).toBool()) {
             const QPixmap pin = Theme::iconPixmap(QStringLiteral("pin"), Theme::muted(), 13);
@@ -162,21 +173,10 @@ LibrarySidebar::LibrarySidebar(QWidget *parent)
 
     QMenu *addMenu = new QMenu(addButton);
     QAction *createPlaylist = addMenu->addAction(QStringLiteral("Create playlist"));
-    addMenu->addAction(QStringLiteral("Create folder"));
     addButton->setMenu(addMenu);
     addButton->setPopupMode(QToolButton::InstantPopup);
-    connect(createPlaylist, &QAction::triggered, this, [this] {
-        bool ok = false;
-        const QString name = QInputDialog::getText(this, QStringLiteral("Create playlist"),
-                                                  QStringLiteral("Playlist name"),
-                                                  QLineEdit::Normal,
-                                                  QStringLiteral("My Playlist"), &ok);
-        if (ok && !name.trimmed().isEmpty()) {
-            QMessageBox::information(this, QStringLiteral("Playlist created"),
-                                     QStringLiteral("\"%1\" was added to your library.")
-                                         .arg(name.trimmed()));
-        }
-    });
+    connect(createPlaylist, &QAction::triggered, this,
+            &LibrarySidebar::createLocalPlaylist);
 
     // Filter chips live in a wrapping grid: one row when the sidebar is
     // wide, 2x2 when narrow, so they are never clipped by the panel edge.
@@ -288,6 +288,8 @@ LibrarySidebar::LibrarySidebar(QWidget *parent)
             emit openSavedPlaylistRequested(parts.value(0), parts.value(1),
                                             item->data(TitleRole).toString());
         }
+        else if (kind == QLatin1String("local-playlist"))
+            emit openLocalPlaylistRequested(item->data(RemoteIdRole).toString().toInt());
         else if (kind == QLatin1String("artist"))
             emit openArtistRequested(id);
         else if (kind == QLatin1String("album"))
@@ -297,7 +299,9 @@ LibrarySidebar::LibrarySidebar(QWidget *parent)
     });
 
     populateItems();
-    rebuildList();
+    reloadLocalPlaylists();
+    connect(LocalLibrary::instance(), &LocalLibrary::libraryChanged, this,
+            &LibrarySidebar::reloadLocalPlaylists);
 }
 
 void LibrarySidebar::populateItems()
@@ -345,6 +349,92 @@ void LibrarySidebar::resizeEvent(QResizeEvent *event)
     relayoutChips();
 }
 
+void LibrarySidebar::reloadLocalPlaylists()
+{
+    removeSavedItemsOfKind(QStringLiteral("local-playlist"));
+
+    for (const LocalPlaylist &playlist : LocalLibrary::instance()->playlists()) {
+        const uint seed = uint(qHash(playlist.name));
+        ItemData item;
+        item.title = playlist.name;
+        item.subtitle = playlist.trackCount > 0
+            ? QStringLiteral("Playlist • %1 songs").arg(playlist.trackCount)
+            : QStringLiteral("Playlist");
+        item.coverKey = playlist.firstCoverKey.isEmpty() ? playlist.name
+                                                         : playlist.firstCoverKey;
+        item.color1 = QColor::fromHsv(int(seed % 360), 150, 190);
+        item.color2 = QColor::fromHsv(int((seed / 7) % 360), 170, 110);
+        item.kind = QStringLiteral("local-playlist");
+        item.remoteId = QString::number(playlist.id);
+        m_items.append(item);
+        if (!playlist.firstArtworkUrl.isEmpty())
+            ArtworkCache::instance()->requestArtwork(item.coverKey,
+                                                     playlist.firstArtworkUrl);
+    }
+    rebuildList();
+}
+
+void LibrarySidebar::createLocalPlaylist()
+{
+    bool ok = false;
+    const QString name = QInputDialog::getText(this, QStringLiteral("Create playlist"),
+                                               QStringLiteral("Playlist name"),
+                                               QLineEdit::Normal,
+                                               QStringLiteral("My Playlist"), &ok)
+                             .trimmed();
+    if (!ok || name.isEmpty())
+        return;
+
+    const int id = LocalLibrary::instance()->createPlaylist(name);
+    if (id > 0) {
+        emit openLocalPlaylistRequested(id);
+    } else {
+        QMessageBox::warning(this, QStringLiteral("Create playlist"),
+                             QStringLiteral("Could not create the playlist "
+                                            "(local database unavailable)."));
+    }
+}
+
+void LibrarySidebar::contextMenuEvent(QContextMenuEvent *event)
+{
+    QListWidgetItem *item = nullptr;
+    if (m_list)
+        item = m_list->itemAt(m_list->viewport()->mapFrom(this, event->pos()));
+
+    if (item && item->data(KindRole) == QLatin1String("local-playlist")) {
+        const int playlistId = item->data(RemoteIdRole).toString().toInt();
+        const QString title = item->data(TitleRole).toString();
+
+        QMenu menu(this);
+        QAction *openAction = menu.addAction(QStringLiteral("Open"));
+        QAction *renameAction = menu.addAction(QStringLiteral("Rename…"));
+        menu.addSeparator();
+        QAction *deleteAction = menu.addAction(QStringLiteral("Delete playlist"));
+
+        QAction *chosen = menu.exec(event->globalPos());
+        if (chosen == openAction) {
+            emit openLocalPlaylistRequested(playlistId);
+        } else if (chosen == renameAction) {
+            bool ok = false;
+            const QString name = QInputDialog::getText(
+                this, QStringLiteral("Rename playlist"), QStringLiteral("Playlist name"),
+                QLineEdit::Normal, title, &ok);
+            if (ok)
+                LocalLibrary::instance()->renamePlaylist(playlistId, name);
+        } else if (chosen == deleteAction) {
+            const auto answer = QMessageBox::question(
+                this, QStringLiteral("Delete playlist"),
+                QStringLiteral("Delete \"%1\"? This cannot be undone.").arg(title));
+            if (answer == QMessageBox::Yes)
+                LocalLibrary::instance()->deletePlaylist(playlistId);
+        }
+        event->accept();
+        return;
+    }
+
+    QFrame::contextMenuEvent(event);
+}
+
 void LibrarySidebar::applyFilterState()
 {
 
@@ -369,7 +459,7 @@ void LibrarySidebar::rebuildList()
 
         kinds << QStringLiteral("playlist") << QStringLiteral("liked")
               << QStringLiteral("spotify") << QStringLiteral("youtube-liked")
-              << QStringLiteral("saved-playlist");
+              << QStringLiteral("saved-playlist") << QStringLiteral("local-playlist");
     if (m_artistsChip->isChecked())
         kinds << QStringLiteral("artist") << QStringLiteral("saved-artist");
     if (m_albumsChip->isChecked())

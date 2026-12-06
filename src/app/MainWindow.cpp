@@ -6,6 +6,7 @@
 #include "Backend.h"
 #include "CountryChartClient.h"
 #include "CountryChartsManager.h"
+#include "LocalLibrary.h"
 #include "DeezerAlbumClient.h"
 #include "DiscordRichPresence.h"
 #include "EqualizerDialog.h"
@@ -330,6 +331,8 @@ void MainWindow::connectSignals()
                     Q_UNUSED(title);
                 }
             });
+    connect(m_sidebar, &LibrarySidebar::openLocalPlaylistRequested, this,
+            &MainWindow::openLocalPlaylist);
 
     connect(spotify, &SpotifyClient::playlistsLoaded, this,
             [this](const QVector<SpotifyPlaylist> &playlists) {
@@ -1007,6 +1010,42 @@ void MainWindow::openArtist(const QString &artistName)
     info.color1 = tracks.first().color1.isValid() ? tracks.first().color1 : QColor("#1DB954");
     info.color2 = tracks.first().color2.isValid() ? tracks.first().color2 : QColor("#14532D");
     navigateTo(new ArtistPage(info, tracks, this));
+}
+
+void MainWindow::openLocalPlaylist(int playlistId)
+{
+    const QVector<LocalPlaylist> playlists = LocalLibrary::instance()->playlists();
+    const LocalPlaylist *found = nullptr;
+    for (const LocalPlaylist &playlist : playlists) {
+        if (playlist.id == playlistId) {
+            found = &playlist;
+            break;
+        }
+    }
+    if (!found)
+        return;
+
+    PlaylistInfo info;
+    info.id = playlistId;
+    info.title = found->name;
+    info.description = QStringLiteral("Local playlist");
+    info.creator = QStringLiteral("You");
+    const uint seed = uint(qHash(found->name));
+    info.color1 = QColor::fromHsv(int(seed % 360), 150, 190);
+    info.color2 = QColor::fromHsv(int((seed / 7) % 360), 170, 110);
+    info.tracks = LocalLibrary::instance()->tracks(playlistId);
+    if (!info.tracks.isEmpty() && info.tracks.first().color1.isValid()) {
+        info.color1 = info.tracks.first().color1;
+        info.color2 = info.tracks.first().color2;
+    }
+
+    auto *page = new PlaylistPage(info, this);
+    page->setLocalPlaylistId(playlistId);
+    connect(LocalLibrary::instance(), &LocalLibrary::libraryChanged, page,
+            [page, playlistId] {
+                page->setTracks(LocalLibrary::instance()->tracks(playlistId));
+            });
+    navigateTo(page);
 }
 
 void MainWindow::openLikedSongs()
