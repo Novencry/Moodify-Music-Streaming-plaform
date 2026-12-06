@@ -356,6 +356,14 @@ void DiscordRichPresence::onReadyRead() {
                     sendActivity(true, m_lastDetails, m_lastState, m_lastAlbum,
                                  m_lastStartedEpochSec, m_lastArtworkUrl);
             }
+        } else if (frame.value(QStringLiteral("cmd")) == QStringLiteral("SET_ACTIVITY")
+                   && frame.value(QStringLiteral("evt")) != QStringLiteral("ERROR")
+                   && !frame.value(QStringLiteral("data")).toObject().contains(QStringLiteral("code"))) {
+            // UpdateRichPresence completion callback (result.Successful()):
+            // Discord echoes each SET_ACTIVITY with its resulting activity.
+            const QJsonObject data = frame.value(QStringLiteral("data")).toObject();
+            qInfo() << "Discord RPC activity updated:" << data.value(QStringLiteral("details")).toString()
+                    << "-" << data.value(QStringLiteral("state")).toString();
         } else if (frame.contains(QStringLiteral("code"))
                    || frame.value(QStringLiteral("evt")) == QStringLiteral("ERROR")) {
             qWarning() << "Discord RPC error frame:" << frame;
@@ -453,8 +461,14 @@ void DiscordRichPresence::sendActivityNow(bool active, const QString &title, con
     QJsonObject args;
     args["pid"] = double(QCoreApplication::applicationPid());
     if (active) {
+        // Wire equivalent of the discordpp::Activity example
+        // (SetType(Playing) / SetDetails / SetState / SetParty / SetSecrets),
+        // published for the track shown in the bottom player bar. The
+        // Social SDK itself needs a Dev-Portal download plus a per-user
+        // OAuth sign-in, so the same activity is sent over the local IPC
+        // transport Discord already accepts from this app.
         QJsonObject activity;
-        activity["type"] = 2;
+        activity["type"] = 0; // ActivityTypes::Playing
         activity["name"] = QStringLiteral("Moodify");
         activity["details"] = title.isEmpty() ? QStringLiteral("Unknown title") : title;
         activity["state"] = artist.isEmpty() ? QStringLiteral("Unknown artist") : artist;
@@ -483,6 +497,7 @@ void DiscordRichPresence::sendActivityNow(bool active, const QString &title, con
                 QJsonObject party;
                 party["id"] = m_partyId;
                 party["size"] = QJsonArray{1 + m_listenerCount, 10};
+                party["privacy"] = 1; // ActivityPartyPrivacy::Public
                 activity["party"] = party;
                 QJsonObject secrets;
                 secrets["join"] = m_joinToken;
