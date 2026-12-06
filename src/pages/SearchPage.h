@@ -26,9 +26,18 @@ public:
     explicit SearchPage(QWidget *parent = nullptr);
 
     void setQuery(const QString &query);
+    QString query() const { return m_query; }
+
+    // Persistent search history (QSettings "moodify/searchHistory",
+    // most-recent-first, de-duplicated, capped). This page owns the store;
+    // MainWindow forwards historyChanged() to the search-bar completer.
+    void recordSearch(const QString &query);
+    void clearSearchHistory();
+    QStringList searchHistory() const { return m_searchHistory; }
 
 signals:
     void searchRequested(const QString &query);
+    void historyChanged(const QStringList &history);
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
@@ -37,6 +46,8 @@ protected:
 private:
     void buildDefaultView();
     void buildResultsView();
+    void refreshRecentSearches();
+    void saveSearchHistory() const;
     void relayoutTiles();
     void rebuildResults();
     void clearLayout(QVBoxLayout *layout);
@@ -46,6 +57,8 @@ private:
     QWidget *m_defaultView = nullptr;
     QWidget *m_resultsView = nullptr;
     QWidget *m_recentRow = nullptr;
+    QGridLayout *m_recentChipsLayout = nullptr;
+    QStringList m_searchHistory;
     QGridLayout *m_tileGrid = nullptr;
     QVector<BrowseTile *> m_tiles;
     QWidget *m_resultsContent = nullptr;
@@ -71,6 +84,7 @@ private:
     int m_jamendoLimit = 15;
     bool m_fetchingMore = false;
     QTimer *m_debounce = nullptr;
+    QTimer *m_historyTimer = nullptr;
     QVector<Track> m_remoteTracks;
     QVector<Track> m_spotifyTracks;
     QVector<Track> m_jamendoTracks;

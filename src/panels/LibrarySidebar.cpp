@@ -1,7 +1,7 @@
 #include "LibrarySidebar.h"
 
 #include "ArtworkCache.h"
-#include "SampleData.h"
+
 #include "Theme.h"
 
 #include <QComboBox>
@@ -274,19 +274,14 @@ LibrarySidebar::LibrarySidebar(QWidget *parent)
 void LibrarySidebar::populateItems()
 {
     m_items.clear();
-    const SampleData &data = SampleData::instance();
 
-    m_items.append({QStringLiteral("Liked Songs"), QStringLiteral("Playlist • 9 songs"),
+    // Only the pinned Liked Songs entry is seeded here; real playlists
+    // (Spotify/YouTube/saved) are appended via setSpotifyLibrary() /
+    // setYouTubeLibrary() / SavedLibrary. The former placeholder sample
+    // playlists have been removed.
+    m_items.append({QStringLiteral("Liked Songs"), QStringLiteral("Playlist"),
                     QStringLiteral("Liked Songs"), QColor("#1DB954"), QColor("#14532D"),
                     QStringLiteral("liked"), -1, true, false});
-
-    for (const PlaylistInfo &playlist : data.playlists()) {
-        m_items.append({playlist.title,
-                        QStringLiteral("Playlist • %1 songs").arg(playlist.tracks.size()),
-                        playlist.title, playlist.color1, playlist.color2,
-                        QStringLiteral("playlist"),
-                        playlist.id, false, false});
-    }
 
 
 

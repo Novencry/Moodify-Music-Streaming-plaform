@@ -69,8 +69,8 @@ using namespace moodify;
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
 {
-    PlayerController::instance()->setLikedSongs(SampleData::instance().likedSongs());
-
+    // Liked Songs starts empty (no demo/placeholder liked tracks); real
+    // liked songs arrive via Spotify sync or in-session likes.
 
 
     m_backdropTimer = new QTimer(this);
@@ -97,25 +97,28 @@ MainWindow::MainWindow(QWidget *parent)
     setupTray();
     connectSignals();
 
-    // Last.fm country Top 50 in the global search bar dropdown. The API key
-    // is optional (Settings key "moodify/lastfm/apiKey"); without one the
-    // manager stays inert and logs a single warning.
+    // Country Top 50 (free iTunes chart feed, no API key) in the global
+    // search bar dropdown, topped by the persistent search history.
+    // SearchPage owns/persists the history; keep the completer in sync.
     m_countryCharts = new moodify::CountryChartsManager(this);
-    {
-        const QSettings settings;
-        m_countryCharts->setApiKey(
-            settings.value(QStringLiteral("moodify/lastfm/apiKey"), QString()).toString());
-        m_countryCharts->setCountry(
-            settings.value(QStringLiteral("moodify/lastfm/country"),
-                           QStringLiteral("philippines"))
-                .toString());
-    }
+    m_countryCharts->setCountry(
+        QSettings().value(QStringLiteral("moodify/lastfm/country"),
+                          QStringLiteral("philippines"))
+            .toString());
     m_countryCharts->attachToSearchBar(m_titleBar->searchEdit());
+    m_countryCharts->setSearchHistory(m_searchPage->searchHistory());
+    connect(m_searchPage, &SearchPage::historyChanged, this,
+            [this](const QStringList &history) {
+                if (m_countryCharts)
+                    m_countryCharts->setSearchHistory(history);
+            });
     connect(m_countryCharts, &moodify::CountryChartsManager::trackSelected, this,
             [this](const QString &title, const QString &artist) {
-                m_titleBar->searchEdit()->setText(
-                    artist.isEmpty() ? title
-                                     : title + QStringLiteral(" - ") + artist);
+                const QString query = artist.isEmpty()
+                    ? title
+                    : title + QStringLiteral(" - ") + artist;
+                m_searchPage->recordSearch(query);
+                m_titleBar->searchEdit()->setText(query);
                 m_titleBar->searchEdit()->setFocus();
             });
     m_sidebar->setSavedAlbums(SavedLibrary::instance()->albums());
@@ -219,6 +222,11 @@ void MainWindow::connectSignals()
         if (!text.trimmed().isEmpty())
             navigateTo(m_searchPage);
     });
+    // Persist searches once the user submits (Enter) or leaves the bar,
+    // rather than recording every keystroke.
+    connect(m_titleBar->searchEdit(), &QLineEdit::editingFinished, this, [this] {
+        m_searchPage->recordSearch(m_searchPage->query());
+    });
     connect(m_titleBar, &TitleBar::friendActivityToggled, this, &MainWindow::setRightPanelVisible);
     connect(m_titleBar, &TitleBar::profileActionRequested, this, [this](const QString &action) {
         if (action == QLatin1String("Profile"))
@@ -276,6 +284,7 @@ void MainWindow::connectSignals()
     });
 
     connect(m_searchPage, &SearchPage::searchRequested, this, [this](const QString &query) {
+        m_searchPage->recordSearch(query);
         m_titleBar->searchEdit()->setText(query);
     });
 
@@ -310,12 +319,9 @@ void MainWindow::connectSignals()
                     if (id == QLatin1String("liked"))
                         Backend::instance()->youtube()->fetchLikedVideos(50);
                 } else {
-                    for (const PlaylistInfo &playlist : SampleData::instance().playlists()) {
-                        if (playlist.title.compare(title, Qt::CaseInsensitive) == 0) {
-                            openPlaylist(playlist.id);
-                            break;
-                        }
-                    }
+                    // Unknown kinds (the placeholder sample playlists were
+                    // removed) have nothing to open.
+                    Q_UNUSED(title);
                 }
             });
 
@@ -1016,17 +1022,18 @@ void MainWindow::openLikedSongs()
     PlaylistInfo liked;
     liked.title = QStringLiteral("Liked Songs");
     liked.description = QStringLiteral("Every song you've liked, in one place.");
-    liked.creator = QStringLiteral("Alex Morgan");
+    liked.creator = QStringLiteral("You");
     liked.color1 = QColor("#1DB954");
     liked.color2 = QColor("#14532D");
 
+    // Offline path: show this session's liked tracks that can be resolved
+    // against the known catalog. No demo/placeholder liked songs are
+    // substituted when the list is empty.
     const QSet<QString> keys = PlayerController::instance()->likedKeys();
     for (const Track &track : SampleData::instance().tracks()) {
         if (keys.contains(trackKey(track)))
             liked.tracks.append(track);
     }
-    if (liked.tracks.isEmpty())
-        liked.tracks = SampleData::instance().likedSongs();
     navigateTo(new PlaylistPage(liked, this));
 }
 

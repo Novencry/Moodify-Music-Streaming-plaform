@@ -2,7 +2,7 @@
 
 #include "Navigation.h"
 #include "PlayerController.h"
-#include "SampleData.h"
+#include "SavedLibrary.h"
 #include "Theme.h"
 
 #include <QApplication>
@@ -36,11 +36,19 @@ void show(QWidget *parent, const Track &track, const QPoint &globalPosition, int
 
     QMenu *playlists = menu->addMenu(QStringLiteral("Add to playlist"));
     playlists->setIcon(Theme::icon(QStringLiteral("plus"), Theme::muted(), 16));
-    for (const PlaylistInfo &playlist : SampleData::instance().playlists()) {
+    // Real user-saved playlists only (the former placeholder sample
+    // playlists are gone).
+    const QVector<SavedPlaylist> savedPlaylists = SavedLibrary::instance()->playlists();
+    if (savedPlaylists.isEmpty()) {
+        QAction *noneAction = playlists->addAction(QStringLiteral("No saved playlists"));
+        noneAction->setEnabled(false);
+    }
+    for (const SavedPlaylist &playlist : savedPlaylists) {
         QAction *action = playlists->addAction(playlist.title);
-        QObject::connect(action, &QAction::triggered, menu, [playlist, track] {
-            PlayerController::instance()->addToPlaylist(playlist.title, track);
-            Navigation::instance()->openPlaylistRequested(playlist.id);
+        QObject::connect(action, &QAction::triggered, menu, [title = playlist.title, track] {
+            PlayerController::instance()->addToPlaylist(title, track);
+            emit PlayerController::instance()->statusChanged(
+                QStringLiteral("Added to %1").arg(title));
         });
     }
     playlists->addSeparator();

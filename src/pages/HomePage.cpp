@@ -3,7 +3,6 @@
 #include "CardActions.h"
 #include "CardFactory.h"
 #include "QuickPickCard.h"
-#include "SampleData.h"
 #include "Theme.h"
 #include "TrackRegistry.h"
 
@@ -65,53 +64,15 @@ HomePage::HomePage(QWidget *parent)
     contentLayout->setContentsMargins(24, 8, 24, 24);
     contentLayout->setSpacing(26);
 
-    contentLayout->addWidget(makeQuickPicks());
+    // Home shows only real data: the user's recent listening and the live
+    // country chart. (The former Quick Picks / Made For You rows were
+    // built from placeholder sample playlists and have been removed.)
     contentLayout->addWidget(makeLiveRecentRow());
     contentLayout->addWidget(makeCountryTopRow());
-
-    const SampleData &data = SampleData::instance();
-    QVector<CardData> madeForYou;
-    for (int i = 0; i < 4 && i < data.playlists().size(); ++i)
-        madeForYou.append(playlistCard(data.playlists().at(i)));
-    contentLayout->addWidget(makeCardRow(QStringLiteral("Made For You"), madeForYou,
-                                         QStringLiteral("music")));
 
     contentLayout->addStretch(1);
     scroll->setWidget(content);
     root->addWidget(scroll, 1);
-}
-
-QWidget *HomePage::makeQuickPicks()
-{
-    auto *section = new QWidget(this);
-    auto *layout = new QVBoxLayout(section);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(12);
-    auto *title = new QLabel(QStringLiteral("Quick picks"), section);
-    title->setObjectName(QStringLiteral("SectionTitle"));
-    layout->addWidget(title);
-
-    auto *grid = new QGridLayout;
-    grid->setHorizontalSpacing(8);
-    grid->setVerticalSpacing(8);
-    const SampleData &data = SampleData::instance();
-    QVector<CardData> cards;
-    for (int i = 0; i < 4 && i < data.playlists().size(); ++i)
-        cards.append(playlistCard(data.playlists().at(i)));
-
-    for (int i = 0; i < cards.size(); ++i) {
-        auto *card = new QuickPickCard(section);
-        card->setData(cards.at(i));
-        connect(card, &QuickPickCard::activated, this, [data = cards.at(i)] { openCard(data); });
-        connect(card, &QuickPickCard::playRequested, this, [data = cards.at(i)] { playCard(data); });
-        grid->addWidget(card, i / 4, i % 4);
-    }
-    for (int column = 0; column < 4; ++column)
-        grid->setColumnStretch(column, 1);
-    layout->addLayout(grid);
-
-    m_sections.append({section, QStringLiteral("music")});
-    return section;
 }
 
 QWidget *HomePage::makeLiveRecentRow()

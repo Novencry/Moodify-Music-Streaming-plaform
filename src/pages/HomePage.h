@@ -29,7 +29,6 @@ private:
         QString category;
     };
 
-    QWidget *makeQuickPicks();
     QWidget *makeLiveRecentRow();
     QWidget *makeCountryTopRow();
     QWidget *makeCardRow(const QString &title, const QVector<CardData> &cards,

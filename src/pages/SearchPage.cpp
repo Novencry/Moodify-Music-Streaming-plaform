@@ -73,8 +73,21 @@ SearchPage::SearchPage(QWidget *parent)
     root->addWidget(m_resultsView);
     m_resultsView->hide();
 
+    m_searchHistory =
+        QSettings().value(QStringLiteral("moodify/searchHistory"), QStringList{}).toStringList();
+
     buildDefaultView();
     buildResultsView();
+
+    // Records a search into history once the query has settled (1.5s
+    // without edits), so every executed search is captured even when it
+    // was triggered programmatically (completer, chips, tiles) rather
+    // than by pressing Enter. Typing pauses shorter than this just
+    // restart the timer, avoiding partial-query junk.
+    m_historyTimer = new QTimer(this);
+    m_historyTimer->setSingleShot(true);
+    m_historyTimer->setInterval(1500);
+    connect(m_historyTimer, &QTimer::timeout, this, [this] { recordSearch(m_query); });
 
     m_debounce = new QTimer(this);
     m_debounce->setSingleShot(true);
@@ -229,28 +242,22 @@ void SearchPage::buildDefaultView()
     auto *dismiss = new QToolButton(m_recentRow);
     dismiss->setObjectName(QStringLiteral("IconButton"));
     dismiss->setIcon(Theme::icon(QStringLiteral("close"), Theme::muted(), 14));
-    dismiss->setToolTip(QStringLiteral("Dismiss recent searches"));
+    dismiss->setToolTip(QStringLiteral("Clear recent searches"));
     dismiss->setCursor(Qt::PointingHandCursor);
     recentHeader->addWidget(recentTitle);
     recentHeader->addStretch(1);
     recentHeader->addWidget(dismiss);
     recentLayout->addLayout(recentHeader);
 
-    auto *chips = new QHBoxLayout;
-    chips->setSpacing(8);
-    for (const QString &term : {QStringLiteral("Nova Lane"), QStringLiteral("Chill Vibes"),
-                                QStringLiteral("Late Night Drive"), QStringLiteral("Golden Hour")}) {
-        auto *chip = makeChip(m_recentRow, term);
-        chip->setIcon(Theme::icon(QStringLiteral("search"), Theme::muted(), 14));
-        chip->setLayoutDirection(Qt::LeftToRight);
-        connect(chip, &QPushButton::clicked, this, [this, term] { emit searchRequested(term); });
-        chips->addWidget(chip);
-    }
-    chips->addStretch(1);
-    recentLayout->addLayout(chips);
+    m_recentChipsLayout = new QGridLayout;
+    m_recentChipsLayout->setContentsMargins(0, 0, 0, 0);
+    m_recentChipsLayout->setHorizontalSpacing(8);
+    m_recentChipsLayout->setVerticalSpacing(8);
+    recentLayout->addLayout(m_recentChipsLayout);
     contentLayout->addWidget(m_recentRow);
 
-    connect(dismiss, &QToolButton::clicked, m_recentRow, &QWidget::hide);
+    refreshRecentSearches();
+    connect(dismiss, &QToolButton::clicked, this, [this] { clearSearchHistory(); });
 
     auto *browseTitle = new QLabel(QStringLiteral("Browse all"), content);
     browseTitle->setObjectName(QStringLiteral("SectionTitle"));
@@ -267,15 +274,17 @@ void SearchPage::buildDefaultView()
         const char *color;
         const char *cover;
     };
+    // Cover keys are seeded from the category title itself (generated
+    // gradient art), not from placeholder sample album names.
     const Category categories[] = {
-        {"Podcasts", "#E13300", "The Midnight Hour"},
-        {"Live Events", "#7358FF", "Afterglow"},
-        {"Made For You", "#1E3264", "Neon Tide"},
-        {"New Releases", "#E8115B", "Golden Hour"},
-        {"Pop", "#8400E7", "Today's Top Hits"},
-        {"Hip-Hop", "#BA5D07", "Concrete Poetry"},
-        {"Rock", "#A0332D", "Glass Gardens"},
-        {"Chill", "#27856A", "Chill Vibes"},
+        {"Podcasts", "#E13300", "Podcasts"},
+        {"Live Events", "#7358FF", "Live Events"},
+        {"Made For You", "#1E3264", "Made For You"},
+        {"New Releases", "#E8115B", "New Releases"},
+        {"Pop", "#8400E7", "Pop"},
+        {"Hip-Hop", "#BA5D07", "Hip-Hop"},
+        {"Rock", "#A0332D", "Rock"},
+        {"Chill", "#27856A", "Chill"},
     };
     for (const Category &category : categories) {
         auto *tile = new BrowseTile(tileContainer);
@@ -396,9 +405,83 @@ void SearchPage::setQuery(const QString &query)
         rebuildResults();
         if (m_debounce)
             m_debounce->start();
+        if (m_historyTimer)
+            m_historyTimer->start();
     } else {
+        if (m_historyTimer)
+            m_historyTimer->stop();
         relayoutTiles();
     }
+}
+
+void SearchPage::recordSearch(const QString &query)
+{
+    const QString trimmed = query.trimmed();
+    if (trimmed.isEmpty())
+        return;
+
+    QStringList updated;
+    updated.reserve(m_searchHistory.size() + 1);
+    updated.append(trimmed);
+    for (const QString &existing : m_searchHistory) {
+        if (existing.compare(trimmed, Qt::CaseInsensitive) != 0)
+            updated.append(existing);
+    }
+    while (updated.size() > 20)
+        updated.removeLast();
+
+    if (updated == m_searchHistory)
+        return;
+    m_searchHistory = updated;
+    saveSearchHistory();
+    refreshRecentSearches();
+    emit historyChanged(m_searchHistory);
+}
+
+void SearchPage::clearSearchHistory()
+{
+    if (m_searchHistory.isEmpty())
+        return;
+    m_searchHistory.clear();
+    saveSearchHistory();
+    refreshRecentSearches();
+    emit historyChanged(m_searchHistory);
+}
+
+void SearchPage::saveSearchHistory() const
+{
+    QSettings settings;
+    settings.setValue(QStringLiteral("moodify/searchHistory"), m_searchHistory);
+    settings.sync();
+}
+
+void SearchPage::refreshRecentSearches()
+{
+    if (!m_recentChipsLayout || !m_recentRow)
+        return;
+
+    while (QLayoutItem *item = m_recentChipsLayout->takeAt(0)) {
+        if (QWidget *widget = item->widget())
+            delete widget;
+        delete item;
+    }
+
+    constexpr int columns = 4;
+    for (int i = 0; i < m_searchHistory.size(); ++i) {
+        const QString term = m_searchHistory.at(i);
+        auto *chip = makeChip(m_recentRow, term);
+        chip->setIcon(Theme::icon(QStringLiteral("search"), Theme::muted(), 14));
+        chip->setLayoutDirection(Qt::LeftToRight);
+        connect(chip, &QPushButton::clicked, this, [this, term] {
+            recordSearch(term);
+            emit searchRequested(term);
+        });
+        m_recentChipsLayout->addWidget(chip, i / columns, i % columns);
+    }
+    for (int column = 0; column < columns; ++column)
+        m_recentChipsLayout->setColumnStretch(column, 1);
+
+    m_recentRow->setVisible(!m_searchHistory.isEmpty());
 }
 
 void SearchPage::resizeEvent(QResizeEvent *event)
