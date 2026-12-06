@@ -51,14 +51,23 @@ public:
         painter->setRenderHint(QPainter::Antialiasing);
         painter->setRenderHint(QPainter::SmoothPixmapTransform);
 
-        const QRect row = option.rect.adjusted(4, 2, -4, -2);
-        if (option.state & QStyle::State_MouseOver) {
+        // Reference-style frosted rows: translucent pill when selected,
+        // softer wash on hover, small cover, generous padding.
+        const QRect row = option.rect;
+        const QRect pill = row.adjusted(6, 3, -6, -3);
+        const bool selected = option.state & QStyle::State_Selected;
+        const bool hovered = option.state & QStyle::State_MouseOver;
+        if (selected || hovered) {
+            QPainterPath path;
+            path.addRoundedRect(QRectF(pill), 12, 12);
+            painter->fillPath(path, QColor(255, 255, 255, selected ? 36 : 18));
+            painter->setPen(QColor(255, 255, 255, selected ? 60 : 30));
+            painter->drawLine(pill.left() + 12, pill.top() + 1, pill.right() - 12,
+                              pill.top() + 1);
             painter->setPen(Qt::NoPen);
-            painter->setBrush(QColor(255, 255, 255, 14));
-            painter->drawRoundedRect(QRectF(row), 6, 6);
         }
 
-        const QRect cover(row.left() + 4, row.center().y() - 24, 48, 48);
+        const QRect cover(pill.left() + 8, row.center().y() - 18, 36, 36);
         const QString key = index.data(CoverKeyRole).toString();
         const QColor c1 = index.data(Color1Role).value<QColor>();
         const QColor c2 = index.data(Color2Role).value<QColor>();
@@ -68,28 +77,30 @@ public:
         if (circular)
             clip.addEllipse(QRectF(cover));
         else
-            clip.addRoundedRect(QRectF(cover), 4, 4);
+            clip.addRoundedRect(QRectF(cover), 8, 8);
         painter->save();
         painter->setClipPath(clip);
-        painter->drawPixmap(cover, Theme::cover(key, c1, c2, 48));
+        painter->drawPixmap(cover, Theme::cover(key, c1, c2, 36));
         painter->restore();
 
-        const int x = cover.right() + 10;
-        const int width = row.right() - x - 24;
+        const int x = cover.right() + 12;
+        const int width = pill.right() - x - 24;
         painter->setFont(Theme::font(13, QFont::DemiBold));
         painter->setPen(Theme::text());
-        painter->drawText(QRect(x, row.top() + 10, width, 20), Qt::AlignLeft | Qt::AlignVCenter,
+        painter->drawText(QRect(x, row.center().y() - 15, width, 18),
+                          Qt::AlignLeft | Qt::AlignVCenter,
                           painter->fontMetrics().elidedText(index.data(TitleRole).toString(),
-                                                           Qt::ElideRight, width));
+                                                            Qt::ElideRight, width));
         painter->setFont(Theme::font(11));
         painter->setPen(Theme::muted());
-        painter->drawText(QRect(x, row.top() + 31, width, 18), Qt::AlignLeft | Qt::AlignVCenter,
+        painter->drawText(QRect(x, row.center().y() + 3, width, 16),
+                          Qt::AlignLeft | Qt::AlignVCenter,
                           painter->fontMetrics().elidedText(index.data(SubtitleRole).toString(),
-                                                           Qt::ElideRight, width));
+                                                            Qt::ElideRight, width));
 
         if (index.data(PinRole).toBool()) {
             const QPixmap pin = Theme::iconPixmap(QStringLiteral("pin"), Theme::muted(), 13);
-            painter->drawPixmap(row.right() - 20, row.center().y() - 6, pin);
+            painter->drawPixmap(pill.right() - 20, row.center().y() - 6, pin);
         }
 
         painter->restore();
@@ -99,7 +110,7 @@ public:
     {
         Q_UNUSED(option)
         Q_UNUSED(index)
-        return QSize(0, 64);
+        return QSize(0, 56);
     }
 };
 
@@ -122,19 +133,23 @@ LibrarySidebar::LibrarySidebar(QWidget *parent)
     contentLayout->setContentsMargins(4, 4, 4, 4);
     contentLayout->setSpacing(8);
 
-    auto *header = new QHBoxLayout;
+    // Header as a frosted profile-style chip (reference sidebar).
+    auto *headerChip = new QFrame(m_content);
+    headerChip->setObjectName(QStringLiteral("SidebarHeaderChip"));
+    auto *header = new QHBoxLayout(headerChip);
+    header->setContentsMargins(10, 6, 6, 6);
     header->setSpacing(2);
-    auto *libraryButton = new QToolButton(m_content);
+    auto *libraryButton = new QToolButton(headerChip);
     libraryButton->setObjectName(QStringLiteral("IconButton"));
     libraryButton->setIcon(Theme::icon(QStringLiteral("library"), Theme::text(), 20));
     libraryButton->setToolTip(QStringLiteral("Your Library"));
-    auto *libraryLabel = new QLabel(QStringLiteral("Your Library"), m_content);
+    auto *libraryLabel = new QLabel(QStringLiteral("Your Library"), headerChip);
     libraryLabel->setFont(Theme::font(15, QFont::Bold));
-    auto *addButton = new QToolButton(m_content);
+    auto *addButton = new QToolButton(headerChip);
     addButton->setObjectName(QStringLiteral("IconButton"));
     addButton->setIcon(Theme::icon(QStringLiteral("plus"), Theme::muted(), 18));
     addButton->setToolTip(QStringLiteral("Create playlist or folder"));
-    auto *collapseButton = new QToolButton(m_content);
+    auto *collapseButton = new QToolButton(headerChip);
     collapseButton->setObjectName(QStringLiteral("IconButton"));
     collapseButton->setIcon(Theme::icon(QStringLiteral("chevron-left"), Theme::muted(), 16));
     collapseButton->setToolTip(QStringLiteral("Collapse Your Library"));
@@ -143,7 +158,7 @@ LibrarySidebar::LibrarySidebar(QWidget *parent)
     header->addStretch(1);
     header->addWidget(addButton);
     header->addWidget(collapseButton);
-    contentLayout->addLayout(header);
+    contentLayout->addWidget(headerChip);
 
     QMenu *addMenu = new QMenu(addButton);
     QAction *createPlaylist = addMenu->addAction(QStringLiteral("Create playlist"));
@@ -212,6 +227,17 @@ LibrarySidebar::LibrarySidebar(QWidget *parent)
     m_list->setFrameShape(QFrame::NoFrame);
     m_list->setSpacing(0);
     contentLayout->addWidget(m_list, 1);
+
+    // Footer create row (reference-style "+ Create playlist").
+    auto *createButton = new QPushButton(
+        Theme::icon(QStringLiteral("plus"), Theme::text(), 16),
+        QStringLiteral("Create playlist"), m_content);
+    createButton->setObjectName(QStringLiteral("SidebarCreate"));
+    createButton->setCursor(Qt::PointingHandCursor);
+    contentLayout->addWidget(createButton);
+    connect(createButton, &QPushButton::clicked, addButton, [addButton] {
+        addButton->showMenu();
+    });
 
     m_rail = new QWidget(this);
     auto *railLayout = new QVBoxLayout(m_rail);
@@ -394,7 +420,7 @@ void LibrarySidebar::rebuildList()
         listItem->setData(KindRole, item.kind);
         listItem->setData(IdRole, item.id);
         listItem->setData(RemoteIdRole, item.remoteId);
-        listItem->setSizeHint(QSize(0, 64));
+        listItem->setSizeHint(QSize(0, 56));
         listItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
     }
 }

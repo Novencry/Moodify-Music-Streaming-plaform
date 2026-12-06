@@ -79,6 +79,23 @@ QFrame#PlayerBar QSlider::handle:horizontal:hover {
     background: #1DB954;
     border: none;
 }
+QFrame#SidebarHeaderChip {
+    background-color: rgba(255, 255, 255, 26);
+    border: 1px solid rgba(255, 255, 255, 52);
+    border-radius: 14px;
+}
+QPushButton#SidebarCreate {
+    background: transparent;
+    border: none;
+    border-radius: 12px;
+    padding: 10px 12px;
+    color: #EDEDF2;
+    font-weight: 600;
+    text-align: left;
+}
+QPushButton#SidebarCreate:hover {
+    background-color: rgba(255, 255, 255, 18);
+}
 QFrame#Card {
     background-color: rgba(34, 34, 44, 208);
     border-radius: 14px;
@@ -710,7 +727,12 @@ QString styleSheet()
                "QFrame#Sidebar, QFrame#RightPanel { background: %1; }"
                "QFrame#ContentCard { background: %2; }"
                "QFrame#Card { background: %3; }"
-               "QFrame#Card:hover { background: %4; }")
+               "QFrame#Card:hover { background: %4; }"
+               // Sidebar as a light frosted slab (reference style), lighter
+               // than the dark content/right panels.
+               "QFrame#Sidebar { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, "
+               "stop:0, rgba(255, 255, 255, 64), stop:1, rgba(255, 255, 255, 36)); "
+               "border: 1px solid rgba(255, 255, 255, 70); border-radius: 24px; }")
                .arg(glassGradient(s_surface), glassGradient(s_content),
                     glassGradient(s_card), glassGradient(s_hover));
     return qss;
