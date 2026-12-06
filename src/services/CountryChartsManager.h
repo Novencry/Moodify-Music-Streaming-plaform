@@ -20,6 +20,7 @@ struct ChartTrack
     int rank = 0;
     QString title;
     QString artist;
+    QString artworkUrl; // largest iTunes entry image, when available
 };
 
 // Asynchronously fetches a country's Top 50 tracks and offers them through

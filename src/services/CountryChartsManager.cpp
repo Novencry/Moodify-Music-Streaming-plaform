@@ -1,20 +1,166 @@
 #include "CountryChartsManager.h"
 
+#include "ArtworkCache.h"
+#include "Theme.h"
+
 #include <QCompleter>
 #include <QEvent>
+#include <QFontMetrics>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <QLineEdit>
+#include <QListView>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QPainter>
+#include <QPainterPath>
+#include <QStyledItemDelegate>
 #include <QStringListModel>
 #include <QTimer>
 #include <QUrl>
 
 namespace moodify {
+namespace {
+
+// The popup panel itself is a plain QListView styled by
+// QListView#SearchCompleterPopup in Theme.cpp (matching QMenu: near-white
+// fill, soft border, 12px radius, padding). Custom translucent painting
+// on the top-level popup proved unreliable (no paint engine on first
+// show), so backgrounds are left to the stylesheet and this delegate
+// paints the rows.
+
+// App-like suggestion rows: 28px rounded cover/icon tile, accent rank,
+// semibold title + muted artist, soft hover and accent-tint selection.
+class SearchSuggestionDelegate final : public QStyledItemDelegate
+{
+public:
+    explicit SearchSuggestionDelegate(QObject *parent = nullptr)
+        : QStyledItemDelegate(parent)
+    {
+    }
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option,
+               const QModelIndex &index) const override
+    {
+        const QString text = index.data(Qt::DisplayRole).toString();
+        const bool selected = option.state & QStyle::State_Selected;
+        const bool hover = option.state & QStyle::State_MouseOver;
+
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->setRenderHint(QPainter::SmoothPixmapTransform);
+
+        const QRect row = option.rect.adjusted(6, 3, -6, -3);
+        if (selected || hover) {
+            QPainterPath path;
+            path.addRoundedRect(row, 8, 8);
+            if (selected) {
+                QColor bg = Theme::accent();
+                bg.setAlpha(36);
+                painter->fillPath(path, bg);
+                painter->setPen(
+                    QColor(Theme::accent().red(), Theme::accent().green(),
+                           Theme::accent().blue(), 110));
+                painter->drawPath(path);
+            } else {
+                painter->fillPath(path, QColor(0, 0, 0, 14));
+            }
+        }
+
+        const bool isChart = text.startsWith(QLatin1Char('#'));
+        QString rankText;
+        QString title = text;
+        QString artist;
+        if (isChart) {
+            const int sep = text.indexOf(QStringLiteral("  "));
+            if (sep > 0) {
+                rankText = text.left(sep);
+                const QString rest = text.mid(sep + 2);
+                const int dash = rest.indexOf(QStringLiteral(" - "));
+                if (dash >= 0) {
+                    title = rest.left(dash);
+                    artist = rest.mid(dash + 3);
+                } else {
+                    title = rest;
+                }
+            }
+        }
+
+        const QRect tile(option.rect.x() + 16, option.rect.center().y() - 14, 28, 28);
+        if (isChart) {
+            const QString artKey = QStringLiteral("chart:") + text;
+            QPixmap pix = ArtworkCache::instance()->artworkFor(artKey, 56);
+            if (pix.isNull()) {
+                ArtworkCache::instance()->ensureArtwork(artKey);
+                pix = Theme::cover(text, Theme::accent().darker(140),
+                                   Theme::accent().lighter(130), 56);
+            }
+            QPainterPath clip;
+            clip.addRoundedRect(tile, 6, 6);
+            painter->save();
+            painter->setClipPath(clip);
+            painter->drawPixmap(tile, pix);
+            painter->restore();
+        } else {
+            const QPixmap icon =
+                Theme::iconPixmap(QStringLiteral("search"), Theme::muted(), 16);
+            painter->drawPixmap(tile.center() - QPoint(icon.width() / 2, icon.height() / 2),
+                                icon);
+        }
+
+        int tx = tile.right() + 12;
+        const int avail = qMax(10, option.rect.right() - tx - 14);
+
+        if (isChart && !rankText.isEmpty()) {
+            painter->setFont(Theme::font(13, QFont::DemiBold));
+            painter->setPen(Theme::accent().darker(115));
+            painter->drawText(QRect(tx, option.rect.y(), 38, option.rect.height()),
+                              Qt::AlignVCenter | Qt::AlignLeft, rankText);
+            tx += 40;
+        }
+
+        const QFont titleFont = Theme::font(13, QFont::DemiBold);
+        const QFont artistFont = Theme::font(13);
+        const QString artistSuffix =
+            isChart && !artist.isEmpty() ? QStringLiteral(" - ") + artist : QString();
+        const int artistWidth = artistSuffix.isEmpty()
+            ? 0
+            : QFontMetrics(artistFont).horizontalAdvance(artistSuffix);
+        const QString shownTitle =
+            QFontMetrics(titleFont).elidedText(title, Qt::ElideRight,
+                                               qMax(10, avail - artistWidth));
+        painter->setFont(titleFont);
+        painter->setPen(QColor(QStringLiteral("#1B1B1B")));
+        const QRect titleRect(tx, option.rect.y(),
+                              QFontMetrics(titleFont).horizontalAdvance(shownTitle),
+                              option.rect.height());
+        painter->drawText(titleRect, Qt::AlignVCenter | Qt::AlignLeft, shownTitle);
+
+        if (!artistSuffix.isEmpty() && artistWidth <= avail) {
+            painter->setFont(artistFont);
+            painter->setPen(Theme::muted());
+            painter->drawText(
+                QRect(titleRect.right(), option.rect.y(), artistWidth,
+                      option.rect.height()),
+                Qt::AlignVCenter | Qt::AlignLeft, artistSuffix);
+        }
+
+        painter->restore();
+    }
+
+    QSize sizeHint(const QStyleOptionViewItem &option,
+                   const QModelIndex &index) const override
+    {
+        Q_UNUSED(option);
+        Q_UNUSED(index);
+        return QSize(420, 44);
+    }
+};
+
+} // namespace
 
 CountryChartsManager::CountryChartsManager(QObject *parent)
     : QObject(parent)
@@ -27,6 +173,27 @@ CountryChartsManager::CountryChartsManager(QObject *parent)
     m_completer->setFilterMode(Qt::MatchContains);
     m_completer->setCaseSensitivity(Qt::CaseInsensitive);
     m_completer->setWrapAround(false);
+    m_completer->setMaxVisibleItems(12);
+
+    // App-matching popup: rounded frosted panel with cover-art rows.
+    auto *popup = new QListView;
+    popup->setObjectName(QStringLiteral("SearchCompleterPopup"));
+    popup->setFrameShape(QFrame::NoFrame);
+    popup->setUniformItemSizes(true);
+    popup->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    popup->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    popup->setSelectionMode(QAbstractItemView::SingleSelection);
+    popup->setMouseTracking(true);
+    popup->viewport()->setMouseTracking(true);
+    // setPopup() first: QCompleter installs its own highlighting delegate
+    // on the popup it is given, so ours must be set afterwards to stick.
+    m_completer->setPopup(popup);
+    popup->setItemDelegate(new SearchSuggestionDelegate(popup));
+    connect(ArtworkCache::instance(), &ArtworkCache::artworkReady, this,
+            [this, popup](const QString &key) {
+                if (key.startsWith(QStringLiteral("chart:")) && popup->isVisible())
+                    popup->viewport()->update();
+            });
 
     connect(m_completer, QOverload<const QString &>::of(&QCompleter::activated), this,
             &CountryChartsManager::onCompleterActivated);
@@ -118,8 +285,11 @@ bool CountryChartsManager::eventFilter(QObject *watched, QEvent *event)
         // focus/click handling in the line edit finishes first.
         QTimer::singleShot(0, this, [this] {
             if (m_searchBar && m_searchBar->text().trimmed().isEmpty()
-                && m_completer->model()->rowCount() > 0)
+                && m_completer->model()->rowCount() > 0) {
+                m_completer->popup()->setMinimumWidth(
+                    qMax(m_searchBar->width(), 480));
                 m_completer->complete();
+            }
         });
     }
     return QObject::eventFilter(watched, event);
@@ -215,7 +385,34 @@ void CountryChartsManager::parseReply(QNetworkReply *reply)
                              .value(QStringLiteral("label"))
                              .toString()
                              .trimmed();
+
+        // Largest available entry image becomes the dropdown cover art.
+        const QJsonArray images =
+            entry.value(QStringLiteral("im:image")).toArray();
+        int bestHeight = -1;
+        for (const QJsonValue &imageValue : images) {
+            const QJsonObject image = imageValue.toObject();
+            const int height = image.value(QStringLiteral("attributes"))
+                                   .toObject()
+                                   .value(QStringLiteral("height"))
+                                   .toString()
+                                   .toInt();
+            if (height >= bestHeight) {
+                bestHeight = height;
+                track.artworkUrl =
+                    image.value(QStringLiteral("label")).toString().trimmed();
+            }
+        }
+
         tracks.append(track);
+    }
+
+    // Preload cover art for the dropdown rows (keyed by display text, the
+    // same key the delegate queries).
+    for (const ChartTrack &track : tracks) {
+        if (!track.artworkUrl.isEmpty())
+            ArtworkCache::instance()->requestArtwork(
+                QStringLiteral("chart:") + formatTrack(track), track.artworkUrl);
     }
 
     m_tracks = tracks;

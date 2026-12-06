@@ -260,6 +260,23 @@ QComboBox QAbstractItemView {
     outline: none;
     color: #1B1B1B;
 }
+QListView#SearchCompleterPopup {
+    background-color: rgba(255, 255, 255, 248);
+    border: 1px solid rgba(0, 0, 0, 26);
+    border-radius: 12px;
+    padding: 6px;
+    outline: none;
+    color: #1B1B1B;
+}
+QListView#SearchCompleterPopup::item {
+    border: none;
+    padding: 0;
+    color: #1B1B1B;
+}
+QListView#SearchCompleterPopup::item:selected {
+    background: transparent;
+    color: #1B1B1B;
+}
 QSlider::groove:horizontal {
     height: 4px;
     background: rgba(0, 0, 0, 45);
