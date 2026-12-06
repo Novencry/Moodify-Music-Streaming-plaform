@@ -476,33 +476,22 @@ void CountryChartsManager::parseReply(QNetworkReply *reply)
 
 void CountryChartsManager::rebuildModel()
 {
-    // Search history first (plain queries, so the completer's default
-    // activation fills the bar with a runnable search), then the chart.
-    QStringList items = m_history;
-    items.reserve(m_history.size() + m_tracks.size());
-    for (const ChartTrack &track : m_tracks)
-        items.append(formatTrack(track));
-    m_model->setStringList(items);
+    // Search history only (plain queries, so the completer's default
+    // activation fills the bar with a runnable search). The Top 50 chart
+    // is no longer shown in the search bar dropdown; it lives on the home
+    // page (chartsUpdated -> HomePage) and is still fetched by refresh().
+    m_model->setStringList(m_history);
 }
 
 void CountryChartsManager::onCompleterActivated(const QString &displayText)
 {
-    for (const ChartTrack &track : m_tracks) {
-        if (formatTrack(track) != displayText)
-            continue;
-        if (m_searchBar) {
-            // Replace the "#12  Title - Artist" display string with the
-            // clean query the search page expects.
-            m_searchBar->setText(track.artist.isEmpty()
-                                     ? track.title
-                                     : track.title + QStringLiteral(" - ") + track.artist);
-        }
-        emit trackSelected(track.title, track.artist);
-        return;
-    }
-    // History entries fall through: QCompleter's default activation fills
-    // the bar with the query text, which runs the search. MainWindow then
-    // records it via SearchPage (historyChanged -> setSearchHistory).
+    Q_UNUSED(displayText);
+    // The dropdown now contains only search-history entries. QCompleter's
+    // default activation fills the bar with the query text, which runs the
+    // search; MainWindow then records it via SearchPage
+    // (historyChanged -> setSearchHistory). Chart tracks are no longer
+    // completer items, so trackSelected is not emitted from here anymore
+    // (the signal remains for API compatibility).
 }
 
 QString CountryChartsManager::formatTrack(const ChartTrack &track)
