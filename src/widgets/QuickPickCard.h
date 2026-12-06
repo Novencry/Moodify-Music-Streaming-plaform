@@ -1,0 +1,41 @@
+#pragma once
+
+#include "MediaCardWidget.h"
+
+#include <QWidget>
+
+class QEnterEvent;
+class QContextMenuEvent;
+class QVariantAnimation;
+
+
+class QuickPickCard : public QWidget
+{
+    Q_OBJECT
+public:
+    explicit QuickPickCard(QWidget *parent = nullptr);
+
+    void setData(const CardData &data);
+    QSize sizeHint() const override { return QSize(280, 64); }
+    QSize minimumSizeHint() const override { return QSize(150, 64); }
+
+signals:
+    void activated();
+    void playRequested();
+
+protected:
+    void paintEvent(QPaintEvent *event) override;
+    void enterEvent(QEnterEvent *event) override;
+    void leaveEvent(QEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
+    void contextMenuEvent(QContextMenuEvent *event) override;
+
+private:
+    QRect playButtonRect() const;
+    void animateHover(bool hovered);
+
+    CardData m_data;
+    bool m_hover = false;
+    qreal m_hoverProgress = 0.0;
+    QVariantAnimation *m_hoverAnimation = nullptr;
+};

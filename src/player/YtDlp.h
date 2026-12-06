@@ -1,0 +1,61 @@
+#pragma once
+
+#include <QByteArray>
+#include <QObject>
+#include <QString>
+#include <QVector>
+
+#include "Track.h"
+
+
+
+class QProcess;
+namespace moodify {
+
+
+
+
+
+
+
+class YtDlp : public QObject {
+    Q_OBJECT
+public:
+    explicit YtDlp(QObject *parent = nullptr);
+
+
+    static QString executable();
+
+    void search(const QString &query, int maxResults = 15);
+
+
+
+
+
+
+    void fetchAudio(const Track &track, bool prefetch = false);
+    void fetchVideo(const Track &track);
+
+    static QString cacheDir();
+
+signals:
+    void searchFinished(const QVector<Track> &tracks);
+    void searchFailed(const QString &error);
+    void audioProgress(const QString &status);
+    void audioReady(const Track &track, const QString &filePath);
+    void audioFailed(const Track &track, const QString &error);
+    void videoReady(const Track &track, const QString &filePath);
+    void videoFailed(const Track &track, const QString &error);
+
+private:
+    static QString findExecutable();
+    void parseSearchOutput(const QByteArray &json);
+    void downloadVideo(const Track &track, const QString &videoId, bool video = false);
+    static QString findCachedFile(const QString &id);
+    static QString findVideoFile(const QString &id);
+
+    QProcess *m_searchProcess = nullptr;
+};
+
+} // namespace moodify
+

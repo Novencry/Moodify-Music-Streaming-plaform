@@ -1,0 +1,578 @@
+#include "NowPlayingPanel.h"
+
+#include "ArtworkCache.h"
+#include "Backend.h"
+#include "Player.h"
+#include "CoverWidget.h"
+#include "PlayerController.h"
+#include "SampleData.h"
+#include "Theme.h"
+#include "TrackMenu.h"
+#include "TrackRowWidget.h"
+#include "WrapLabel.h"
+
+#include <QButtonGroup>
+#include <QFrame>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QKeyEvent>
+#include <QListWidget>
+#include <QMenu>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QStackedWidget>
+#include <QStyledItemDelegate>
+#include <QVBoxLayout>
+#include <QVideoSink>
+
+
+using namespace moodify;
+namespace {
+
+enum QueueRole {
+    QueueTrackRole = Qt::UserRole + 1,
+    QueueHeaderRole,
+    QueueCurrentRole,
+    QueueIndexRole
+};
+
+
+
+inline QRect queueRemoveRect(const QRect &itemRect)
+{
+    const QRect row = itemRect.adjusted(6, 1, -6, -1);
+    return QRect(row.right() - 28, row.center().y() - 11, 22, 22);
+}
+
+class QueueDelegate : public QStyledItemDelegate
+{
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option,
+               const QModelIndex &index) const override
+    {
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->setRenderHint(QPainter::SmoothPixmapTransform);
+
+        const QRect row = option.rect.adjusted(6, 1, -6, -1);
+        if (index.data(QueueHeaderRole).toBool()) {
+            painter->setFont(Theme::font(11, QFont::Bold));
+            painter->setPen(Theme::muted());
+            painter->drawText(row.adjusted(4, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter,
+                              index.data(Qt::DisplayRole).toString().toUpper());
+            painter->restore();
+            return;
+        }
+
+        const Track track = index.data(QueueTrackRole).value<Track>();
+        if (track.title.isEmpty()) {
+            painter->restore();
+            return;
+        }
+        const bool current = index.data(QueueCurrentRole).toBool();
+        if (option.state & QStyle::State_MouseOver) {
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(QColor(0, 0, 0, 10));
+            painter->drawRoundedRect(QRectF(row), 6, 6);
+        }
+
+        const QRect cover(row.left() + 4, row.center().y() - 20, 40, 40);
+        QPainterPath clip;
+        clip.addRoundedRect(QRectF(cover), 4, 4);
+        painter->save();
+        painter->setClipPath(clip);
+        painter->drawPixmap(cover, Theme::coverFor(track, 40));
+        painter->restore();
+
+        const int x = cover.right() + 10;
+        const int width = row.right() - x - 28;
+        painter->setFont(Theme::font(12, QFont::DemiBold));
+        painter->setPen(current ? Theme::green() : Theme::text());
+        painter->drawText(QRect(x, row.top() + 8, width, 18), Qt::AlignLeft | Qt::AlignVCenter,
+                          painter->fontMetrics().elidedText(track.title, Qt::ElideRight, width));
+        painter->setFont(Theme::font(10));
+        painter->setPen(Theme::muted());
+        painter->drawText(QRect(x, row.top() + 27, width, 16), Qt::AlignLeft | Qt::AlignVCenter,
+                          painter->fontMetrics().elidedText(track.artist, Qt::ElideRight, width));
+
+        if (current) {
+            const QPixmap play = Theme::iconPixmap(QStringLiteral("play"), Theme::green(), 12);
+            painter->drawPixmap(row.right() - 20, row.center().y() - 6, play);
+        } else if (option.state & QStyle::State_MouseOver) {
+            const QRect removeRect = queueRemoveRect(option.rect);
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(QColor(0, 0, 0, 22));
+            painter->drawRoundedRect(QRectF(removeRect), 11, 11);
+            const QPixmap close = Theme::iconPixmap(QStringLiteral("close"), Theme::muted(), 12);
+            painter->drawPixmap(removeRect.center() - close.rect().center(), close);
+        }
+        painter->restore();
+    }
+
+    QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        Q_UNUSED(option)
+        return QSize(0, index.data(QueueHeaderRole).toBool() ? 32 : 56);
+    }
+};
+
+}
+
+
+VideoSurfaceWidget::VideoSurfaceWidget(QWidget *parent)
+    : QWidget(parent)
+{
+    setStyleSheet(QStringLiteral("background:#000000;"));
+}
+
+void VideoSurfaceWidget::setFrame(const QVideoFrame &frame)
+{
+    m_frame = frame;
+    update();
+}
+
+void VideoSurfaceWidget::paintEvent(QPaintEvent *event)
+{
+    QPainter painter(this);
+    painter.fillRect(rect(), Qt::black);
+    if (m_frame.isValid()) {
+        const QImage image = m_frame.toImage();
+        if (!image.isNull()) {
+            const QSize scaledSize = image.size().scaled(rect().size(), Qt::KeepAspectRatio);
+            const QPoint origin((width() - scaledSize.width()) / 2,
+                                (height() - scaledSize.height()) / 2);
+            painter.drawImage(QRect(origin, scaledSize), image);
+        }
+    }
+    QWidget::paintEvent(event);
+}
+
+NowPlayingPanel::NowPlayingPanel(QWidget *parent)
+    : QFrame(parent)
+{
+    setObjectName(QStringLiteral("RightPanel"));
+    setMinimumWidth(290);
+    setMaximumWidth(420);
+
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(12, 12, 12, 12);
+    layout->setSpacing(10);
+
+    auto *segmented = new QFrame(this);
+    segmented->setObjectName(QStringLiteral("Segmented"));
+    segmented->setFixedHeight(36);
+    auto *segLayout = new QHBoxLayout(segmented);
+    segLayout->setContentsMargins(3, 3, 3, 3);
+    segLayout->setSpacing(0);
+    m_nowPlayingButton = new QPushButton(QStringLiteral("Now playing"), segmented);
+    m_nowPlayingButton->setObjectName(QStringLiteral("Segment"));
+    m_nowPlayingButton->setCheckable(true);
+    m_queueButton = new QPushButton(QStringLiteral("Queue"), segmented);
+    m_queueButton->setObjectName(QStringLiteral("Segment"));
+    m_queueButton->setCheckable(true);
+    auto *group = new QButtonGroup(this);
+    group->setExclusive(true);
+    group->addButton(m_nowPlayingButton, 0);
+    group->addButton(m_queueButton, 1);
+    m_nowPlayingButton->setChecked(true);
+    segLayout->addWidget(m_nowPlayingButton, 1);
+    segLayout->addWidget(m_queueButton, 1);
+    layout->addWidget(segmented);
+
+    m_stack = new QStackedWidget(this);
+    buildNowPlayingView();
+    buildQueueView();
+    layout->addWidget(m_stack, 1);
+
+    connect(m_nowPlayingButton, &QPushButton::toggled, this, [this](bool checked) {
+        if (checked)
+            m_stack->setCurrentIndex(0);
+    });
+    connect(m_queueButton, &QPushButton::toggled, this, [this](bool checked) {
+        if (checked)
+            m_stack->setCurrentIndex(1);
+    });
+
+    PlayerController *player = PlayerController::instance();
+    connect(player, &PlayerController::trackChanged, this, &NowPlayingPanel::updateTrack);
+    connect(player, &PlayerController::videoModeChanged, this, [this](bool active) {
+        if (m_videoContainer)
+            m_videoContainer->setVisible(active);
+        if (m_videoTitle)
+            m_videoTitle->setVisible(active);
+    });
+    if (auto *sink = Backend::instance()->player()->videoSink()) {
+        connect(sink, &QVideoSink::videoFrameChanged, this,
+                [this](const QVideoFrame &frame) {
+                    if (m_videoWidget)
+                        m_videoWidget->setFrame(frame);
+                });
+    }
+    connect(player, &PlayerController::queueChanged, this, &NowPlayingPanel::updateQueue);
+    connect(player, &PlayerController::likedSongsChanged, this, [this] { updateNextUp(); });
+
+    if (player->hasTrack()) {
+        updateTrack(player->currentTrack());
+    } else {
+        m_title->setText(QStringLiteral("Nothing playing"));
+        m_artist->setText(QStringLiteral("Pick a song to start listening"));
+    }
+    updateQueue();
+}
+
+void NowPlayingPanel::buildNowPlayingView()
+{
+    auto *scroll = new QScrollArea(this);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+
+    auto *content = new QWidget(scroll);
+    auto *layout = new QVBoxLayout(content);
+    layout->setContentsMargins(4, 4, 4, 12);
+    layout->setSpacing(12);
+
+    m_cover = new CoverWidget(content);
+    m_cover->setFixedSize(240, 240);
+    m_cover->setCornerRadius(8);
+    m_cover->setHoverPlayEnabled(true);
+    connect(m_cover, &CoverWidget::clicked, this, [] {
+        PlayerController::instance()->togglePlay();
+    });
+    layout->addWidget(m_cover, 0, Qt::AlignHCenter);
+
+    m_title = new QLabel(content);
+    m_title->setFont(Theme::font(20, QFont::Bold));
+    m_title->setWordWrap(true);
+    m_artist = new QLabel(content);
+    m_artist->setObjectName(QStringLiteral("MutedLabel"));
+    m_artist->setFont(Theme::font(13));
+    layout->addWidget(m_title);
+    layout->addWidget(m_artist);
+
+    m_videoTitle = new QLabel(QStringLiteral("Music Video"), content);
+    m_videoTitle->setFont(Theme::font(14, QFont::Bold));
+    m_videoContainer = new QWidget(content);
+    m_videoContainer->setStyleSheet(QStringLiteral("background:#000000; border-radius:8px;"));
+    auto *videoLayout = new QVBoxLayout(m_videoContainer);
+    videoLayout->setContentsMargins(0, 0, 0, 0);
+    videoLayout->setSpacing(0);
+    m_videoWidget = new VideoSurfaceWidget(m_videoContainer);
+    m_videoWidget->setFixedHeight(170);
+    videoLayout->addWidget(m_videoWidget);
+    layout->addWidget(m_videoTitle);
+    layout->addWidget(m_videoContainer);
+    m_videoTitle->setVisible(false);
+    m_videoContainer->setVisible(false);
+
+    auto *bioCard = new QFrame(content);
+    bioCard->setObjectName(QStringLiteral("Card"));
+    auto *bioLayout = new QVBoxLayout(bioCard);
+    bioLayout->setContentsMargins(14, 12, 14, 12);
+    bioLayout->setSpacing(6);
+    auto *bioTitle = new QLabel(QStringLiteral("About the artist"), bioCard);
+    bioTitle->setFont(Theme::font(14, QFont::Bold));
+    m_bio = new WrapLabel(bioCard);
+    m_bio->setWordWrap(true);
+    m_bio->setObjectName(QStringLiteral("MutedLabel"));
+    m_bio->setFont(Theme::font(12));
+    bioLayout->addWidget(bioTitle);
+    bioLayout->addWidget(m_bio);
+    layout->addWidget(bioCard);
+
+    auto *creditsCard = new QFrame(content);
+    creditsCard->setObjectName(QStringLiteral("Card"));
+    auto *creditsLayout = new QVBoxLayout(creditsCard);
+    creditsLayout->setContentsMargins(14, 12, 14, 12);
+    creditsLayout->setSpacing(6);
+    auto *creditsTitle = new QLabel(QStringLiteral("Credits"), creditsCard);
+    creditsTitle->setFont(Theme::font(14, QFont::Bold));
+    m_credits = new WrapLabel(creditsCard);
+    m_credits->setWordWrap(true);
+    m_credits->setTextFormat(Qt::RichText);
+    m_credits->setFont(Theme::font(12));
+    creditsLayout->addWidget(creditsTitle);
+    creditsLayout->addWidget(m_credits);
+    layout->addWidget(creditsCard);
+
+    m_nextHeader = new QLabel(QStringLiteral("Next in queue"), content);
+    m_nextHeader->setFont(Theme::font(14, QFont::Bold));
+    m_nextRow = new TrackRowWidget(content);
+    m_nextRow->setMinimumHeight(56);
+    connect(m_nextRow, &TrackRowWidget::playRequested, this, [](const Track &track) {
+        PlayerController::instance()->playTrack(track, PlayerController::instance()->queue());
+    });
+    layout->addWidget(m_nextHeader);
+    layout->addWidget(m_nextRow);
+    layout->addStretch(1);
+
+    scroll->setWidget(content);
+    m_stack->addWidget(scroll);
+}
+
+void NowPlayingPanel::buildQueueView()
+{
+    auto *page = new QWidget(this);
+    auto *layout = new QVBoxLayout(page);
+    layout->setContentsMargins(4, 4, 4, 4);
+    layout->setSpacing(8);
+
+    auto *header = new QHBoxLayout;
+    auto *title = new QLabel(QStringLiteral("Queue"), page);
+    title->setFont(Theme::font(18, QFont::Bold));
+    auto *clear = new QPushButton(QStringLiteral("Clear"), page);
+    clear->setCursor(Qt::PointingHandCursor);
+    header->addWidget(title);
+    header->addStretch(1);
+    header->addWidget(clear);
+    layout->addLayout(header);
+
+    m_queueList = new QListWidget(page);
+    m_queueList->setItemDelegate(new QueueDelegate(m_queueList));
+    m_queueList->setMouseTracking(true);
+    m_queueList->viewport()->setMouseTracking(true);
+    m_queueList->setDragDropMode(QAbstractItemView::InternalMove);
+    m_queueList->setDefaultDropAction(Qt::MoveAction);
+    m_queueList->setDragEnabled(true);
+    m_queueList->setAcceptDrops(true);
+    m_queueList->setDropIndicatorShown(true);
+    m_queueList->setDragDropOverwriteMode(false);
+    m_queueList->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_queueList->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    m_queueList->setContextMenuPolicy(Qt::CustomContextMenu);
+    m_queueList->viewport()->installEventFilter(this);
+    layout->addWidget(m_queueList, 1);
+
+    connect(clear, &QPushButton::clicked, this, [this] {
+        PlayerController *player = PlayerController::instance();
+        if (player->hasTrack())
+            player->setQueue({player->currentTrack()});
+    });
+    connect(m_queueList->model(), &QAbstractItemModel::rowsMoved, this,
+            [this] { onQueueReordered(); });
+    connect(m_queueList, &QListWidget::itemDoubleClicked, this, [](QListWidgetItem *item) {
+        const QVariant value = item->data(QueueTrackRole);
+        if (value.isValid())
+            PlayerController::instance()->playTrack(value.value<Track>(),
+                                                    PlayerController::instance()->queue());
+    });
+    connect(m_queueList, &QListWidget::customContextMenuRequested, this,
+            [this](const QPoint &position) {
+                QListWidgetItem *item = m_queueList->itemAt(position);
+                if (!item)
+                    return;
+                const QVariant value = item->data(QueueTrackRole);
+                if (value.isValid()) {
+                    const bool current = item->data(QueueCurrentRole).toBool();
+                    const int queueIndex = current ? -1 : item->data(QueueIndexRole).toInt();
+                    TrackMenus::show(m_queueList, value.value<Track>(),
+                                     m_queueList->viewport()->mapToGlobal(position), queueIndex);
+                }
+            });
+
+    m_stack->addWidget(page);
+}
+
+void NowPlayingPanel::showNowPlayingView()
+{
+    m_nowPlayingButton->setChecked(true);
+    m_stack->setCurrentIndex(0);
+}
+
+void NowPlayingPanel::showQueueView()
+{
+    m_queueButton->setChecked(true);
+    m_stack->setCurrentIndex(1);
+}
+
+bool NowPlayingPanel::handleQueueRemoveClick(const QPoint &position)
+{
+    if (!m_queueList)
+        return false;
+
+    QListWidgetItem *item = m_queueList->itemAt(position);
+    if (!item || !item->data(QueueTrackRole).isValid()
+        || item->data(QueueCurrentRole).toBool())
+        return false;
+    if (!queueRemoveRect(m_queueList->visualItemRect(item)).contains(position))
+        return false;
+
+    const int queueIndex = item->data(QueueIndexRole).toInt();
+    if (queueIndex < 0)
+        return false;
+    PlayerController::instance()->removeFromQueue(queueIndex);
+    return true;
+}
+
+bool NowPlayingPanel::eventFilter(QObject *watched, QEvent *event)
+{
+    if (m_queueList && watched == m_queueList->viewport()) {
+        if (event->type() == QEvent::MouseButtonPress) {
+            const auto *mouse = static_cast<const QMouseEvent *>(event);
+            if (mouse->button() == Qt::LeftButton
+                && handleQueueRemoveClick(mouse->position().toPoint()))
+                return true;
+        } else if (event->type() == QEvent::MouseMove) {
+            const auto *mouse = static_cast<const QMouseEvent *>(event);
+            if (mouse->buttons() == Qt::NoButton) {
+                const QPoint position = mouse->position().toPoint();
+                QListWidgetItem *item = m_queueList->itemAt(position);
+                const bool overRemove = item && item->data(QueueTrackRole).isValid()
+                    && !item->data(QueueCurrentRole).toBool()
+                    && queueRemoveRect(m_queueList->visualItemRect(item)).contains(position);
+                m_queueList->viewport()->setCursor(overRemove ? Qt::PointingHandCursor
+                                                              : Qt::ArrowCursor);
+            }
+        }
+    } else if (m_queueList && watched == m_queueList
+               && event->type() == QEvent::KeyPress) {
+        const auto *key = static_cast<const QKeyEvent *>(event);
+        if (key->key() == Qt::Key_Delete) {
+            if (QListWidgetItem *item = m_queueList->currentItem();
+                item && item->data(QueueTrackRole).isValid()
+                && !item->data(QueueCurrentRole).toBool()) {
+                PlayerController::instance()->removeFromQueue(
+                    item->data(QueueIndexRole).toInt());
+                return true;
+            }
+        }
+    }
+    return QFrame::eventFilter(watched, event);
+}
+
+void NowPlayingPanel::updateTrack(const Track &track)
+{
+    m_title->setText(track.title);
+    m_artist->setText(track.artist);
+    m_cover->setCover(track.coverKey, track.color1, track.color2);
+
+    const ArtistInfo *artist = SampleData::instance().artistByName(track.artist);
+    m_bio->setText(artist ? artist->bio
+                          : QStringLiteral("Artist biography is not available for this track."));
+
+    m_credits->setText(QStringLiteral(
+        "<div style='color:#B3B3B3; line-height:150%'>"
+        "<span style='color:#FFFFFF'>Written by</span> %1<br>"
+        "<span style='color:#FFFFFF'>Produced by</span> %1<br>"
+        "<span style='color:#FFFFFF'>Album</span> %2<br>"
+        "<span style='color:#FFFFFF'>Duration</span> %3"
+        "</div>")
+        .arg(track.artist.toHtmlEscaped(), track.album.toHtmlEscaped(),
+             formatDuration(track.durationSec)));
+
+    updateNextUp();
+    updateQueue();
+}
+
+Track NowPlayingPanel::nextTrack() const
+{
+    PlayerController *player = PlayerController::instance();
+    const QVector<Track> &queue = player->queue();
+    for (int i = 0; i < queue.size(); ++i) {
+        if (queue.at(i) == player->currentTrack()) {
+            if (i + 1 < queue.size())
+                return queue.at(i + 1);
+            return {};
+        }
+    }
+    return {};
+}
+
+void NowPlayingPanel::updateNextUp()
+{
+    const Track next = nextTrack();
+    const bool hasNext = !next.title.isEmpty();
+    m_nextHeader->setVisible(hasNext);
+    m_nextRow->setVisible(hasNext);
+    if (hasNext)
+        m_nextRow->setTrack(next, -1, true, false);
+}
+
+void NowPlayingPanel::updateQueue()
+{
+    if (!m_queueList || m_rebuildingQueue)
+        return;
+
+    m_rebuildingQueue = true;
+    m_queueList->clear();
+    PlayerController *player = PlayerController::instance();
+
+    auto addHeader = [this](const QString &text) {
+        auto *item = new QListWidgetItem(text, m_queueList);
+        item->setData(QueueHeaderRole, true);
+        item->setFlags(Qt::ItemIsEnabled);
+        item->setSizeHint(QSize(0, 32));
+    };
+    auto addTrack = [this](const Track &track, bool current, int queueIndex) {
+        auto *item = new QListWidgetItem(m_queueList);
+        item->setData(QueueTrackRole, QVariant::fromValue(track));
+        item->setData(QueueCurrentRole, current);
+        item->setData(QueueIndexRole, queueIndex);
+        item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDragEnabled);
+        item->setSizeHint(QSize(0, 56));
+    };
+
+    const QVector<Track> &queue = player->queue();
+    for (const Track &track : queue)
+        ArtworkCache::instance()->requestArtwork(track);
+    int currentIndex = player->hasTrack() ? player->currentIndex() : -1;
+    if (currentIndex < 0 || currentIndex >= queue.size()) {
+        currentIndex = -1;
+        for (int i = 0; i < queue.size(); ++i) {
+            if (player->hasTrack() && queue.at(i) == player->currentTrack()) {
+                currentIndex = i;
+                break;
+            }
+        }
+    }
+
+    if (player->hasTrack()) {
+        addHeader(QStringLiteral("Now playing"));
+        addTrack(player->currentTrack(), true, currentIndex);
+    }
+
+    QVector<int> upcomingIndexes;
+    const int firstUpcoming = currentIndex >= 0 ? currentIndex + 1 : 0;
+    for (int i = firstUpcoming; i < queue.size(); ++i)
+        upcomingIndexes.append(i);
+
+    if (!upcomingIndexes.isEmpty()) {
+        addHeader(QStringLiteral("Next in queue"));
+        const int immediate = qMin(5, upcomingIndexes.size());
+        for (int i = 0; i < immediate; ++i) {
+            const int queueIndex = upcomingIndexes.at(i);
+            addTrack(queue.at(queueIndex), false, queueIndex);
+        }
+        if (upcomingIndexes.size() > immediate) {
+            addHeader(QStringLiteral("Next from: Your Library"));
+            for (int i = immediate; i < upcomingIndexes.size(); ++i) {
+                const int queueIndex = upcomingIndexes.at(i);
+                addTrack(queue.at(queueIndex), false, queueIndex);
+            }
+        }
+    }
+
+    m_rebuildingQueue = false;
+}
+
+void NowPlayingPanel::onQueueReordered()
+{
+    if (m_rebuildingQueue || !m_queueList)
+        return;
+
+    QVector<Track> tracks;
+    for (int i = 0; i < m_queueList->count(); ++i) {
+        const QVariant value = m_queueList->item(i)->data(QueueTrackRole);
+        if (value.isValid())
+            tracks.append(value.value<Track>());
+    }
+
+    m_rebuildingQueue = true;
+    PlayerController::instance()->setQueue(tracks);
+    m_rebuildingQueue = false;
+}

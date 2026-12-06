@@ -1,0 +1,2 @@
+# Large binaries are stored with Git LFS (GitHub rejects regular files > 100 MB)
+*.exe filter=lfs diff=lfs merge=lfs -text

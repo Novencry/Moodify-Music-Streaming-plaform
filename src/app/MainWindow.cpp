@@ -1,0 +1,1567 @@
+#include "MainWindow.h"
+
+#include "AlbumClient.h"
+#include "ArtistPage.h"
+#include "ArtworkCache.h"
+#include "Backend.h"
+#include "CountryChartClient.h"
+#include "DeezerAlbumClient.h"
+#include "DiscordRichPresence.h"
+#include "EqualizerDialog.h"
+#include "FullscreenPlayer.h"
+#include "HomePage.h"
+#include "LibrarySidebar.h"
+#include "LyricsPage.h"
+#include "Navigation.h"
+#include "NowPlayingPanel.h"
+#include "Player.h"
+#include "PlayerBar.h"
+#include "PlayerController.h"
+#include "PlaylistPage.h"
+#include "ProfilePage.h"
+#include "SampleData.h"
+#include "SavedLibrary.h"
+#include "SearchPage.h"
+#include "SettingsPage.h"
+#include "SpotifyClient.h"
+#include "Theme.h"
+#include "TitleBar.h"
+#include "TrackRegistry.h"
+#include "YouTubeClient.h"
+
+#include <QFile>
+#include <QApplication>
+#include <QCloseEvent>
+#include <QDateTime>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QFrame>
+#include <QGraphicsOpacityEffect>
+#include <QLineEdit>
+#include <QPropertyAnimation>
+#include <QLinearGradient>
+#include <QMenu>
+#include <QMessageBox>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QWindow>
+#include <QResizeEvent>
+#include <QSet>
+#include <QSettings>
+#include <QSplitter>
+#include <QStackedWidget>
+#include <QIcon>
+#include <QSystemTrayIcon>
+#include <QVBoxLayout>
+#include <QFuture>
+#include <QImage>
+#include <QTimer>
+#include <QtConcurrentRun>
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#include <windowsx.h>
+#endif
+
+
+using namespace moodify;
+MainWindow::MainWindow(QWidget *parent)
+    : QMainWindow(parent)
+{
+    PlayerController::instance()->setLikedSongs(SampleData::instance().likedSongs());
+
+
+
+    m_backdropTimer = new QTimer(this);
+    m_backdropTimer->setSingleShot(true);
+    m_backdropTimer->setInterval(120);
+    connect(m_backdropTimer, &QTimer::timeout, this, [this] { regenerateBackdrop(); });
+
+
+    m_backdropFade = new QVariantAnimation(this);
+    m_backdropFade->setDuration(650);
+    m_backdropFade->setEasingCurve(QEasingCurve::OutCubic);
+    connect(m_backdropFade, &QVariantAnimation::valueChanged, this,
+            [this](const QVariant &value) {
+                m_backdropFadeProgress = value.toReal();
+                update();
+            });
+    connect(m_backdropFade, &QVariantAnimation::finished, this, [this] {
+        m_backdropFadeProgress = 1.0;
+        m_backdropOld = QPixmap();
+        update();
+    });
+    setupUi();
+    setupPages();
+    setupTray();
+    connectSignals();
+    m_sidebar->setSavedAlbums(SavedLibrary::instance()->albums());
+    m_sidebar->setSavedArtists(SavedLibrary::instance()->artists());
+    m_sidebar->setSavedPlaylists(SavedLibrary::instance()->playlists());
+    refreshRecentlyPlayed();
+    handleExternalLaunch(QCoreApplication::arguments());
+    navigateTo(m_homePage);
+    restoreSpotifySession();
+    restoreUiState();
+    updateBackdrop();
+}
+
+void MainWindow::setupUi()
+{
+    setWindowTitle(QStringLiteral("Moodify"));
+    setWindowFlag(Qt::FramelessWindowHint);
+    setMinimumSize(1080, 680);
+    resize(1440, 900);
+
+
+
+
+
+
+    qApp->installNativeEventFilter(this);
+    qApp->installEventFilter(this);
+
+    auto *central = new QWidget(this);
+    central->setObjectName(QStringLiteral("RootWindow"));
+    setCentralWidget(central);
+
+    auto *root = new QVBoxLayout(central);
+    root->setContentsMargins(8, 8, 8, 8);
+    root->setSpacing(8);
+
+    m_titleBar = new TitleBar(central);
+    root->addWidget(m_titleBar);
+
+    m_splitter = new QSplitter(Qt::Horizontal, central);
+    m_splitter->setHandleWidth(8);
+    m_splitter->setChildrenCollapsible(false);
+
+    m_sidebar = new LibrarySidebar(m_splitter);
+
+    auto *centerCard = new QFrame(m_splitter);
+    centerCard->setObjectName(QStringLiteral("ContentCard"));
+    auto *centerLayout = new QVBoxLayout(centerCard);
+    centerLayout->setContentsMargins(0, 0, 0, 0);
+    m_stack = new QStackedWidget(centerCard);
+    centerLayout->addWidget(m_stack);
+
+
+    m_pageFade = new QGraphicsOpacityEffect(m_stack);
+    m_pageFade->setOpacity(1.0);
+    m_pageFadeAnimation = new QPropertyAnimation(m_pageFade, "opacity", this);
+    m_pageFadeAnimation->setDuration(170);
+    m_pageFadeAnimation->setEasingCurve(QEasingCurve::OutCubic);
+    m_pageSlideAnimation = new QPropertyAnimation(m_stack, "pos", this);
+    m_pageSlideAnimation->setDuration(220);
+    m_pageSlideAnimation->setEasingCurve(QEasingCurve::OutCubic);
+    m_stackHomePos = m_stack->pos();
+
+    m_rightPanel = new NowPlayingPanel(m_splitter);
+
+    m_splitter->addWidget(m_sidebar);
+    m_splitter->addWidget(centerCard);
+    m_splitter->addWidget(m_rightPanel);
+    m_splitter->setStretchFactor(0, 0);
+    m_splitter->setStretchFactor(1, 1);
+    m_splitter->setStretchFactor(2, 0);
+    m_splitter->setSizes({280, 900, 340});
+    root->addWidget(m_splitter, 1);
+
+    m_playerBar = new PlayerBar(central);
+    root->addWidget(m_playerBar);
+}
+
+void MainWindow::setupPages()
+{
+    m_homePage = new HomePage(this);
+    m_searchPage = new SearchPage(this);
+    m_settingsPage = new SettingsPage(this);
+    m_profilePage = new ProfilePage(this);
+    m_lyricsPage = new LyricsPage(this);
+
+    for (QWidget *page : {static_cast<QWidget *>(m_homePage), static_cast<QWidget *>(m_searchPage),
+                          static_cast<QWidget *>(m_settingsPage),
+                          static_cast<QWidget *>(m_profilePage),
+                          static_cast<QWidget *>(m_lyricsPage)})
+        m_stack->addWidget(page);
+}
+
+void MainWindow::connectSignals()
+{
+    connect(m_titleBar, &TitleBar::backClicked, this, &MainWindow::goBack);
+    connect(m_titleBar, &TitleBar::forwardClicked, this, &MainWindow::goForward);
+    connect(m_titleBar, &TitleBar::homeClicked, this, &MainWindow::openHome);
+    connect(m_titleBar, &TitleBar::searchChanged, this, [this](const QString &text) {
+        m_searchPage->setQuery(text);
+        if (!text.trimmed().isEmpty())
+            navigateTo(m_searchPage);
+    });
+    connect(m_titleBar, &TitleBar::friendActivityToggled, this, &MainWindow::setRightPanelVisible);
+    connect(m_titleBar, &TitleBar::profileActionRequested, this, [this](const QString &action) {
+        if (action == QLatin1String("Profile"))
+            openProfile();
+        else if (action == QLatin1String("Settings") || action == QLatin1String("Account"))
+            openSettings();
+        else if (action == QLatin1String("Log out"))
+            QMessageBox::information(this, QStringLiteral("Log out"),
+                                     QStringLiteral("Demo mode: you are still signed in as Alex Morgan."));
+    });
+
+    connect(m_playerBar, &PlayerBar::nowPlayingToggled, this, [this] {
+        if (m_rightPanel->isVisible()) {
+            m_rightPanel->hide();
+        } else {
+            m_rightPanel->show();
+            m_rightPanel->showNowPlayingView();
+        }
+    });
+    connect(m_playerBar, &PlayerBar::queueToggled, this, [this] {
+        m_rightPanel->show();
+        m_rightPanel->showQueueView();
+    });
+    connect(m_playerBar, &PlayerBar::lyricsRequested, this, &MainWindow::openLyrics);
+    connect(m_lyricsPage, &LyricsPage::closeRequested, this, &MainWindow::closeLyrics);
+    connect(m_playerBar, &PlayerBar::fullscreenRequested, this, &MainWindow::toggleFullscreen);
+    connect(m_playerBar, &PlayerBar::equalizerRequested, this, &MainWindow::openEqualizer);
+    connect(m_settingsPage, &SettingsPage::openEqualizerRequested, this,
+            &MainWindow::openEqualizer);
+    m_playerBar->setEqualizerActive(Backend::instance()->player()->eqEnabled());
+
+
+
+    connect(PlayerController::instance(), &PlayerController::trackChanged, this,
+            [this](const Track &) { updateBackdrop(); });
+    connect(ArtworkCache::instance(), &ArtworkCache::artworkReady, this,
+            [this](const QString &key) {
+                PlayerController *player = PlayerController::instance();
+                if (player->hasTrack() && ArtworkCache::keyFor(player->currentTrack()) == key) {
+                    Theme::applyTrackTheme(player->currentTrack());
+                    updateBackdrop();
+                }
+            });
+
+    connect(m_sidebar, &LibrarySidebar::openPlaylistRequested, this, &MainWindow::openPlaylist);
+    connect(m_sidebar, &LibrarySidebar::openLikedSongsRequested, this,
+            &MainWindow::openLikedSongs);
+    connect(m_sidebar, &LibrarySidebar::openArtistRequested, this, [this](int id) {
+        if (const ArtistInfo *artist = SampleData::instance().artistById(id))
+            openArtist(artist->name);
+    });
+    connect(m_sidebar, &LibrarySidebar::openAlbumRequested, this, [this](int id) {
+        if (const AlbumInfo *album = SampleData::instance().albumById(id))
+            openAlbum(album->title);
+    });
+
+    connect(m_searchPage, &SearchPage::searchRequested, this, [this](const QString &query) {
+        m_titleBar->searchEdit()->setText(query);
+    });
+
+    Navigation *navigation = Navigation::instance();
+    connect(navigation, &Navigation::openArtistRequested, this, &MainWindow::openArtist);
+    connect(navigation, &Navigation::openAlbumRequested, this, &MainWindow::openAlbum);
+    connect(navigation, &Navigation::openPlaylistRequested, this, &MainWindow::openPlaylist);
+    connect(navigation, &Navigation::openLyricsRequested, this, &MainWindow::openLyrics);
+    connect(navigation, &Navigation::openProfileRequested, this, &MainWindow::openProfile);
+    connect(navigation, &Navigation::openSettingsRequested, this, &MainWindow::openSettings);
+    connect(navigation, &Navigation::openHomeRequested, this, &MainWindow::openHome);
+
+
+    SpotifyClient *spotify = Backend::instance()->spotify();
+    connect(m_sidebar, &LibrarySidebar::openSpotifyPlaylistRequested, this,
+            [spotify](const QString &playlistId) { spotify->fetchPlaylistTracks(playlistId); });
+
+    connect(SavedLibrary::instance(), &SavedLibrary::libraryChanged, this, [this] {
+        m_sidebar->setSavedAlbums(SavedLibrary::instance()->albums());
+        m_sidebar->setSavedArtists(SavedLibrary::instance()->artists());
+        m_sidebar->setSavedPlaylists(SavedLibrary::instance()->playlists());
+    });
+    connect(m_sidebar, &LibrarySidebar::openSavedAlbumRequested, this,
+            [this](const QString &title) { openAlbum(title); });
+    connect(m_sidebar, &LibrarySidebar::openSavedArtistRequested, this,
+            [this](const QString &name) { openArtist(name); });
+    connect(m_sidebar, &LibrarySidebar::openSavedPlaylistRequested, this,
+            [this](const QString &kind, const QString &id, const QString &title) {
+                if (kind == QLatin1String("spotify")) {
+                    Backend::instance()->spotify()->fetchPlaylistTracks(id);
+                } else if (kind == QLatin1String("youtube")) {
+                    if (id == QLatin1String("liked"))
+                        Backend::instance()->youtube()->fetchLikedVideos(50);
+                } else {
+                    for (const PlaylistInfo &playlist : SampleData::instance().playlists()) {
+                        if (playlist.title.compare(title, Qt::CaseInsensitive) == 0) {
+                            openPlaylist(playlist.id);
+                            break;
+                        }
+                    }
+                }
+            });
+
+    connect(spotify, &SpotifyClient::playlistsLoaded, this,
+            [this](const QVector<SpotifyPlaylist> &playlists) {
+                QVector<RemotePlaylist> remote;
+                remote.reserve(playlists.size());
+                m_spotifyPlaylistNames.clear();
+                for (const SpotifyPlaylist &playlist : playlists) {
+                    remote.append({playlist.id, playlist.name, playlist.owner,
+                                   playlist.trackCount, playlist.imageUrl});
+                    m_spotifyPlaylistNames.insert(playlist.id, playlist.name);
+                }
+                m_sidebar->setSpotifyLibrary(remote);
+                qInfo() << "Spotify playlists loaded:" << remote.size();
+            });
+
+    connect(spotify, &SpotifyClient::playlistTracksLoaded, this,
+            [this](const QString &playlistId, const QVector<Track> &tracks) {
+                PlaylistInfo info;
+                info.title = m_spotifyPlaylistNames.value(playlistId,
+                                                          QStringLiteral("Spotify Playlist"));
+                info.description = QStringLiteral("Loaded from your Spotify library.");
+                info.creator = QStringLiteral("Spotify");
+                info.color1 = QColor("#1DB954");
+                info.color2 = QColor("#14532D");
+                info.tracks = tracks;
+                for (Track &track : info.tracks)
+                    ensureDisplayData(track);
+                auto *page = new PlaylistPage(info, this);
+                page->setLibraryKey(QStringLiteral("spotify"), playlistId, info.title);
+                navigateTo(page);
+            });
+
+    connect(spotify, &SpotifyClient::savedTracksLoaded, this,
+            [this](const QVector<Track> &tracks) {
+                if (!m_pendingLikedSongsOpen)
+                    return;
+                m_pendingLikedSongsOpen = false;
+                PlaylistInfo liked;
+                liked.title = QStringLiteral("Liked Songs");
+                liked.description = QStringLiteral("Your saved tracks from Spotify.");
+                liked.creator = QStringLiteral("Spotify");
+                liked.color1 = QColor("#1DB954");
+                liked.color2 = QColor("#14532D");
+                liked.tracks = tracks;
+                for (Track &track : liked.tracks)
+                    ensureDisplayData(track);
+                navigateTo(new PlaylistPage(liked, this));
+            });
+
+    connect(spotify, &SpotifyClient::profileLoaded, this, [this](const SpotifyProfile &profile) {
+        if (!profile.valid)
+            return;
+        qInfo() << "Spotify profile:" << profile.name << profile.country;
+        m_profilePage->setAccountName(profile.name);
+    });
+
+    connect(spotify, &SpotifyClient::recentlyPlayedLoaded, this,
+            [this](const QVector<Track> &tracks) {
+                m_remoteRecentTracks = tracks;
+                refreshRecentlyPlayed();
+            });
+    connect(PlayerController::instance(), &PlayerController::playHistoryChanged, this,
+            [this](const QVector<Track> &) { refreshRecentlyPlayed(); });
+
+
+    connect(spotify, &SpotifyClient::feedFailed, this,
+            [](const QString &error) { qInfo() << "Spotify feed failed:" << error; });
+
+
+    YouTubeClient *youtube = Backend::instance()->youtube();
+    connect(m_sidebar, &LibrarySidebar::openYouTubeLikedRequested, this,
+            [youtube] { youtube->fetchLikedVideos(50); });
+    connect(youtube, &YouTubeClient::likedVideosLoaded, this, [this](const QVector<Track> &tracks) {
+        PlaylistInfo info;
+        info.title = QStringLiteral("Liked Videos");
+        info.description = QStringLiteral("Videos you liked on YouTube.");
+        info.creator = QStringLiteral("YouTube");
+        info.color1 = QColor("#DC2626");
+        info.color2 = QColor("#7F1D1D");
+        info.tracks = tracks;
+        for (Track &track : info.tracks)
+            ensureDisplayData(track);
+        auto *page = new PlaylistPage(info, this);
+        page->setLibraryKey(QStringLiteral("youtube"), QStringLiteral("liked"), info.title);
+        navigateTo(page);
+    });
+    connect(youtube, &YouTubeClient::authenticated, this, [this] {
+        m_sidebar->setYouTubeLikedAvailable(true);
+        Backend::instance()->youtube()->fetchLikedVideos(50);
+    });
+
+
+    CountryChartClient *countryChart = Backend::instance()->countryChart();
+    connect(countryChart, &CountryChartClient::topSongsLoaded, this,
+            [this](const QVector<Track> &tracks, const QString &heading, bool) {
+                m_homePage->setCountryTopTracks(tracks, heading);
+            });
+    connect(countryChart, &CountryChartClient::chartFailed, this,
+            [](const QString &error) {
+                qWarning() << "Country chart unavailable:" << error;
+            });
+    countryChart->fetchTopSongs();
+
+
+
+
+    AlbumClient *albumClient = Backend::instance()->albumClient();
+    connect(albumClient, &AlbumClient::albumTracksLoaded, this,
+            [this](const QString &albumTitle, const QString &artist,
+                   const QVector<Track> &tracks) {
+                if (m_pendingAlbumStage != 3 || albumTitle != m_pendingAlbumTitle
+                    || tracks.isEmpty())
+                    return;
+                applyFetchedAlbumTracks(albumTitle, artist, tracks);
+            });
+    connect(albumClient, &AlbumClient::albumFetchFailed, this,
+            [this](const QString &albumTitle, const QString &error) {
+                if (m_pendingAlbumStage != 3 || albumTitle != m_pendingAlbumTitle)
+                    return;
+                qInfo() << "Album fetch failed for" << albumTitle << ":" << error;
+                clearPendingAlbum();
+            });
+
+    DeezerAlbumClient *deezerClient = Backend::instance()->deezerAlbumClient();
+    connect(deezerClient, &DeezerAlbumClient::albumTracksLoaded, this,
+            [this](const QString &albumTitle, const QString &artist,
+                   const QVector<Track> &tracks) {
+                if (m_pendingAlbumStage != 1 || albumTitle != m_pendingAlbumTitle
+                    || tracks.isEmpty())
+                    return;
+                applyFetchedAlbumTracks(albumTitle, artist, tracks);
+            });
+    connect(deezerClient, &DeezerAlbumClient::albumFetchFailed, this,
+            [this](const QString &albumTitle, const QString &error) {
+                if (m_pendingAlbumStage != 1 || albumTitle != m_pendingAlbumTitle)
+                    return;
+                qInfo() << "Deezer album fetch failed for" << albumTitle << ":" << error;
+                SpotifyClient *spotify = Backend::instance()->spotify();
+                if (spotify && spotify->isAuthenticated()) {
+                    m_pendingAlbumStage = 2;
+                    spotify->fetchAlbumTracksBySearch(m_pendingAlbumTitle,
+                                                      m_pendingAlbumArtist);
+                } else {
+                    m_pendingAlbumStage = 3;
+                    Backend::instance()->albumClient()->fetchAlbumTracks(
+                        m_pendingAlbumTitle, m_pendingAlbumArtist);
+                }
+            });
+
+    SpotifyClient *spotifyClient = Backend::instance()->spotify();
+    connect(spotifyClient, &SpotifyClient::albumTracksLoaded, this,
+            [this](const QString &albumId, const QVector<Track> &tracks) {
+                if (tracks.isEmpty()
+                    || (m_pendingAlbumStage != 0 && m_pendingAlbumStage != 2))
+                    return;
+                const bool byId = !m_pendingAlbumId.isEmpty() && albumId == m_pendingAlbumId;
+                const bool bySearch = m_pendingAlbumStage == 2
+                    && (tracks.first().album.compare(m_pendingAlbumTitle,
+                                                     Qt::CaseInsensitive) == 0
+                        || tracks.first().album.contains(m_pendingAlbumTitle,
+                                                         Qt::CaseInsensitive)
+                        || m_pendingAlbumTitle.contains(tracks.first().album,
+                                                        Qt::CaseInsensitive));
+                if (!byId && !bySearch)
+                    return;
+                applyFetchedAlbumTracks(tracks.first().album, tracks.first().artist, tracks);
+            });
+    connect(spotifyClient, &SpotifyClient::albumTracksFailed, this,
+            [this](const QString &albumId, const QString &error) {
+                if (m_pendingAlbumStage == 0) {
+                    if (!m_pendingAlbumId.isEmpty() && albumId != m_pendingAlbumId)
+                        return;
+                    qInfo() << "Spotify album fetch by ID failed for"
+                            << m_pendingAlbumTitle << ":" << error;
+
+                    m_pendingAlbumStage = 1;
+                    m_pendingAlbumId.clear();
+                    Backend::instance()->deezerAlbumClient()->fetchAlbumTracks(
+                        m_pendingAlbumTitle, m_pendingAlbumArtist);
+                } else if (m_pendingAlbumStage == 2) {
+                    qInfo() << "Spotify album search failed for" << m_pendingAlbumTitle
+                            << ":" << error;
+                    m_pendingAlbumStage = 3;
+                    Backend::instance()->albumClient()->fetchAlbumTracks(
+                        m_pendingAlbumTitle, m_pendingAlbumArtist);
+                }
+            });
+
+
+    PlayerController *discordPlayer = PlayerController::instance();
+    const auto publishDiscordTrack = [this, discordPlayer] {
+        if (!discordPlayer->hasTrack())
+            return;
+        const Track &track = discordPlayer->currentTrack();
+        QString artworkUrl = track.artworkUrl;
+        if (!artworkUrl.startsWith(QStringLiteral("http"))
+            && track.source == TrackSource::YouTube && !track.id.isEmpty())
+            artworkUrl = QStringLiteral("https://i.ytimg.com/vi/%1/hqdefault.jpg").arg(track.id);
+        Backend::instance()->discord()->updateTrack(
+            track.title, track.artist, track.album,
+            QDateTime::currentSecsSinceEpoch() - discordPlayer->positionSeconds(), artworkUrl,
+            track.durationSec);
+    };
+    connect(discordPlayer, &PlayerController::trackChanged, this,
+            [publishDiscordTrack](const Track &) { publishDiscordTrack(); });
+    connect(discordPlayer, &PlayerController::playbackStateChanged, this,
+            [this, publishDiscordTrack](bool playing) {
+                DiscordRichPresence *discord = Backend::instance()->discord();
+                if (!discord->isEnabled())
+                    return;
+                if (!playing)
+                    discord->clear();
+                else
+                    publishDiscordTrack();
+            });
+    if (discordPlayer->hasTrack() && discordPlayer->isPlaying())
+        publishDiscordTrack();
+
+    DiscordRichPresence *discord = Backend::instance()->discord();
+    connect(discord, &DiscordRichPresence::joinGameReceived, this,
+            [this](const QString &secret) { joinListenAlong(secret); });
+    connect(discord, &DiscordRichPresence::joinRequestReceived, this,
+            [this](const QString &username) {
+                qInfo() << "Listen Along listener joined:" << username;
+                if (m_tray && m_tray->isVisible())
+                    m_tray->showMessage(QStringLiteral("Listen Along"),
+                                        QStringLiteral("%1 joined your session").arg(username),
+                                        QSystemTrayIcon::Information, 4000);
+            });
+}
+
+void MainWindow::restoreUiState()
+{
+    QSettings settings;
+    const QByteArray geometry = settings.value(QStringLiteral("moodify/geometry")).toByteArray();
+    if (!geometry.isEmpty())
+        restoreGeometry(geometry);
+    const QByteArray splitterState = settings.value(QStringLiteral("moodify/splitter")).toByteArray();
+    if (!splitterState.isEmpty())
+        m_splitter->restoreState(splitterState);
+}
+
+void MainWindow::closeEvent(QCloseEvent *event)
+{
+    Backend::instance()->discord()->clear();
+    {
+        QSettings settings;
+        settings.setValue(QStringLiteral("moodify/geometry"), saveGeometry());
+        settings.setValue(QStringLiteral("moodify/splitter"), m_splitter->saveState());
+    }
+    QMainWindow::closeEvent(event);
+}
+
+bool MainWindow::minimizeToTrayEnabled() const
+{
+    return m_tray != nullptr
+        && QSettings().value(QStringLiteral("moodify/tray/minimize"), true).toBool();
+}
+
+void MainWindow::restoreFromTray()
+{
+    m_minimizedToTray = false;
+    if (isMinimized())
+        showNormal();
+    else
+        show();
+    activateWindow();
+    raise();
+}
+
+void MainWindow::changeEvent(QEvent *event)
+{
+    QMainWindow::changeEvent(event);
+
+
+
+    if (event->type() == QEvent::WindowStateChange && isMinimized()
+        && minimizeToTrayEnabled() && !m_minimizedToTray) {
+        m_minimizedToTray = true;
+        hide();
+        if (!QSettings().value(QStringLiteral("moodify/tray/minimizeNotified"), false).toBool()) {
+            QSettings().setValue(QStringLiteral("moodify/tray/minimizeNotified"), true);
+            m_tray->showMessage(QStringLiteral("Moodify is in the tray"),
+                                QStringLiteral("Playback continues in the background. "
+                                               "Click the tray icon to bring Moodify back."),
+                                QSystemTrayIcon::Information, 4000);
+        }
+    }
+}
+
+void MainWindow::setupTray()
+{
+    if (!QSystemTrayIcon::isSystemTrayAvailable())
+        return;
+
+
+    QIcon trayIcon(QStringLiteral(":/icons/m.ico"));
+    if (trayIcon.isNull()) {
+        QPixmap iconPixmap(64, 64);
+        iconPixmap.fill(Qt::transparent);
+        QPainter painter(&iconPixmap);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(Theme::green());
+        painter.drawEllipse(QRectF(0, 0, 64, 64));
+        const QPixmap note = Theme::iconPixmap(QStringLiteral("music"), Qt::white, 34);
+        painter.drawPixmap((64 - note.width()) / 2, (64 - note.height()) / 2, note);
+        trayIcon = QIcon(iconPixmap);
+    }
+
+    m_tray = new QSystemTrayIcon(trayIcon, this);
+    m_tray->setToolTip(QStringLiteral("Moodify"));
+
+    auto *menu = new QMenu(this);
+    QAction *nowPlaying = menu->addAction(QStringLiteral("Nothing playing"));
+    nowPlaying->setEnabled(false);
+    menu->addSeparator();
+    QAction *playPause = menu->addAction(Theme::icon(QStringLiteral("play"), Theme::text(), 16),
+                                        QStringLiteral("Play"));
+    QAction *previous = menu->addAction(Theme::icon(QStringLiteral("prev"), Theme::text(), 16),
+                                       QStringLiteral("Previous"));
+    QAction *next = menu->addAction(Theme::icon(QStringLiteral("next"), Theme::text(), 16),
+                                   QStringLiteral("Next"));
+    menu->addSeparator();
+    QAction *listenAlong = menu->addAction(QStringLiteral("Listen Along"));
+    listenAlong->setCheckable(true);
+    listenAlong->setChecked(Backend::instance()->discord()->listenAlongEnabled());
+    connect(listenAlong, &QAction::toggled, this, [](bool on) {
+        Backend::instance()->discord()->setListenAlongEnabled(on);
+    });
+    QAction *show = menu->addAction(QStringLiteral("Show Moodify"));
+    QAction *quit = menu->addAction(QStringLiteral("Quit"));
+    m_tray->setContextMenu(menu);
+
+    PlayerController *player = PlayerController::instance();
+    connect(player, &PlayerController::trackChanged, this, [this, nowPlaying](const Track &track) {
+        nowPlaying->setText(track.title + QStringLiteral(" - ") + track.artist);
+        if (m_tray && m_tray->supportsMessages()) {
+            m_tray->showMessage(QStringLiteral("Now playing"),
+                                track.title + QStringLiteral("\n") + track.artist,
+                                QSystemTrayIcon::Information, 4000);
+        }
+    });
+    connect(player, &PlayerController::playbackStateChanged, this, [playPause](bool playing) {
+        playPause->setText(playing ? QStringLiteral("Pause") : QStringLiteral("Play"));
+        playPause->setIcon(Theme::icon(playing ? QStringLiteral("pause") : QStringLiteral("play"),
+                                      Theme::text(), 16));
+    });
+    connect(playPause, &QAction::triggered, player, &PlayerController::togglePlay);
+    connect(previous, &QAction::triggered, player, &PlayerController::previous);
+    connect(next, &QAction::triggered, player, &PlayerController::next);
+    connect(show, &QAction::triggered, this, [this] { restoreFromTray(); });
+    connect(quit, &QAction::triggered, qApp, &QApplication::quit);
+    connect(m_tray, &QSystemTrayIcon::activated, this,
+            [this](QSystemTrayIcon::ActivationReason reason) {
+                if (reason == QSystemTrayIcon::Trigger
+                    || reason == QSystemTrayIcon::DoubleClick)
+                    restoreFromTray();
+            });
+    m_tray->show();
+    qInfo() << "Tray notifications available:" << m_tray->isVisible()
+            << m_tray->supportsMessages();
+}
+
+void MainWindow::restoreSpotifySession()
+{
+    SpotifyClient *spotify = Backend::instance()->spotify();
+    qInfo() << "Spotify authenticated:" << spotify->isAuthenticated()
+            << "client id:" << !spotify->clientId().isEmpty();
+    if (spotify->isAuthenticated()) {
+        spotify->fetchProfile();
+        spotify->fetchPlaylists();
+        spotify->fetchRecentlyPlayed(20);
+    }
+
+    YouTubeClient *youtube = Backend::instance()->youtube();
+    if (youtube->isAuthenticated())
+        m_sidebar->setYouTubeLikedAvailable(true);
+}
+
+void MainWindow::handleExternalLaunch(const QStringList &arguments)
+{
+    for (int i = 0; i < arguments.size(); ++i) {
+        const QString &arg = arguments.at(i);
+        if (arg == QLatin1String("--join") && i + 1 < arguments.size())
+            m_pendingJoinToken = arguments.at(i + 1);
+        else if (arg.startsWith(QStringLiteral("moodify://"), Qt::CaseInsensitive))
+            m_pendingJoinToken = arg;
+        // A `discord-<application_id>://` launch carries no token of its
+        // own: Discord delivers the secret over IPC (ACTIVITY_JOIN) once
+        // this instance connects, so such arguments are ignored here.
+    }
+    m_pendingJoinToken = m_pendingJoinToken.trimmed();
+    if (!m_pendingJoinToken.isEmpty())
+        QTimer::singleShot(0, this, [this] { joinListenAlong(m_pendingJoinToken); });
+}
+
+void MainWindow::joinListenAlong(const QString &token)
+{
+    // Accept a bare join token, a `--join <url>` value, or a full
+    // moodify://join/<token> / moodify://<token> launch URL.
+    QString normalizedToken = token.trimmed();
+    if (normalizedToken.startsWith(QStringLiteral("moodify://join/"), Qt::CaseInsensitive))
+        normalizedToken = normalizedToken.mid(QStringLiteral("moodify://join/").size());
+    else if (normalizedToken.startsWith(QStringLiteral("moodify://"), Qt::CaseInsensitive))
+        normalizedToken = normalizedToken.mid(QStringLiteral("moodify://").size());
+    normalizedToken = QString::fromUtf8(QByteArray::fromPercentEncoding(normalizedToken.toUtf8()))
+                          .section(QLatin1Char('/'), 0, 0)
+                          .section(QLatin1Char('?'), 0, 0)
+                          .section(QLatin1Char('#'), 0, 0)
+                          .trimmed();
+    const QByteArray raw =
+        QByteArray::fromBase64(normalizedToken.toLatin1(), QByteArray::Base64UrlEncoding);
+    const QJsonObject object = QJsonDocument::fromJson(raw).object();
+    const QString title = object.value(QStringLiteral("t")).toString().trimmed();
+    if (title.isEmpty()) {
+        qWarning() << "Listen Along: invalid join token";
+        return;
+    }
+    const qint64 positionMs = object.value(QStringLiteral("p")).toVariant().toLongLong();
+    const qint64 issuedMs = object.value(QStringLiteral("ts")).toVariant().toLongLong();
+    const qint64 targetMs = qMax<qint64>(
+        0, positionMs + (issuedMs > 0 ? QDateTime::currentMSecsSinceEpoch() - issuedMs : 0));
+
+    Track track;
+    track.source = TrackSource::Spotify;
+    track.title = title;
+    track.artist = object.value(QStringLiteral("a")).toString();
+    track.durationSec = object.value(QStringLiteral("d")).toInt();
+    ensureDisplayData(track);
+
+    qInfo() << "Listen Along: joining" << title << "at" << targetMs << "ms";
+    PlayerController::instance()->playTrackAtPosition(
+        track, {}, int(qMin<qint64>(targetMs, INT_MAX)));
+    if (m_tray && m_tray->isVisible())
+        m_tray->showMessage(QStringLiteral("Listen Along"),
+                            QStringLiteral("Joined session: %1").arg(title),
+                            QSystemTrayIcon::Information, 3000);
+}
+
+void MainWindow::refreshRecentlyPlayed()
+{
+    if (!m_homePage)
+        return;
+
+
+
+    QVector<Track> merged = PlayerController::instance()->playHistory();
+    QSet<QString> seen;
+    for (const Track &track : std::as_const(merged))
+        seen.insert(trackKey(track).toLower());
+    for (const Track &track : std::as_const(m_remoteRecentTracks)) {
+        const QString key = trackKey(track).toLower();
+        if (!seen.contains(key)) {
+            merged.append(track);
+            seen.insert(key);
+        }
+    }
+    m_homePage->setRecentTracks(merged);
+}
+
+void MainWindow::navigateTo(QWidget *page)
+{
+    if (!page || page == m_currentPage)
+        return;
+
+    while (m_history.size() > m_historyIndex + 1)
+        m_history.removeLast();
+    m_history.append(page);
+    m_historyIndex = m_history.size() - 1;
+
+    if (m_stack->indexOf(page) < 0)
+        m_stack->addWidget(page);
+    m_stack->setCurrentWidget(page);
+    m_currentPage = page;
+    pruneDynamicPages();
+    updateNavButtons();
+}
+
+void MainWindow::pruneDynamicPages()
+{
+
+
+    const QSet<QWidget *> permanent{m_homePage, m_searchPage, m_settingsPage,
+                                    m_profilePage, m_lyricsPage};
+    while (m_stack->count() > 8) {
+        QWidget *victim = nullptr;
+        for (int i = 0; i < m_stack->count(); ++i) {
+            QWidget *candidate = m_stack->widget(i);
+            if (!permanent.contains(candidate) && candidate != m_currentPage) {
+                victim = candidate;
+                break;
+            }
+        }
+        if (!victim)
+            break;
+        m_stack->removeWidget(victim);
+        const int historyIndex = m_history.indexOf(victim);
+        if (historyIndex >= 0) {
+            m_history.removeAt(historyIndex);
+            if (historyIndex < m_historyIndex)
+                --m_historyIndex;
+        }
+        victim->deleteLater();
+    }
+}
+
+void MainWindow::goBack()
+{
+    if (m_historyIndex <= 0)
+        return;
+    --m_historyIndex;
+    m_currentPage = m_history.at(m_historyIndex);
+    m_stack->setCurrentWidget(m_currentPage);
+    updateNavButtons();
+}
+
+void MainWindow::goForward()
+{
+    if (m_historyIndex < 0 || m_historyIndex >= m_history.size() - 1)
+        return;
+    ++m_historyIndex;
+    m_currentPage = m_history.at(m_historyIndex);
+    m_stack->setCurrentWidget(m_currentPage);
+    updateNavButtons();
+}
+
+void MainWindow::updateNavButtons()
+{
+    m_titleBar->setBackEnabled(m_historyIndex > 0);
+    m_titleBar->setForwardEnabled(m_historyIndex >= 0 && m_historyIndex < m_history.size() - 1);
+    if (m_playerBar)
+        m_playerBar->setLyricsActive(m_currentPage == m_lyricsPage);
+
+    if (m_pageFadeAnimation) {
+        m_pageFadeAnimation->stop();
+        m_pageFade->setOpacity(0.55);
+        m_pageFadeAnimation->setStartValue(0.55);
+        m_pageFadeAnimation->setEndValue(1.0);
+        m_pageFadeAnimation->start();
+    }
+    if (m_pageSlideAnimation && m_stack) {
+        m_pageSlideAnimation->stop();
+        const QPoint home = m_stackHomePos;
+        m_stack->move(home + QPoint(0, 14));
+        m_pageSlideAnimation->setStartValue(home + QPoint(0, 14));
+        m_pageSlideAnimation->setEndValue(home);
+        m_pageSlideAnimation->start();
+    }
+}
+
+void MainWindow::openHome()
+{
+    navigateTo(m_homePage);
+}
+
+void MainWindow::openPlaylist(int playlistId)
+{
+    const PlaylistInfo *playlist = SampleData::instance().playlistById(playlistId);
+    if (!playlist)
+        return;
+    navigateTo(new PlaylistPage(*playlist, this));
+}
+
+void MainWindow::openAlbum(const QString &albumTitle)
+{
+
+
+
+
+
+    const QVector<Track> tracks = TrackRegistry::instance()->tracksByAlbum(albumTitle);
+    m_pendingAlbumTitle = albumTitle;
+    m_pendingAlbumArtist = tracks.isEmpty() ? QString() : tracks.first().artist;
+    m_pendingAlbumNavigate = tracks.isEmpty();
+
+
+    QString spotifyAlbumId;
+    for (const Track &track : tracks) {
+        const QString &candidate = track.albumId;
+        bool usable = candidate.size() == 22 && !candidate.startsWith(QStringLiteral("MPREb"));
+        if (usable) {
+            for (const QChar ch : candidate) {
+                if (!ch.isLetterOrNumber()) {
+                    usable = false;
+                    break;
+                }
+            }
+        }
+        if (usable) {
+            spotifyAlbumId = candidate;
+            break;
+        }
+    }
+    m_pendingAlbumId = spotifyAlbumId;
+    if (!tracks.isEmpty()) {
+        AlbumInfo album;
+        album.title = albumTitle;
+        album.artist = tracks.first().artist;
+        album.year = tracks.first().year > 0 ? tracks.first().year : 2025;
+        album.color1 = tracks.first().color1.isValid() ? tracks.first().color1 : QColor("#1DB954");
+        album.color2 = tracks.first().color2.isValid() ? tracks.first().color2 : QColor("#14532D");
+        album.tracks = tracks;
+        auto *page = new PlaylistPage(album, this);
+        m_pendingAlbumPage = page;
+        navigateTo(page);
+    }
+    beginAlbumFetch();
+}
+
+void MainWindow::beginAlbumFetch()
+{
+    SpotifyClient *spotify = Backend::instance()->spotify();
+    if (spotify && spotify->isAuthenticated() && !m_pendingAlbumId.isEmpty()) {
+        m_pendingAlbumStage = 0;
+        spotify->fetchAlbumTracks(m_pendingAlbumId);
+    } else {
+
+
+        m_pendingAlbumStage = 1;
+        m_pendingAlbumId.clear();
+        Backend::instance()->deezerAlbumClient()->fetchAlbumTracks(m_pendingAlbumTitle,
+                                                                   m_pendingAlbumArtist);
+    }
+}
+
+void MainWindow::applyFetchedAlbumTracks(const QString &title, const QString &artist,
+                                         const QVector<Track> &tracks)
+{
+    if (tracks.isEmpty())
+        return;
+    TrackRegistry::instance()->remember(tracks);
+    if (!m_pendingAlbumPage.isNull()) {
+
+
+        if (tracks.size() > m_pendingAlbumPage->trackCount()
+            || tracks.size() == m_pendingAlbumPage->trackCount())
+            m_pendingAlbumPage->setTracks(tracks);
+    } else if (m_pendingAlbumNavigate) {
+        AlbumInfo album;
+        album.title = title;
+        album.artist = artist;
+        album.year = tracks.first().year > 0 ? tracks.first().year : 2025;
+        album.color1 = tracks.first().color1.isValid() ? tracks.first().color1
+                                                       : QColor("#1DB954");
+        album.color2 = tracks.first().color2.isValid() ? tracks.first().color2
+                                                       : QColor("#14532D");
+        album.tracks = tracks;
+        navigateTo(new PlaylistPage(album, this));
+    }
+    qInfo() << "Album fetch applied:" << tracks.size() << "tracks for" << title
+            << "(stage" << m_pendingAlbumStage << ")";
+    clearPendingAlbum();
+}
+
+void MainWindow::clearPendingAlbum()
+{
+    m_pendingAlbumTitle.clear();
+    m_pendingAlbumArtist.clear();
+    m_pendingAlbumId.clear();
+    m_pendingAlbumPage = nullptr;
+    m_pendingAlbumNavigate = false;
+    m_pendingAlbumStage = 99;
+}
+
+void MainWindow::openArtist(const QString &artistName)
+{
+    if (const ArtistInfo *artist = SampleData::instance().artistByName(artistName)) {
+        navigateTo(new ArtistPage(*artist, {}, this));
+        return;
+    }
+
+
+    const QVector<Track> tracks = TrackRegistry::instance()->tracksByArtist(artistName);
+    if (tracks.isEmpty())
+        return;
+    ArtistInfo info;
+    info.name = artistName;
+    info.bio = QStringLiteral("Artist found in your search results.");
+    info.monthlyListeners = 0;
+    info.verified = false;
+    info.color1 = tracks.first().color1.isValid() ? tracks.first().color1 : QColor("#1DB954");
+    info.color2 = tracks.first().color2.isValid() ? tracks.first().color2 : QColor("#14532D");
+    navigateTo(new ArtistPage(info, tracks, this));
+}
+
+void MainWindow::openLikedSongs()
+{
+    SpotifyClient *spotify = Backend::instance()->spotify();
+    if (spotify->isAuthenticated()) {
+        m_pendingLikedSongsOpen = true;
+        spotify->fetchSavedTracks();
+        return;
+    }
+
+    PlaylistInfo liked;
+    liked.title = QStringLiteral("Liked Songs");
+    liked.description = QStringLiteral("Every song you've liked, in one place.");
+    liked.creator = QStringLiteral("Alex Morgan");
+    liked.color1 = QColor("#1DB954");
+    liked.color2 = QColor("#14532D");
+
+    const QSet<QString> keys = PlayerController::instance()->likedKeys();
+    for (const Track &track : SampleData::instance().tracks()) {
+        if (keys.contains(trackKey(track)))
+            liked.tracks.append(track);
+    }
+    if (liked.tracks.isEmpty())
+        liked.tracks = SampleData::instance().likedSongs();
+    navigateTo(new PlaylistPage(liked, this));
+}
+
+void MainWindow::openLyrics()
+{
+
+    if (m_currentPage == m_lyricsPage) {
+        closeLyrics();
+        return;
+    }
+    if (PlayerController::instance()->hasTrack())
+        m_lyricsPage->setTrack(PlayerController::instance()->currentTrack());
+    navigateTo(m_lyricsPage);
+    m_lyricsPage->setFocus();
+}
+
+void MainWindow::closeLyrics()
+{
+    if (m_currentPage != m_lyricsPage)
+        return;
+    if (m_historyIndex > 0)
+        goBack();
+    else
+        openHome();
+}
+
+void MainWindow::openEqualizer()
+{
+    Player *player = Backend::instance()->player();
+    if (!m_eqDialog) {
+        m_eqDialog = new EqualizerDialog(this);
+        connect(m_eqDialog, &EqualizerDialog::equalizerChanged, this,
+                [this](bool enabled, double preampDb,
+                       const std::array<double, Player::kBandCount> &gains) {
+                    Backend::instance()->player()->setEqualizer(enabled, preampDb, gains);
+                    m_playerBar->setEqualizerActive(enabled);
+                });
+        connect(player, &Player::audioMetrics, this,
+                [this](qreal, qreal, const QVector<qreal> &bands) {
+                    if (m_eqDialog)
+                        m_eqDialog->setAudioBands(bands);
+                });
+    }
+    m_eqDialog->setState(player->eqEnabled(), player->preampDb(), player->eqGains());
+    m_playerBar->setEqualizerActive(player->eqEnabled());
+    m_eqDialog->show();
+    m_eqDialog->raise();
+    m_eqDialog->activateWindow();
+}
+
+void MainWindow::openProfile()
+{
+    navigateTo(m_profilePage);
+}
+
+void MainWindow::openSettings()
+{
+    navigateTo(m_settingsPage);
+}
+
+void MainWindow::setRightPanelVisible(bool visible)
+{
+    m_rightPanel->setVisible(visible);
+}
+
+void MainWindow::toggleFullscreen()
+{
+    clearResizeCursor();
+
+    if (!m_fullscreenPlayer) {
+        m_fullscreenPlayer = new FullscreenPlayer(this);
+        connect(m_fullscreenPlayer, &FullscreenPlayer::closeRequested, this, [this] {
+            m_fullscreenPlayer->hide();
+            if (isFullScreen())
+                showNormal();
+        });
+        connect(m_fullscreenPlayer, &FullscreenPlayer::minimizeRequested, this,
+                [this] { showMinimized(); });
+        connect(m_fullscreenPlayer, &FullscreenPlayer::expandRequested, this, [this] {
+            if (isFullScreen())
+                showMaximized();
+            else
+                showFullScreen();
+        });
+    }
+
+    if (m_fullscreenPlayer->isVisible()) {
+        m_fullscreenPlayer->hide();
+        if (isFullScreen())
+            showNormal();
+        return;
+    }
+
+    m_fullscreenPlayer->setGeometry(rect());
+    m_fullscreenPlayer->show();
+    m_fullscreenPlayer->raise();
+    m_fullscreenPlayer->setFocus();
+    showFullScreen();
+}
+
+void MainWindow::resizeEvent(QResizeEvent *event)
+{
+    QMainWindow::resizeEvent(event);
+    if (m_fullscreenPlayer && m_fullscreenPlayer->isVisible())
+        m_fullscreenPlayer->setGeometry(rect());
+    if (m_stack && (!m_pageSlideAnimation
+                    || m_pageSlideAnimation->state() != QAbstractAnimation::Running))
+        m_stackHomePos = m_stack->pos();
+    updateBackdrop();
+}
+
+void MainWindow::paintEvent(QPaintEvent *event)
+{
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    if (!m_backdrop.isNull() && !m_backdropOld.isNull() && m_backdropFadeProgress < 1.0) {
+
+
+        painter.drawPixmap(rect(), m_backdropOld);
+        painter.setOpacity(qBound<qreal>(0.0, m_backdropFadeProgress, 1.0));
+        painter.drawPixmap(rect(), m_backdrop);
+        painter.setOpacity(1.0);
+    } else if (!m_backdrop.isNull()) {
+        painter.drawPixmap(rect(), m_backdrop);
+    } else {
+        painter.fillRect(rect(), QColor("#E9E6F2"));
+    }
+    QMainWindow::paintEvent(event);
+}
+
+void MainWindow::updateBackdrop()
+{
+    if (width() <= 0 || height() <= 0)
+        return;
+    if (m_backdropTimer)
+        m_backdropTimer->start();
+    else
+        regenerateBackdrop();
+}
+
+void MainWindow::regenerateBackdrop()
+{
+    if (width() <= 0 || height() <= 0)
+        return;
+
+    PlayerController *player = PlayerController::instance();
+    QString sourceKey;
+    QImage source;
+    if (player->hasTrack()) {
+        const Track &track = player->currentTrack();
+        sourceKey = ArtworkCache::keyFor(track);
+        source = ArtworkCache::instance()->artworkImageFor(sourceKey);
+        if (source.isNull())
+            source = Theme::coverFor(track, 256).toImage();
+    }
+
+
+
+
+    QSize target = size();
+    const int kMaxBackdropDim = 480;
+    if (qMax(target.width(), target.height()) > kMaxBackdropDim)
+        target.scale(kMaxBackdropDim, kMaxBackdropDim, Qt::KeepAspectRatio);
+    if (sourceKey == m_backdropSourceKey && target == m_backdropForSize
+        && !m_backdrop.isNull())
+        return;
+    m_backdropSourceKey = sourceKey;
+    m_backdropForSize = target;
+    const quint64 generation = ++m_backdropGeneration;
+
+    if (source.isNull()) {
+        source = QImage(24, 24, QImage::Format_RGB32);
+        QPainter painter(&source);
+        QLinearGradient gradient(0, 0, 24, 24);
+        gradient.setColorAt(0.0, QColor("#CFE3F2"));
+        gradient.setColorAt(0.5, QColor("#E4D9F2"));
+        gradient.setColorAt(1.0, QColor("#F4E3D7"));
+        painter.fillRect(source.rect(), gradient);
+        painter.end();
+    }
+
+
+
+
+    QtConcurrent::run([source, target]() -> QImage {
+        const QImage tiny = source.scaled(24, 24, Qt::KeepAspectRatioByExpanding,
+                                          Qt::SmoothTransformation);
+        const QImage full = tiny.scaled(target, Qt::IgnoreAspectRatio,
+                                         Qt::SmoothTransformation);
+        QImage backdrop(target, QImage::Format_RGB32);
+        QPainter painter(&backdrop);
+        painter.drawImage(0, 0, full);
+        painter.fillRect(backdrop.rect(), QColor(255, 255, 255, 105));
+        QLinearGradient wash(0, 0, 0, backdrop.height());
+        wash.setColorAt(0.0, QColor(255, 255, 255, 80));
+        wash.setColorAt(1.0, QColor(255, 255, 255, 25));
+        painter.fillRect(backdrop.rect(), wash);
+        return backdrop;
+    }).then(this, [this, generation, sourceKey](const QFuture<QImage> &future) {
+        if (generation != m_backdropGeneration)
+            return;
+        const bool artworkChanged = sourceKey != m_backdropAppliedKey;
+        if (artworkChanged && !m_backdrop.isNull() && m_backdropFade) {
+
+            m_backdropOld = m_backdrop;
+            m_backdrop = QPixmap::fromImage(future.result());
+            m_backdropAppliedKey = sourceKey;
+            m_backdropFade->stop();
+            m_backdropFade->setStartValue(0.0);
+            m_backdropFade->setEndValue(1.0);
+            m_backdropFadeProgress = 0.0;
+            m_backdropFade->start();
+        } else {
+            m_backdrop = QPixmap::fromImage(future.result());
+            m_backdropAppliedKey = sourceKey;
+            m_backdropFadeProgress = 1.0;
+            m_backdropOld = QPixmap();
+        }
+        update();
+    });
+}
+
+namespace {
+
+
+
+Qt::Edges resizeEdgesFromPhysicalPoint(const RECT &windowRect, int x, int y, int scale)
+{
+    const int edge = 8 * scale;
+    const int corner = 16 * scale;
+    const int width = windowRect.right - windowRect.left;
+    const int height = windowRect.bottom - windowRect.top;
+    const int relX = x - windowRect.left;
+    const int relY = y - windowRect.top;
+    const bool nearLeft = relX >= 0 && relX < corner;
+    const bool nearRight = relX < width && relX >= width - corner;
+    const bool nearTop = relY >= 0 && relY < corner;
+    const bool nearBottom = relY < height && relY >= height - corner;
+
+    Qt::Edges edges;
+    if (nearLeft && nearTop)
+        edges |= Qt::LeftEdge | Qt::TopEdge;
+    else if (nearRight && nearTop)
+        edges |= Qt::RightEdge | Qt::TopEdge;
+    else if (nearLeft && nearBottom)
+        edges |= Qt::LeftEdge | Qt::BottomEdge;
+    else if (nearRight && nearBottom)
+        edges |= Qt::RightEdge | Qt::BottomEdge;
+    else {
+        if (relX >= 0 && relX < edge)
+            edges |= Qt::LeftEdge;
+        if (relX < width && relX >= width - edge)
+            edges |= Qt::RightEdge;
+        if (relY >= 0 && relY < edge)
+            edges |= Qt::TopEdge;
+        if (relY < height && relY >= height - edge)
+            edges |= Qt::BottomEdge;
+    }
+    return edges;
+}
+
+
+Qt::CursorShape cursorShapeForEdges(Qt::Edges edges)
+{
+    const bool left = edges.testFlag(Qt::LeftEdge);
+    const bool right = edges.testFlag(Qt::RightEdge);
+    const bool top = edges.testFlag(Qt::TopEdge);
+    const bool bottom = edges.testFlag(Qt::BottomEdge);
+    if ((left && top) || (right && bottom))
+        return Qt::SizeFDiagCursor;
+    if ((right && top) || (left && bottom))
+        return Qt::SizeBDiagCursor;
+    if (left || right)
+        return Qt::SizeHorCursor;
+    if (top || bottom)
+        return Qt::SizeVerCursor;
+    return Qt::ArrowCursor;
+}
+
+}
+
+Qt::Edges MainWindow::resizeEdgesAt(const QPoint &globalPos) const
+{
+    if (!isVisible() || isMaximized() || isFullScreen())
+        return Qt::Edges();
+
+    const QRect windowRect = frameGeometry();
+    if (!windowRect.contains(globalPos))
+        return Qt::Edges();
+
+
+
+    const int edge = 8;
+    const int corner = 16;
+    const int x = globalPos.x() - windowRect.left();
+    const int y = globalPos.y() - windowRect.top();
+    const int width = windowRect.width();
+    const int height = windowRect.height();
+
+    const bool nearLeft = x < corner;
+    const bool nearRight = x >= width - corner;
+    const bool nearTop = y < corner;
+    const bool nearBottom = y >= height - corner;
+
+    Qt::Edges edges;
+    if (nearLeft && nearTop)
+        edges |= Qt::LeftEdge | Qt::TopEdge;
+    else if (nearRight && nearTop)
+        edges |= Qt::RightEdge | Qt::TopEdge;
+    else if (nearLeft && nearBottom)
+        edges |= Qt::LeftEdge | Qt::BottomEdge;
+    else if (nearRight && nearBottom)
+        edges |= Qt::RightEdge | Qt::BottomEdge;
+    else {
+        if (x < edge)
+            edges |= Qt::LeftEdge;
+        if (x >= width - edge)
+            edges |= Qt::RightEdge;
+        if (y < edge)
+            edges |= Qt::TopEdge;
+        if (y >= height - edge)
+            edges |= Qt::BottomEdge;
+    }
+    return edges;
+}
+
+void MainWindow::clearResizeCursor()
+{
+    if (m_resizeCursorActive) {
+        QApplication::restoreOverrideCursor();
+        m_resizeCursorActive = false;
+        m_resizeCursorShape = Qt::ArrowCursor;
+    }
+}
+
+void MainWindow::updateResizeCursor(Qt::Edges edges)
+{
+    if (edges == Qt::Edges()) {
+        clearResizeCursor();
+        return;
+    }
+
+    const Qt::CursorShape shape = cursorShapeForEdges(edges);
+    if (!m_resizeCursorActive) {
+        QApplication::setOverrideCursor(shape);
+        m_resizeCursorActive = true;
+        m_resizeCursorShape = shape;
+    } else if (shape != m_resizeCursorShape) {
+        QApplication::changeOverrideCursor(shape);
+        m_resizeCursorShape = shape;
+    }
+}
+
+bool MainWindow::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event->type() == QEvent::MouseMove || event->type() == QEvent::MouseButtonPress) {
+        if (auto *widget = qobject_cast<QWidget *>(watched);
+            widget && widget->window() == this) {
+            const auto *mouse = static_cast<const QMouseEvent *>(event);
+            const Qt::Edges edges = resizeEdgesAt(mouse->globalPosition().toPoint());
+
+            if (event->type() == QEvent::MouseButtonPress
+                && mouse->button() == Qt::LeftButton && edges != Qt::Edges()) {
+                clearResizeCursor();
+                if (QWindow *handle = windowHandle()) {
+                    handle->startSystemResize(edges);
+                    return true;
+                }
+            } else if (event->type() == QEvent::MouseMove && mouse->buttons() == Qt::NoButton) {
+                updateResizeCursor(edges);
+            }
+        }
+    }
+    return QMainWindow::eventFilter(watched, event);
+}
+
+bool MainWindow::nativeEventFilter(const QByteArray &eventType, void *message, qintptr *result)
+{
+#ifdef Q_OS_WIN
+
+
+
+
+    if (eventType == QByteArrayLiteral("windows_generic_MSG") && isVisible()
+        && !isMaximized() && !isFullScreen()) {
+        const MSG *msg = static_cast<const MSG *>(message);
+        const bool resizeMessage = msg->hwnd && (msg->message == WM_NCHITTEST
+                                                  || msg->message == WM_NCLBUTTONDOWN
+                                                  || msg->message == WM_LBUTTONDOWN
+                                                  || msg->message == WM_MOUSEMOVE
+                                                  || msg->message == WM_SETCURSOR);
+
+
+
+        const HWND top = resizeMessage ? reinterpret_cast<HWND>(winId()) : nullptr;
+        const bool ours = resizeMessage
+                          && (msg->hwnd == top || GetAncestor(msg->hwnd, GA_ROOT) == top);
+        if (resizeMessage && !ours && msg->message == WM_MOUSEMOVE) {
+
+
+            clearResizeCursor();
+        }
+        if (ours) {
+            RECT windowRect;
+            if (GetWindowRect(top, &windowRect)) {
+                const int scale = qMax(1, qRound(devicePixelRatioF()));
+
+                if (msg->message == WM_NCHITTEST) {
+                    const int x = GET_X_LPARAM(msg->lParam);
+                    const int y = GET_Y_LPARAM(msg->lParam);
+                    const POINT point{x, y};
+                    if (PtInRect(&windowRect, point)) {
+                        const Qt::Edges edges =
+                            resizeEdgesFromPhysicalPoint(windowRect, x, y, scale);
+                        qintptr hit = HTCLIENT;
+                        if (edges.testFlag(Qt::LeftEdge) && edges.testFlag(Qt::TopEdge))
+                            hit = HTTOPLEFT;
+                        else if (edges.testFlag(Qt::RightEdge) && edges.testFlag(Qt::TopEdge))
+                            hit = HTTOPRIGHT;
+                        else if (edges.testFlag(Qt::LeftEdge) && edges.testFlag(Qt::BottomEdge))
+                            hit = HTBOTTOMLEFT;
+                        else if (edges.testFlag(Qt::RightEdge) && edges.testFlag(Qt::BottomEdge))
+                            hit = HTBOTTOMRIGHT;
+                        else if (edges.testFlag(Qt::LeftEdge))
+                            hit = HTLEFT;
+                        else if (edges.testFlag(Qt::RightEdge))
+                            hit = HTRIGHT;
+                        else if (edges.testFlag(Qt::TopEdge))
+                            hit = HTTOP;
+                        else if (edges.testFlag(Qt::BottomEdge))
+                            hit = HTBOTTOM;
+
+                        if (hit != HTCLIENT) {
+                            *result = hit;
+                            return true;
+                        }
+                    }
+                } else if (msg->message == WM_NCLBUTTONDOWN
+                           || msg->message == WM_LBUTTONDOWN) {
+
+
+
+
+                    POINT point{GET_X_LPARAM(msg->lParam), GET_Y_LPARAM(msg->lParam)};
+                    if (msg->message == WM_LBUTTONDOWN) {
+
+                        if (!ClientToScreen(msg->hwnd, &point))
+                            return false;
+                    }
+                    if (PtInRect(&windowRect, point)) {
+                        const Qt::Edges edges = resizeEdgesFromPhysicalPoint(
+                            windowRect, point.x, point.y, scale);
+                        if (edges != Qt::Edges()) {
+                            clearResizeCursor();
+                            if (QWindow *handle = windowHandle())
+                                handle->startSystemResize(edges);
+                            return true;
+                        }
+                    }
+                } else if (msg->message == WM_MOUSEMOVE) {
+
+
+
+
+
+                    if (!(msg->wParam & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON | MK_XBUTTON1
+                                         | MK_XBUTTON2))) {
+                        POINT point{GET_X_LPARAM(msg->lParam), GET_Y_LPARAM(msg->lParam)};
+                        if (ClientToScreen(msg->hwnd, &point)) {
+                            if (PtInRect(&windowRect, point)) {
+                                updateResizeCursor(resizeEdgesFromPhysicalPoint(
+                                    windowRect, point.x, point.y, scale));
+                            } else {
+                                clearResizeCursor();
+                            }
+                        }
+                    }
+                } else if (msg->message == WM_SETCURSOR) {
+
+
+
+
+                    if (!(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) {
+                        POINT point;
+                        if (GetCursorPos(&point) && PtInRect(&windowRect, point)) {
+                            const Qt::Edges edges = resizeEdgesFromPhysicalPoint(
+                                windowRect, point.x, point.y, scale);
+                            if (edges != Qt::Edges()) {
+                                const Qt::CursorShape shape = cursorShapeForEdges(edges);
+                                const LPCTSTR cursorName =
+                                    shape == Qt::SizeHorCursor ? IDC_SIZEWE
+                                    : shape == Qt::SizeVerCursor ? IDC_SIZENS
+                                    : shape == Qt::SizeFDiagCursor ? IDC_SIZENWSE
+                                                                 : IDC_SIZENESW;
+                                if (HCURSOR cursor = LoadCursor(nullptr, cursorName))
+                                    SetCursor(cursor);
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+#else
+    Q_UNUSED(eventType)
+    Q_UNUSED(message)
+    Q_UNUSED(result)
+#endif
+    return false;
+}
+
+bool MainWindow::nativeEvent(const QByteArray &eventType, void *message, qintptr *result)
+{
+#ifdef Q_OS_WIN
+    if (eventType == QByteArrayLiteral("windows_generic_MSG")) {
+        MSG *msg = static_cast<MSG *>(message);
+        if (msg->message == WM_NCHITTEST && !isMaximized() && !isFullScreen()) {
+            RECT windowRect;
+            GetWindowRect(reinterpret_cast<HWND>(winId()), &windowRect);
+            const int x = GET_X_LPARAM(msg->lParam);
+            const int y = GET_Y_LPARAM(msg->lParam);
+            const int scale = qMax(1, qRound(devicePixelRatioF()));
+            const int border = 8 * scale;
+            const int corner = 16 * scale;
+            const int width = windowRect.right - windowRect.left;
+            const int height = windowRect.bottom - windowRect.top;
+            const int relX = x - windowRect.left;
+            const int relY = y - windowRect.top;
+            const bool nearLeft = relX >= 0 && relX < corner;
+            const bool nearRight = relX < width && relX >= width - corner;
+            const bool nearTop = relY >= 0 && relY < corner;
+            const bool nearBottom = relY < height && relY >= height - corner;
+            if (nearLeft && nearTop)
+                *result = HTTOPLEFT;
+            else if (nearRight && nearTop)
+                *result = HTTOPRIGHT;
+            else if (nearLeft && nearBottom)
+                *result = HTBOTTOMLEFT;
+            else if (nearRight && nearBottom)
+                *result = HTBOTTOMRIGHT;
+            else if (relX >= 0 && relX < border)
+                *result = HTLEFT;
+            else if (relX < width && relX >= width - border)
+                *result = HTRIGHT;
+            else if (relY >= 0 && relY < border)
+                *result = HTTOP;
+            else if (relY < height && relY >= height - border)
+                *result = HTBOTTOM;
+            else
+                return QMainWindow::nativeEvent(eventType, message, result);
+            return true;
+        }
+    }
+#else
+    Q_UNUSED(eventType)
+    Q_UNUSED(message)
+    Q_UNUSED(result)
+#endif
+    return QMainWindow::nativeEvent(eventType, message, result);
+}

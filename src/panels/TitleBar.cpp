@@ -1,0 +1,149 @@
+#include "TitleBar.h"
+
+#include "Theme.h"
+
+#include <QHBoxLayout>
+#include <QLineEdit>
+#include <QMenu>
+#include <QMouseEvent>
+#include <QToolButton>
+#include <QWindow>
+
+TitleBar::TitleBar(QWidget *parent)
+    : QWidget(parent)
+{
+    setObjectName(QStringLiteral("TitleBar"));
+    setFixedHeight(60);
+
+    auto *layout = new QHBoxLayout(this);
+    layout->setContentsMargins(12, 8, 12, 8);
+    layout->setSpacing(4);
+
+    m_back = makeButton(QStringLiteral("chevron-left"), QStringLiteral("Go back"));
+    m_forward = makeButton(QStringLiteral("chevron-right"), QStringLiteral("Go forward"));
+    QToolButton *home = makeButton(QStringLiteral("home"), QStringLiteral("Home"));
+    layout->addWidget(m_back);
+    layout->addWidget(m_forward);
+    layout->addWidget(home);
+    layout->addSpacing(8);
+    layout->addStretch(1);
+
+    m_search = new QLineEdit(this);
+    m_search->setObjectName(QStringLiteral("GlobalSearch"));
+    m_search->setPlaceholderText(QStringLiteral("What do you want to play?"));
+    m_search->setClearButtonEnabled(true);
+    m_search->setFixedHeight(40);
+    m_search->setMinimumWidth(220);
+    m_search->setMaximumWidth(460);
+    m_search->addAction(Theme::icon(QStringLiteral("search"), Theme::muted(), 16),
+                        QLineEdit::LeadingPosition);
+    layout->addWidget(m_search, 2);
+    layout->addStretch(1);
+
+    QToolButton *bell = makeButton(QStringLiteral("bell"), QStringLiteral("Notifications"));
+    bell->setPopupMode(QToolButton::InstantPopup);
+    QMenu *notifications = new QMenu(bell);
+    notifications->addAction(QStringLiteral("New release from Nova Lane"));
+    notifications->addAction(QStringLiteral("Chill Vibes was updated"));
+    notifications->addAction(QStringLiteral("Your friend started listening"));
+    notifications->addSeparator();
+    notifications->addAction(QStringLiteral("Mark all as read"));
+    bell->setMenu(notifications);
+
+    m_friends = makeButton(QStringLiteral("friends"), QStringLiteral("Friend Activity"));
+    m_friends->setCheckable(true);
+
+    QToolButton *profile = makeButton(QStringLiteral("user"), QStringLiteral("Alex Morgan"));
+    profile->setPopupMode(QToolButton::InstantPopup);
+    QMenu *profileMenu = new QMenu(profile);
+    for (const QString &entry : {QStringLiteral("Account"), QStringLiteral("Profile"),
+                                 QStringLiteral("Settings"), QStringLiteral("Log out")}) {
+        QAction *action = profileMenu->addAction(entry);
+        connect(action, &QAction::triggered, this, [this, entry] {
+            emit profileActionRequested(entry);
+        });
+    }
+    profile->setMenu(profileMenu);
+
+    layout->addWidget(bell);
+    layout->addWidget(m_friends);
+    layout->addWidget(profile);
+    layout->addSpacing(8);
+
+    QToolButton *minimize = makeButton(QStringLiteral("minimize"), QStringLiteral("Minimize"), 14);
+    m_maximize = makeButton(QStringLiteral("maximize"), QStringLiteral("Maximize"), 14);
+    QToolButton *close = makeButton(QStringLiteral("close"), QStringLiteral("Close"), 14);
+    layout->addWidget(minimize);
+    layout->addWidget(m_maximize);
+    layout->addWidget(close);
+
+    connect(m_back, &QToolButton::clicked, this, &TitleBar::backClicked);
+    connect(m_forward, &QToolButton::clicked, this, &TitleBar::forwardClicked);
+    connect(home, &QToolButton::clicked, this, &TitleBar::homeClicked);
+    connect(m_search, &QLineEdit::textChanged, this, &TitleBar::searchChanged);
+    connect(m_friends, &QToolButton::toggled, this, &TitleBar::friendActivityToggled);
+    connect(minimize, &QToolButton::clicked, this, [this] { window()->showMinimized(); });
+    connect(m_maximize, &QToolButton::clicked, this, [this] {
+        window()->isMaximized() ? window()->showNormal() : window()->showMaximized();
+        updateMaximizeIcon();
+    });
+    connect(close, &QToolButton::clicked, this, [this] { window()->close(); });
+
+    setBackEnabled(false);
+    setForwardEnabled(false);
+}
+
+QToolButton *TitleBar::makeButton(const QString &iconName, const QString &tooltip, int size)
+{
+    auto *button = new QToolButton(this);
+    button->setObjectName(QStringLiteral("IconButton"));
+    button->setIcon(Theme::icon(iconName, Theme::text(), size));
+    button->setIconSize(QSize(size, size));
+    button->setToolTip(tooltip);
+    button->setCursor(Qt::PointingHandCursor);
+    button->setFixedSize(32, 32);
+    button->setAutoRaise(true);
+    return button;
+}
+
+void TitleBar::setBackEnabled(bool enabled)
+{
+    m_back->setEnabled(enabled);
+}
+
+void TitleBar::setForwardEnabled(bool enabled)
+{
+    m_forward->setEnabled(enabled);
+}
+
+void TitleBar::updateMaximizeIcon()
+{
+    if (!m_maximize)
+        return;
+    const bool maximized = window()->isMaximized();
+    m_maximize->setIcon(Theme::icon(maximized ? QStringLiteral("restore")
+                                              : QStringLiteral("maximize"),
+                                   Theme::text(), 14));
+}
+
+void TitleBar::mousePressEvent(QMouseEvent *event)
+{
+    if (event->button() == Qt::LeftButton && !childAt(event->position().toPoint())) {
+        if (QWindow *handle = window()->windowHandle())
+            handle->startSystemMove();
+        event->accept();
+        return;
+    }
+    QWidget::mousePressEvent(event);
+}
+
+void TitleBar::mouseDoubleClickEvent(QMouseEvent *event)
+{
+    if (event->button() == Qt::LeftButton && !childAt(event->position().toPoint())) {
+        window()->isMaximized() ? window()->showNormal() : window()->showMaximized();
+        updateMaximizeIcon();
+        event->accept();
+        return;
+    }
+    QWidget::mouseDoubleClickEvent(event);
+}

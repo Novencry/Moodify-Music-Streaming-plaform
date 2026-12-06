@@ -1,0 +1,183 @@
+#pragma once
+
+#include "Track.h"
+
+#include <QHash>
+#include <QObject>
+#include <QSet>
+#include <QStringList>
+#include <QTimer>
+#include <QVector>
+
+
+
+namespace moodify {
+class ListeningStats;
+class YtDlp;
+class Player;
+
+
+
+
+
+
+class PlayerController : public QObject
+{
+    Q_OBJECT
+public:
+    enum RepeatMode { RepeatOff = 0, RepeatAll = 1, RepeatOne = 2 };
+    Q_ENUM(RepeatMode)
+
+    static PlayerController *instance();
+
+    const Track &currentTrack() const { return m_currentTrack; }
+    int currentIndex() const { return m_currentIndex; }
+    bool hasTrack() const { return m_currentIndex >= 0; }
+    bool isPlaying() const { return m_playing; }
+    int positionSeconds() const { return m_positionMs / 1000; }
+    int positionMilliseconds() const { return m_positionMs; }
+    int durationSeconds() const { return m_currentTrack.durationSec; }
+
+    const QVector<Track> &queue() const { return m_queue; }
+
+
+
+    const QVector<Track> &playHistory() const { return m_playHistory; }
+    bool shuffleEnabled() const { return m_shuffle; }
+    RepeatMode repeatMode() const { return m_repeat; }
+
+    bool autoplayEnabled() const;
+    bool isLiked(const Track &track) const;
+    QSet<QString> likedKeys() const { return m_liked; }
+    int volume() const { return m_volume; }
+    bool muted() const { return m_muted; }
+    bool usingRealAudio() const { return !m_simulated; }
+
+    QVector<Track> playlist(const QString &name) const { return m_userPlaylists.value(name); }
+
+public slots:
+    void playTrack(const Track &track, const QVector<Track> &context = {});
+    void playTrackAtPosition(const Track &track, const QVector<Track> &context, int positionMs);
+    void togglePlay();
+    void next();
+    void previous();
+    void seekTo(int seconds);
+    void setVolume(int volume);
+    void toggleMute();
+    void toggleShuffle();
+    void cycleRepeat();
+    void toggleLike(const Track &track);
+    void toggleLikeCurrent();
+    void addToQueue(const Track &track);
+    void removeFromQueue(int index);
+    void setQueue(const QVector<Track> &tracks);
+    void addToPlaylist(const QString &name, const Track &track);
+    void setLikedSongs(const QVector<Track> &tracks);
+
+signals:
+    void trackChanged(const Track &track);
+    void playbackStateChanged(bool playing);
+    void positionChanged(int position, int duration);
+
+    void positionMillisecondsChanged(int positionMs, int durationMs);
+    void likedSongsChanged();
+    void queueChanged();
+    void videoModeChanged(bool active);
+    void playHistoryChanged(const QVector<Track> &history);
+    void shuffleChanged(bool enabled);
+    void repeatChanged(int mode);
+    void volumeChanged(int volume, bool muted);
+    void statusChanged(const QString &status);
+
+private slots:
+    void tick();
+    void onAudioReady(const Track &track, const QString &filePath);
+    void onVideoReady(const Track &track, const QString &filePath);
+    void onVideoFailed(const Track &track, const QString &error);
+    void onAudioFailed(const Track &track, const QString &error);
+    void onAutoplaySearchFinished(const QVector<Track> &tracks);
+    void onAutoplaySearchFailed(const QString &error);
+    void onPrefetchAudioReady(const Track &track, const QString &filePath);
+    void onPrefetchAudioFailed(const Track &track, const QString &error);
+
+private:
+    explicit PlayerController(QObject *parent = nullptr);
+
+    void loadCurrent(bool autoplay);
+    void resolveAudio();
+    void startVideo(const QString &path);
+
+
+
+
+
+
+
+
+
+    void rebuildShuffleBag();
+    int pickNextIndex();
+    void advanceToIndex(int index);
+    void loadPlayHistory();
+    void savePlayHistory() const;
+    void recordPlayHistory(const Track &track);
+    void emitPositionChanged();
+    void beginResolve();
+    void startAudio(const QString &path);
+    void stopAtQueueEnd();
+    void storeResolvedFile(const QString &filePath);
+    int effectiveVolume() const;
+
+
+
+    void maybeAutoplayNext();
+    void startAutoplaySearch();
+    void finishAutoplay(const QVector<Track> &tracks);
+
+
+
+    void schedulePrefetch();
+    void startNextPrefetch();
+    void cachePrefetchedTrack(const Track &track, const QString &filePath);
+
+    Track m_currentTrack;
+    QVector<Track> m_queue;
+    int m_currentIndex = -1;
+    bool m_playing = false;
+    bool m_shuffle = false;
+    RepeatMode m_repeat = RepeatOff;
+    int m_positionMs = 0;
+    int m_volume = 72;
+    bool m_muted = false;
+    bool m_simulated = true;
+
+    QSet<QString> m_liked;
+    QHash<QString, QVector<Track>> m_userPlaylists;
+
+    QTimer m_timer;
+    YtDlp *m_resolver = nullptr;
+    Player *m_player = nullptr;
+    YtDlp *m_autoplaySearcher = nullptr;
+    bool m_autoplayPending = false;
+    Track m_autoplaySeed;
+    QStringList m_autoplayQueries;
+    int m_autoplayQueryIndex = -1;
+    QVector<QString> m_recentKeys;
+    QVector<Track> m_playHistory;
+    QVector<int> m_shuffleBag;
+    QVector<int> m_navigationHistory;
+    ListeningStats *m_stats = nullptr;
+    bool m_currentEndedNaturally = false;
+    int m_pendingSeekMs = 0;
+    int m_pendingSeekAttempts = 0;
+    YtDlp *m_prefetcher = nullptr;
+    YtDlp *m_videoResolver = nullptr;
+    QVector<Track> m_prefetchQueue;
+    Track m_prefetchCurrent;
+    bool m_prefetchActive = false;
+    bool m_waitingForPrefetchedCurrent = false;
+    QSet<QString> m_prefetchFailedKeys;
+};
+
+} // namespace moodify
+

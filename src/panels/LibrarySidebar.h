@@ -1,0 +1,83 @@
+#pragma once
+
+#include "Backend.h"
+#include "SavedLibrary.h"
+
+#include <QColor>
+#include <QFrame>
+#include <QVector>
+
+
+class QComboBox;
+class QLineEdit;
+class QListWidget;
+class QPushButton;
+class QWidget;
+
+
+
+class LibrarySidebar : public QFrame
+{
+    Q_OBJECT
+public:
+    explicit LibrarySidebar(QWidget *parent = nullptr);
+
+    bool isCollapsed() const { return m_collapsed; }
+    void setCollapsed(bool collapsed);
+
+
+    void setSpotifyLibrary(const QVector<moodify::RemotePlaylist> &playlists);
+
+    void setYouTubeLikedAvailable(bool available);
+    void setSavedAlbums(const QVector<moodify::SavedAlbum> &albums);
+    void setSavedArtists(const QStringList &artists);
+    void setSavedPlaylists(const QVector<moodify::SavedPlaylist> &playlists);
+
+signals:
+    void openPlaylistRequested(int playlistId);
+    void openArtistRequested(int artistId);
+    void openAlbumRequested(int albumId);
+    void openLikedSongsRequested();
+    void openSpotifyPlaylistRequested(const QString &playlistId);
+    void openYouTubeLikedRequested();
+    void openSavedAlbumRequested(const QString &title);
+    void openSavedArtistRequested(const QString &name);
+    void openSavedPlaylistRequested(const QString &kind, const QString &id, const QString &title);
+
+private:
+    struct ItemData {
+        QString title;
+        QString subtitle;
+        QString coverKey;
+        QColor color1;
+        QColor color2;
+        QString kind;
+        int id = -1;
+        bool pinned = false;
+        bool circular = false;
+        QString remoteId;
+    };
+
+    void populateItems();
+    void removeSavedItemsOfKind(const QString &kind);
+    void rebuildList();
+    void applyFilterState();
+    QString activeKindFilter() const;
+
+    QWidget *m_content = nullptr;
+    QWidget *m_rail = nullptr;
+    QListWidget *m_list = nullptr;
+    QLineEdit *m_search = nullptr;
+    QComboBox *m_sort = nullptr;
+    QPushButton *m_playlistsChip = nullptr;
+    QPushButton *m_artistsChip = nullptr;
+    QPushButton *m_albumsChip = nullptr;
+    QPushButton *m_podcastsChip = nullptr;
+
+    QVector<ItemData> m_items;
+    bool m_collapsed = false;
+    bool m_youtubeAvailable = false;
+    QVector<moodify::SavedAlbum> m_savedAlbums;
+    QStringList m_savedArtists;
+    QVector<moodify::SavedPlaylist> m_savedPlaylists;
+};

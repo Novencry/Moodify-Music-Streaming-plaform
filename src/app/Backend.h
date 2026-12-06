@@ -1,0 +1,75 @@
+#pragma once
+
+#include <QObject>
+#include <QString>
+#include <QVector>
+
+
+
+class QNetworkAccessManager;
+namespace moodify {
+class YtDlp;
+class Player;
+class SpotifyClient;
+class YouTubeClient;
+class LyricsClient;
+class LyricaClient;
+class MetadataClient;
+class AlbumClient;
+class CountryChartClient;
+class DeezerAlbumClient;
+class DiscordRichPresence;
+class JamendoClient;
+
+
+struct RemotePlaylist {
+    QString id;
+    QString name;
+    QString owner;
+    int trackCount = 0;
+    QString imageUrl;
+};
+
+
+
+
+class Backend : public QObject
+{
+    Q_OBJECT
+public:
+    static Backend *instance();
+
+    YtDlp *ytdlp() const { return m_ytdlp; }
+    Player *player() const { return m_player; }
+    SpotifyClient *spotify() const { return m_spotify; }
+    YouTubeClient *youtube() const { return m_youtube; }
+    LyricsClient *lyrics() const { return m_lyrics; }
+    MetadataClient *metadata() const { return m_metadata; }
+    LyricaClient *lyrica() const { return m_lyrica; }
+    DiscordRichPresence *discord() const { return m_discord; }
+    CountryChartClient *countryChart() const { return m_countryChart; }
+    AlbumClient *albumClient() const { return m_albumClient; }
+    DeezerAlbumClient *deezerAlbumClient() const { return m_deezerAlbumClient; }
+    JamendoClient *jamendo() const { return m_jamendo; }
+    QNetworkAccessManager *network() const { return m_network; }
+
+private:
+    explicit Backend(QObject *parent = nullptr);
+
+    QNetworkAccessManager *m_network = nullptr;
+    YtDlp *m_ytdlp = nullptr;
+    Player *m_player = nullptr;
+    SpotifyClient *m_spotify = nullptr;
+    YouTubeClient *m_youtube = nullptr;
+    LyricsClient *m_lyrics = nullptr;
+    MetadataClient *m_metadata = nullptr;
+    LyricaClient *m_lyrica = nullptr;
+    DiscordRichPresence *m_discord = nullptr;
+    CountryChartClient *m_countryChart = nullptr;
+    AlbumClient *m_albumClient = nullptr;
+    DeezerAlbumClient *m_deezerAlbumClient = nullptr;
+    JamendoClient *m_jamendo = nullptr;
+};
+
+} // namespace moodify
+

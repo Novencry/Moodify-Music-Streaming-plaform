@@ -1,0 +1,1028 @@
+#include "SpotifyClient.h"
+
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QDesktopServices>
+#include <QHostAddress>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QRandomGenerator>
+#include <QSettings>
+#include <QStringList>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QUrl>
+#include <QUrlQuery>
+
+#include <memory>
+
+
+
+namespace moodify {
+namespace {
+
+const QString kRedirectUri = QStringLiteral("http://127.0.0.1:8888/callback");
+const QString kAuthorizeUrl = QStringLiteral("https://accounts.spotify.com/authorize");
+const QString kTokenUrl = QStringLiteral("https://accounts.spotify.com/api/token");
+const QString kApiBase = QStringLiteral("https://api.spotify.com/v1");
+
+QString randomString(int length) {
+    static constexpr char alphabet[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
+    QString result;
+    result.reserve(length);
+    for (int i = 0; i < length; ++i) {
+        const int index = QRandomGenerator::system()->bounded(int(sizeof(alphabet) - 1));
+        result.append(QLatin1Char(alphabet[index]));
+    }
+    return result;
+}
+
+
+
+QString normalizeForMatch(const QString &text) {
+    QString out;
+    bool lastWasSpace = true;
+    for (const QChar ch : text.toLower()) {
+        if (ch.isLetterOrNumber()) {
+            out.append(ch);
+            lastWasSpace = false;
+        } else if (!lastWasSpace) {
+            out.append(QLatin1Char(' '));
+            lastWasSpace = true;
+        }
+    }
+    return out.trimmed();
+}
+
+QString base64Url(const QByteArray &data) {
+    return QString::fromLatin1(
+        data.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
+}
+
+Track parseTrackObject(const QJsonObject &object) {
+    Track track;
+    track.source = TrackSource::Spotify;
+    track.id = object.value("id").toString();
+    track.title = object.value("name").toString();
+
+    QStringList artists;
+    const QJsonArray artistArray = object.value("artists").toArray();
+    for (const QJsonValue &artist : artistArray)
+        artists << artist.toObject().value("name").toString();
+    track.artist = artists.join(QStringLiteral(", "));
+
+    const QJsonObject album = object.value("album").toObject();
+    track.album = album.value("name").toString();
+    track.albumId = album.value("id").toString();
+    track.durationSec = object.value("duration_ms").toInt() / 1000;
+
+    const QJsonArray images = album.value("images").toArray();
+    if (!images.isEmpty())
+        track.artworkUrl = images.first().toObject().value("url").toString();
+
+    return track;
+}
+
+}
+
+SpotifyClient::SpotifyClient(QObject *parent)
+    : QObject(parent), m_net(new QNetworkAccessManager(this)) {
+    qRegisterMetaType<SpotifyProfile>("SpotifyProfile");
+    loadTokens();
+}
+
+SpotifyClient::~SpotifyClient() {
+    if (m_server)
+        m_server->close();
+}
+
+bool SpotifyClient::isAuthenticated() const {
+    return !m_accessToken.isEmpty() || !m_refreshToken.isEmpty();
+}
+
+void SpotifyClient::loadTokens() {
+    QSettings settings;
+    m_clientId = settings.value("spotify/clientId").toString();
+    if (m_clientId.isEmpty())
+        m_clientId = qEnvironmentVariable("SPOTIFY_CLIENT_ID");
+    m_accessToken = settings.value("spotify/accessToken").toString();
+    m_refreshToken = settings.value("spotify/refreshToken").toString();
+    m_expiresAt = settings.value("spotify/expiresAt").toLongLong();
+}
+
+void SpotifyClient::setClientId(const QString &clientId) {
+    m_clientId = clientId.trimmed();
+
+    QSettings settings;
+    settings.setValue("spotify/clientId", m_clientId);
+
+
+    m_accessToken.clear();
+    m_refreshToken.clear();
+    m_expiresAt = 0;
+    settings.remove("spotify/accessToken");
+    settings.remove("spotify/refreshToken");
+    settings.remove("spotify/expiresAt");
+}
+
+void SpotifyClient::disconnectSpotify() {
+    m_accessToken.clear();
+    m_refreshToken.clear();
+    m_expiresAt = 0;
+
+    QSettings settings;
+    settings.remove("spotify/accessToken");
+    settings.remove("spotify/refreshToken");
+    settings.remove("spotify/expiresAt");
+
+    emit authStatus(tr("Disconnected from Spotify."));
+}
+
+void SpotifyClient::beginAuth() {
+    if (m_clientId.isEmpty()) {
+        emit authFailed(tr("Set a Spotify Client ID first (Spotify → Set Client ID…)."));
+        return;
+    }
+
+    m_verifier = randomString(64);
+    const QString challenge = base64Url(
+        QCryptographicHash::hash(m_verifier.toUtf8(), QCryptographicHash::Sha256));
+
+    if (!m_server) {
+        m_server = new QTcpServer(this);
+        connect(m_server, &QTcpServer::newConnection, this, &SpotifyClient::handleAuthCallback);
+    }
+    if (!m_server->isListening()) {
+        if (!m_server->listen(QHostAddress::LocalHost, 8888)) {
+            emit authFailed(tr("Cannot listen on 127.0.0.1:8888 (%1). "
+                               "Close the other program using this port and try again.")
+                                .arg(m_server->errorString()));
+            return;
+        }
+    }
+
+    QUrlQuery query;
+    query.addQueryItem("client_id", m_clientId);
+    query.addQueryItem("response_type", "code");
+    query.addQueryItem("redirect_uri", kRedirectUri);
+    query.addQueryItem("code_challenge_method", "S256");
+    query.addQueryItem("code_challenge", challenge);
+    query.addQueryItem("scope", "user-read-private playlist-read-private "
+                                "playlist-read-collaborative user-library-read "
+                                "user-top-read user-read-recently-played "
+                                "user-follow-read user-read-email");
+
+    QUrl url(kAuthorizeUrl);
+    url.setQuery(query);
+
+    emit authStatus(tr("Opening your browser so you can authorize Spotify…"));
+    QDesktopServices::openUrl(url);
+}
+
+void SpotifyClient::handleAuthCallback() {
+    if (!m_server)
+        return;
+
+    while (m_server->hasPendingConnections()) {
+        QTcpSocket *socket = m_server->nextPendingConnection();
+        auto processed = std::make_shared<bool>(false);
+
+        auto handle = [this, socket, processed]() {
+            if (*processed)
+                return;
+            *processed = true;
+
+            const QByteArray request = socket->readAll();
+            const QByteArray requestLine = request.left(request.indexOf('\n')).trimmed();
+            const QList<QByteArray> parts = requestLine.split(' ');
+            QString message = QStringLiteral("Unexpected request.");
+            bool handled = false;
+
+            if (parts.size() >= 2) {
+                const QUrl url(QStringLiteral("http://127.0.0.1")
+                               + QString::fromUtf8(parts.at(1)));
+                if (url.path() == QStringLiteral("/callback")) {
+                    const QUrlQuery query(url);
+                    const QString code = query.queryItemValue("code");
+                    const QString error = query.queryItemValue("error");
+                    if (!code.isEmpty()) {
+                        message = QStringLiteral(
+                            "Spotify connected. You can close this tab and return to Music Player.");
+                        exchangeCode(code);
+                    } else {
+                        message = QStringLiteral("Spotify authorization failed");
+                        if (!error.isEmpty())
+                            message += QStringLiteral(": ") + error;
+                        message += QLatin1Char('.');
+                        emit authFailed(message);
+                    }
+                    handled = true;
+                }
+            }
+
+            const QString htmlText =
+                QStringLiteral("<html><head><title>Music Player</title></head>"
+                               "<body style=\"font-family:Segoe UI,sans-serif;background:#14161a;"
+                               "color:#e8e8ea;padding:40px\"><h2>Music Player</h2><p>")
+                + message + QStringLiteral("</p></body></html>");
+            const QByteArray html = htmlText.toUtf8();
+
+            QByteArray response = "HTTP/1.1 200 OK\r\n";
+            response += "Content-Type: text/html; charset=utf-8\r\n";
+            response += "Content-Length: " + QByteArray::number(html.size()) + "\r\n";
+            response += "Connection: close\r\n\r\n";
+            response += html;
+
+            socket->write(response);
+            socket->disconnectFromHost();
+
+            if (handled)
+                m_server->close();
+        };
+
+        connect(socket, &QTcpSocket::readyRead, this, handle);
+        connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+        if (socket->bytesAvailable() > 0)
+            handle();
+    }
+}
+
+void SpotifyClient::exchangeCode(const QString &code) {
+    emit authStatus(tr("Exchanging the Spotify authorization code…"));
+
+    QUrlQuery body;
+    body.addQueryItem("grant_type", "authorization_code");
+    body.addQueryItem("code", code);
+    body.addQueryItem("redirect_uri", kRedirectUri);
+    body.addQueryItem("client_id", m_clientId);
+    body.addQueryItem("code_verifier", m_verifier);
+
+    QNetworkRequest request{QUrl(kTokenUrl)};
+    request.setHeader(QNetworkRequest::ContentTypeHeader,
+                      QStringLiteral("application/x-www-form-urlencoded"));
+
+    QNetworkReply *reply = m_net->post(request, body.toString(QUrl::FullyEncoded).toUtf8());
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        reply->deleteLater();
+        const QByteArray data = reply->readAll();
+        if (reply->error() != QNetworkReply::NoError) {
+            emit authFailed(tr("Spotify token exchange failed: %1").arg(QString::fromUtf8(data)));
+            return;
+        }
+        saveTokens(data);
+        emit authStatus(tr("Connected to Spotify."));
+        emit authenticated();
+    });
+}
+
+void SpotifyClient::refreshAccessToken(std::function<void()> onDone) {
+    if (m_refreshToken.isEmpty()) {
+        if (onDone)
+            onDone();
+        return;
+    }
+
+    QUrlQuery body;
+    body.addQueryItem("grant_type", "refresh_token");
+    body.addQueryItem("refresh_token", m_refreshToken);
+    body.addQueryItem("client_id", m_clientId);
+
+    QNetworkRequest request{QUrl(kTokenUrl)};
+    request.setHeader(QNetworkRequest::ContentTypeHeader,
+                      QStringLiteral("application/x-www-form-urlencoded"));
+
+    QNetworkReply *reply = m_net->post(request, body.toString(QUrl::FullyEncoded).toUtf8());
+    connect(reply, &QNetworkReply::finished, this, [this, reply, onDone]() {
+        reply->deleteLater();
+        const QByteArray data = reply->readAll();
+        if (reply->error() == QNetworkReply::NoError) {
+            saveTokens(data);
+        } else {
+            m_accessToken.clear();
+            m_refreshToken.clear();
+            m_expiresAt = 0;
+            QSettings settings;
+            settings.remove("spotify/accessToken");
+            settings.remove("spotify/refreshToken");
+            settings.remove("spotify/expiresAt");
+        }
+        if (onDone)
+            onDone();
+    });
+}
+
+void SpotifyClient::saveTokens(const QByteArray &json) {
+    const QJsonObject object = QJsonDocument::fromJson(json).object();
+
+    const QString access = object.value("access_token").toString();
+    if (!access.isEmpty())
+        m_accessToken = access;
+
+    const QString refresh = object.value("refresh_token").toString();
+    if (!refresh.isEmpty())
+        m_refreshToken = refresh;
+
+    const int expiresIn = object.value("expires_in").toInt(3600);
+    m_expiresAt = QDateTime::currentSecsSinceEpoch() + expiresIn - 60;
+
+    QSettings settings;
+    settings.setValue("spotify/accessToken", m_accessToken);
+    settings.setValue("spotify/refreshToken", m_refreshToken);
+    settings.setValue("spotify/expiresAt", m_expiresAt);
+}
+
+void SpotifyClient::searchTracks(const QString &query, int limit) {
+    if (!isAuthenticated()) {
+        emit searchFailed(tr("Not connected to Spotify. Use Spotify → Connect first."));
+        return;
+    }
+
+    const bool expired = m_expiresAt > 0 && QDateTime::currentSecsSinceEpoch() >= m_expiresAt;
+    if (expired && !m_refreshToken.isEmpty()) {
+        refreshAccessToken([this, query, limit]() { searchRequest(query, limit, true); });
+        return;
+    }
+    searchRequest(query, limit, false);
+}
+
+void SpotifyClient::searchRequest(const QString &query, int limit, bool retried) {
+    if (m_accessToken.isEmpty()) {
+        emit searchFailed(tr("Spotify session expired. Use Spotify → Connect again."));
+        return;
+    }
+
+    QUrl url(kApiBase + QStringLiteral("/search"));
+    QUrlQuery queryParams;
+    queryParams.addQueryItem("q", query);
+    queryParams.addQueryItem("type", "track");
+    queryParams.addQueryItem("limit", QString::number(qBound(1, limit, 50)));
+    url.setQuery(queryParams);
+
+    QNetworkRequest request(url);
+    request.setRawHeader("Authorization", "Bearer " + m_accessToken.toUtf8());
+
+    QNetworkReply *reply = m_net->get(request);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, query, limit, retried]() {
+        reply->deleteLater();
+        const QByteArray data = reply->readAll();
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+
+        if (status == 401 && !retried && !m_refreshToken.isEmpty()) {
+            refreshAccessToken([this, query, limit]() { searchRequest(query, limit, true); });
+            return;
+        }
+
+        if (reply->error() != QNetworkReply::NoError) {
+            emit searchFailed(tr("Spotify search failed (HTTP %1): %2")
+                                  .arg(status)
+                                  .arg(QString::fromUtf8(data).left(300)));
+            return;
+        }
+
+        QVector<Track> tracks;
+        const QJsonArray items = QJsonDocument::fromJson(data)
+                                     .object()
+                                     .value("tracks")
+                                     .toObject()
+                                     .value("items")
+                                     .toArray();
+
+        for (const QJsonValue &value : items) {
+            const Track track = parseTrackObject(value.toObject());
+            if (!track.id.isEmpty())
+                tracks.push_back(track);
+        }
+
+        emit searchFinished(tracks);
+    });
+}
+
+void SpotifyClient::searchPodcasts(const QString &query, int limit) {
+    ensureToken(
+        [this, query, limit]() {
+            QUrl url(kApiBase + QStringLiteral("/search"));
+            QUrlQuery params;
+            params.addQueryItem("q", query);
+            params.addQueryItem("type", "episode");
+            params.addQueryItem("limit", QString::number(qBound(1, limit, 50)));
+            url.setQuery(params);
+            getJson(
+                url,
+                [this](const QJsonObject &root) {
+                    QVector<Track> tracks;
+                    const QJsonArray items = root.value("episodes")
+                                                 .toObject()
+                                                 .value("items")
+                                                 .toArray();
+                    for (const QJsonValue &value : items) {
+                        const QJsonObject episode = value.toObject();
+                        Track track;
+                        track.source = TrackSource::Spotify;
+                        track.id = episode.value("id").toString();
+                        track.title = episode.value("name").toString();
+                        const QJsonObject show = episode.value("show").toObject();
+                        const QString publisher = show.value("publisher").toString();
+                        track.artist = publisher.isEmpty()
+                            ? show.value("name").toString()
+                            : publisher;
+                        track.album = show.value("name").toString();
+                        track.durationSec = episode.value("duration_ms").toInt() / 1000;
+                        const QJsonArray images = episode.value("images").toArray();
+                        if (!images.isEmpty())
+                            track.artworkUrl = images.first().toObject().value("url").toString();
+                        if (track.title.isEmpty())
+                            continue;
+                        tracks.push_back(track);
+                    }
+                    emit podcastSearchFinished(tracks);
+                },
+                [this](const QString &error) { emit podcastSearchFailed(error); });
+        },
+        [this](const QString &error) { emit podcastSearchFailed(error); });
+}
+
+void SpotifyClient::fetchPlaylists() {
+    if (!isAuthenticated()) {
+        emit playlistsFailed(tr("Not connected to Spotify. Use Spotify → Connect first."));
+        return;
+    }
+
+    const bool expired = m_expiresAt > 0 && QDateTime::currentSecsSinceEpoch() >= m_expiresAt;
+    if ((expired || m_accessToken.isEmpty()) && !m_refreshToken.isEmpty()) {
+        refreshAccessToken([this]() { fetchPlaylists(); });
+        return;
+    }
+    if (m_accessToken.isEmpty()) {
+        emit playlistsFailed(tr("Spotify session expired. Use Spotify → Connect again."));
+        return;
+    }
+
+    QUrl url(kApiBase + QStringLiteral("/me/playlists"));
+    QUrlQuery query;
+    query.addQueryItem("limit", QStringLiteral("50"));
+    url.setQuery(query);
+    requestPlaylists(url, false, {});
+}
+
+void SpotifyClient::requestPlaylists(const QUrl &url, bool retried,
+                                     QVector<SpotifyPlaylist> playlists) {
+    QNetworkRequest request(url);
+    request.setRawHeader("Authorization", "Bearer " + m_accessToken.toUtf8());
+
+    QNetworkReply *reply = m_net->get(request);
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply, retried, playlists]() mutable {
+                reply->deleteLater();
+                const QByteArray data = reply->readAll();
+                const int status =
+                    reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+
+                if (status == 401 && !retried && !m_refreshToken.isEmpty()) {
+                    refreshAccessToken([this]() { fetchPlaylists(); });
+                    return;
+                }
+
+                if (reply->error() != QNetworkReply::NoError) {
+                    emit playlistsFailed(
+                        tr("Could not load Spotify playlists (HTTP %1): %2")
+                            .arg(status)
+                            .arg(QString::fromUtf8(data).left(300)));
+                    return;
+                }
+
+                const QJsonObject root = QJsonDocument::fromJson(data).object();
+                for (const QJsonValue &value : root.value("items").toArray()) {
+                    const QJsonObject object = value.toObject();
+                    const QString id = object.value("id").toString();
+                    if (id.isEmpty())
+                        continue;
+
+                    SpotifyPlaylist playlist;
+                    playlist.id = id;
+                    playlist.name = object.value("name").toString();
+                    playlist.owner =
+                        object.value("owner").toObject().value("display_name").toString();
+                    playlist.trackCount =
+                        object.value("tracks").toObject().value("total").toInt();
+                    const QJsonArray images = object.value("images").toArray();
+                    if (!images.isEmpty())
+                        playlist.imageUrl = images.first().toObject().value("url").toString();
+                    playlists.push_back(playlist);
+                }
+
+                const QString next = root.value("next").toString();
+                if (!next.isEmpty()) {
+                    requestPlaylists(QUrl(next), false, playlists);
+                    return;
+                }
+
+                emit playlistsLoaded(playlists);
+            });
+}
+
+void SpotifyClient::fetchPlaylistTracks(const QString &playlistId) {
+    if (!isAuthenticated()) {
+        emit playlistTracksFailed(
+            playlistId, tr("Not connected to Spotify. Use Spotify → Connect first."));
+        return;
+    }
+
+    const bool expired = m_expiresAt > 0 && QDateTime::currentSecsSinceEpoch() >= m_expiresAt;
+    if ((expired || m_accessToken.isEmpty()) && !m_refreshToken.isEmpty()) {
+        refreshAccessToken([this, playlistId]() { fetchPlaylistTracks(playlistId); });
+        return;
+    }
+    if (m_accessToken.isEmpty()) {
+        emit playlistTracksFailed(playlistId,
+                                  tr("Spotify session expired. Use Spotify → Connect again."));
+        return;
+    }
+
+    QUrl url(kApiBase + QStringLiteral("/playlists/") + playlistId + QStringLiteral("/items"));
+    QUrlQuery query;
+    query.addQueryItem("limit", QStringLiteral("100"));
+    url.setQuery(query);
+    requestPlaylistTracks(playlistId, url, false, {});
+}
+
+void SpotifyClient::requestPlaylistTracks(const QString &playlistId, const QUrl &url,
+                                          bool retried, QVector<Track> tracks) {
+    QNetworkRequest request(url);
+    request.setRawHeader("Authorization", "Bearer " + m_accessToken.toUtf8());
+
+    QNetworkReply *reply = m_net->get(request);
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply, playlistId, retried, tracks]() mutable {
+                reply->deleteLater();
+                const QByteArray data = reply->readAll();
+                const int status =
+                    reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+
+                if (status == 401 && !retried && !m_refreshToken.isEmpty()) {
+                    refreshAccessToken(
+                        [this, playlistId]() { fetchPlaylistTracks(playlistId); });
+                    return;
+                }
+
+                if (reply->error() != QNetworkReply::NoError) {
+                    emit playlistTracksFailed(
+                        playlistId, tr("Could not load the Spotify playlist (HTTP %1): %2")
+                                        .arg(status)
+                                        .arg(QString::fromUtf8(data).left(300)));
+                    return;
+                }
+
+                const QJsonObject root = QJsonDocument::fromJson(data).object();
+                for (const QJsonValue &value : root.value("items").toArray()) {
+                    const QJsonObject entry = value.toObject();
+
+                    QJsonObject object = entry.value("item").toObject();
+                    if (object.isEmpty())
+                        object = entry.value("track").toObject();
+                    if (object.isEmpty() || object.value("type").toString() == "episode")
+                        continue;
+
+                    const Track track = parseTrackObject(object);
+                    if (!track.id.isEmpty())
+                        tracks.push_back(track);
+                }
+
+                const QString next = root.value("next").toString();
+                if (!next.isEmpty()) {
+                    requestPlaylistTracks(playlistId, QUrl(next), false, tracks);
+                    return;
+                }
+
+                emit playlistTracksLoaded(playlistId, tracks);
+            });
+}
+
+void SpotifyClient::fetchAlbumTracks(const QString &albumId) {
+    ensureToken(
+        [this, albumId]() {
+            getJson(QUrl(kApiBase + QStringLiteral("/albums/") + albumId),
+                    [this, albumId](const QJsonObject &root) {
+                        const QString albumName = root.value("name").toString();
+                        QString artworkUrl;
+                        const QJsonArray images = root.value("images").toArray();
+                        if (!images.isEmpty())
+                            artworkUrl = images.first().toObject().value("url").toString();
+                        const int year = root.value("release_date").toString().left(4).toInt();
+
+                        QUrl tracksUrl(kApiBase + QStringLiteral("/albums/") + albumId
+                                       + QStringLiteral("/tracks"));
+                        QUrlQuery query;
+                        query.addQueryItem("limit", QStringLiteral("50"));
+                        tracksUrl.setQuery(query);
+                        requestAlbumTracks(albumId, tracksUrl, {}, albumName, artworkUrl, year);
+                    },
+                    [this, albumId](const QString &error) { emit albumTracksFailed(albumId, error); });
+        },
+        [this, albumId](const QString &error) { emit albumTracksFailed(albumId, error); });
+}
+
+void SpotifyClient::requestAlbumTracks(const QString &albumId, const QUrl &url,
+                                       QVector<Track> tracks, const QString &albumName,
+                                       const QString &artworkUrl, int year) {
+    getJson(
+        url,
+        [this, albumId, tracks, albumName, artworkUrl, year](const QJsonObject &root) mutable {
+            for (const QJsonValue &value : root.value("items").toArray()) {
+                Track track = parseTrackObject(value.toObject());
+                if (track.id.isEmpty())
+                    continue;
+
+                track.album = albumName;
+                track.albumId = albumId;
+                if (track.artworkUrl.isEmpty())
+                    track.artworkUrl = artworkUrl;
+                if (track.year == 0)
+                    track.year = year;
+                tracks.push_back(track);
+            }
+
+            const QString next = root.value("next").toString();
+            if (!next.isEmpty() && tracks.size() < 1000) {
+                requestAlbumTracks(albumId, QUrl(next), tracks, albumName, artworkUrl, year);
+                return;
+            }
+            emit albumTracksLoaded(albumId, tracks);
+        },
+        [this, albumId](const QString &error) { emit albumTracksFailed(albumId, error); });
+}
+
+void SpotifyClient::fetchAlbumTracksBySearch(const QString &albumTitle,
+                                             const QString &artistHint) {
+    auto fail = [this](const QString &error) { emit albumTracksFailed(QString(), error); };
+    ensureToken(
+        [this, albumTitle, artistHint, fail]() {
+            const QString primaryArtist =
+                artistHint.split(QLatin1Char(',')).first().trimmed();
+            QStringList queries;
+            if (!primaryArtist.isEmpty())
+                queries << QStringLiteral("album:\"%1\" artist:\"%2\"")
+                               .arg(albumTitle, primaryArtist);
+            queries << QStringLiteral("album:\"%1\"").arg(albumTitle);
+            queries << (primaryArtist + QLatin1Char(' ') + albumTitle).trimmed();
+
+            const QString wanted = normalizeForMatch(albumTitle);
+            const QString wantedArtist = normalizeForMatch(primaryArtist);
+
+            auto runQueryHolder =
+                std::make_shared<std::function<void(int)>>(std::function<void(int)>());
+            *runQueryHolder = [this, queries, wanted, wantedArtist, fail,
+                               runQueryHolder](int index) {
+                if (index >= queries.size()) {
+                    fail(tr("Album not found on Spotify."));
+                    return;
+                }
+                QUrl url(kApiBase + QStringLiteral("/search"));
+                QUrlQuery params;
+                params.addQueryItem("q", queries.at(index));
+                params.addQueryItem("type", "album");
+
+                params.addQueryItem("limit", QStringLiteral("10"));
+                url.setQuery(params);
+                getJson(
+                    url,
+                    [this, wanted, wantedArtist, index, runQueryHolder](const QJsonObject &root) {
+                        const QJsonArray items = root.value("albums")
+                                                     .toObject()
+                                                     .value("items")
+                                                     .toArray();
+                        QString bestId;
+                        int bestScore = -1;
+                        for (const QJsonValue &value : items) {
+                            const QJsonObject album = value.toObject();
+                            const QString id = album.value("id").toString();
+                            if (id.isEmpty())
+                                continue;
+                            const QString name = normalizeForMatch(album.value("name").toString());
+                            int score = 0;
+                            if (name == wanted)
+                                score = 100;
+                            else if (name.startsWith(wanted))
+                                score = 70;
+                            else if (wanted.startsWith(name))
+                                score = 60;
+                            else if (name.contains(wanted) || wanted.contains(name))
+                                score = 40;
+                            else
+                                continue;
+                            if (!wantedArtist.isEmpty()) {
+                                QStringList albumArtists;
+                                for (const QJsonValue &a : album.value("artists").toArray())
+                                    albumArtists << normalizeForMatch(
+                                        a.toObject().value("name").toString());
+                                if (albumArtists.contains(wantedArtist))
+                                    score += 30;
+                                else
+                                    score -= 60;
+                            }
+
+
+                            const QString albumType = album.value("album_type").toString();
+                            if (albumType == QLatin1String("single"))
+                                score -= 45;
+                            else if (albumType == QLatin1String("compilation"))
+                                score -= 10;
+
+                            if (score > bestScore) {
+                                bestScore = score;
+                                bestId = id;
+                            }
+                        }
+                        qInfo() << "Spotify album search query" << index << "items"
+                                << items.size() << "bestScore" << bestScore;
+                        if (bestId.isEmpty() || bestScore < 50) {
+                            (*runQueryHolder)(index + 1);
+                            return;
+                        }
+                        fetchAlbumTracks(bestId);
+                    },
+                    [runQueryHolder, index](const QString &error) {
+                        qInfo() << "Spotify album search query" << index << "failed:" << error;
+                        (*runQueryHolder)(index + 1);
+                    });
+            };
+            (*runQueryHolder)(0);
+        },
+        fail);
+}
+
+
+
+
+
+void SpotifyClient::ensureToken(std::function<void()> onReady,
+                                std::function<void(const QString &)> onError) {
+    if (!isAuthenticated()) {
+        if (onError)
+            onError(tr("Not connected to Spotify."));
+        return;
+    }
+
+    const bool expired = m_expiresAt > 0 && QDateTime::currentSecsSinceEpoch() >= m_expiresAt;
+    if ((expired || m_accessToken.isEmpty()) && !m_refreshToken.isEmpty()) {
+        refreshAccessToken([this, onReady, onError]() {
+            if (m_accessToken.isEmpty()) {
+                if (onError)
+                    onError(tr("Spotify session expired. Connect again."));
+                return;
+            }
+            if (onReady)
+                onReady();
+        });
+        return;
+    }
+    if (m_accessToken.isEmpty()) {
+        if (onError)
+            onError(tr("Spotify session expired. Connect again."));
+        return;
+    }
+    if (onReady)
+        onReady();
+}
+
+void SpotifyClient::getJson(const QUrl &url, std::function<void(const QJsonObject &)> onOk,
+                            std::function<void(const QString &)> onError, bool retried) {
+    if (m_accessToken.isEmpty()) {
+        if (onError)
+            onError(tr("Spotify session expired. Connect again."));
+        return;
+    }
+
+    QNetworkRequest request(url);
+    request.setRawHeader("Authorization", "Bearer " + m_accessToken.toUtf8());
+
+    QNetworkReply *reply = m_net->get(request);
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply, url, onOk, onError, retried]() {
+                reply->deleteLater();
+                const QByteArray data = reply->readAll();
+                const int status =
+                    reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+
+                if (status == 401 && !retried && !m_refreshToken.isEmpty()) {
+                    refreshAccessToken([this, url, onOk, onError]() {
+                        getJson(url, onOk, onError, true);
+                    });
+                    return;
+                }
+
+                if (reply->error() != QNetworkReply::NoError) {
+                    if (onError)
+                        onError(tr("Spotify request failed (HTTP %1): %2")
+                                    .arg(status)
+                                    .arg(QString::fromUtf8(data).left(220)));
+                    return;
+                }
+
+                if (onOk)
+                    onOk(QJsonDocument::fromJson(data).object());
+            });
+}
+
+void SpotifyClient::fetchProfile() {
+    ensureToken(
+        [this]() {
+            getJson(QUrl(kApiBase + QStringLiteral("/me")),
+                    [this](const QJsonObject &object) {
+                        SpotifyProfile profile;
+                        profile.name = object.value("display_name").toString();
+                        if (profile.name.isEmpty())
+                            profile.name = object.value("id").toString();
+                        profile.country = object.value("country").toString();
+                        if (!profile.country.isEmpty())
+                            m_market = profile.country;
+                        const QJsonArray images = object.value("images").toArray();
+                        if (!images.isEmpty())
+                            profile.imageUrl =
+                                images.first().toObject().value("url").toString();
+                        profile.valid = true;
+                        emit profileLoaded(profile);
+                    },
+                    [this](const QString &error) { emit feedFailed(error); });
+        },
+        [this](const QString &error) { emit feedFailed(error); });
+}
+
+void SpotifyClient::fetchSavedTracks(int limit) {
+    ensureToken(
+        [this, limit]() {
+            QUrl url(kApiBase + QStringLiteral("/me/tracks"));
+            QUrlQuery query;
+            query.addQueryItem("limit", QString::number(qBound(1, limit, 50)));
+            url.setQuery(query);
+
+            getJson(
+                url,
+                [this](const QJsonObject &root) {
+                    QVector<Track> tracks;
+                    for (const QJsonValue &value : root.value("items").toArray()) {
+                        const Track track =
+                            parseTrackObject(value.toObject().value("track").toObject());
+                        if (!track.id.isEmpty())
+                            tracks.push_back(track);
+                    }
+                    emit savedTracksLoaded(tracks);
+                },
+                [this](const QString &error) { emit feedFailed(error); });
+        },
+        [this](const QString &error) { emit feedFailed(error); });
+}
+
+void SpotifyClient::fetchTopTracks(int limit) {
+    ensureToken(
+        [this, limit]() {
+            QUrl url(kApiBase + QStringLiteral("/me/top/tracks"));
+            QUrlQuery query;
+            query.addQueryItem("limit", QString::number(qBound(1, limit, 50)));
+            query.addQueryItem("time_range", "medium_term");
+            url.setQuery(query);
+
+            getJson(
+                url,
+                [this](const QJsonObject &root) {
+                    QVector<Track> tracks;
+                    for (const QJsonValue &value : root.value("items").toArray()) {
+                        const Track track = parseTrackObject(value.toObject());
+                        if (!track.id.isEmpty())
+                            tracks.push_back(track);
+                    }
+                    emit topTracksLoaded(tracks);
+                },
+                [this](const QString &error) { emit feedFailed(error); });
+        },
+        [this](const QString &error) { emit feedFailed(error); });
+}
+
+void SpotifyClient::fetchTopArtists(int limit) {
+    ensureToken(
+        [this, limit]() {
+            QUrl url(kApiBase + QStringLiteral("/me/top/artists"));
+            QUrlQuery query;
+            query.addQueryItem("limit", QString::number(qBound(1, limit, 50)));
+            query.addQueryItem("time_range", "medium_term");
+            url.setQuery(query);
+
+            getJson(
+                url,
+                [this](const QJsonObject &root) {
+                    QStringList ids;
+                    QStringList names;
+                    for (const QJsonValue &value : root.value("items").toArray()) {
+                        const QJsonObject artist = value.toObject();
+                        const QString id = artist.value("id").toString();
+                        if (id.isEmpty())
+                            continue;
+                        ids << id;
+                        names << artist.value("name").toString();
+                    }
+                    emit topArtistsLoaded(ids, names);
+                },
+                [this](const QString &error) { emit feedFailed(error); });
+        },
+        [this](const QString &error) { emit feedFailed(error); });
+}
+
+void SpotifyClient::fetchRecentlyPlayed(int limit) {
+    ensureToken(
+        [this, limit]() {
+            QUrl url(kApiBase + QStringLiteral("/me/player/recently-played"));
+            QUrlQuery query;
+            query.addQueryItem("limit", QString::number(qBound(1, limit, 50)));
+            url.setQuery(query);
+
+            getJson(
+                url,
+                [this](const QJsonObject &root) {
+                    QVector<Track> tracks;
+                    for (const QJsonValue &value : root.value("items").toArray()) {
+                        const QJsonObject entry = value.toObject();
+                        const Track track =
+                            parseTrackObject(entry.value("track").toObject());
+                        if (!track.id.isEmpty())
+                            tracks.push_back(track);
+                    }
+                    emit recentlyPlayedLoaded(tracks);
+                },
+                [this](const QString &error) { emit feedFailed(error); });
+        },
+        [this](const QString &error) { emit feedFailed(error); });
+}
+
+void SpotifyClient::fetchFollowedArtists(int limit) {
+    ensureToken(
+        [this, limit]() {
+            QUrl url(kApiBase + QStringLiteral("/me/following"));
+            QUrlQuery query;
+            query.addQueryItem("type", "artist");
+            query.addQueryItem("limit", QString::number(qBound(1, limit, 50)));
+            url.setQuery(query);
+
+            getJson(
+                url,
+                [this](const QJsonObject &root) {
+                    QStringList ids;
+                    QStringList names;
+                    const QJsonObject artists =
+                        root.value("artists").toObject();
+                    for (const QJsonValue &value : artists.value("items").toArray()) {
+                        const QJsonObject artist = value.toObject();
+                        const QString id = artist.value("id").toString();
+                        if (id.isEmpty())
+                            continue;
+                        ids << id;
+                        names << artist.value("name").toString();
+                    }
+                    emit followedArtistsLoaded(ids, names);
+                },
+                [this](const QString &error) { emit feedFailed(error); });
+        },
+        [this](const QString &error) { emit feedFailed(error); });
+}
+
+void SpotifyClient::fetchArtistTopTracks(const QString &artistId, int limit) {
+    if (artistId.isEmpty())
+        return;
+
+    ensureToken(
+        [this, artistId, limit]() {
+            QUrl url(kApiBase + QStringLiteral("/artists/") + artistId
+                     + QStringLiteral("/top-tracks"));
+            QUrlQuery query;
+            query.addQueryItem("market", m_market.isEmpty() ? QStringLiteral("US") : m_market);
+            url.setQuery(query);
+
+            getJson(
+                url,
+                [this, artistId, limit](const QJsonObject &root) {
+                    QVector<Track> tracks;
+                    const QJsonArray items = root.value("tracks").toArray();
+                    for (const QJsonValue &value : items) {
+                        if (tracks.size() >= limit)
+                            break;
+                        const QJsonObject object = value.toObject();
+                        Track track = parseTrackObject(object);
+                        if (track.id.isEmpty())
+                            continue;
+                        if (track.album.isEmpty())
+                            track.album = object.value("album").toObject().value("name").toString();
+                        tracks.push_back(track);
+                    }
+                    emit artistTracksLoaded(artistId, tracks);
+                },
+                [](const QString &) {});
+        },
+        [](const QString &) {});
+}
+
+
+} // namespace moodify
+

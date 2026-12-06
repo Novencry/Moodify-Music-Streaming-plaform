@@ -1,0 +1,85 @@
+#pragma once
+
+#include "Track.h"
+
+#include <QVector>
+#include <QWidget>
+
+class BrowseTile;
+class QCheckBox;
+class QGridLayout;
+class QPushButton;
+class QScrollArea;
+class QTimer;
+class QVBoxLayout;
+namespace moodify {
+class YtDlp;
+}
+
+
+
+
+class SearchPage : public QWidget
+{
+    Q_OBJECT
+public:
+    explicit SearchPage(QWidget *parent = nullptr);
+
+    void setQuery(const QString &query);
+
+signals:
+    void searchRequested(const QString &query);
+
+protected:
+    void resizeEvent(QResizeEvent *event) override;
+    void showEvent(QShowEvent *event) override;
+
+private:
+    void buildDefaultView();
+    void buildResultsView();
+    void relayoutTiles();
+    void rebuildResults();
+    void clearLayout(QVBoxLayout *layout);
+    void fetchMoreResults();
+    void fetchVariantResults(int filterId);
+
+    QWidget *m_defaultView = nullptr;
+    QWidget *m_resultsView = nullptr;
+    QWidget *m_recentRow = nullptr;
+    QGridLayout *m_tileGrid = nullptr;
+    QVector<BrowseTile *> m_tiles;
+    QWidget *m_resultsContent = nullptr;
+    QVBoxLayout *m_resultsLayout = nullptr;
+    QPushButton *m_filterAll = nullptr;
+    QPushButton *m_filterSongs = nullptr;
+    QPushButton *m_filterArtists = nullptr;
+    QPushButton *m_filterPlaylists = nullptr;
+    QPushButton *m_filterAlbums = nullptr;
+    QPushButton *m_filterMusicVideos = nullptr;
+    QPushButton *m_filterCovers = nullptr;
+    QPushButton *m_filterRemixes = nullptr;
+    QPushButton *m_filterPodcasts = nullptr;
+    QCheckBox *m_originalOnlyCheck = nullptr;
+    QScrollArea *m_resultsScroll = nullptr;
+    moodify::YtDlp *m_variantSearcher = nullptr;
+    int m_activeFilterId = 0;
+    int m_pendingVariantKind = -1;
+    QString m_variantQuery;
+    QString m_podcastQuery;
+    int m_remoteLimit = 12;
+    int m_spotifyLimit = 10;
+    int m_jamendoLimit = 15;
+    bool m_fetchingMore = false;
+    QTimer *m_debounce = nullptr;
+    QVector<Track> m_remoteTracks;
+    QVector<Track> m_spotifyTracks;
+    QVector<Track> m_jamendoTracks;
+    QVector<Track> m_variantTracks;
+    QVector<Track> m_podcastTracks;
+    QString m_jamendoQuery;
+    QString m_remoteQuery;
+    QString m_spotifyQuery;
+    QString m_remoteError;
+    bool m_searching = false;
+    QString m_query;
+};

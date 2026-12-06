@@ -1,0 +1,60 @@
+#pragma once
+
+#include "Track.h"
+
+#include <QColor>
+#include <QWidget>
+
+class QEnterEvent;
+class QContextMenuEvent;
+class QVariantAnimation;
+
+struct CardData {
+    enum Kind { Playlist, Album, Artist, Song };
+    QString title;
+    QString subtitle;
+    QString coverKey;
+    QColor color1;
+    QColor color2;
+    bool circular = false;
+    int id = -1;
+    Kind kind = Album;
+    Track representative;
+};
+
+
+
+class MediaCardWidget : public QWidget
+{
+    Q_OBJECT
+public:
+    explicit MediaCardWidget(QWidget *parent = nullptr);
+
+    void setData(const CardData &data);
+    const CardData &data() const { return m_data; }
+    void setFixedCardSize(const QSize &size);
+
+    QSize sizeHint() const override { return m_cardSize; }
+
+signals:
+    void activated();
+    void playRequested();
+
+protected:
+    void paintEvent(QPaintEvent *event) override;
+    void enterEvent(QEnterEvent *event) override;
+    void leaveEvent(QEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
+    void contextMenuEvent(QContextMenuEvent *event) override;
+
+private:
+    QRect coverRect() const;
+    QRect playButtonRect() const;
+    void animateHover(bool hovered);
+
+    CardData m_data;
+    QSize m_cardSize = QSize(176, 228);
+    bool m_hover = false;
+    qreal m_hoverProgress = 0.0;
+    QVariantAnimation *m_hoverAnimation = nullptr;
+};

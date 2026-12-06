@@ -1,0 +1,189 @@
+#include "CoverWidget.h"
+
+#include "ArtworkCache.h"
+#include "Theme.h"
+
+#include <QEnterEvent>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
+#include <QVariantAnimation>
+
+CoverWidget::CoverWidget(QWidget *parent)
+    : QWidget(parent)
+{
+    setAttribute(Qt::WA_Hover);
+    setCursor(Qt::PointingHandCursor);
+
+    m_hoverAnimation = new QVariantAnimation(this);
+    m_hoverAnimation->setDuration(160);
+    m_hoverAnimation->setEasingCurve(QEasingCurve::OutCubic);
+    connect(m_hoverAnimation, &QVariantAnimation::valueChanged, this,
+            [this](const QVariant &value) {
+                m_hoverProgress = value.toReal();
+                update();
+            });
+
+    m_coverFadeAnimation = new QVariantAnimation(this);
+    m_coverFadeAnimation->setDuration(300);
+    m_coverFadeAnimation->setEasingCurve(QEasingCurve::OutCubic);
+    m_coverFadeAnimation->setStartValue(0.35);
+    m_coverFadeAnimation->setEndValue(1.0);
+    connect(m_coverFadeAnimation, &QVariantAnimation::valueChanged, this,
+            [this](const QVariant &value) {
+                m_coverFade = value.toReal();
+                update();
+            });
+}
+
+void CoverWidget::animateHover(bool hovered)
+{
+    m_hoverAnimation->stop();
+    m_hoverAnimation->setStartValue(m_hoverProgress);
+    m_hoverAnimation->setEndValue(hovered ? 1.0 : 0.0);
+    m_hoverAnimation->start();
+}
+
+void CoverWidget::setCover(const QPixmap &cover)
+{
+    m_coverKey.clear();
+    m_cover = cover;
+    m_scaledCover = QPixmap();
+    m_scaledForSize = QSize();
+    m_coverFade = 0.35;
+    if (m_coverFadeAnimation)
+        m_coverFadeAnimation->start();
+    update();
+}
+
+void CoverWidget::setCover(const QString &key, const QColor &color1, const QColor &color2)
+{
+    m_coverKey = key;
+    m_cover = Theme::cover(key, color1, color2, qMax(64, qMax(width(), height())));
+    m_scaledCover = QPixmap();
+    m_scaledForSize = QSize();
+    m_coverFade = 0.35;
+    if (m_coverFadeAnimation)
+        m_coverFadeAnimation->start();
+    update();
+}
+
+void CoverWidget::setCircular(bool circular)
+{
+    m_circular = circular;
+    update();
+}
+
+void CoverWidget::setCornerRadius(int radius)
+{
+    m_radius = radius;
+    update();
+}
+
+void CoverWidget::setHoverPlayEnabled(bool enabled)
+{
+    m_hoverPlay = enabled;
+    update();
+}
+
+QRect CoverWidget::playButtonRect() const
+{
+    const int diameter = qMin(42, qMax(28, qMin(width(), height()) / 3));
+    return QRect(width() - diameter - 8, height() - diameter - 8, diameter, diameter);
+}
+
+void CoverWidget::paintEvent(QPaintEvent *)
+{
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+
+    QPainterPath clip;
+    if (m_circular)
+        clip.addEllipse(QRectF(rect()));
+    else
+        clip.addRoundedRect(QRectF(rect()), m_radius, m_radius);
+    painter.setClipPath(clip);
+
+    // Live cache query for key-based covers: artwork that finished loading
+    // (or was refetched after eviction) after setCover() must replace the
+    // placeholder snapshot taken at set time.
+    bool drewLiveArtwork = false;
+    if (!m_coverKey.isEmpty()) {
+        const QPixmap live = moodify::ArtworkCache::instance()->artworkFor(
+            m_coverKey, qMax(width(), height()));
+        if (!live.isNull()) {
+            painter.save();
+            painter.setOpacity(m_coverFade);
+            painter.drawPixmap(rect(), live);
+            painter.restore();
+            drewLiveArtwork = true;
+        } else {
+            moodify::ArtworkCache::instance()->ensureArtwork(m_coverKey);
+        }
+    }
+
+    if (drewLiveArtwork) {
+        // Real artwork drawn above.
+    } else if (!m_cover.isNull()) {
+
+
+        const auto bucket = [](int value) { return qMax(16, qCeil(value / 16) * 16); };
+        const QSize bucketSize(bucket(width()), bucket(height()));
+        if (m_scaledCover.isNull() || m_scaledForSize != bucketSize) {
+            m_scaledCover = m_cover.scaled(bucketSize, Qt::KeepAspectRatioByExpanding,
+                                           Qt::SmoothTransformation);
+            m_scaledForSize = bucketSize;
+        }
+        painter.save();
+        painter.setOpacity(m_coverFade);
+        painter.drawPixmap(rect().center() - QPoint(m_scaledCover.width() / 2,
+                                                    m_scaledCover.height() / 2),
+                           m_scaledCover);
+        painter.restore();
+    } else {
+        painter.fillRect(rect(), Theme::hover());
+        painter.drawPixmap(rect().center() - QPoint(16, 16),
+                           Theme::iconPixmap(QStringLiteral("music"), Theme::muted(), 32));
+    }
+
+    if (m_hoverPlay && m_hoverProgress > 0.01) {
+        const qreal hover = m_hoverProgress;
+        painter.setClipping(false);
+        painter.fillRect(rect(), QColor(0, 0, 0, int(40 * hover)));
+        const QRect fullButton = playButtonRect();
+        const int diameter = qMax(8, int(fullButton.width() * (0.65 + 0.35 * hover)));
+        const QRect button(fullButton.center().x() - diameter / 2,
+                           fullButton.center().y() - diameter / 2 + int((1.0 - hover) * 8),
+                           diameter, diameter);
+        painter.save();
+        painter.setOpacity(hover);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(Theme::green());
+        painter.drawEllipse(button);
+        const QPixmap icon = Theme::iconPixmap(QStringLiteral("play"), Qt::black, 18);
+        painter.drawPixmap(button.center() - QPoint(icon.width() / 2, icon.height() / 2), icon);
+        painter.restore();
+    }
+}
+
+void CoverWidget::enterEvent(QEnterEvent *event)
+{
+    m_hover = true;
+    animateHover(true);
+    QWidget::enterEvent(event);
+}
+
+void CoverWidget::leaveEvent(QEvent *event)
+{
+    m_hover = false;
+    animateHover(false);
+    QWidget::leaveEvent(event);
+}
+
+void CoverWidget::mouseReleaseEvent(QMouseEvent *event)
+{
+    if (event->button() == Qt::LeftButton)
+        emit clicked();
+    QWidget::mouseReleaseEvent(event);
+}

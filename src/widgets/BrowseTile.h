@@ -1,0 +1,39 @@
+#pragma once
+
+#include <QColor>
+#include <QWidget>
+
+class QEnterEvent;
+class QVariantAnimation;
+
+
+
+class BrowseTile : public QWidget
+{
+    Q_OBJECT
+public:
+    explicit BrowseTile(QWidget *parent = nullptr);
+
+    void setCategory(const QString &title, const QColor &color, const QString &coverKey);
+    QSize sizeHint() const override { return QSize(220, 110); }
+    QSize minimumSizeHint() const override { return QSize(160, 96); }
+
+signals:
+    void clicked(const QString &category);
+
+protected:
+    void paintEvent(QPaintEvent *event) override;
+    void enterEvent(QEnterEvent *event) override;
+    void leaveEvent(QEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
+
+private:
+    void animateHover(bool hovered);
+
+    QString m_title;
+    QString m_coverKey;
+    QColor m_color = QColor("#282828");
+    bool m_hover = false;
+    qreal m_hoverProgress = 0.0;
+    QVariantAnimation *m_hoverAnimation = nullptr;
+};

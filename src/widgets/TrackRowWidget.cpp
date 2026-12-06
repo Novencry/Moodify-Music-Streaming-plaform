@@ -1,0 +1,186 @@
+#include "TrackRowWidget.h"
+
+#include "ArtworkCache.h"
+#include "Theme.h"
+#include "TrackMenu.h"
+
+#include <QContextMenuEvent>
+#include <QEnterEvent>
+#include <QLocale>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
+#include <QVariantAnimation>
+
+
+using namespace moodify;
+TrackRowWidget::TrackRowWidget(QWidget *parent)
+    : QWidget(parent)
+{
+    setCursor(Qt::PointingHandCursor);
+    setAttribute(Qt::WA_Hover);
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    setFixedHeight(56);
+
+    m_hoverAnimation = new QVariantAnimation(this);
+    m_hoverAnimation->setDuration(150);
+    m_hoverAnimation->setEasingCurve(QEasingCurve::OutCubic);
+    connect(m_hoverAnimation, &QVariantAnimation::valueChanged, this,
+            [this](const QVariant &value) {
+                m_hoverProgress = value.toReal();
+                update();
+            });
+}
+
+void TrackRowWidget::animateHover(bool hovered)
+{
+    m_hoverAnimation->stop();
+    m_hoverAnimation->setStartValue(m_hoverProgress);
+    m_hoverAnimation->setEndValue(hovered ? 1.0 : 0.0);
+    m_hoverAnimation->start();
+}
+
+void TrackRowWidget::setTrack(const Track &track, int number, bool showCover,
+                              bool showPlayCount)
+{
+    m_track = track;
+    m_number = number;
+    m_showCover = showCover;
+    m_showPlayCount = showPlayCount;
+    setToolTip(track.title + QStringLiteral(" • ") + track.artist);
+    ArtworkCache::instance()->requestArtwork(track);
+    update();
+}
+
+void TrackRowWidget::paintEvent(QPaintEvent *)
+{
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+
+    const qreal hover = m_hoverProgress;
+    if (hover > 0.01) {
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor(0, 0, 0, int(12 * hover)));
+        painter.drawRoundedRect(QRectF(rect()).adjusted(0, 1, -1, -1), 4, 4);
+    }
+
+    int x = 8;
+    const int centerY = height() / 2;
+    if (m_number >= 0) {
+        if (hover > 0.01) {
+            painter.save();
+            painter.setOpacity(1.0 - hover);
+            painter.setFont(Theme::font(13));
+            painter.setPen(Theme::muted());
+            painter.drawText(QRect(x, 0, 26, height()), Qt::AlignCenter, QString::number(m_number));
+            painter.restore();
+        }
+        if (hover > 0.5) {
+            painter.save();
+            painter.setOpacity(hover);
+            const QPixmap play = Theme::iconPixmap(QStringLiteral("play"), Theme::green(), 14);
+            painter.drawPixmap(QRect(x + 2, centerY - 7, 14, 14), play);
+            painter.restore();
+        }
+        if (hover <= 0.01) {
+            painter.setFont(Theme::font(13));
+            painter.setPen(Theme::muted());
+            painter.drawText(QRect(x, 0, 26, height()), Qt::AlignCenter, QString::number(m_number));
+        }
+        x += 32;
+    }
+
+    if (m_showCover) {
+        const QRect cover(x, centerY - 20, 40, 40);
+        QPainterPath clip;
+        clip.addRoundedRect(QRectF(cover), 4, 4);
+        painter.save();
+        painter.setClipPath(clip);
+        painter.drawPixmap(cover, Theme::coverFor(m_track, 40));
+        painter.restore();
+        x = cover.right() + 12;
+    }
+
+    const bool showDuration = !m_showPlayCount && m_track.durationSec > 0;
+    const int rightReserve = (m_showPlayCount ? 110 : (showDuration ? 56 : 16)) + int(44 * hover);
+    const int textWidth = qMax(20, width() - x - rightReserve);
+
+
+    const QString variant = trackVariantLabel(m_track);
+    const QFont badgeFont = Theme::font(9, QFont::Bold);
+    const int badgeWidth = variant.isEmpty()
+                               ? 0
+                               : QFontMetrics(badgeFont).horizontalAdvance(variant) + 14;
+
+    painter.setFont(Theme::font(13, QFont::DemiBold));
+    painter.setPen(Theme::text());
+    const int titleWidth = qMax(20, textWidth - (badgeWidth > 0 ? badgeWidth + 8 : 0));
+    const QString elidedTitle =
+        painter.fontMetrics().elidedText(m_track.title, Qt::ElideRight, titleWidth);
+    painter.drawText(QRect(x, 8, titleWidth, 20), Qt::AlignLeft | Qt::AlignVCenter, elidedTitle);
+
+    if (!variant.isEmpty()) {
+        const int badgeX = x + painter.fontMetrics().horizontalAdvance(elidedTitle) + 8;
+        const QRect badge(badgeX, 10, badgeWidth, 16);
+        QColor badgeFill = Theme::green();
+        badgeFill.setAlpha(45);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(badgeFill);
+        painter.drawRoundedRect(QRectF(badge), 8, 8);
+        painter.setFont(badgeFont);
+        painter.setPen(Theme::green().darker(145));
+        painter.drawText(badge, Qt::AlignCenter, variant);
+    }
+    painter.setFont(Theme::font(11));
+    painter.setPen(Theme::muted());
+    painter.drawText(QRect(x, 28, textWidth, 18), Qt::AlignLeft | Qt::AlignVCenter,
+                     painter.fontMetrics().elidedText(m_track.artist, Qt::ElideRight, textWidth));
+
+    if (m_showPlayCount) {
+        painter.setFont(Theme::font(11));
+        painter.setPen(Theme::muted());
+        painter.drawText(QRect(width() - 100, 0, 88, height()), Qt::AlignRight | Qt::AlignVCenter,
+                         QLocale(QLocale::English).toString(m_track.playCount));
+    } else if (showDuration && hover <= 0.01) {
+        painter.setFont(Theme::font(11));
+        painter.setPen(Theme::muted());
+        painter.drawText(QRect(width() - 52, 0, 40, height()), Qt::AlignRight | Qt::AlignVCenter,
+                         formatDuration(m_track.durationSec));
+    }
+
+    if (hover > 0.01) {
+        painter.save();
+        painter.setOpacity(hover);
+        const QPixmap more = Theme::iconPixmap(QStringLiteral("more"), Theme::muted(), 18);
+        painter.drawPixmap(width() - 30, centerY - 9, more);
+        painter.restore();
+    }
+}
+
+void TrackRowWidget::enterEvent(QEnterEvent *event)
+{
+    m_hover = true;
+    animateHover(true);
+    QWidget::enterEvent(event);
+}
+
+void TrackRowWidget::leaveEvent(QEvent *event)
+{
+    m_hover = false;
+    animateHover(false);
+    QWidget::leaveEvent(event);
+}
+
+void TrackRowWidget::mouseReleaseEvent(QMouseEvent *event)
+{
+    if (event->button() == Qt::LeftButton && !m_track.title.isEmpty())
+        emit playRequested(m_track);
+    QWidget::mouseReleaseEvent(event);
+}
+
+void TrackRowWidget::contextMenuEvent(QContextMenuEvent *event)
+{
+    if (!m_track.title.isEmpty())
+        TrackMenus::show(this, m_track, event->globalPos());
+}

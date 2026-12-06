@@ -1,0 +1,31 @@
+#pragma once
+
+#include "Track.h"
+
+#include <QObject>
+#include <QString>
+
+namespace moodify {
+
+class ListeningStats : public QObject
+{
+    Q_OBJECT
+public:
+    explicit ListeningStats(QObject *parent = nullptr);
+
+    void recordStart(const Track &track);
+    void finalizeCurrent(bool completedNaturally, double fractionPlayed);
+    int scoringBonus(const Track &track) const;
+
+private:
+    bool ensureOpen() const;
+
+    QString m_connectionName;
+    mutable bool m_openAttempted = false;
+    mutable bool m_disabled = false;
+    qint64 m_currentRowId = -1;
+    QString m_currentKey;
+    int m_currentDurationSec = 0;
+};
+
+} // namespace moodify

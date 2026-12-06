@@ -1,0 +1,8 @@
+build/
+build-fixcheck/
+out/
+dist/stage/
+.vs/
+*.user
+*.log
+CMakeUserPresets.json

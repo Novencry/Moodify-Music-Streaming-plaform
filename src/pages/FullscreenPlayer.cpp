@@ -1,0 +1,544 @@
+#include "FullscreenPlayer.h"
+
+#include "ArtworkCache.h"
+#include "CoverWidget.h"
+#include "LyricsPage.h"
+#include "PlayerController.h"
+#include "Theme.h"
+
+#include <QGraphicsDropShadowEffect>
+#include <QHBoxLayout>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QLinearGradient>
+#include <QPainter>
+#include <QRadialGradient>
+#include <QResizeEvent>
+#include <QSignalBlocker>
+#include <QMouseEvent>
+#include <QSlider>
+#include <QStyle>
+#include <QStyleOptionSlider>
+#include <QTimer>
+#include <QToolButton>
+#include <QVBoxLayout>
+
+
+using namespace moodify;
+namespace {
+
+
+int sliderValueAtPosition(QSlider *slider, const QPoint &pos)
+{
+    if (slider->maximum() <= slider->minimum())
+        return slider->minimum();
+    QStyleOptionSlider option;
+    option.initFrom(slider);
+    option.minimum = slider->minimum();
+    option.maximum = slider->maximum();
+    option.sliderValue = slider->value();
+    option.sliderPosition = slider->value();
+    option.orientation = Qt::Horizontal;
+    option.rect = slider->rect();
+    const QStyle *style = slider->style();
+    const QRect groove = style->subControlRect(QStyle::CC_Slider, &option,
+                                               QStyle::SC_SliderGroove, slider);
+    const QRect handle = style->subControlRect(QStyle::CC_Slider, &option,
+                                               QStyle::SC_SliderHandle, slider);
+    const int trackLength = qMax(1, groove.width() - handle.width());
+    const int x = pos.x() - groove.left() - handle.width() / 2;
+    return QStyle::sliderValueFromPosition(slider->minimum(), slider->maximum(), x,
+                                           trackLength, false);
+}
+
+bool sliderHandleContains(QSlider *slider, const QPoint &pos)
+{
+    QStyleOptionSlider option;
+    option.initFrom(slider);
+    option.minimum = slider->minimum();
+    option.maximum = slider->maximum();
+    option.sliderValue = slider->value();
+    option.sliderPosition = slider->value();
+    option.orientation = Qt::Horizontal;
+    option.rect = slider->rect();
+    const QRect handle = slider->style()->subControlRect(
+        QStyle::CC_Slider, &option, QStyle::SC_SliderHandle, slider);
+    return handle.contains(pos);
+}
+
+}
+
+
+static const char *kTransportSliderStyle = R"(
+QSlider { background: transparent; }
+QSlider::groove:horizontal { height: 4px; background: rgba(255,255,255,55); border-radius: 2px; }
+QSlider::sub-page:horizontal { background: rgba(255,255,255,225); border-radius: 2px; }
+QSlider::handle:horizontal { background: #FFFFFF; border: none; width: 10px; margin: -4px 0; border-radius: 5px; }
+QSlider::handle:horizontal:hover { background: #FFFFFF; }
+)";
+
+FullscreenPlayer::FullscreenPlayer(QWidget *parent)
+    : QWidget(parent)
+{
+    setFocusPolicy(Qt::StrongFocus);
+
+    auto *root = new QVBoxLayout(this);
+    root->setContentsMargins(28, 12, 28, 22);
+    root->setSpacing(0);
+
+
+    auto *top = new QHBoxLayout;
+    top->setSpacing(4);
+    QToolButton *close = makeTopButton(QStringLiteral("close"),
+                                      QStringLiteral("Exit fullscreen view"));
+    QToolButton *minimize = makeTopButton(QStringLiteral("minimize"),
+                                         QStringLiteral("Minimize"));
+    QToolButton *expand = makeTopButton(QStringLiteral("fullscreen"),
+                                       QStringLiteral("Toggle fullscreen"));
+    top->addWidget(close);
+    top->addWidget(minimize);
+    top->addWidget(expand);
+    top->addStretch(1);
+    auto *context = new QLabel(QStringLiteral("Moodify"), this);
+    context->setFont(Theme::font(12, QFont::DemiBold));
+    context->setAlignment(Qt::AlignCenter);
+    context->setStyleSheet(QStringLiteral("color:rgba(255,255,255,190);"));
+    top->addWidget(context);
+    top->addStretch(1);
+    top->addSpacing(3 * 32 + 2 * 4);
+    root->addLayout(top);
+
+
+    auto *content = new QHBoxLayout;
+    content->setSpacing(20);
+
+    auto *music = new QWidget(this);
+    auto *column = new QVBoxLayout(music);
+    column->setContentsMargins(0, 0, 0, 0);
+    column->setSpacing(0);
+
+    column->addStretch(1);
+
+    m_cover = new CoverWidget(music);
+    m_cover->setCornerRadius(16);
+    m_cover->setFixedSize(300, 300);
+    auto *coverShadow = new QGraphicsDropShadowEffect(m_cover);
+    coverShadow->setBlurRadius(64);
+    coverShadow->setOffset(0, 16);
+    coverShadow->setColor(QColor(0, 0, 0, 190));
+    m_cover->setGraphicsEffect(coverShadow);
+    column->addWidget(m_cover, 0, Qt::AlignHCenter);
+    column->addSpacing(28);
+
+    m_title = new QLabel(music);
+    m_title->setWordWrap(true);
+    m_title->setAlignment(Qt::AlignHCenter);
+    m_title->setFont(Theme::font(42, QFont::Black));
+    m_title->setStyleSheet(QStringLiteral("color:#FFFFFF;"));
+    column->addWidget(m_title);
+    column->addSpacing(4);
+
+    m_artist = new QLabel(music);
+    m_artist->setAlignment(Qt::AlignHCenter);
+    m_artist->setFont(Theme::font(17, QFont::DemiBold));
+    m_artist->setStyleSheet(QStringLiteral("color:rgba(255,255,255,200);"));
+    column->addWidget(m_artist);
+    column->addSpacing(22);
+
+
+    auto *controls = new QHBoxLayout;
+    controls->setSpacing(6);
+    controls->addStretch(1);
+    m_shuffle = makeControlButton(QStringLiteral("shuffle"), QStringLiteral("Shuffle"), 17);
+    auto *previous = makeControlButton(QStringLiteral("prev"), QStringLiteral("Previous"), 22);
+    m_playPause = makeControlButton(QStringLiteral("play"), QStringLiteral("Play"), 27);
+    auto *next = makeControlButton(QStringLiteral("next"), QStringLiteral("Next"), 22);
+    m_repeat = makeControlButton(QStringLiteral("repeat"), QStringLiteral("Repeat"), 17);
+    controls->addWidget(m_shuffle);
+    controls->addWidget(previous);
+    controls->addWidget(m_playPause);
+    controls->addWidget(next);
+    controls->addWidget(m_repeat);
+    controls->addStretch(1);
+    column->addLayout(controls);
+    column->addSpacing(12);
+
+
+    auto *progressRow = new QHBoxLayout;
+    progressRow->setSpacing(10);
+    progressRow->addStretch(1);
+    m_elapsed = new QLabel(QStringLiteral("0:00"), music);
+    m_elapsed->setFixedWidth(40);
+    m_elapsed->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    m_elapsed->setStyleSheet(QStringLiteral("color:rgba(255,255,255,200); font-size:11px;"));
+    m_progress = new QSlider(Qt::Horizontal, music);
+    m_progress->setMaximumWidth(560);
+    m_progress->setSingleStep(1000);
+    m_progress->setPageStep(5000);
+    m_progress->installEventFilter(this);
+    m_progress->setCursor(Qt::PointingHandCursor);
+    m_progress->setStyleSheet(QString::fromLatin1(kTransportSliderStyle));
+    m_total = new QLabel(QStringLiteral("0:00"), music);
+    m_total->setFixedWidth(40);
+    m_total->setStyleSheet(QStringLiteral("color:rgba(255,255,255,200); font-size:11px;"));
+    progressRow->addWidget(m_elapsed);
+    progressRow->addWidget(m_progress, 1);
+    progressRow->addWidget(m_total);
+    progressRow->addStretch(1);
+    column->addLayout(progressRow);
+    column->addSpacing(10);
+
+
+    auto *volumeRow = new QHBoxLayout;
+    volumeRow->setSpacing(8);
+    volumeRow->addStretch(1);
+    m_mute = makeControlButton(QStringLiteral("volume"), QStringLiteral("Mute"), 16);
+    m_volume = new QSlider(Qt::Horizontal, music);
+    m_volume->setRange(0, 100);
+    m_volume->setSingleStep(1);
+    m_volume->setPageStep(5);
+    m_volume->installEventFilter(this);
+    m_volume->setMaximumWidth(260);
+    m_volume->setCursor(Qt::PointingHandCursor);
+    m_volume->setStyleSheet(QString::fromLatin1(kTransportSliderStyle));
+    volumeRow->addWidget(m_mute);
+    volumeRow->addWidget(m_volume, 1);
+    volumeRow->addStretch(1);
+    column->addLayout(volumeRow);
+
+    column->addStretch(1);
+    content->addWidget(music, 1);
+
+    m_lyrics = new LyricsPage(this, true);
+    content->addWidget(m_lyrics, 1);
+
+    root->addLayout(content, 1);
+
+
+    PlayerController *player = PlayerController::instance();
+    connect(player, &PlayerController::trackChanged, this, &FullscreenPlayer::updateTrack);
+    connect(player, &PlayerController::playbackStateChanged, this,
+            &FullscreenPlayer::updatePlayback);
+    connect(player, &PlayerController::positionChanged, this,
+            &FullscreenPlayer::updatePosition);
+    connect(player, &PlayerController::positionMillisecondsChanged, this,
+            &FullscreenPlayer::updatePositionMs);
+    m_smoothTimer = new QTimer(this);
+    m_smoothTimer->setInterval(33);
+    connect(m_smoothTimer, &QTimer::timeout, this, &FullscreenPlayer::smoothTick);
+    m_smoothTimer->start();
+    connect(player, &PlayerController::volumeChanged, this,
+            &FullscreenPlayer::updateVolume);
+    connect(player, &PlayerController::shuffleChanged, this,
+            &FullscreenPlayer::updateShuffle);
+    connect(player, &PlayerController::repeatChanged, this,
+            &FullscreenPlayer::updateRepeat);
+
+    connect(m_playPause, &QToolButton::clicked, player, &PlayerController::togglePlay);
+    connect(previous, &QToolButton::clicked, player, &PlayerController::previous);
+    connect(next, &QToolButton::clicked, player, &PlayerController::next);
+    connect(m_shuffle, &QToolButton::clicked, player, &PlayerController::toggleShuffle);
+    connect(m_repeat, &QToolButton::clicked, player, &PlayerController::cycleRepeat);
+    connect(m_mute, &QToolButton::clicked, player, &PlayerController::toggleMute);
+    connect(m_volume, &QSlider::valueChanged, player, &PlayerController::setVolume);
+
+    connect(m_progress, &QSlider::sliderPressed, this, [this] { m_seeking = true; });
+    connect(m_progress, &QSlider::sliderReleased, this, [this] {
+        m_seeking = false;
+        PlayerController::instance()->seekTo(m_progress->value() / 1000);
+        m_targetPositionMs = m_progress->value();
+        m_positionClock.restart();
+    });
+    connect(m_progress, &QSlider::valueChanged, this, [this](int value) {
+        if (!m_seeking)
+            return;
+        m_elapsed->setText(formatDuration(value / 1000));
+    });
+
+    connect(close, &QToolButton::clicked, this, &FullscreenPlayer::closeRequested);
+    connect(minimize, &QToolButton::clicked, this, &FullscreenPlayer::minimizeRequested);
+    connect(expand, &QToolButton::clicked, this, &FullscreenPlayer::expandRequested);
+
+
+
+    connect(ArtworkCache::instance(), &ArtworkCache::artworkReady, this,
+            [this](const QString &key) {
+                if (!m_track.coverKey.isEmpty() && ArtworkCache::keyFor(m_track) == key) {
+                    m_cover->setCover(m_track.coverKey, m_track.color1, m_track.color2);
+                    refreshBackground();
+                }
+            });
+
+    if (player->hasTrack())
+        updateTrack(player->currentTrack());
+    updatePlayback(player->isPlaying());
+    updateVolume(player->volume(), player->muted());
+    updateShuffle(player->shuffleEnabled());
+    updateRepeat(int(player->repeatMode()));
+}
+
+QToolButton *FullscreenPlayer::makeTopButton(const QString &icon, const QString &tooltip)
+{
+    auto *button = new QToolButton(this);
+    button->setIcon(Theme::icon(icon, Qt::white, 14));
+    button->setIconSize(QSize(14, 14));
+    button->setToolTip(tooltip);
+    button->setCursor(Qt::PointingHandCursor);
+    button->setFixedSize(32, 32);
+    button->setAutoRaise(true);
+    button->setStyleSheet(QStringLiteral(
+        "QToolButton { border:none; border-radius:16px; background:transparent; }"
+        "QToolButton:hover { background:rgba(255,255,255,30); }"));
+    return button;
+}
+
+QToolButton *FullscreenPlayer::makeControlButton(const QString &icon,
+                                                const QString &tooltip, int size)
+{
+    auto *button = new QToolButton(this);
+    button->setIcon(Theme::icon(icon, Qt::white, size));
+    button->setIconSize(QSize(size, size));
+    button->setToolTip(tooltip);
+    button->setCursor(Qt::PointingHandCursor);
+    button->setAutoRaise(true);
+    const int extent = size + 22;
+    button->setFixedSize(extent, extent);
+    button->setStyleSheet(QStringLiteral(
+        "QToolButton { border:none; border-radius:%1px; background:transparent; }"
+        "QToolButton:hover { background:rgba(255,255,255,35); }")
+        .arg(extent / 2));
+    return button;
+}
+
+void FullscreenPlayer::updateTrack(const Track &track)
+{
+    m_track = track;
+    ensureDisplayData(m_track);
+    m_cover->setCover(m_track.coverKey, m_track.color1, m_track.color2);
+    m_title->setText(m_track.title);
+    m_artist->setText(m_track.artist);
+
+
+    const int length = m_track.title.length();
+    const int titleSize = length > 55 ? 26 : length > 40 ? 30 : length > 26 ? 36 : 42;
+    m_title->setFont(Theme::font(titleSize, QFont::Black));
+
+    m_targetPositionMs = 0;
+    m_durationMs = qint64(m_track.durationSec) * 1000;
+    m_positionClock.restart();
+    {
+        const QSignalBlocker blocker(m_progress);
+        m_progress->setRange(0, int(qMax<qint64>(1, m_durationMs)));
+        m_progress->setValue(0);
+    }
+    m_elapsed->setText(QStringLiteral("0:00"));
+    m_total->setText(formatDuration(m_track.durationSec));
+    refreshBackground();
+}
+
+void FullscreenPlayer::updatePlayback(bool playing)
+{
+    m_playing = playing;
+    m_playPause->setIcon(
+        Theme::icon(playing ? QStringLiteral("pause") : QStringLiteral("play"), Qt::white, 27));
+    m_playPause->setToolTip(playing ? QStringLiteral("Pause") : QStringLiteral("Play"));
+}
+
+void FullscreenPlayer::updatePosition(int position, int duration)
+{
+    m_targetPositionMs = qint64(position) * 1000;
+    if (duration > 0)
+        m_durationMs = qint64(duration) * 1000;
+    m_positionClock.restart();
+}
+
+void FullscreenPlayer::updatePositionMs(int positionMs, int durationMs)
+{
+    m_targetPositionMs = positionMs;
+    if (durationMs > 0)
+        m_durationMs = durationMs;
+    m_positionClock.restart();
+}
+
+void FullscreenPlayer::smoothTick()
+{
+    if (m_seeking || m_durationMs <= 0)
+        return;
+    qint64 predicted = m_targetPositionMs;
+    if (m_playing)
+        predicted += m_positionClock.elapsed();
+    predicted = qBound<qint64>(0, predicted, m_durationMs);
+    {
+        const QSignalBlocker blocker(m_progress);
+        if (m_progress->maximum() != int(m_durationMs))
+            m_progress->setRange(0, int(m_durationMs));
+        m_progress->setValue(int(predicted));
+    }
+    m_elapsed->setText(formatDuration(int(predicted / 1000)));
+    m_total->setText(formatDuration(int(m_durationMs / 1000)));
+}
+
+void FullscreenPlayer::updateVolume(int volume, bool muted)
+{
+    const QSignalBlocker blocker(m_volume);
+    m_volume->setValue(volume);
+    m_mute->setIcon(Theme::icon(muted || volume == 0 ? QStringLiteral("mute")
+                                                    : QStringLiteral("volume"),
+                               Qt::white, 16));
+    m_mute->setToolTip(muted ? QStringLiteral("Unmute") : QStringLiteral("Mute"));
+}
+
+void FullscreenPlayer::updateShuffle(bool enabled)
+{
+    m_shuffle->setIcon(Theme::icon(QStringLiteral("shuffle"),
+                                   enabled ? QColor(Qt::white)
+                                           : QColor(255, 255, 255, 110),
+                                   17));
+    m_shuffle->setToolTip(enabled ? QStringLiteral("Disable shuffle")
+                                  : QStringLiteral("Enable shuffle"));
+}
+
+void FullscreenPlayer::updateRepeat(int mode)
+{
+    m_repeat->setIcon(Theme::icon(mode == 2 ? QStringLiteral("repeat-one")
+                                            : QStringLiteral("repeat"),
+                                  mode > 0 ? QColor(Qt::white)
+                                           : QColor(255, 255, 255, 110),
+                                  17));
+    m_repeat->setToolTip(mode == 2 ? QStringLiteral("Repeat one")
+                                   : mode == 1 ? QStringLiteral("Repeat all")
+                                               : QStringLiteral("Enable repeat"));
+}
+
+void FullscreenPlayer::refreshBackground()
+{
+    const QPixmap art = Theme::coverFor(m_track, 320);
+    if (art.isNull()) {
+        m_backgroundSmall = QPixmap();
+        m_backgroundFull = QPixmap();
+        update();
+        return;
+    }
+
+
+
+    QPixmap blurred = art.scaledToWidth(96, Qt::SmoothTransformation);
+    blurred = blurred.scaledToWidth(32, Qt::SmoothTransformation);
+    m_backgroundSmall = blurred.scaledToWidth(12, Qt::SmoothTransformation);
+
+
+    QSize backdropSize = size();
+    if (qMax(backdropSize.width(), backdropSize.height()) > 480)
+        backdropSize.scale(480, 480, Qt::KeepAspectRatio);
+    m_backgroundFull = m_backgroundSmall.scaled(backdropSize, Qt::KeepAspectRatioByExpanding,
+                                                Qt::SmoothTransformation);
+    update();
+    update();
+}
+
+void FullscreenPlayer::paintEvent(QPaintEvent *)
+{
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+
+    if (!m_backgroundFull.isNull())
+        painter.drawPixmap(rect(), m_backgroundFull);
+    else
+        painter.fillRect(rect(), QColor("#221E27"));
+
+
+
+    QLinearGradient gradient(0, 0, 0, height());
+    gradient.setColorAt(0.0, QColor(0, 0, 0, 85));
+    gradient.setColorAt(0.55, QColor(0, 0, 0, 60));
+    gradient.setColorAt(1.0, QColor(0, 0, 0, 145));
+    painter.fillRect(rect(), gradient);
+
+    QRadialGradient vignette(rect().center(), qMax(width(), height()) * 0.75);
+    vignette.setColorAt(0.55, QColor(0, 0, 0, 0));
+    vignette.setColorAt(1.0, QColor(0, 0, 0, 120));
+    painter.fillRect(rect(), vignette);
+}
+
+void FullscreenPlayer::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+
+    if (m_cover) {
+        const int side = qBound(140, qMin(width() / 5, height() - 480), 340);
+        m_cover->setFixedSize(side, side);
+    }
+
+
+
+
+}
+
+bool FullscreenPlayer::eventFilter(QObject *watched, QEvent *event)
+{
+
+
+
+    auto *slider = qobject_cast<QSlider *>(watched);
+    if (slider && (slider == m_progress || slider == m_volume)) {
+        if (event->type() == QEvent::MouseButtonPress) {
+            auto *mouse = static_cast<QMouseEvent *>(event);
+            if (mouse->button() == Qt::LeftButton
+                && !sliderHandleContains(slider, mouse->pos())) {
+                m_clickScrubSlider = slider;
+                if (slider == m_progress)
+                    m_seeking = true;
+                slider->setValue(sliderValueAtPosition(slider, mouse->pos()));
+                return true;
+            }
+        } else if (event->type() == QEvent::MouseMove && m_clickScrubSlider == slider) {
+            auto *mouse = static_cast<QMouseEvent *>(event);
+            if (mouse->buttons() & Qt::LeftButton) {
+                slider->setValue(sliderValueAtPosition(slider, mouse->pos()));
+                return true;
+            }
+        } else if (event->type() == QEvent::MouseButtonRelease
+                   && m_clickScrubSlider == slider) {
+            m_clickScrubSlider = nullptr;
+            if (slider == m_progress) {
+                m_seeking = false;
+                PlayerController::instance()->seekTo(m_progress->value() / 1000);
+                m_targetPositionMs = m_progress->value();
+                m_positionClock.restart();
+            }
+            return true;
+        }
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
+void FullscreenPlayer::keyPressEvent(QKeyEvent *event)
+{
+    PlayerController *player = PlayerController::instance();
+    switch (event->key()) {
+    case Qt::Key_Escape:
+        emit closeRequested();
+        return;
+    case Qt::Key_Space:
+        player->togglePlay();
+        return;
+    case Qt::Key_M:
+        player->toggleMute();
+        return;
+    case Qt::Key_Up:
+        player->setVolume(qMin(100, player->volume() + 5));
+        return;
+    case Qt::Key_Down:
+        player->setVolume(qMax(0, player->volume() - 5));
+        return;
+    case Qt::Key_Left:
+        player->seekTo(qMax(0, player->positionSeconds() - 5));
+        return;
+    case Qt::Key_Right:
+        player->seekTo(player->positionSeconds() + 5);
+        return;
+    default:
+        break;
+    }
+    QWidget::keyPressEvent(event);
+}

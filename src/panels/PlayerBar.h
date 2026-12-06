@@ -1,0 +1,83 @@
+#pragma once
+
+#include "Track.h"
+
+#include <QElapsedTimer>
+#include <QFrame>
+
+class QLabel;
+class QPushButton;
+class QSlider;
+class QTimer;
+class QToolButton;
+class CoverWidget;
+
+
+
+
+class PlayerBar : public QFrame
+{
+    Q_OBJECT
+public:
+    explicit PlayerBar(QWidget *parent = nullptr);
+
+
+    void setLyricsActive(bool active);
+
+    void setEqualizerActive(bool active);
+
+signals:
+    void nowPlayingToggled();
+    void queueToggled();
+    void lyricsRequested();
+    void equalizerRequested();
+    void fullscreenRequested();
+
+private slots:
+    void updateTrack(const Track &track);
+    void updatePlayback(bool playing);
+    void updatePosition(int position, int duration);
+    void updatePositionMs(int positionMs, int durationMs);
+    void smoothTick();
+    void updateLiked();
+    void updateShuffle(bool enabled);
+    void updateRepeat(int mode);
+    void updateVolume(int volume, bool muted);
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
+private:
+    QToolButton *makeButton(const QString &icon, const QString &tooltip, int size = 18);
+    void updateScrubBubble(int valueMs);
+    void hideScrubBubble();
+
+    CoverWidget *m_cover = nullptr;
+    QLabel *m_title = nullptr;
+    QLabel *m_artist = nullptr;
+    QToolButton *m_like = nullptr;
+    QToolButton *m_shuffle = nullptr;
+    QToolButton *m_repeat = nullptr;
+    QPushButton *m_playPause = nullptr;
+    QSlider *m_progress = nullptr;
+    QSlider *m_volume = nullptr;
+    QLabel *m_elapsed = nullptr;
+    QLabel *m_remaining = nullptr;
+    QToolButton *m_mute = nullptr;
+    QToolButton *m_lyricsButton = nullptr;
+    QToolButton *m_eqButton = nullptr;
+    Track m_track;
+    bool m_seeking = false;
+    bool m_playing = false;
+
+
+
+    QTimer *m_smoothTimer = nullptr;
+    QElapsedTimer m_positionClock;
+    qint64 m_targetPositionMs = 0;
+    qint64 m_durationMs = 0;
+    QLabel *m_scrubBubble = nullptr;
+
+
+    QSlider *m_clickScrubSlider = nullptr;
+};

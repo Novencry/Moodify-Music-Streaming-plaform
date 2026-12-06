@@ -1,0 +1,138 @@
+#pragma once
+
+#include <QByteArray>
+#include <QObject>
+#include <QString>
+#include <QStringList>
+#include <QVector>
+
+#include <functional>
+
+#include "Track.h"
+
+
+
+class QNetworkAccessManager;
+class QJsonObject;
+class QTcpServer;
+class QUrl;
+namespace moodify {
+
+
+struct SpotifyPlaylist {
+    QString id;
+    QString name;
+    QString owner;
+    int trackCount = 0;
+    QString imageUrl;
+};
+
+
+struct SpotifyProfile {
+    QString name;
+    QString imageUrl;
+    QString country;
+    bool valid = false;
+};
+
+Q_DECLARE_METATYPE(SpotifyProfile)
+
+
+
+
+
+
+class SpotifyClient : public QObject {
+    Q_OBJECT
+public:
+    explicit SpotifyClient(QObject *parent = nullptr);
+    ~SpotifyClient() override;
+
+    bool hasClientId() const { return !m_clientId.isEmpty(); }
+    bool isAuthenticated() const;
+    QString clientId() const { return m_clientId; }
+
+    void setClientId(const QString &clientId);
+    void disconnectSpotify();
+
+    void beginAuth();
+    void searchTracks(const QString &query, int limit = 20);
+    void searchPodcasts(const QString &query, int limit = 10);
+
+
+    void fetchPlaylists();
+
+
+    void fetchPlaylistTracks(const QString &playlistId);
+
+
+    void fetchAlbumTracks(const QString &albumId);
+
+
+
+
+    void fetchAlbumTracksBySearch(const QString &albumTitle, const QString &artistHint);
+
+
+    void fetchProfile();
+    void fetchSavedTracks(int limit = 30);
+    void fetchTopTracks(int limit = 30);
+    void fetchTopArtists(int limit = 10);
+    void fetchRecentlyPlayed(int limit = 30);
+
+    void fetchArtistTopTracks(const QString &artistId, int limit = 5);
+
+    void fetchFollowedArtists(int limit = 10);
+
+signals:
+    void authStatus(const QString &message);
+    void authenticated();
+    void authFailed(const QString &error);
+    void searchFinished(const QVector<Track> &tracks);
+    void searchFailed(const QString &error);
+    void podcastSearchFinished(const QVector<Track> &tracks);
+    void podcastSearchFailed(const QString &error);
+    void playlistsLoaded(const QVector<SpotifyPlaylist> &playlists);
+    void playlistsFailed(const QString &error);
+    void playlistTracksLoaded(const QString &playlistId, const QVector<Track> &tracks);
+    void playlistTracksFailed(const QString &playlistId, const QString &error);
+    void albumTracksLoaded(const QString &albumId, const QVector<Track> &tracks);
+    void albumTracksFailed(const QString &albumId, const QString &error);
+
+    void profileLoaded(const SpotifyProfile &profile);
+    void savedTracksLoaded(const QVector<Track> &tracks);
+    void topTracksLoaded(const QVector<Track> &tracks);
+    void topArtistsLoaded(const QStringList &artistIds, const QStringList &names);
+    void recentlyPlayedLoaded(const QVector<Track> &tracks);
+    void followedArtistsLoaded(const QStringList &artistIds, const QStringList &names);
+    void artistTracksLoaded(const QString &artistId, const QVector<Track> &tracks);
+    void feedFailed(const QString &error);
+
+private:
+    void handleAuthCallback();
+    void exchangeCode(const QString &code);
+    void refreshAccessToken(std::function<void()> onDone = {});
+    void searchRequest(const QString &query, int limit, bool retried);
+    void requestPlaylists(const QUrl &url, bool retried, QVector<SpotifyPlaylist> playlists);
+    void requestPlaylistTracks(const QString &playlistId, const QUrl &url, bool retried,
+                               QVector<Track> tracks);
+    void requestAlbumTracks(const QString &albumId, const QUrl &url, QVector<Track> tracks,
+                            const QString &albumName, const QString &artworkUrl, int year);
+    void getJson(const QUrl &url, std::function<void(const QJsonObject &)> onOk,
+                 std::function<void(const QString &)> onError, bool retried = false);
+    void ensureToken(std::function<void()> onReady, std::function<void(const QString &)> onError);
+    void saveTokens(const QByteArray &json);
+    void loadTokens();
+
+    QNetworkAccessManager *m_net = nullptr;
+    QTcpServer *m_server = nullptr;
+    QString m_verifier;
+    QString m_clientId;
+    QString m_accessToken;
+    QString m_refreshToken;
+    QString m_market;
+    qint64 m_expiresAt = 0;
+};
+
+} // namespace moodify
+
