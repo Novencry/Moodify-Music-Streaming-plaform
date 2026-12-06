@@ -46,7 +46,7 @@ A Windows desktop music player built with **C++20**, **Qt 6 Widgets**, **Qt Mult
 
 ## Download
 
-Grab **`dist/Moodify-Setup.exe`** from this repository (stored with Git LFS — a normal clone needs `git lfs pull`, or just download the file from the GitHub web UI). The installer bundles the Qt runtime, FFmpeg (for the DSP equalizer), `yt-dlp` (for YouTube search/playback), and the VC++ runtime, and registers the `moodify://` and `discord-<application_id>://` protocol handlers so Discord Join clicks and `moodify://join/…` links launch Moodify on your machine.
+Grab **`dist/Moodify-Setup.exe`** from this repository (stored with Git LFS — a normal clone needs `git lfs pull`, or just download the file from the GitHub web UI). The installer bundles the Qt runtime, FFmpeg (for the DSP equalizer), `yt-dlp` (for YouTube search/playback), and the VC++ runtime when the build machine provides it, and registers the `moodify://` and `discord-<application_id>://` protocol handlers so Discord Join clicks and `moodify://join/…` links launch Moodify on your machine.
 
 ## How it works
 

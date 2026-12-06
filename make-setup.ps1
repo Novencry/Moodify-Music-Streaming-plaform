@@ -21,6 +21,11 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+
+# Pick up tools installed after this shell started (ffmpeg, yt-dlp, NSIS).
+$env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' +
+            [Environment]::GetEnvironmentVariable('Path', 'User')
+
 $root = $PSScriptRoot
 $buildDir = Join-Path $root "build"
 $distDir = Join-Path $root "dist"
@@ -42,7 +47,35 @@ function Find-Makensis {
     throw "makensis.exe not found. Install NSIS (https://nsis.sourceforge.io) or extract the portable zip to C:\Users\denze\tools\nsis, or pass -Makensis <path>."
 }
 
+function Assert-PeBinary {
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$Label
+    )
+    if (-not (Test-Path $Path)) { throw "$Label not found: $Path" }
+
+    $item = Get-Item $Path
+    if ($item.Length -lt 64KB) {
+        throw "$Label looks like a Git LFS pointer or truncated file ($($item.Length) bytes): $Path. Run 'git lfs pull' and retry."
+    }
+
+    $stream = [System.IO.File]::OpenRead($Path)
+    try {
+        $b0 = $stream.ReadByte()
+        $b1 = $stream.ReadByte()
+    }
+    finally {
+        $stream.Dispose()
+    }
+    if ($b0 -ne 0x4D -or $b1 -ne 0x5A) {
+        throw "$Label is not a Windows executable (missing MZ header): $Path"
+    }
+}
+
 function Invoke-Build {
+    if (-not (Test-Path (Join-Path $buildDir "CMakeCache.txt"))) {
+        throw "Build directory is not configured: $buildDir. Run scripts\build.ps1 once, then re-run make-setup.ps1."
+    }
     $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
     if (-not (Test-Path $vswhere)) { throw "vswhere.exe not found; cannot locate the MSVC environment." }
     $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
@@ -66,6 +99,7 @@ else {
 
 $exe = Join-Path $buildDir "MusicPlayer.exe"
 if (-not (Test-Path $exe)) { throw "Built executable not found: $exe" }
+Assert-PeBinary -Path $exe -Label "Built executable"
 
 Write-Host "Staging files into $stageDir ..." -ForegroundColor Cyan
 if (Test-Path $stageDir) { Remove-Item $stageDir -Recurse -Force }
@@ -74,8 +108,29 @@ Copy-Item $exe $stageDir
 
 # Qt runtime deployed next to the exe by windeployqt (dlls in the build root).
 Get-ChildItem $buildDir -File -Filter *.dll | ForEach-Object { Copy-Item $_.FullName $stageDir }
+
+# windeployqt does not copy the Microsoft VC++ redistributable. Look in the
+# build directory first, then in the installed MSVC toolchain.
 $redist = Join-Path $buildDir "vc_redist.x64.exe"
-if (Test-Path $redist) { Copy-Item $redist $stageDir }
+if (-not (Test-Path $redist)) {
+    $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+    if (Test-Path $vswhere) {
+        $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+        if ($vsPath) {
+            $candidate = Get-ChildItem (Join-Path $vsPath "VC\Redist\MSVC") -Recurse -File -Filter "vc_redist.x64.exe" -ErrorAction SilentlyContinue |
+                Sort-Object FullName -Descending |
+                Select-Object -First 1
+            if ($candidate) { $redist = $candidate.FullName }
+        }
+    }
+}
+if (Test-Path $redist) {
+    Copy-Item $redist $stageDir
+    Write-Host "Staged vc_redist.x64.exe from $redist" -ForegroundColor Cyan
+}
+else {
+    Write-Warning "vc_redist.x64.exe not found; the installer will require the VC++ 2015-2022 x64 runtime to be installed separately."
+}
 
 # ffmpeg.exe is required by the Player DSP pipeline (10-band EQ); without it
 # the EQ silently bypasses on machines that have no ffmpeg on PATH.
@@ -89,6 +144,7 @@ else {
     if ($ffmpegCmd) { $ffmpegExe = $ffmpegCmd.Source }
 }
 if ($ffmpegExe) {
+    Assert-PeBinary -Path $ffmpegExe -Label "ffmpeg"
     Copy-Item $ffmpegExe $stageDir
     Write-Host "Staged ffmpeg.exe from $ffmpegExe" -ForegroundColor Cyan
 }
@@ -103,15 +159,30 @@ foreach ($candidate in @(
     (Join-Path $root "assets\tools\yt-dlp.exe"),
     (Join-Path $buildDir "yt-dlp.exe")
 )) {
-    if (Test-Path $candidate) { $ytdlpExe = $candidate; break }
+    if (Test-Path $candidate) {
+        try {
+            Assert-PeBinary -Path $candidate -Label "yt-dlp"
+            $ytdlpExe = $candidate
+            break
+        }
+        catch {
+            Write-Warning $_.Exception.Message
+        }
+    }
 }
 if (-not $ytdlpExe) {
     $ytdlpCmd = Get-Command yt-dlp -ErrorAction SilentlyContinue
     if ($ytdlpCmd) { $ytdlpExe = $ytdlpCmd.Source }
 }
 if ($ytdlpExe) {
-    Copy-Item $ytdlpExe $stageDir
-    Write-Host "Staged yt-dlp.exe from $ytdlpExe" -ForegroundColor Cyan
+    try {
+        Assert-PeBinary -Path $ytdlpExe -Label "yt-dlp"
+        Copy-Item $ytdlpExe $stageDir
+        Write-Host "Staged yt-dlp.exe from $ytdlpExe" -ForegroundColor Cyan
+    }
+    catch {
+        Write-Warning "$($_.Exception.Message) Not bundling yt-dlp; YouTube search/playback will need it on PATH."
+    }
 }
 else {
     Write-Warning "yt-dlp.exe not found; download it to assets\tools\yt-dlp.exe so the installed app can search/play."
