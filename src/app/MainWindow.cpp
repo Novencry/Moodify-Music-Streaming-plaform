@@ -710,9 +710,12 @@ void MainWindow::handleExternalLaunch(const QStringList &arguments)
         // own: Discord delivers the secret over IPC (ACTIVITY_JOIN) once
         // this instance connects, so such arguments are ignored here.
     }
-    m_pendingJoinToken = m_pendingJoinToken.trimmed();
-    if (!m_pendingJoinToken.isEmpty())
-        QTimer::singleShot(0, this, [this] { joinListenAlong(m_pendingJoinToken); });
+    // Consume the token once: without clearing, a later plain relaunch
+    // (forwarded with no arguments) would replay the stale join.
+    const QString token = m_pendingJoinToken.trimmed();
+    m_pendingJoinToken.clear();
+    if (!token.isEmpty())
+        QTimer::singleShot(0, this, [this, token] { joinListenAlong(token); });
 }
 
 void MainWindow::joinListenAlong(const QString &token)

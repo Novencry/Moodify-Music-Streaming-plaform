@@ -108,8 +108,12 @@ void HomePage::refreshQuickPicks()
         return;
 
     while (QLayoutItem *item = m_quickPicksGrid->takeAt(0)) {
-        if (QWidget *widget = item->widget())
-            delete widget;
+        if (QWidget *widget = item->widget()) {
+            // Deferred: a clicked card may still be inside its own
+            // mouseReleaseEvent stack when a rebuild runs.
+            widget->hide();
+            widget->deleteLater();
+        }
         delete item;
     }
 
@@ -214,8 +218,10 @@ void HomePage::setRecentTracks(const QVector<Track> &tracks)
         return;
 
     while (QLayoutItem *item = m_liveRecentRow->takeAt(0)) {
-        if (QWidget *widget = item->widget())
-            delete widget;
+        if (QWidget *widget = item->widget()) {
+            widget->hide();
+            widget->deleteLater();
+        }
         delete item;
     }
 
@@ -286,8 +292,10 @@ void HomePage::setChartTracks(const QList<moodify::ChartTrack> &tracks,
         return;
 
     while (QLayoutItem *item = m_countryRow->takeAt(0)) {
-        if (QWidget *widget = item->widget())
-            delete widget;
+        if (QWidget *widget = item->widget()) {
+            widget->hide();
+            widget->deleteLater();
+        }
         delete item;
     }
 

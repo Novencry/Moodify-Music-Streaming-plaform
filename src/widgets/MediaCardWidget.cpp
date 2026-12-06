@@ -13,6 +13,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPointer>
 #include <QVariantAnimation>
 
 
@@ -170,10 +171,16 @@ void MediaCardWidget::leaveEvent(QEvent *event)
 void MediaCardWidget::mouseReleaseEvent(QMouseEvent *event)
 {
     if (event->button() == Qt::LeftButton) {
+        // The activation handlers may synchronously rebuild the parent row
+        // (e.g. play history changed -> Recently played rebuild), deleting
+        // this card while its release handler is still on the stack.
+        const QPointer<MediaCardWidget> self(this);
         if (m_hover && playButtonRect().contains(event->position().toPoint()))
             emit playRequested();
         else
             emit activated();
+        if (!self)
+            return;
     }
     QWidget::mouseReleaseEvent(event);
 }

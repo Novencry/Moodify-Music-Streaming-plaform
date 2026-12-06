@@ -9,6 +9,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPointer>
 #include <QVariantAnimation>
 
 
@@ -122,10 +123,13 @@ void QuickPickCard::leaveEvent(QEvent *event)
 void QuickPickCard::mouseReleaseEvent(QMouseEvent *event)
 {
     if (event->button() == Qt::LeftButton) {
+        const QPointer<QuickPickCard> self(this);
         if (m_hover && playButtonRect().contains(event->position().toPoint()))
             emit playRequested();
         else
             emit activated();
+        if (!self)
+            return;
     }
     QWidget::mouseReleaseEvent(event);
 }

@@ -7,6 +7,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPointer>
 #include <QVariantAnimation>
 
 CoverWidget::CoverWidget(QWidget *parent)
@@ -183,7 +184,11 @@ void CoverWidget::leaveEvent(QEvent *event)
 
 void CoverWidget::mouseReleaseEvent(QMouseEvent *event)
 {
-    if (event->button() == Qt::LeftButton)
+    if (event->button() == Qt::LeftButton) {
+        const QPointer<CoverWidget> self(this);
         emit clicked();
+        if (!self)
+            return;
+    }
     QWidget::mouseReleaseEvent(event);
 }
