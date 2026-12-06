@@ -3,11 +3,16 @@
 #include "ArtworkCache.h"
 #include "LocalLibrary.h"
 #include "ModalDialog.h"
+#include "PlayerController.h"
+#include "YtDlp.h"
 
 #include "Theme.h"
 
+#include <QBoxLayout>
 #include <QComboBox>
 #include <QContextMenuEvent>
+#include <QGraphicsOpacityEffect>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -15,6 +20,9 @@
 #include <QMenu>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPointer>
+#include <QPropertyAnimation>
+#include <QScreen>
 #include <QPushButton>
 #include <QSplitter>
 #include <QStyledItemDelegate>
@@ -37,7 +45,8 @@ enum LibraryRole {
     CircularRole,
     KindRole,
     IdRole,
-    RemoteIdRole
+    RemoteIdRole,
+    FolderIdRole
 };
 
 class LibraryDelegate : public QStyledItemDelegate
@@ -68,7 +77,8 @@ public:
             painter->setPen(Qt::NoPen);
         }
 
-        const QRect cover(pill.left() + 8, row.center().y() - 18, 36, 36);
+        const int folderIndent = index.data(FolderIdRole).toInt() > 0 ? 18 : 0;
+        const QRect cover(pill.left() + 8 + folderIndent, row.center().y() - 18, 36, 36);
         const QString key = index.data(CoverKeyRole).toString();
         const QColor c1 = index.data(Color1Role).value<QColor>();
         const QColor c2 = index.data(Color2Role).value<QColor>();
@@ -124,6 +134,224 @@ public:
     }
 };
 
+// One option row in the create popover: frosted icon badge, bold title,
+// muted subtitle, optional badge pill (e.g. "Beta").
+class CreateMenuRow : public QWidget
+{
+public:
+    CreateMenuRow(const QString &iconName, const QColor &iconColor, const QString &title,
+                  const QString &subtitle, const QString &badge, QWidget *parent)
+        : QWidget(parent)
+        , m_title(title)
+        , m_subtitle(subtitle)
+        , m_badge(badge)
+    {
+        setCursor(Qt::PointingHandCursor);
+        setMouseTracking(true);
+        setFixedHeight(subtitle.isEmpty() ? 56 : 64);
+        setAccessibleName(title);
+        m_icon = Theme::iconPixmap(iconName, iconColor, 20);
+    }
+
+    std::function<void()> onActivated;
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+
+        if (m_hover) {
+            QPainterPath path;
+            path.addRoundedRect(QRectF(rect()).adjusted(6, 2, -6, -2), 12, 12);
+            painter.fillPath(path, QColor(255, 255, 255, 20));
+        }
+
+        const QRect badgeRect(18, height() / 2 - 19, 38, 38);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor(255, 255, 255, 16));
+        painter.drawEllipse(badgeRect);
+        painter.drawPixmap(badgeRect.center() - QPoint(m_icon.width() / 2, m_icon.height() / 2),
+                           m_icon);
+
+        const int textX = badgeRect.right() + 14;
+        const int textW = width() - textX - 14;
+        const int titleY = m_subtitle.isEmpty() ? height() / 2 - 9 : height() / 2 - 17;
+
+        const QFont titleFont = Theme::font(14, QFont::DemiBold);
+        painter.setFont(titleFont);
+        painter.setPen(Theme::text());
+        const int badgeReserve = m_badge.isEmpty() ? 0 : 64;
+        const QString shownTitle = QFontMetrics(titleFont).elidedText(
+            m_title, Qt::ElideRight, qMax(10, textW - badgeReserve));
+        const int titleAdvance = QFontMetrics(titleFont).horizontalAdvance(shownTitle);
+        painter.drawText(QRect(textX, titleY, textW, 18), Qt::AlignLeft | Qt::AlignVCenter,
+                         shownTitle);
+
+        if (!m_badge.isEmpty()) {
+            painter.setFont(Theme::font(10, QFont::Bold));
+            const int badgeW = QFontMetrics(painter.font()).horizontalAdvance(m_badge) + 16;
+            const QRect badge(textX + titleAdvance + 8, titleY + 1, badgeW, 18);
+            if (badge.right() <= width() - 12) {
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(QColor(QStringLiteral("#1ED760")));
+                painter.drawRoundedRect(badge, 9, 9);
+                painter.setPen(Qt::white);
+                painter.drawText(badge, Qt::AlignCenter, m_badge);
+            }
+        }
+
+        if (!m_subtitle.isEmpty()) {
+            painter.setFont(Theme::font(12));
+            painter.setPen(Theme::muted());
+            painter.drawText(QRect(textX, height() / 2 + 3, textW, 16),
+                             Qt::AlignLeft | Qt::AlignVCenter,
+                             painter.fontMetrics().elidedText(m_subtitle, Qt::ElideRight, textW));
+        }
+    }
+
+    void enterEvent(QEnterEvent *event) override
+    {
+        m_hover = true;
+        update();
+        QWidget::enterEvent(event);
+    }
+
+    void leaveEvent(QEvent *event) override
+    {
+        m_hover = false;
+        update();
+        QWidget::leaveEvent(event);
+    }
+
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        if (event->button() == Qt::LeftButton) {
+            const QPointer<CreateMenuRow> self(this);
+            if (onActivated)
+                onActivated();
+            if (!self)
+                return;
+        }
+        QWidget::mouseReleaseEvent(event);
+    }
+
+private:
+    QPixmap m_icon;
+    QString m_title;
+    QString m_subtitle;
+    QString m_badge;
+    bool m_hover = false;
+};
+
+// Spotify-style "Create" popover: frosted dark card with header
+// (✕ Create ⤢) and option rows,.fade-in on show, Popup flag so it
+// dismisses on outside click/Esc like a system menu.
+class CreateMenuPopover : public QWidget
+{
+public:
+    explicit CreateMenuPopover(QWidget *parent = nullptr) : QWidget(parent)
+    {
+        setWindowFlag(Qt::Popup);
+        setAttribute(Qt::WA_TranslucentBackground);
+        setAttribute(Qt::WA_DeleteOnClose);
+        setObjectName(QStringLiteral("CreateMenuPopover"));
+
+        m_layout = new QVBoxLayout(this);
+        m_layout->setContentsMargins(10, 10, 10, 10);
+        m_layout->setSpacing(2);
+
+        auto *header = new QWidget(this);
+        header->setFixedHeight(40);
+        auto *headerLayout = new QHBoxLayout(header);
+        headerLayout->setContentsMargins(4, 2, 4, 6);
+        headerLayout->setSpacing(4);
+        auto *closeBtn = new QToolButton(header);
+        closeBtn->setObjectName(QStringLiteral("IconButton"));
+        closeBtn->setIcon(Theme::icon(QStringLiteral("close"), Theme::muted(), 16));
+        closeBtn->setFixedSize(28, 28);
+        closeBtn->setCursor(Qt::PointingHandCursor);
+        connect(closeBtn, &QToolButton::clicked, this, &QWidget::close);
+        auto *title = new QLabel(QStringLiteral("Create"), header);
+        title->setFont(Theme::font(15, QFont::DemiBold));
+        auto *expandBtn = new QToolButton(header);
+        expandBtn->setObjectName(QStringLiteral("IconButton"));
+        expandBtn->setIcon(Theme::icon(QStringLiteral("maximize"), Theme::muted(), 14));
+        expandBtn->setFixedSize(28, 28);
+        expandBtn->setCursor(Qt::PointingHandCursor);
+        expandBtn->setToolTip(QStringLiteral("Create playlist"));
+        connect(expandBtn, &QToolButton::clicked, this, [this] {
+            if (onExpand)
+                onExpand();
+        });
+        headerLayout->addWidget(closeBtn);
+        headerLayout->addWidget(title);
+        headerLayout->addStretch(1);
+        headerLayout->addWidget(expandBtn);
+        m_layout->addWidget(header);
+
+        m_fade = new QGraphicsOpacityEffect(this);
+        m_fade->setOpacity(1.0);
+        setGraphicsEffect(m_fade);
+        m_fadeAnim = new QPropertyAnimation(m_fade, "opacity", this);
+        m_fadeAnim->setDuration(160);
+        m_fadeAnim->setStartValue(0.0);
+        m_fadeAnim->setEndValue(1.0);
+        m_fadeAnim->setEasingCurve(QEasingCurve::OutCubic);
+    }
+
+    std::function<void()> onExpand;
+
+    void addRow(CreateMenuRow *row) { m_layout->addWidget(row); }
+
+    void addDivider()
+    {
+        auto *divider = new QFrame(this);
+        divider->setObjectName(QStringLiteral("CreateMenuDivider"));
+        divider->setFixedHeight(1);
+        m_layout->addWidget(divider);
+    }
+
+    // Trailing stretch absorbs surplus height so fixed-height rows keep
+    // their natural pitch instead of extra space being spread between them.
+    void addStretchAtEnd() { m_layout->addStretch(1); }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        if (!isVisible())
+            return;
+        QPainter painter(this);
+        if (!painter.isActive())
+            return;
+        painter.setRenderHint(QPainter::Antialiasing);
+        QLinearGradient glass(QPointF(0, 0), QPointF(0, height()));
+        glass.setColorAt(0.0, QColor(52, 52, 66, 242));
+        glass.setColorAt(1.0, QColor(28, 28, 38, 242));
+        QPainterPath path;
+        path.addRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 16, 16);
+        painter.fillPath(path, glass);
+        painter.setPen(QColor(255, 255, 255, 44));
+        painter.drawPath(path);
+    }
+
+    void showEvent(QShowEvent *event) override
+    {
+        QWidget::showEvent(event);
+        if (m_fade && m_fadeAnim) {
+            m_fadeAnim->stop();
+            m_fade->setOpacity(0.0);
+            m_fadeAnim->start();
+        }
+    }
+
+private:
+    QVBoxLayout *m_layout = nullptr;
+    QGraphicsOpacityEffect *m_fade = nullptr;
+    QPropertyAnimation *m_fadeAnim = nullptr;
+};
+
 }
 
 LibrarySidebar::LibrarySidebar(QWidget *parent)
@@ -170,12 +398,9 @@ LibrarySidebar::LibrarySidebar(QWidget *parent)
     header->addWidget(collapseButton);
     contentLayout->addWidget(headerChip);
 
-    QMenu *addMenu = new QMenu(addButton);
-    QAction *createPlaylist = addMenu->addAction(QStringLiteral("Create playlist"));
-    addButton->setMenu(addMenu);
-    addButton->setPopupMode(QToolButton::InstantPopup);
-    connect(createPlaylist, &QAction::triggered, this,
-            &LibrarySidebar::createLocalPlaylist);
+    connect(addButton, &QToolButton::clicked, this, [this, addButton] {
+        showCreateMenu(addButton);
+    });
 
     // Filter chips live in a wrapping grid: one row when the sidebar is
     // wide, 2x2 when narrow, so they are never clipped by the panel edge.
@@ -234,8 +459,8 @@ LibrarySidebar::LibrarySidebar(QWidget *parent)
     createButton->setObjectName(QStringLiteral("SidebarCreate"));
     createButton->setCursor(Qt::PointingHandCursor);
     contentLayout->addWidget(createButton);
-    connect(createButton, &QPushButton::clicked, addButton, [addButton] {
-        addButton->showMenu();
+    connect(createButton, &QPushButton::clicked, this, [this, createButton] {
+        showCreateMenu(createButton);
     });
 
     m_rail = new QWidget(this);
@@ -266,6 +491,9 @@ LibrarySidebar::LibrarySidebar(QWidget *parent)
     connect(libraryButton, &QToolButton::clicked, this, [this] { setCollapsed(!m_collapsed); });
     connect(railLibrary, &QToolButton::clicked, this, [this] { setCollapsed(!m_collapsed); });
     connect(railExpand, &QToolButton::clicked, this, [this] { setCollapsed(false); });
+    connect(railAdd, &QToolButton::clicked, this, [this, railAdd] {
+        showCreateMenu(railAdd);
+    });
     connect(m_search, &QLineEdit::textChanged, this, &LibrarySidebar::rebuildList);
     connect(m_sort, &QComboBox::currentIndexChanged, this, &LibrarySidebar::rebuildList);
     connect(m_list, &QListWidget::itemClicked, this, [this](QListWidgetItem *item) {
@@ -287,6 +515,14 @@ LibrarySidebar::LibrarySidebar(QWidget *parent)
             emit openSavedPlaylistRequested(parts.value(0), parts.value(1),
                                             item->data(TitleRole).toString());
         }
+        else if (kind == QLatin1String("local-folder")) {
+            const int folderId = item->data(FolderIdRole).toInt();
+            if (m_expandedFolders.contains(folderId))
+                m_expandedFolders.remove(folderId);
+            else
+                m_expandedFolders.insert(folderId);
+            rebuildList();
+        }
         else if (kind == QLatin1String("local-playlist"))
             emit openLocalPlaylistRequested(item->data(RemoteIdRole).toString().toInt());
         else if (kind == QLatin1String("artist"))
@@ -301,6 +537,32 @@ LibrarySidebar::LibrarySidebar(QWidget *parent)
     reloadLocalPlaylists();
     connect(LocalLibrary::instance(), &LocalLibrary::libraryChanged, this,
             &LibrarySidebar::reloadLocalPlaylists);
+
+    // Prompted-playlist generation completes asynchronously via yt-dlp
+    // search results (guarded by m_pendingPromptedId).
+    connect(Backend::instance()->ytdlp(), &YtDlp::searchFinished, this,
+            [this](const QVector<Track> &tracks) {
+                if (m_pendingPromptedId < 0)
+                    return;
+                const int playlistId = m_pendingPromptedId;
+                m_pendingPromptedId = -1;
+                int added = 0;
+                for (const Track &track : tracks) {
+                    if (added >= 10)
+                        break;
+                    if (LocalLibrary::instance()->addTrack(playlistId, track))
+                        ++added;
+                }
+                emit openLocalPlaylistRequested(playlistId);
+            });
+    connect(Backend::instance()->ytdlp(), &YtDlp::searchFailed, this,
+            [this](const QString &error) {
+                if (m_pendingPromptedId < 0)
+                    return;
+                m_pendingPromptedId = -1;
+                ModalDialog::inform(this, QStringLiteral("Prompted Playlist"),
+                                    QStringLiteral("Search failed: %1").arg(error));
+            });
 }
 
 void LibrarySidebar::populateItems()
@@ -351,8 +613,10 @@ void LibrarySidebar::resizeEvent(QResizeEvent *event)
 void LibrarySidebar::reloadLocalPlaylists()
 {
     removeSavedItemsOfKind(QStringLiteral("local-playlist"));
+    removeSavedItemsOfKind(QStringLiteral("local-folder"));
 
-    for (const LocalPlaylist &playlist : LocalLibrary::instance()->playlists()) {
+    const QVector<LocalPlaylist> playlists = LocalLibrary::instance()->playlists();
+    const auto appendPlaylist = [this](const LocalPlaylist &playlist) {
         const uint seed = uint(qHash(playlist.name));
         ItemData item;
         item.title = playlist.name;
@@ -365,10 +629,37 @@ void LibrarySidebar::reloadLocalPlaylists()
         item.color2 = QColor::fromHsv(int((seed / 7) % 360), 170, 110);
         item.kind = QStringLiteral("local-playlist");
         item.remoteId = QString::number(playlist.id);
+        item.folderId = playlist.folderId;
         m_items.append(item);
         if (!playlist.firstArtworkUrl.isEmpty())
             ArtworkCache::instance()->requestArtwork(item.coverKey,
                                                      playlist.firstArtworkUrl);
+    };
+
+    // Folders first (each followed by its playlists), then unfiled ones.
+    for (const LocalFolder &folder : LocalLibrary::instance()->folders()) {
+        const uint seed = uint(qHash(folder.name));
+        ItemData folderItem;
+        folderItem.title = folder.name;
+        folderItem.subtitle = folder.playlistCount == 1
+            ? QStringLiteral("Folder • 1 playlist")
+            : QStringLiteral("Folder • %1 playlists").arg(folder.playlistCount);
+        folderItem.coverKey = folder.name;
+        folderItem.color1 = QColor::fromHsv(int(seed % 360), 150, 190);
+        folderItem.color2 = QColor::fromHsv(int((seed / 7) % 360), 170, 110);
+        folderItem.kind = QStringLiteral("local-folder");
+        folderItem.remoteId = QString::number(folder.id);
+        folderItem.folderId = folder.id;
+        m_items.append(folderItem);
+
+        for (const LocalPlaylist &playlist : playlists) {
+            if (playlist.folderId == folder.id)
+                appendPlaylist(playlist);
+        }
+    }
+    for (const LocalPlaylist &playlist : playlists) {
+        if (playlist.folderId == 0)
+            appendPlaylist(playlist);
     }
     rebuildList();
 }
@@ -394,11 +685,222 @@ void LibrarySidebar::createLocalPlaylist()
     }
 }
 
+void LibrarySidebar::setChartTracks(const QList<moodify::ChartTrack> &tracks)
+{
+    m_chartTracks = tracks;
+}
+
+void LibrarySidebar::createPromptedPlaylist()
+{
+    if (m_pendingPromptedId >= 0) {
+        ModalDialog::inform(this, QStringLiteral("Prompted Playlist"),
+                            QStringLiteral("A playlist is already being generated."));
+        return;
+    }
+
+    bool ok = false;
+    const QString prompt = ModalDialog::getText(
+                                 this, QStringLiteral("Prompted Playlist"),
+                                 QStringLiteral("Describe your playlist — we'll find songs that match"),
+                                 QString(), QStringLiteral("Generate"), &ok)
+                               .trimmed();
+    if (!ok || prompt.isEmpty())
+        return;
+
+    QString name = prompt;
+    if (name.size() > 48)
+        name = name.left(47) + QStringLiteral("…");
+    const int id = LocalLibrary::instance()->createPlaylist(name);
+    if (id < 0) {
+        ModalDialog::inform(this, QStringLiteral("Prompted Playlist"),
+                            QStringLiteral("Could not create the playlist "
+                                           "(local database unavailable)."));
+        return;
+    }
+    m_pendingPromptedId = id;
+    Backend::instance()->ytdlp()->search(prompt, 12);
+}
+
+void LibrarySidebar::createBlendPlaylist()
+{
+    QVector<Track> pool;
+    QSet<QString> seen;
+    const auto addToPool = [&pool, &seen](Track track) {
+        const QString key = track.title.toLower() + QLatin1Char('|')
+            + track.artist.toLower();
+        if (seen.contains(key))
+            return;
+        seen.insert(key);
+        ensureDisplayData(track);
+        pool.append(track);
+    };
+
+    const QVector<Track> history = PlayerController::instance()->playHistory();
+    for (int i = 0; i < 15 && pool.size() < 25; ++i) {
+        if (i < history.size())
+            addToPool(history.at(i));
+        if (i < m_chartTracks.size() && pool.size() < 25) {
+            const moodify::ChartTrack &chart = m_chartTracks.at(i);
+            Track track;
+            track.title = chart.title;
+            track.artist = chart.artist;
+            track.artworkUrl = chart.artworkUrl;
+            track.coverKey = QStringLiteral("chart:#%1  %2%3")
+                                 .arg(chart.rank)
+                                 .arg(chart.title,
+                                      chart.artist.isEmpty()
+                                          ? QString()
+                                          : QStringLiteral(" - ") + chart.artist);
+            addToPool(track);
+        }
+    }
+
+    if (pool.isEmpty()) {
+        ModalDialog::inform(
+            this, QStringLiteral("Blend"),
+            QStringLiteral("Play some songs first — your blend needs listening "
+                           "history or chart data."));
+        return;
+    }
+
+    const int id = LocalLibrary::instance()->createPlaylist(QStringLiteral("Blend"));
+    if (id < 0) {
+        ModalDialog::inform(this, QStringLiteral("Blend"),
+                            QStringLiteral("Could not create the playlist "
+                                           "(local database unavailable)."));
+        return;
+    }
+    for (const Track &track : pool)
+        LocalLibrary::instance()->addTrack(id, track);
+    emit openLocalPlaylistRequested(id);
+}
+
+void LibrarySidebar::createFolder()
+{
+    bool ok = false;
+    const QString name = ModalDialog::getText(this, QStringLiteral("New folder"),
+                                              QStringLiteral("Folder name"), QString(),
+                                              QStringLiteral("Create"), &ok)
+                             .trimmed();
+    if (!ok || name.isEmpty())
+        return;
+
+    const int id = LocalLibrary::instance()->createFolder(name);
+    if (id > 0)
+        m_expandedFolders.insert(id);
+}
+
+void LibrarySidebar::showCreateMenu(QWidget *anchor)
+{
+    if (!anchor)
+        return;
+
+    auto *popover = new CreateMenuPopover(this);
+    popover->setFixedWidth(360);
+
+    const auto wrap = [popover](const std::function<void()> &action) {
+        return std::function<void()>([popover, action] {
+            popover->close();
+            if (action)
+                action();
+        });
+    };
+    popover->onExpand = wrap([this] { createLocalPlaylist(); });
+
+    const auto addRow = [this, popover, &wrap](const QString &icon, const QColor &color,
+                                               const QString &title, const QString &subtitle,
+                                               const QString &badge,
+                                               const std::function<void()> &action) {
+        auto *row = new CreateMenuRow(icon, color, title, subtitle, badge, popover);
+        row->onActivated = wrap(action);
+        popover->addRow(row);
+    };
+
+    addRow(QStringLiteral("music"), QColor(QStringLiteral("#1ED760")),
+           QStringLiteral("Playlist"), QStringLiteral("Create a playlist with songs or episodes"),
+           QString(), [this] { createLocalPlaylist(); });
+    addRow(QStringLiteral("sparkles"), Theme::text(), QStringLiteral("Prompted Playlist"),
+           QStringLiteral("Generate a playlist that curates and updates"), QStringLiteral("Beta"),
+           [this] { createPromptedPlaylist(); });
+    addRow(QStringLiteral("friends"), Theme::text(), QStringLiteral("Blend"),
+           QStringLiteral("Combine your top tracks with what's trending"), QString(),
+           [this] { createBlendPlaylist(); });
+    popover->addDivider();
+    addRow(QStringLiteral("folder"), Theme::text(), QStringLiteral("Folder"),
+           QStringLiteral("Organize your playlists"), QString(),
+           [this] { createFolder(); });
+    popover->addStretchAtEnd();
+
+    // Measure the laid-out geometry at a generous height (surplus goes to
+    // the trailing stretch), then fix the popover to the Folder row's
+    // bottom edge. The last layout item is the stretch spacer, so the
+    // Folder row is count()-2.
+    popover->resize(360, 480);
+    popover->layout()->activate();
+    const QLayoutItem *lastRow =
+        popover->layout()->itemAt(popover->layout()->count() - 2);
+    const int popoverHeight = lastRow->geometry().bottom() + 1
+        + popover->layout()->contentsMargins().bottom() + 4;
+    popover->setFixedSize(360, popoverHeight);
+
+    QPoint pos = anchor->mapToGlobal(QPoint(0, anchor->height() + 8));
+    if (QScreen *screen = QGuiApplication::screenAt(pos)) {
+        const QRect avail = screen->availableGeometry();
+        pos.setX(qBound(avail.left() + 4, pos.x(), avail.right() - popover->width() - 4));
+        if (pos.y() + popover->height() > avail.bottom())
+            pos.setY(qMax(avail.top() + 4,
+                          anchor->mapToGlobal(QPoint(0, 0)).y() - popover->height() - 8));
+    }
+    popover->move(pos);
+    popover->show();
+    popover->raise();
+}
+
 void LibrarySidebar::contextMenuEvent(QContextMenuEvent *event)
 {
     QListWidgetItem *item = nullptr;
     if (m_list)
         item = m_list->itemAt(m_list->viewport()->mapFrom(this, event->pos()));
+
+    if (item && item->data(KindRole) == QLatin1String("local-folder")) {
+        const int folderId = item->data(FolderIdRole).toInt();
+        const QString title = item->data(TitleRole).toString();
+        const bool expanded = m_expandedFolders.contains(folderId);
+
+        QMenu menu(this);
+        QAction *toggleAction = menu.addAction(expanded ? QStringLiteral("Collapse folder")
+                                                         : QStringLiteral("Expand folder"));
+        QAction *renameAction = menu.addAction(QStringLiteral("Rename…"));
+        menu.addSeparator();
+        QAction *deleteAction = menu.addAction(QStringLiteral("Delete folder"));
+
+        QAction *chosen = menu.exec(event->globalPos());
+        if (chosen == toggleAction) {
+            if (expanded)
+                m_expandedFolders.remove(folderId);
+            else
+                m_expandedFolders.insert(folderId);
+            rebuildList();
+        } else if (chosen == renameAction) {
+            bool ok = false;
+            const QString name = ModalDialog::getText(
+                this, QStringLiteral("Rename folder"), QStringLiteral("Folder name"), title,
+                QStringLiteral("Rename"), &ok);
+            if (ok)
+                LocalLibrary::instance()->renameFolder(folderId, name);
+        } else if (chosen == deleteAction) {
+            if (ModalDialog::confirm(
+                    this, QStringLiteral("Delete folder"),
+                    QStringLiteral("Delete \"%1\"? Playlists inside it will move out.")
+                        .arg(title),
+                    QStringLiteral("Delete"), true)) {
+                m_expandedFolders.remove(folderId);
+                LocalLibrary::instance()->deleteFolder(folderId);
+            }
+        }
+        event->accept();
+        return;
+    }
 
     if (item && item->data(KindRole) == QLatin1String("local-playlist")) {
         const int playlistId = item->data(RemoteIdRole).toString().toInt();
@@ -407,6 +909,21 @@ void LibrarySidebar::contextMenuEvent(QContextMenuEvent *event)
         QMenu menu(this);
         QAction *openAction = menu.addAction(QStringLiteral("Open"));
         QAction *renameAction = menu.addAction(QStringLiteral("Rename…"));
+
+        QMenu *moveMenu = menu.addMenu(QStringLiteral("Move to folder"));
+        QAction *noneAction = moveMenu->addAction(QStringLiteral("None"));
+        connect(noneAction, &QAction::triggered, this, [this, playlistId] {
+            LocalLibrary::instance()->setPlaylistFolder(playlistId, 0);
+        });
+        for (const LocalFolder &folder : LocalLibrary::instance()->folders()) {
+            QAction *folderAction = moveMenu->addAction(folder.name);
+            connect(folderAction, &QAction::triggered, this,
+                    [this, playlistId, folderId = folder.id] {
+                        m_expandedFolders.insert(folderId);
+                        LocalLibrary::instance()->setPlaylistFolder(playlistId, folderId);
+                    });
+        }
+
         menu.addSeparator();
         QAction *deleteAction = menu.addAction(QStringLiteral("Delete playlist"));
 
@@ -458,7 +975,8 @@ void LibrarySidebar::rebuildList()
 
         kinds << QStringLiteral("playlist") << QStringLiteral("liked")
               << QStringLiteral("spotify") << QStringLiteral("youtube-liked")
-              << QStringLiteral("saved-playlist") << QStringLiteral("local-playlist");
+              << QStringLiteral("saved-playlist") << QStringLiteral("local-playlist")
+              << QStringLiteral("local-folder");
     if (m_artistsChip->isChecked())
         kinds << QStringLiteral("artist") << QStringLiteral("saved-artist");
     if (m_albumsChip->isChecked())
@@ -470,6 +988,9 @@ void LibrarySidebar::rebuildList()
     QVector<ItemData> filtered;
     for (const ItemData &item : m_items) {
         if (!kinds.isEmpty() && !kinds.contains(item.kind))
+            continue;
+        if (item.kind == QLatin1String("local-playlist") && item.folderId > 0
+            && search.isEmpty() && !m_expandedFolders.contains(item.folderId))
             continue;
         if (!search.isEmpty()
             && !item.title.contains(search, Qt::CaseInsensitive)
@@ -509,6 +1030,7 @@ void LibrarySidebar::rebuildList()
         listItem->setData(KindRole, item.kind);
         listItem->setData(IdRole, item.id);
         listItem->setData(RemoteIdRole, item.remoteId);
+        listItem->setData(FolderIdRole, item.folderId);
         listItem->setSizeHint(QSize(0, 56));
         listItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
     }

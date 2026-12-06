@@ -15,8 +15,16 @@ struct LocalPlaylist
     QString name;
     int trackCount = 0;
     qint64 updatedAt = 0;
+    int folderId = 0; // 0 = unfiled
     QString firstArtworkUrl;
     QString firstCoverKey;
+};
+
+struct LocalFolder
+{
+    int id = -1;
+    QString name;
+    int playlistCount = 0;
 };
 
 // Local, database-backed user library (SQLite via Qt SQL, stored as
@@ -40,6 +48,12 @@ public:
     int createPlaylist(const QString &name);
     bool renamePlaylist(int playlistId, const QString &name);
     bool deletePlaylist(int playlistId);
+    bool setPlaylistFolder(int playlistId, int folderId); // 0 = unfiled
+
+    QVector<LocalFolder> folders() const;
+    int createFolder(const QString &name);
+    bool renameFolder(int folderId, const QString &name);
+    bool deleteFolder(int folderId); // contained playlists become unfiled
 
     // Appends unless an entry with the same title+artist already exists.
     // Returns false when skipped/failed.

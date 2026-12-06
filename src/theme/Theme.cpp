@@ -429,6 +429,12 @@ QToolTip {
     border: 1px solid rgba(255, 255, 255, 40);
     padding: 5px;
 }
+QFrame#CreateMenuDivider {
+    background-color: rgba(255, 255, 255, 28);
+    border: none;
+    max-height: 1px;
+    margin: 6px 12px;
+}
 QFrame#ModalCard {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0, rgba(54, 54, 66, 244), stop:1, rgba(30, 30, 40, 244));
     border: 1px solid rgba(255, 255, 255, 48);
@@ -619,6 +625,11 @@ const QHash<QString, QString> &svgIcons()
                            "stroke-linecap='round' stroke-linejoin='round'/>"
                            "<path d='M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5' fill='none' "
                            "stroke='%1' stroke-width='1.7' stroke-linecap='round'/>"));
+        add(QStringLiteral("folder"),
+            QStringLiteral("<path d='M3 5a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z' fill='%1'/>"));
+        add(QStringLiteral("sparkles"),
+            QStringLiteral("<path d='M11 3l1.7 5L18 9.7l-5.3 1.7L11 16.5l-1.7-5.1L4 9.7l5.3-1.7z' fill='%1'/>"
+                           "<path d='M18.5 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z' fill='%1'/>"));
         add(QStringLiteral("trash"),
             QStringLiteral("<path d='M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5' fill='none' stroke='%1' "
                            "stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/>"));

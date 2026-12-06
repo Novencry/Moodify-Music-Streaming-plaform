@@ -1,10 +1,12 @@
 #pragma once
 
 #include "Backend.h"
+#include "CountryChartsManager.h"
 #include "SavedLibrary.h"
 
 #include <QColor>
 #include <QFrame>
+#include <QSet>
 #include <QVector>
 
 
@@ -30,6 +32,9 @@ public:
 
 
     void setSpotifyLibrary(const QVector<moodify::RemotePlaylist> &playlists);
+
+    // Latest country chart (for Blend generation in the create menu).
+    void setChartTracks(const QList<moodify::ChartTrack> &tracks);
 
     void setYouTubeLikedAvailable(bool available);
     void setSavedAlbums(const QVector<moodify::SavedAlbum> &albums);
@@ -60,11 +65,16 @@ private:
         bool pinned = false;
         bool circular = false;
         QString remoteId;
+        int folderId = 0; // parent local folder for local-playlist items
     };
 
     void populateItems();
     void reloadLocalPlaylists();
     void createLocalPlaylist();
+    void createPromptedPlaylist();
+    void createBlendPlaylist();
+    void createFolder();
+    void showCreateMenu(QWidget *anchor);
     void removeSavedItemsOfKind(const QString &kind);
     void rebuildList();
     void applyFilterState();
@@ -94,4 +104,7 @@ protected:
     QVector<moodify::SavedAlbum> m_savedAlbums;
     QStringList m_savedArtists;
     QVector<moodify::SavedPlaylist> m_savedPlaylists;
+    QList<moodify::ChartTrack> m_chartTracks;
+    QSet<int> m_expandedFolders;
+    int m_pendingPromptedId = -1;
 };

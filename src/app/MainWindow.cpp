@@ -127,6 +127,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_countryCharts, &moodify::CountryChartsManager::chartsUpdated, this,
             [this](const QList<moodify::ChartTrack> &tracks) {
                 m_homePage->setChartTracks(tracks, m_countryCharts->country());
+                m_sidebar->setChartTracks(tracks);
             });
     m_sidebar->setSavedAlbums(SavedLibrary::instance()->albums());
     m_sidebar->setSavedArtists(SavedLibrary::instance()->artists());

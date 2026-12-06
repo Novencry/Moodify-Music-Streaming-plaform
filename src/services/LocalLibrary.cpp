@@ -44,11 +44,17 @@ bool LocalLibrary::openDatabase()
 
     const QStringList statements = {
         QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS folders ("
+            " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            " name TEXT NOT NULL,"
+            " created_at INTEGER NOT NULL)"),
+        QStringLiteral(
             "CREATE TABLE IF NOT EXISTS playlists ("
             " id INTEGER PRIMARY KEY AUTOINCREMENT,"
             " name TEXT NOT NULL,"
             " created_at INTEGER NOT NULL,"
-            " updated_at INTEGER NOT NULL)"),
+            " updated_at INTEGER NOT NULL,"
+            " folder_id INTEGER NOT NULL DEFAULT 0)"),
         QStringLiteral(
             "CREATE TABLE IF NOT EXISTS playlist_tracks ("
             " playlist_id INTEGER NOT NULL,"
@@ -74,6 +80,23 @@ bool LocalLibrary::openDatabase()
             return false;
         }
     }
+
+    // Migration for databases created before folders existed.
+    {
+        bool hasFolderId = false;
+        QSqlQuery columns(m_db);
+        if (columns.exec(QStringLiteral("PRAGMA table_info(playlists)"))) {
+            while (columns.next()) {
+                if (columns.value(1).toString() == QStringLiteral("folder_id"))
+                    hasFolderId = true;
+            }
+        }
+        if (!hasFolderId) {
+            QSqlQuery migrate(m_db);
+            migrate.exec(QStringLiteral(
+                "ALTER TABLE playlists ADD COLUMN folder_id INTEGER NOT NULL DEFAULT 0"));
+        }
+    }
     return true;
 }
 
@@ -94,7 +117,7 @@ QVector<LocalPlaylist> LocalLibrary::playlists() const
 
     QSqlQuery query(m_db);
     if (!query.exec(QStringLiteral(
-            "SELECT p.id, p.name, p.updated_at,"
+            "SELECT p.id, p.name, p.updated_at, p.folder_id,"
             " (SELECT COUNT(*) FROM playlist_tracks t WHERE t.playlist_id = p.id)"
             " FROM playlists p ORDER BY p.created_at ASC, p.id ASC"))) {
         qWarning() << "LocalLibrary: playlists query failed:"
@@ -107,7 +130,8 @@ QVector<LocalPlaylist> LocalLibrary::playlists() const
         playlist.id = query.value(0).toInt();
         playlist.name = query.value(1).toString();
         playlist.updatedAt = query.value(2).toLongLong();
-        playlist.trackCount = query.value(3).toInt();
+        playlist.folderId = query.value(3).toInt();
+        playlist.trackCount = query.value(4).toInt();
 
         QSqlQuery first(m_db);
         first.prepare(QStringLiteral(
@@ -216,6 +240,108 @@ bool LocalLibrary::deletePlaylist(int playlistId)
         QSqlQuery query(m_db);
         query.prepare(QStringLiteral("DELETE FROM playlists WHERE id = ?"));
         query.addBindValue(playlistId);
+        ok = query.exec() && query.numRowsAffected() > 0;
+    }
+    if (ok)
+        m_db.commit();
+    else
+        m_db.rollback();
+    if (ok)
+        emit libraryChanged();
+    return ok;
+}
+
+bool LocalLibrary::setPlaylistFolder(int playlistId, int folderId)
+{
+    if (!m_available || playlistId <= 0)
+        return false;
+    QSqlQuery query(m_db);
+    query.prepare(QStringLiteral(
+        "UPDATE playlists SET folder_id = ?, updated_at = ? WHERE id = ?"));
+    query.addBindValue(folderId);
+    query.addBindValue(QDateTime::currentMSecsSinceEpoch());
+    query.addBindValue(playlistId);
+    if (!query.exec() || query.numRowsAffected() == 0)
+        return false;
+    emit libraryChanged();
+    return true;
+}
+
+QVector<LocalFolder> LocalLibrary::folders() const
+{
+    QVector<LocalFolder> result;
+    if (!m_available)
+        return result;
+
+    QSqlQuery query(m_db);
+    if (!query.exec(QStringLiteral(
+            "SELECT f.id, f.name,"
+            " (SELECT COUNT(*) FROM playlists p WHERE p.folder_id = f.id)"
+            " FROM folders f ORDER BY f.created_at ASC, f.id ASC"))) {
+        qWarning() << "LocalLibrary: folders query failed:"
+                   << query.lastError().text();
+        return result;
+    }
+    while (query.next()) {
+        LocalFolder folder;
+        folder.id = query.value(0).toInt();
+        folder.name = query.value(1).toString();
+        folder.playlistCount = query.value(2).toInt();
+        result.append(folder);
+    }
+    return result;
+}
+
+int LocalLibrary::createFolder(const QString &name)
+{
+    if (!m_available || name.trimmed().isEmpty())
+        return -1;
+    QSqlQuery query(m_db);
+    query.prepare(QStringLiteral(
+        "INSERT INTO folders (name, created_at) VALUES (?, ?)"));
+    query.addBindValue(name.trimmed());
+    query.addBindValue(QDateTime::currentMSecsSinceEpoch());
+    if (!query.exec()) {
+        qWarning() << "LocalLibrary: createFolder failed:"
+                   << query.lastError().text();
+        return -1;
+    }
+    const int id = query.lastInsertId().toInt();
+    emit libraryChanged();
+    return id;
+}
+
+bool LocalLibrary::renameFolder(int folderId, const QString &name)
+{
+    if (!m_available || folderId <= 0 || name.trimmed().isEmpty())
+        return false;
+    QSqlQuery query(m_db);
+    query.prepare(QStringLiteral("UPDATE folders SET name = ? WHERE id = ?"));
+    query.addBindValue(name.trimmed());
+    query.addBindValue(folderId);
+    if (!query.exec() || query.numRowsAffected() == 0)
+        return false;
+    emit libraryChanged();
+    return true;
+}
+
+bool LocalLibrary::deleteFolder(int folderId)
+{
+    if (!m_available || folderId <= 0)
+        return false;
+    m_db.transaction();
+    bool ok = true;
+    {
+        QSqlQuery unfile(m_db);
+        unfile.prepare(QStringLiteral(
+            "UPDATE playlists SET folder_id = 0 WHERE folder_id = ?"));
+        unfile.addBindValue(folderId);
+        ok = unfile.exec();
+    }
+    if (ok) {
+        QSqlQuery query(m_db);
+        query.prepare(QStringLiteral("DELETE FROM folders WHERE id = ?"));
+        query.addBindValue(folderId);
         ok = query.exec() && query.numRowsAffected() > 0;
     }
     if (ok)
