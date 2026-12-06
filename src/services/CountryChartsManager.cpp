@@ -70,7 +70,7 @@ public:
                            Theme::accent().blue(), 110));
                 painter->drawPath(path);
             } else {
-                painter->fillPath(path, QColor(0, 0, 0, 14));
+                painter->fillPath(path, QColor(255, 255, 255, 14));
             }
         }
 
@@ -120,7 +120,7 @@ public:
 
         if (isChart && !rankText.isEmpty()) {
             painter->setFont(Theme::font(13, QFont::DemiBold));
-            painter->setPen(Theme::accent().darker(115));
+            painter->setPen(Theme::accent().lighter(115));
             painter->drawText(QRect(tx, option.rect.y(), 38, option.rect.height()),
                               Qt::AlignVCenter | Qt::AlignLeft, rankText);
             tx += 40;
@@ -137,7 +137,7 @@ public:
             QFontMetrics(titleFont).elidedText(title, Qt::ElideRight,
                                                qMax(10, avail - artistWidth));
         painter->setFont(titleFont);
-        painter->setPen(QColor(QStringLiteral("#1B1B1B")));
+        painter->setPen(Theme::text());
         const QRect titleRect(tx, option.rect.y(),
                               QFontMetrics(titleFont).horizontalAdvance(shownTitle),
                               option.rect.height());

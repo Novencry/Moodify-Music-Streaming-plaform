@@ -61,7 +61,7 @@ void TrackRowWidget::paintEvent(QPaintEvent *)
     const qreal hover = m_hoverProgress;
     if (hover > 0.01) {
         painter.setPen(Qt::NoPen);
-        painter.setBrush(QColor(0, 0, 0, int(12 * hover)));
+        painter.setBrush(QColor(255, 255, 255, int(14 * hover)));
         painter.drawRoundedRect(QRectF(rect()).adjusted(0, 1, -1, -1), 4, 4);
     }
 

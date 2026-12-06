@@ -58,7 +58,7 @@ void ToggleSwitch::paintEvent(QPaintEvent *)
         ? m_knobPosition
         : (isChecked() ? 1.0 : 0.0);
 
-    QColor track(0xC4, 0xC4, 0xC4);
+    QColor track(0x3E, 0x3E, 0x48);
     const QColor active = Theme::green();
     track = QColor(
         int(track.red() + (active.red() - track.red()) * position),

@@ -81,12 +81,24 @@ void MediaCardWidget::paintEvent(QPaintEvent *)
     const qreal hover = m_hoverProgress;
     const QColor cardColor = Theme::card();
     const QColor hoverColor(0x20, 0x20, 0x20);
+    const QColor baseColor(
+        int(cardColor.red() + (hoverColor.red() - cardColor.red()) * hover),
+        int(cardColor.green() + (hoverColor.green() - cardColor.green()) * hover),
+        int(cardColor.blue() + (hoverColor.blue() - cardColor.blue()) * hover),
+        int(cardColor.alpha() + (hoverColor.alpha() - cardColor.alpha()) * hover));
+    // Liquid-glass card: vertical gradient with a specular top edge.
+    QColor topColor = baseColor.lighter(112);
+    topColor.setAlpha(qMin(255, baseColor.alpha() + 16));
+    QLinearGradient glass(rect().topLeft(), rect().bottomLeft());
+    glass.setColorAt(0.0, topColor);
+    glass.setColorAt(1.0, baseColor);
     painter.setPen(Qt::NoPen);
-    painter.setBrush(QColor(int(cardColor.red() + (hoverColor.red() - cardColor.red()) * hover),
-                            int(cardColor.green() + (hoverColor.green() - cardColor.green()) * hover),
-                            int(cardColor.blue() + (hoverColor.blue() - cardColor.blue()) * hover),
-                            int(cardColor.alpha() + (hoverColor.alpha() - cardColor.alpha()) * hover)));
+    painter.setBrush(glass);
     painter.drawRoundedRect(QRectF(rect()).adjusted(0, 0, -1, -1), 8, 8);
+    painter.setPen(QColor(255, 255, 255, 26));
+    painter.drawLine(rect().left() + 10, rect().top() + 1, rect().right() - 10,
+                     rect().top() + 1);
+    painter.setPen(Qt::NoPen);
 
     const QRect cover = coverRect();
     const QPixmap artwork = Theme::cover(m_data.coverKey, m_data.color1, m_data.color2,

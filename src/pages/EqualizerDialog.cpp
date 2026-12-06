@@ -38,8 +38,8 @@ protected:
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
 
-        QColor bg(255, 255, 255, 150);
-        painter.setPen(QPen(QColor(0, 0, 0, 22), 1.0));
+        QColor bg(255, 255, 255, 14);
+        painter.setPen(QPen(QColor(255, 255, 255, 28), 1.0));
         painter.setBrush(bg);
         painter.drawRoundedRect(rect().adjusted(0, 0, -1, -1), 10.0, 10.0);
 
@@ -76,7 +76,7 @@ EqualizerDialog::EqualizerDialog(QWidget *parent)
     setWindowTitle(tr("10-Band Equalizer"));
     setMinimumSize(700, 440);
     setStyleSheet(QStringLiteral(
-        "QSlider::groove:vertical { width: 4px; background: rgba(0,0,0,45); border-radius: 2px; }"
+        "QSlider::groove:vertical { width: 4px; background: rgba(255,255,255,55); border-radius: 2px; }"
         "QSlider::handle:vertical { background: #FFFFFF; border: 1px solid rgba(0,0,0,80); "
         "width: 14px; height: 14px; margin: 0 -5px; border-radius: 7px; }"
         "QSlider::handle:vertical:hover { background: %1; border: 1px solid %1; }")

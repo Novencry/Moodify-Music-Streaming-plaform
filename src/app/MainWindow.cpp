@@ -1153,7 +1153,7 @@ void MainWindow::paintEvent(QPaintEvent *event)
     } else if (!m_backdrop.isNull()) {
         painter.drawPixmap(rect(), m_backdrop);
     } else {
-        painter.fillRect(rect(), QColor("#E9E6F2"));
+        painter.fillRect(rect(), QColor("#12121A"));
     }
     QMainWindow::paintEvent(event);
 }
@@ -1202,9 +1202,9 @@ void MainWindow::regenerateBackdrop()
         source = QImage(24, 24, QImage::Format_RGB32);
         QPainter painter(&source);
         QLinearGradient gradient(0, 0, 24, 24);
-        gradient.setColorAt(0.0, QColor("#CFE3F2"));
-        gradient.setColorAt(0.5, QColor("#E4D9F2"));
-        gradient.setColorAt(1.0, QColor("#F4E3D7"));
+        gradient.setColorAt(0.0, QColor("#232636"));
+        gradient.setColorAt(0.5, QColor("#2E2138"));
+        gradient.setColorAt(1.0, QColor("#1C2A30"));
         painter.fillRect(source.rect(), gradient);
         painter.end();
     }
@@ -1220,10 +1220,13 @@ void MainWindow::regenerateBackdrop()
         QImage backdrop(target, QImage::Format_RGB32);
         QPainter painter(&backdrop);
         painter.drawImage(0, 0, full);
-        painter.fillRect(backdrop.rect(), QColor(255, 255, 255, 105));
+        // Dark-mode wash: deepen the blurred artwork so the dark glass
+        // panels sit readably on it. The crossfade animation in
+        // paintEvent (old backdrop -> new backdrop) is unchanged.
+        painter.fillRect(backdrop.rect(), QColor(10, 10, 16, 110));
         QLinearGradient wash(0, 0, 0, backdrop.height());
-        wash.setColorAt(0.0, QColor(255, 255, 255, 80));
-        wash.setColorAt(1.0, QColor(255, 255, 255, 25));
+        wash.setColorAt(0.0, QColor(10, 10, 16, 85));
+        wash.setColorAt(1.0, QColor(10, 10, 16, 35));
         painter.fillRect(backdrop.rect(), wash);
         return backdrop;
     }).then(this, [this, generation, sourceKey](const QFuture<QImage> &future) {

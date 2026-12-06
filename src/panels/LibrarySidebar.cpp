@@ -54,7 +54,7 @@ public:
         const QRect row = option.rect.adjusted(4, 2, -4, -2);
         if (option.state & QStyle::State_MouseOver) {
             painter->setPen(Qt::NoPen);
-            painter->setBrush(QColor(0, 0, 0, 10));
+            painter->setBrush(QColor(255, 255, 255, 14));
             painter->drawRoundedRect(QRectF(row), 6, 6);
         }
 
