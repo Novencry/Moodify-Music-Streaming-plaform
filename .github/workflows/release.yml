@@ -15,11 +15,14 @@ jobs:
   release:
     runs-on: windows-2022
     steps:
-      # Checkout by ref name, not SHA (SHA-256 repo: bare-SHA fetch is
-      # rejected by the server — see build.yml). v5 handles SHA-256.
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ github.ref }}
+      # Manual clone (SHA-256 repo: actions/checkout cannot fetch it
+      # — see build.yml for the full clone step).
+      - name: Checkout
+        shell: pwsh
+        run: |
+          $repoUrl = "https://github.com/${{ github.repository }}.git"
+          git clone --depth 1 --branch "${{ github.ref_name }}" $repoUrl .
+          if ($LASTEXITCODE -ne 0) { throw "clone failed" }
 
       - name: Install Qt 6.8 (MSVC 2022)
         uses: jurplel/install-qt-action@v4

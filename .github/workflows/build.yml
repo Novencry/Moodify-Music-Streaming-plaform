@@ -9,13 +9,24 @@ jobs:
   build-and-test:
     runs-on: windows-2022
     steps:
-      # Checkout by ref name, not SHA: this is a SHA-256 object-format
-      # repo, where fetching a bare commit SHA is rejected by the
-      # server ("couldn't find remote ref <sha>"). v5 handles
-      # SHA-256 repositories.
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ github.ref }}
+      # Manual clone: this is a SHA-256 object-format repo, and
+      # actions/checkout (v4 and v5) fails fetching it ("couldn't
+      # find remote ref <sha>"). System git clone negotiates the
+      # object format from the server advertisement correctly.
+      - name: Checkout
+        shell: pwsh
+        run: |
+          $repoUrl = "https://github.com/${{ github.repository }}.git"
+          if ("${{ github.event_name }}" -eq "pull_request") {
+            git clone --depth 1 $repoUrl .
+            if ($LASTEXITCODE -ne 0) { throw "clone failed" }
+            git fetch --depth 1 origin ${{ github.ref }}
+            if ($LASTEXITCODE -ne 0) { throw "fetch failed" }
+            git checkout FETCH_HEAD
+          } else {
+            git clone --depth 1 --branch "${{ github.ref_name }}" $repoUrl .
+          }
+          if ($LASTEXITCODE -ne 0) { throw "checkout failed" }
 
       - name: Install Qt 6.8 (MSVC 2022)
         uses: jurplel/install-qt-action@v4
