@@ -31,21 +31,23 @@ jobs:
       # install-qt-action's aqt tooling fails on the runner's Python
       # 3.15; pin a known-good interpreter first.
       - name: Set up Python 3.12 (for aqt)
+        id: python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      # Direct aqt install with the pinned interpreter (the
-      # install-qt-action resolves the runner's Python 3.15 despite
-      # setup-python and its aqt tooling fails there).
+      # Direct aqt install with the pinned interpreter by absolute
+      # path (PATH resolution kept picking the runner's Python 3.15,
+      # whose aqt dependency wheels don't exist yet).
       - name: Install Qt 6.8 (MSVC 2022)
         id: qt
         shell: pwsh
         run: |
-          python --version
-          python -m pip install --upgrade aqtinstall
+          $py = "${{ steps.python.outputs.python-path }}"
+          & $py --version
+          & $py -m pip install --upgrade aqtinstall
           if ($LASTEXITCODE -ne 0) { throw "pip install aqtinstall failed" }
-          python -m aqt install-qt windows desktop 6.8.0 win64_msvc2022_64 -m qtmultimedia qtsvg --outputdir C:\Qt
+          & $py -m aqt install-qt windows desktop 6.8.0 win64_msvc2022_64 -m qtmultimedia qtsvg --outputdir C:\Qt
           if ($LASTEXITCODE -ne 0) { throw "aqt install-qt failed" }
           echo "qtPath=C:\Qt\6.8.0\msvc2022_64" >> $env:GITHUB_OUTPUT
 
