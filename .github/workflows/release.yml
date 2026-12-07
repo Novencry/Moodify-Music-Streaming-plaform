@@ -24,6 +24,12 @@ jobs:
           git clone --depth 1 --branch "${{ github.ref_name }}" $repoUrl .
           if ($LASTEXITCODE -ne 0) { throw "clone failed" }
 
+      # Pin Python for aqt (see build.yml).
+      - name: Set up Python 3.12 (for aqt)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Install Qt 6.8 (MSVC 2022)
         uses: jurplel/install-qt-action@v4
         id: qt

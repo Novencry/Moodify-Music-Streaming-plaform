@@ -28,6 +28,13 @@ jobs:
           }
           if ($LASTEXITCODE -ne 0) { throw "checkout failed" }
 
+      # install-qt-action's aqt tooling fails on the runner's Python
+      # 3.15; pin a known-good interpreter first.
+      - name: Set up Python 3.12 (for aqt)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Install Qt 6.8 (MSVC 2022)
         uses: jurplel/install-qt-action@v4
         id: qt
