@@ -62,7 +62,7 @@ QString UpdateChecker::repository() const
     const QString configured =
         QSettings().value(QStringLiteral("moodify/updateRepo")).toString().trimmed();
     return configured.isEmpty()
-               ? QStringLiteral("Sica777/Moodify-Music-Streaming-plaform")
+               ? QStringLiteral("Novencry/Moodify-Music-Streaming-plaform")
                : configured;
 }
 
