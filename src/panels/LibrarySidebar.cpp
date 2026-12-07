@@ -11,6 +11,9 @@
 #include <QBoxLayout>
 #include <QComboBox>
 #include <QContextMenuEvent>
+#include <QAbstractButton>
+#include <QApplication>
+#include <QDateTime>
 #include <QGraphicsOpacityEffect>
 #include <QGuiApplication>
 #include <QHBoxLayout>
@@ -18,11 +21,13 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QParallelAnimationGroup>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPointer>
 #include <QPropertyAnimation>
 #include <QScreen>
+#include <QScrollBar>
 #include <QPushButton>
 #include <QSplitter>
 #include <QStyledItemDelegate>
@@ -68,12 +73,18 @@ public:
         const bool selected = option.state & QStyle::State_Selected;
         const bool hovered = option.state & QStyle::State_MouseOver;
         if (selected || hovered) {
+            // Light sanded sidebar: white pills with a faint dark edge.
+            // Dark-mode sidebar: faint white-glass pills instead.
             QPainterPath path;
             path.addRoundedRect(QRectF(pill), 12, 12);
-            painter->fillPath(path, QColor(255, 255, 255, selected ? 36 : 18));
-            painter->setPen(QColor(255, 255, 255, selected ? 60 : 30));
-            painter->drawLine(pill.left() + 12, pill.top() + 1, pill.right() - 12,
-                              pill.top() + 1);
+            if (Theme::darkMode()) {
+                painter->fillPath(path, QColor(255, 255, 255, selected ? 64 : 34));
+                painter->setPen(QColor(255, 255, 255, 30));
+            } else {
+                painter->fillPath(path, QColor(255, 255, 255, selected ? 185 : 130));
+                painter->setPen(QColor(0, 0, 0, 22));
+            }
+            painter->drawPath(path);
             painter->setPen(Qt::NoPen);
         }
 
@@ -91,6 +102,7 @@ public:
             clip.addRoundedRect(QRectF(cover), 8, 8);
         painter->save();
         painter->setClipPath(clip);
+        moodify::ArtworkCache::instance()->registerInterest(key, option.widget);
         painter->drawPixmap(cover, Theme::cover(key, c1, c2, 36));
         painter->restore();
 
@@ -98,28 +110,20 @@ public:
         const int width = pill.right() - x - 24;
         const QString titleText = index.data(TitleRole).toString();
         const QString subtitleText = index.data(SubtitleRole).toString();
-        // Soft dark shadow keeps text readable over bright frosted art.
         painter->setFont(Theme::font(13, QFont::DemiBold));
-        painter->setPen(QColor(0, 0, 0, 110));
-        painter->drawText(QRect(x, row.center().y() - 14, width, 18),
-                          Qt::AlignLeft | Qt::AlignVCenter,
-                          painter->fontMetrics().elidedText(titleText, Qt::ElideRight, width));
-        painter->setPen(Theme::text());
+        painter->setPen(Theme::panelText(option.widget));
         painter->drawText(QRect(x, row.center().y() - 15, width, 18),
                           Qt::AlignLeft | Qt::AlignVCenter,
                           painter->fontMetrics().elidedText(titleText, Qt::ElideRight, width));
         painter->setFont(Theme::font(11));
-        painter->setPen(QColor(0, 0, 0, 110));
-        painter->drawText(QRect(x, row.center().y() + 4, width, 16),
-                          Qt::AlignLeft | Qt::AlignVCenter,
-                          painter->fontMetrics().elidedText(subtitleText, Qt::ElideRight, width));
-        painter->setPen(Theme::muted());
+        painter->setPen(Theme::panelMuted(option.widget));
         painter->drawText(QRect(x, row.center().y() + 3, width, 16),
                           Qt::AlignLeft | Qt::AlignVCenter,
                           painter->fontMetrics().elidedText(subtitleText, Qt::ElideRight, width));
 
         if (index.data(PinRole).toBool()) {
-            const QPixmap pin = Theme::iconPixmap(QStringLiteral("pin"), Theme::muted(), 13);
+            const QPixmap pin = Theme::iconPixmap(
+                QStringLiteral("pin"), Theme::panelMuted(option.widget), 13);
             painter->drawPixmap(pill.right() - 20, row.center().y() - 6, pin);
         }
 
@@ -148,9 +152,9 @@ public:
     {
         setCursor(Qt::PointingHandCursor);
         setMouseTracking(true);
-        setFixedHeight(subtitle.isEmpty() ? 56 : 64);
+        setFixedHeight(subtitle.isEmpty() ? 44 : 52);
         setAccessibleName(title);
-        m_icon = Theme::iconPixmap(iconName, iconColor, 20);
+        m_icon = Theme::iconPixmap(iconName, iconColor, 17);
     }
 
     std::function<void()> onActivated;
@@ -165,23 +169,23 @@ protected:
         if (m_hover) {
             QPainterPath path;
             path.addRoundedRect(QRectF(rect()).adjusted(6, 2, -6, -2), 12, 12);
-            painter.fillPath(path, QColor(255, 255, 255, 20));
+            painter.fillPath(path, QColor(0, 0, 0, 14));
         }
 
-        const QRect badgeRect(18, height() / 2 - 19, 38, 38);
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(QColor(255, 255, 255, 16));
+        const QRect badgeRect(14, height() / 2 - 16, 32, 32);
+        painter.setPen(QColor(0, 0, 0, 18));
+        painter.setBrush(QColor(255, 255, 255, 150));
         painter.drawEllipse(badgeRect);
         painter.drawPixmap(badgeRect.center() - QPoint(m_icon.width() / 2, m_icon.height() / 2),
                            m_icon);
 
-        const int textX = badgeRect.right() + 14;
-        const int textW = width() - textX - 14;
-        const int titleY = m_subtitle.isEmpty() ? height() / 2 - 9 : height() / 2 - 17;
+        const int textX = badgeRect.right() + 10;
+        const int textW = width() - textX - 12;
+        const int titleY = m_subtitle.isEmpty() ? height() / 2 - 9 : height() / 2 - 15;
 
         const QFont titleFont = Theme::font(14, QFont::DemiBold);
         painter.setFont(titleFont);
-        painter.setPen(Theme::text());
+        painter.setPen(QColor(0x1D, 0x1D, 0x1F));
         const int badgeReserve = m_badge.isEmpty() ? 0 : 64;
         const QString shownTitle = QFontMetrics(titleFont).elidedText(
             m_title, Qt::ElideRight, qMax(10, textW - badgeReserve));
@@ -195,7 +199,7 @@ protected:
             const QRect badge(textX + titleAdvance + 8, titleY + 1, badgeW, 18);
             if (badge.right() <= width() - 12) {
                 painter.setPen(Qt::NoPen);
-                painter.setBrush(QColor(QStringLiteral("#1ED760")));
+                painter.setBrush(Theme::green());
                 painter.drawRoundedRect(badge, 9, 9);
                 painter.setPen(Qt::white);
                 painter.drawText(badge, Qt::AlignCenter, m_badge);
@@ -204,7 +208,7 @@ protected:
 
         if (!m_subtitle.isEmpty()) {
             painter.setFont(Theme::font(12));
-            painter.setPen(Theme::muted());
+            painter.setPen(QColor(0x55, 0x56, 0x5E));
             painter.drawText(QRect(textX, height() / 2 + 3, textW, 16),
                              Qt::AlignLeft | Qt::AlignVCenter,
                              painter.fontMetrics().elidedText(m_subtitle, Qt::ElideRight, textW));
@@ -245,6 +249,37 @@ private:
     bool m_hover = false;
 };
 
+// Frosted-glass backdrop: downscale+upscale blur (two passes) plus a
+// gentle desaturation of whatever is behind the popover, so the panel
+// reads as real translucent frosted glass over the live UI.
+QPixmap frostedGlassCapture(const QPixmap &src)
+{
+    if (src.isNull())
+        return {};
+    QImage small = src.toImage().scaled(qMax(1, src.width() / 8),
+                                        qMax(1, src.height() / 8),
+                                        Qt::IgnoreAspectRatio,
+                                        Qt::SmoothTransformation);
+    small = small.convertToFormat(QImage::Format_RGB32);
+    for (int y = 0; y < small.height(); ++y) {
+        for (int x = 0; x < small.width(); ++x) {
+            const QColor c = small.pixelColor(x, y);
+            const int lum = (c.red() * 299 + c.green() * 587 + c.blue() * 114) / 1000;
+            small.setPixelColor(x, y,
+                                QColor(int(c.red() + (lum - c.red()) * 0.35),
+                                       int(c.green() + (lum - c.green()) * 0.35),
+                                       int(c.blue() + (lum - c.blue()) * 0.35)));
+        }
+    }
+    const QImage tiny = small.scaled(qMax(1, small.width() / 2),
+                                     qMax(1, small.height() / 2),
+                                     Qt::IgnoreAspectRatio,
+                                     Qt::SmoothTransformation);
+    const QImage blurred = tiny.scaled(src.size(), Qt::IgnoreAspectRatio,
+                                       Qt::SmoothTransformation);
+    return QPixmap::fromImage(blurred);
+}
+
 // Spotify-style "Create" popover: frosted dark card with header
 // (✕ Create ⤢) and option rows,.fade-in on show, Popup flag so it
 // dismisses on outside click/Esc like a system menu.
@@ -253,31 +288,36 @@ class CreateMenuPopover : public QWidget
 public:
     explicit CreateMenuPopover(QWidget *parent = nullptr) : QWidget(parent)
     {
-        setWindowFlag(Qt::Popup);
+        // NoDropShadowWindowHint: the native DWM shadow was painting black
+        // into the transparent corners outside the rounded shape.
+        setWindowFlags(Qt::Popup | Qt::FramelessWindowHint
+                       | Qt::NoDropShadowWindowHint);
         setAttribute(Qt::WA_TranslucentBackground);
+        setAttribute(Qt::WA_NoSystemBackground);
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName(QStringLiteral("CreateMenuPopover"));
 
         m_layout = new QVBoxLayout(this);
-        m_layout->setContentsMargins(10, 10, 10, 10);
+        m_layout->setContentsMargins(8, 8, 8, 8);
         m_layout->setSpacing(2);
 
         auto *header = new QWidget(this);
-        header->setFixedHeight(40);
+        header->setFixedHeight(34);
         auto *headerLayout = new QHBoxLayout(header);
         headerLayout->setContentsMargins(4, 2, 4, 6);
         headerLayout->setSpacing(4);
         auto *closeBtn = new QToolButton(header);
         closeBtn->setObjectName(QStringLiteral("IconButton"));
-        closeBtn->setIcon(Theme::icon(QStringLiteral("close"), Theme::muted(), 16));
+        closeBtn->setIcon(Theme::icon(QStringLiteral("close"), QColor(0x55, 0x56, 0x5E), 16));
         closeBtn->setFixedSize(28, 28);
         closeBtn->setCursor(Qt::PointingHandCursor);
         connect(closeBtn, &QToolButton::clicked, this, &QWidget::close);
         auto *title = new QLabel(QStringLiteral("Create"), header);
         title->setFont(Theme::font(15, QFont::DemiBold));
+        title->setStyleSheet(QStringLiteral("color:#1D1D1F;"));
         auto *expandBtn = new QToolButton(header);
         expandBtn->setObjectName(QStringLiteral("IconButton"));
-        expandBtn->setIcon(Theme::icon(QStringLiteral("maximize"), Theme::muted(), 14));
+        expandBtn->setIcon(Theme::icon(QStringLiteral("maximize"), QColor(0x55, 0x56, 0x5E), 14));
         expandBtn->setFixedSize(28, 28);
         expandBtn->setCursor(Qt::PointingHandCursor);
         expandBtn->setToolTip(QStringLiteral("Create playlist"));
@@ -290,15 +330,32 @@ public:
         headerLayout->addStretch(1);
         headerLayout->addWidget(expandBtn);
         m_layout->addWidget(header);
+    }
 
-        m_fade = new QGraphicsOpacityEffect(this);
-        m_fade->setOpacity(1.0);
-        setGraphicsEffect(m_fade);
-        m_fadeAnim = new QPropertyAnimation(m_fade, "opacity", this);
-        m_fadeAnim->setDuration(160);
-        m_fadeAnim->setStartValue(0.0);
-        m_fadeAnim->setEndValue(1.0);
-        m_fadeAnim->setEasingCurve(QEasingCurve::OutCubic);
+    // Open animation: fade + slide in from the anchor edge. Uses
+    // windowOpacity (not a QGraphicsOpacityEffect — an effect on a
+    // translucent popup renders black outside the painted shape).
+    void animateOpen(const QPoint &finalPos, bool upward)
+    {
+        setWindowOpacity(0.0);
+        const QPoint startPos = finalPos + QPoint(0, upward ? 10 : -10);
+        move(startPos);
+        auto *fade = new QPropertyAnimation(this, "windowOpacity", this);
+        fade->setDuration(220);
+        fade->setStartValue(0.0);
+        fade->setEndValue(1.0);
+        fade->setEasingCurve(Theme::easeOutQuint());
+        auto *slide = new QPropertyAnimation(this, "pos", this);
+        slide->setDuration(220);
+        slide->setStartValue(startPos);
+        slide->setEndValue(finalPos);
+        slide->setEasingCurve(Theme::easeOutQuint());
+        auto *group = new QParallelAnimationGroup(this);
+        group->addAnimation(fade);
+        group->addAnimation(slide);
+        connect(group, &QParallelAnimationGroup::finished, this,
+                [this] { setWindowOpacity(1.0); });
+        group->start(QAbstractAnimation::DeleteWhenStopped);
     }
 
     std::function<void()> onExpand;
@@ -309,6 +366,7 @@ public:
     {
         auto *divider = new QFrame(this);
         divider->setObjectName(QStringLiteral("CreateMenuDivider"));
+        divider->setStyleSheet(QStringLiteral("background: rgba(0, 0, 0, 26);"));
         divider->setFixedHeight(1);
         m_layout->addWidget(divider);
     }
@@ -316,6 +374,8 @@ public:
     // Trailing stretch absorbs surplus height so fixed-height rows keep
     // their natural pitch instead of extra space being spread between them.
     void addStretchAtEnd() { m_layout->addStretch(1); }
+
+    void setFrostedBackdrop(const QPixmap &pixmap) { m_backdrop = pixmap; }
 
 protected:
     void paintEvent(QPaintEvent *) override
@@ -326,30 +386,39 @@ protected:
         if (!painter.isActive())
             return;
         painter.setRenderHint(QPainter::Antialiasing);
-        QLinearGradient glass(QPointF(0, 0), QPointF(0, height()));
-        glass.setColorAt(0.0, QColor(52, 52, 66, 242));
-        glass.setColorAt(1.0, QColor(28, 28, 38, 242));
+        // Clear outside the rounded shape first (DestinationOut erases to
+        // fully transparent) so corners show the backdrop, not black.
+        painter.setCompositionMode(QPainter::CompositionMode_DestinationOut);
+        painter.fillRect(rect(), QColor(0, 0, 0, 255));
+        painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
         QPainterPath path;
-        path.addRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 16, 16);
-        painter.fillPath(path, glass);
-        painter.setPen(QColor(255, 255, 255, 44));
-        painter.drawPath(path);
-    }
-
-    void showEvent(QShowEvent *event) override
-    {
-        QWidget::showEvent(event);
-        if (m_fade && m_fadeAnim) {
-            m_fadeAnim->stop();
-            m_fade->setOpacity(0.0);
-            m_fadeAnim->start();
+        path.addRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 20, 20);
+        // Frosted glass: blurred capture of what's behind, under a
+        // translucent white tint. Falls back to the tint alone when the
+        // capture failed (e.g. offscreen platform).
+        const bool hasBackdrop = !m_backdrop.isNull();
+        if (hasBackdrop) {
+            painter.save();
+            painter.setClipPath(path);
+            painter.drawPixmap(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5),
+                               m_backdrop,
+                               QRectF(0, 0, m_backdrop.width(), m_backdrop.height()));
+            painter.restore();
         }
+        QLinearGradient glass(QPointF(0, 0), QPointF(0, height()));
+        glass.setColorAt(0.0, QColor(255, 255, 255, hasBackdrop ? 125 : 232));
+        glass.setColorAt(0.45, QColor(255, 255, 255, hasBackdrop ? 110 : 218));
+        glass.setColorAt(1.0, QColor(255, 255, 255, hasBackdrop ? 95 : 204));
+        painter.fillPath(path, glass);
+        painter.setPen(QColor(0, 0, 0, 38));
+        painter.drawPath(path);
+        painter.setPen(QColor(255, 255, 255, 120));
+        painter.drawLine(22, 1, width() - 22, 1);
     }
 
 private:
     QVBoxLayout *m_layout = nullptr;
-    QGraphicsOpacityEffect *m_fade = nullptr;
-    QPropertyAnimation *m_fadeAnim = nullptr;
+    QPixmap m_backdrop;
 };
 
 }
@@ -358,6 +427,9 @@ LibrarySidebar::LibrarySidebar(QWidget *parent)
     : QFrame(parent)
 {
     setObjectName(QStringLiteral("Sidebar"));
+    // Required for the QSS sanded-glass background to paint at all.
+    setAttribute(Qt::WA_StyledBackground);
+    // (sanded-glass background comes from the app stylesheet)
     setMinimumWidth(220);
     setMaximumWidth(420);
     setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
@@ -379,17 +451,18 @@ LibrarySidebar::LibrarySidebar(QWidget *parent)
     header->setSpacing(2);
     auto *libraryButton = new QToolButton(headerChip);
     libraryButton->setObjectName(QStringLiteral("IconButton"));
-    libraryButton->setIcon(Theme::icon(QStringLiteral("library"), Theme::text(), 20));
+    libraryButton->setIcon(Theme::icon(QStringLiteral("library"), Theme::panelText(libraryButton), 20));
     libraryButton->setToolTip(QStringLiteral("Your Library"));
     auto *libraryLabel = new QLabel(QStringLiteral("Your Library"), headerChip);
     libraryLabel->setFont(Theme::font(15, QFont::Bold));
     auto *addButton = new QToolButton(headerChip);
     addButton->setObjectName(QStringLiteral("IconButton"));
-    addButton->setIcon(Theme::icon(QStringLiteral("plus"), Theme::muted(), 18));
+    addButton->setIcon(Theme::icon(QStringLiteral("plus"), Theme::panelMuted(addButton), 18));
     addButton->setToolTip(QStringLiteral("Create playlist or folder"));
+    addButton->setCheckable(true);
     auto *collapseButton = new QToolButton(headerChip);
     collapseButton->setObjectName(QStringLiteral("IconButton"));
-    collapseButton->setIcon(Theme::icon(QStringLiteral("chevron-left"), Theme::muted(), 16));
+    collapseButton->setIcon(Theme::icon(QStringLiteral("chevron-left"), Theme::panelMuted(collapseButton), 16));
     collapseButton->setToolTip(QStringLiteral("Collapse Your Library"));
     header->addWidget(libraryButton);
     header->addWidget(libraryLabel);
@@ -432,7 +505,7 @@ LibrarySidebar::LibrarySidebar(QWidget *parent)
     m_search->setObjectName(QStringLiteral("SidebarSearch"));
     m_search->setPlaceholderText(QStringLiteral("Search library"));
     m_search->setMinimumWidth(0);
-    m_search->addAction(Theme::icon(QStringLiteral("search"), Theme::muted(), 14),
+    m_search->addAction(Theme::icon(QStringLiteral("search"), Theme::panelMuted(m_search), 14),
                         QLineEdit::LeadingPosition);
     m_search->setClearButtonEnabled(true);
     m_sort = new QComboBox(m_content);
@@ -454,10 +527,20 @@ LibrarySidebar::LibrarySidebar(QWidget *parent)
 
     // Footer create row (reference-style "+ Create playlist").
     auto *createButton = new QPushButton(
-        Theme::icon(QStringLiteral("plus"), Theme::text(), 16),
+        Theme::icon(QStringLiteral("plus"), Theme::panelText(m_content), 16),
         QStringLiteral("Create playlist"), m_content);
     createButton->setObjectName(QStringLiteral("SidebarCreate"));
     createButton->setCursor(Qt::PointingHandCursor);
+    createButton->setCheckable(true);
+    // Trailing chevron affordance: this button opens the create dropdown.
+    auto *createLayout = new QHBoxLayout(createButton);
+    createLayout->setContentsMargins(0, 0, 10, 0);
+    createLayout->addStretch(1);
+    auto *chevron = new QLabel(createButton);
+    chevron->setPixmap(Theme::iconPixmap(QStringLiteral("chevron-down"),
+                                         Theme::panelMuted(createButton), 12));
+    chevron->setAttribute(Qt::WA_TransparentForMouseEvents);
+    createLayout->addWidget(chevron);
     contentLayout->addWidget(createButton);
     connect(createButton, &QPushButton::clicked, this, [this, createButton] {
         showCreateMenu(createButton);
@@ -469,14 +552,15 @@ LibrarySidebar::LibrarySidebar(QWidget *parent)
     railLayout->setSpacing(8);
     auto *railLibrary = new QToolButton(m_rail);
     railLibrary->setObjectName(QStringLiteral("IconButton"));
-    railLibrary->setIcon(Theme::icon(QStringLiteral("library"), Theme::text(), 22));
+    railLibrary->setIcon(Theme::icon(QStringLiteral("library"), Theme::panelText(railLibrary), 22));
     railLibrary->setToolTip(QStringLiteral("Your Library"));
     auto *railAdd = new QToolButton(m_rail);
     railAdd->setObjectName(QStringLiteral("IconButton"));
-    railAdd->setIcon(Theme::icon(QStringLiteral("plus"), Theme::muted(), 18));
+    railAdd->setIcon(Theme::icon(QStringLiteral("plus"), Theme::panelMuted(railAdd), 18));
+    railAdd->setCheckable(true);
     auto *railExpand = new QToolButton(m_rail);
     railExpand->setObjectName(QStringLiteral("IconButton"));
-    railExpand->setIcon(Theme::icon(QStringLiteral("chevron-right"), Theme::muted(), 16));
+    railExpand->setIcon(Theme::icon(QStringLiteral("chevron-right"), Theme::panelMuted(railExpand), 16));
     railExpand->setToolTip(QStringLiteral("Expand Your Library"));
     railLayout->addWidget(railLibrary, 0, Qt::AlignHCenter);
     railLayout->addWidget(railAdd, 0, Qt::AlignHCenter);
@@ -496,11 +580,19 @@ LibrarySidebar::LibrarySidebar(QWidget *parent)
     });
     connect(m_search, &QLineEdit::textChanged, this, &LibrarySidebar::rebuildList);
     connect(m_sort, &QComboBox::currentIndexChanged, this, &LibrarySidebar::rebuildList);
+    // Folders rename inline in the row (same as playlist titles in the
+    // playlist header): double-click a folder to edit its name.
+    connect(m_list, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem *item) {
+        if (item->data(KindRole).toString() == QLatin1String("local-folder"))
+            startFolderRename(item->data(FolderIdRole).toInt());
+    });
     connect(m_list, &QListWidget::itemClicked, this, [this](QListWidgetItem *item) {
         const QString kind = item->data(KindRole).toString();
         const int id = item->data(IdRole).toInt();
         if (kind == QLatin1String("liked"))
             emit openLikedSongsRequested();
+        else if (kind == QLatin1String("liked-music"))
+            emit openLikedMusicRequested();
         else if (kind == QLatin1String("youtube-liked"))
             emit openYouTubeLikedRequested();
         else if (kind == QLatin1String("spotify"))
@@ -538,31 +630,6 @@ LibrarySidebar::LibrarySidebar(QWidget *parent)
     connect(LocalLibrary::instance(), &LocalLibrary::libraryChanged, this,
             &LibrarySidebar::reloadLocalPlaylists);
 
-    // Prompted-playlist generation completes asynchronously via yt-dlp
-    // search results (guarded by m_pendingPromptedId).
-    connect(Backend::instance()->ytdlp(), &YtDlp::searchFinished, this,
-            [this](const QVector<Track> &tracks) {
-                if (m_pendingPromptedId < 0)
-                    return;
-                const int playlistId = m_pendingPromptedId;
-                m_pendingPromptedId = -1;
-                int added = 0;
-                for (const Track &track : tracks) {
-                    if (added >= 10)
-                        break;
-                    if (LocalLibrary::instance()->addTrack(playlistId, track))
-                        ++added;
-                }
-                emit openLocalPlaylistRequested(playlistId);
-            });
-    connect(Backend::instance()->ytdlp(), &YtDlp::searchFailed, this,
-            [this](const QString &error) {
-                if (m_pendingPromptedId < 0)
-                    return;
-                m_pendingPromptedId = -1;
-                ModalDialog::inform(this, QStringLiteral("Prompted Playlist"),
-                                    QStringLiteral("Search failed: %1").arg(error));
-            });
 }
 
 void LibrarySidebar::populateItems()
@@ -576,6 +643,10 @@ void LibrarySidebar::populateItems()
     m_items.append({QStringLiteral("Liked Songs"), QStringLiteral("Playlist"),
                     QStringLiteral("Liked Songs"), QColor("#1DB954"), QColor("#14532D"),
                     QStringLiteral("liked"), -1, true, false});
+    // Moodify-local liked music, separate from Spotify/YouTube likes.
+    m_items.append({QStringLiteral("Liked Music"), QStringLiteral("Moodify"),
+                    QStringLiteral("Liked Music"), QColor("#FA2D48"), QColor("#7B2FF7"),
+                    QStringLiteral("liked-music"), -1, true, false});
 
 
 
@@ -666,14 +737,14 @@ void LibrarySidebar::reloadLocalPlaylists()
 
 void LibrarySidebar::createLocalPlaylist()
 {
-    bool ok = false;
-    const QString name = ModalDialog::getText(this, QStringLiteral("Create playlist"),
-                                              QStringLiteral("Playlist name"),
-                                              QStringLiteral("My Playlist"),
-                                              QStringLiteral("Create"), &ok)
-                             .trimmed();
-    if (!ok || name.isEmpty())
-        return;
+    // No name prompt: create with a default (unique) name and open the
+    // playlist page, where the title can be renamed inline in the header.
+    QString name = QStringLiteral("My Playlist");
+    QSet<QString> existing;
+    for (const LocalPlaylist &playlist : LocalLibrary::instance()->playlists())
+        existing.insert(playlist.name);
+    for (int n = 2; existing.contains(name); ++n)
+        name = QStringLiteral("My Playlist %1").arg(n);
 
     const int id = LocalLibrary::instance()->createPlaylist(name);
     if (id > 0) {
@@ -688,37 +759,6 @@ void LibrarySidebar::createLocalPlaylist()
 void LibrarySidebar::setChartTracks(const QList<moodify::ChartTrack> &tracks)
 {
     m_chartTracks = tracks;
-}
-
-void LibrarySidebar::createPromptedPlaylist()
-{
-    if (m_pendingPromptedId >= 0) {
-        ModalDialog::inform(this, QStringLiteral("Prompted Playlist"),
-                            QStringLiteral("A playlist is already being generated."));
-        return;
-    }
-
-    bool ok = false;
-    const QString prompt = ModalDialog::getText(
-                                 this, QStringLiteral("Prompted Playlist"),
-                                 QStringLiteral("Describe your playlist — we'll find songs that match"),
-                                 QString(), QStringLiteral("Generate"), &ok)
-                               .trimmed();
-    if (!ok || prompt.isEmpty())
-        return;
-
-    QString name = prompt;
-    if (name.size() > 48)
-        name = name.left(47) + QStringLiteral("…");
-    const int id = LocalLibrary::instance()->createPlaylist(name);
-    if (id < 0) {
-        ModalDialog::inform(this, QStringLiteral("Prompted Playlist"),
-                            QStringLiteral("Could not create the playlist "
-                                           "(local database unavailable)."));
-        return;
-    }
-    m_pendingPromptedId = id;
-    Backend::instance()->ytdlp()->search(prompt, 12);
 }
 
 void LibrarySidebar::createBlendPlaylist()
@@ -777,17 +817,78 @@ void LibrarySidebar::createBlendPlaylist()
 
 void LibrarySidebar::createFolder()
 {
-    bool ok = false;
-    const QString name = ModalDialog::getText(this, QStringLiteral("New folder"),
-                                              QStringLiteral("Folder name"), QString(),
-                                              QStringLiteral("Create"), &ok)
-                             .trimmed();
-    if (!ok || name.isEmpty())
-        return;
+    // No name prompt (same flow as playlists): create with a default
+    // unique name, then rename it inline in the sidebar row.
+    QString name = QStringLiteral("New Folder");
+    QSet<QString> existing;
+    for (const LocalFolder &folder : LocalLibrary::instance()->folders())
+        existing.insert(folder.name);
+    for (int n = 2; existing.contains(name); ++n)
+        name = QStringLiteral("New Folder %1").arg(n);
 
     const int id = LocalLibrary::instance()->createFolder(name);
-    if (id > 0)
+    if (id > 0) {
         m_expandedFolders.insert(id);
+        // createFolder() emitted libraryChanged synchronously, so the
+        // list is already rebuilt. Defer the editor by a beat: the create
+        // popover (WA_DeleteOnClose) is still being torn down right now,
+        // and its deletion would steal focus back from a just-created
+        // editor, instantly committing it with the default name.
+        QTimer::singleShot(60, this, [this, id] { startFolderRename(id); });
+    }
+}
+
+void LibrarySidebar::startFolderRename(int folderId)
+{
+    if (!m_list || m_folderEditor)
+        return;
+
+    QListWidgetItem *target = nullptr;
+    for (int i = 0; i < m_list->count(); ++i) {
+        QListWidgetItem *item = m_list->item(i);
+        if (item->data(KindRole).toString() == QLatin1String("local-folder")
+            && item->data(FolderIdRole).toInt() == folderId) {
+            target = item;
+            break;
+        }
+    }
+    if (!target)
+        return;
+
+    m_list->scrollToItem(target);
+    const QRect rect = m_list->visualItemRect(target);
+    if (rect.isEmpty())
+        return;
+
+    // Overlay editor aligned with the title text of the row (the row
+    // paints: pill inset 6 + cover 36 + folder indent 18 + gap 12).
+    auto *editor = new QLineEdit(m_list->viewport());
+    editor->setObjectName(QStringLiteral("FolderRenameEditor"));
+    editor->setFont(Theme::font(13, QFont::DemiBold));
+    editor->setStyleSheet(QStringLiteral(
+        "QLineEdit { background: rgba(255, 255, 255, 190);"
+        " border: 1px solid rgba(0, 0, 0, 45); border-radius: 8px;"
+        " color: #1D1D1F; padding: 2px 8px; }"));
+    editor->setAccessibleName(QStringLiteral("Folder name"));
+    editor->setGeometry(rect.x() + 74, rect.y() + 10,
+                        qMax(120, rect.width() - 92), rect.height() - 20);
+    editor->setText(target->data(TitleRole).toString());
+    m_folderEditor = editor;
+    editor->show();
+    editor->setFocus();
+    editor->selectAll();
+
+    connect(editor, &QLineEdit::editingFinished, this, [this, editor, folderId] {
+        const QString name = editor->text().trimmed();
+        editor->deleteLater();
+        // Esc clears the text in QLineEdit, and empty names are invalid:
+        // both simply cancel (the row keeps its current name on rebuild).
+        if (!name.isEmpty())
+            LocalLibrary::instance()->renameFolder(folderId, name);
+    });
+    // Scrolling the list would strand the overlay: commit via focus-out.
+    connect(m_list->verticalScrollBar(), &QScrollBar::valueChanged, editor,
+            [editor](int) { editor->clearFocus(); });
 }
 
 void LibrarySidebar::showCreateMenu(QWidget *anchor)
@@ -795,14 +896,45 @@ void LibrarySidebar::showCreateMenu(QWidget *anchor)
     if (!anchor)
         return;
 
-    auto *popover = new CreateMenuPopover(this);
-    popover->setFixedWidth(360);
+    // Dropdown toggle: clicking the anchor while its popover is open
+    // closes it. A click on the anchor also closes a Qt::Popup window
+    // first (press outside) and then delivers `clicked`, which would
+    // immediately reopen it — suppress that reopen within 300 ms of a
+    // close triggered from the same anchor.
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (m_createPopover) {
+        m_createPopover->close();
+        return;
+    }
+    if (anchor == m_createMenuAnchor && now - m_createMenuClosedMs < 300)
+        return;
 
-    const auto wrap = [popover](const std::function<void()> &action) {
-        return std::function<void()>([popover, action] {
+    auto *popover = new CreateMenuPopover(this);
+    popover->setFixedWidth(300);
+    m_createPopover = popover;
+    m_createMenuAnchor = anchor;
+    if (auto *button = qobject_cast<QAbstractButton *>(anchor)) {
+        button->setCheckable(true);
+        button->setChecked(true);
+    }
+    connect(popover, &QObject::destroyed, this, [this, anchor] {
+        m_createMenuClosedMs = QDateTime::currentMSecsSinceEpoch();
+        if (auto *button = qobject_cast<QAbstractButton *>(anchor))
+            button->setChecked(false);
+    });
+
+    const auto wrap = [this, popover](const std::function<void()> &action) {
+        return std::function<void()>([this, popover, action] {
             popover->close();
-            if (action)
-                action();
+            // Run the action on the next event-loop pass, after the
+            // popover (WA_DeleteOnClose) is actually destroyed: creating
+            // the folder's inline editor in the same beat as the close
+            // let the popover's deferred deletion steal focus back from
+            // the editor, instantly committing it with the default name.
+            QTimer::singleShot(0, this, [action] {
+                if (action)
+                    action();
+            });
         });
     };
     popover->onExpand = wrap([this] { createLocalPlaylist(); });
@@ -816,17 +948,14 @@ void LibrarySidebar::showCreateMenu(QWidget *anchor)
         popover->addRow(row);
     };
 
-    addRow(QStringLiteral("music"), QColor(QStringLiteral("#1ED760")),
+    addRow(QStringLiteral("music"), Theme::green(),
            QStringLiteral("Playlist"), QStringLiteral("Create a playlist with songs or episodes"),
            QString(), [this] { createLocalPlaylist(); });
-    addRow(QStringLiteral("sparkles"), Theme::text(), QStringLiteral("Prompted Playlist"),
-           QStringLiteral("Generate a playlist that curates and updates"), QStringLiteral("Beta"),
-           [this] { createPromptedPlaylist(); });
-    addRow(QStringLiteral("friends"), Theme::text(), QStringLiteral("Blend"),
-           QStringLiteral("Combine your top tracks with what's trending"), QString(),
+    addRow(QStringLiteral("friends"), QColor(0x1D, 0x1D, 0x1F), QStringLiteral("Blend"),
+           QStringLiteral("Your top tracks, mixed with trending"), QString(),
            [this] { createBlendPlaylist(); });
     popover->addDivider();
-    addRow(QStringLiteral("folder"), Theme::text(), QStringLiteral("Folder"),
+    addRow(QStringLiteral("folder"), QColor(0x1D, 0x1D, 0x1F), QStringLiteral("Folder"),
            QStringLiteral("Organize your playlists"), QString(),
            [this] { createFolder(); });
     popover->addStretchAtEnd();
@@ -835,23 +964,36 @@ void LibrarySidebar::showCreateMenu(QWidget *anchor)
     // the trailing stretch), then fix the popover to the Folder row's
     // bottom edge. The last layout item is the stretch spacer, so the
     // Folder row is count()-2.
-    popover->resize(360, 480);
+    popover->resize(300, 480);
     popover->layout()->activate();
     const QLayoutItem *lastRow =
         popover->layout()->itemAt(popover->layout()->count() - 2);
     const int popoverHeight = lastRow->geometry().bottom() + 1
         + popover->layout()->contentsMargins().bottom() + 4;
-    popover->setFixedSize(360, popoverHeight);
+    popover->setFixedSize(300, popoverHeight);
 
     QPoint pos = anchor->mapToGlobal(QPoint(0, anchor->height() + 8));
+    // Keep the popover inside the app window (not just on screen), hugging
+    // the sidebar side: clamp to the window frame with an 8px inset, and
+    // flip above the anchor when it would overflow the bottom.
+    const QRect bounds = window()->frameGeometry().adjusted(8, 8, -8, -8);
+    pos.setX(qBound(bounds.left(), pos.x(), bounds.right() - popover->width()));
+    if (pos.y() + popover->height() > bounds.bottom())
+        pos.setY(qMax(bounds.top(),
+                      anchor->mapToGlobal(QPoint(0, 0)).y() - popover->height() - 8));
+    const bool opensUpward = pos.y() < anchor->mapToGlobal(QPoint(0, 0)).y();
+    // Capture what's behind the popover (before it shows) and blur it for
+    // the frosted-glass backdrop.
     if (QScreen *screen = QGuiApplication::screenAt(pos)) {
-        const QRect avail = screen->availableGeometry();
-        pos.setX(qBound(avail.left() + 4, pos.x(), avail.right() - popover->width() - 4));
-        if (pos.y() + popover->height() > avail.bottom())
-            pos.setY(qMax(avail.top() + 4,
-                          anchor->mapToGlobal(QPoint(0, 0)).y() - popover->height() - 8));
+        const qreal dpr = screen->devicePixelRatio();
+        const QPixmap shot = screen->grabWindow(
+            0, int(pos.x() * dpr), int(pos.y() * dpr),
+            int(popover->width() * dpr), int(popover->height() * dpr));
+        if (!shot.isNull())
+            popover->setFrostedBackdrop(frostedGlassCapture(shot));
     }
     popover->move(pos);
+    popover->animateOpen(pos, opensUpward);
     popover->show();
     popover->raise();
 }
@@ -864,13 +1006,11 @@ void LibrarySidebar::contextMenuEvent(QContextMenuEvent *event)
 
     if (item && item->data(KindRole) == QLatin1String("local-folder")) {
         const int folderId = item->data(FolderIdRole).toInt();
-        const QString title = item->data(TitleRole).toString();
         const bool expanded = m_expandedFolders.contains(folderId);
 
         QMenu menu(this);
         QAction *toggleAction = menu.addAction(expanded ? QStringLiteral("Collapse folder")
                                                          : QStringLiteral("Expand folder"));
-        QAction *renameAction = menu.addAction(QStringLiteral("Rename…"));
         menu.addSeparator();
         QAction *deleteAction = menu.addAction(QStringLiteral("Delete folder"));
 
@@ -881,22 +1021,11 @@ void LibrarySidebar::contextMenuEvent(QContextMenuEvent *event)
             else
                 m_expandedFolders.insert(folderId);
             rebuildList();
-        } else if (chosen == renameAction) {
-            bool ok = false;
-            const QString name = ModalDialog::getText(
-                this, QStringLiteral("Rename folder"), QStringLiteral("Folder name"), title,
-                QStringLiteral("Rename"), &ok);
-            if (ok)
-                LocalLibrary::instance()->renameFolder(folderId, name);
         } else if (chosen == deleteAction) {
-            if (ModalDialog::confirm(
-                    this, QStringLiteral("Delete folder"),
-                    QStringLiteral("Delete \"%1\"? Playlists inside it will move out.")
-                        .arg(title),
-                    QStringLiteral("Delete"), true)) {
-                m_expandedFolders.remove(folderId);
-                LocalLibrary::instance()->deleteFolder(folderId);
-            }
+            // No confirmation dialog: delete immediately (playlists inside
+            // the folder become unfiled, per LocalLibrary::deleteFolder).
+            m_expandedFolders.remove(folderId);
+            LocalLibrary::instance()->deleteFolder(folderId);
         }
         event->accept();
         return;
@@ -904,11 +1033,11 @@ void LibrarySidebar::contextMenuEvent(QContextMenuEvent *event)
 
     if (item && item->data(KindRole) == QLatin1String("local-playlist")) {
         const int playlistId = item->data(RemoteIdRole).toString().toInt();
-        const QString title = item->data(TitleRole).toString();
 
+        // Renaming lives only in the playlist header (inline editor);
+        // there is intentionally no rename action here.
         QMenu menu(this);
         QAction *openAction = menu.addAction(QStringLiteral("Open"));
-        QAction *renameAction = menu.addAction(QStringLiteral("Rename…"));
 
         QMenu *moveMenu = menu.addMenu(QStringLiteral("Move to folder"));
         QAction *noneAction = moveMenu->addAction(QStringLiteral("None"));
@@ -930,19 +1059,9 @@ void LibrarySidebar::contextMenuEvent(QContextMenuEvent *event)
         QAction *chosen = menu.exec(event->globalPos());
         if (chosen == openAction) {
             emit openLocalPlaylistRequested(playlistId);
-        } else if (chosen == renameAction) {
-            bool ok = false;
-            const QString name = ModalDialog::getText(
-                this, QStringLiteral("Rename playlist"), QStringLiteral("Playlist name"),
-                title, QStringLiteral("Rename"), &ok);
-            if (ok)
-                LocalLibrary::instance()->renamePlaylist(playlistId, name);
         } else if (chosen == deleteAction) {
-            if (ModalDialog::confirm(
-                    this, QStringLiteral("Delete playlist"),
-                    QStringLiteral("Delete \"%1\"? This cannot be undone.").arg(title),
-                    QStringLiteral("Delete"), true))
-                LocalLibrary::instance()->deletePlaylist(playlistId);
+            // No confirmation dialog: delete immediately.
+            LocalLibrary::instance()->deletePlaylist(playlistId);
         }
         event->accept();
         return;

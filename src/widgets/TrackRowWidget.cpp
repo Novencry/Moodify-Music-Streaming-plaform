@@ -23,18 +23,27 @@ TrackRowWidget::TrackRowWidget(QWidget *parent)
     setFixedHeight(56);
 
     m_hoverAnimation = new QVariantAnimation(this);
-    m_hoverAnimation->setDuration(150);
-    m_hoverAnimation->setEasingCurve(QEasingCurve::OutCubic);
+    m_hoverAnimation->setDuration(170);
+    m_hoverAnimation->setEasingCurve(Theme::easeOutQuint());
     connect(m_hoverAnimation, &QVariantAnimation::valueChanged, this,
             [this](const QVariant &value) {
                 m_hoverProgress = value.toReal();
                 update();
+            });
+    connect(ArtworkCache::instance(), &ArtworkCache::artworkReady, this,
+            [this](const QString &key) {
+                if (key == ArtworkCache::keyFor(m_track)) {
+                    m_coverCache = QPixmap();
+                    update();
+                }
             });
 }
 
 void TrackRowWidget::animateHover(bool hovered)
 {
     m_hoverAnimation->stop();
+    m_hoverAnimation->setDuration(
+        Theme::scaledDuration(170, m_hoverProgress, hovered ? 1.0 : 0.0));
     m_hoverAnimation->setStartValue(m_hoverProgress);
     m_hoverAnimation->setEndValue(hovered ? 1.0 : 0.0);
     m_hoverAnimation->start();
@@ -49,6 +58,8 @@ void TrackRowWidget::setTrack(const Track &track, int number, bool showCover,
     m_showPlayCount = showPlayCount;
     setToolTip(track.title + QStringLiteral(" • ") + track.artist);
     ArtworkCache::instance()->requestArtwork(track);
+    ArtworkCache::instance()->registerInterest(ArtworkCache::keyFor(track), this);
+    m_coverCache = QPixmap();
     update();
 }
 
@@ -59,16 +70,27 @@ void TrackRowWidget::paintEvent(QPaintEvent *)
     painter.setRenderHint(QPainter::SmoothPixmapTransform);
 
     const qreal hover = m_hoverProgress;
+    // Sanded-glass panels are light slabs: dark text on white pills.
+    // Dark surfaces (right panel queue) keep the light-on-dark row.
+    const bool sanded = Theme::onSandedGlass(this);
+    const QColor textColor = Theme::panelText(this);
+    const QColor mutedColor = Theme::panelMuted(this);
     // Frosted pill row: translucent base fill always, brighter on hover,
     // with a specular top edge (reference-style track rows).
     {
         const QRect pill = QRect(rect()).adjusted(2, 2, -2, -2);
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(QColor(0, 0, 0, int(20 + 14 * hover)));
-        painter.drawRoundedRect(QRectF(pill), 10, 10);
-        painter.setPen(QColor(255, 255, 255, int(18 + 22 * hover)));
-        painter.drawLine(pill.left() + 10, pill.top() + 1, pill.right() - 10,
-                         pill.top() + 1);
+        if (sanded) {
+            painter.setBrush(QColor(255, 255, 255, int(125 + 45 * hover)));
+            painter.setPen(QColor(0, 0, 0, 26));
+            painter.drawRoundedRect(QRectF(pill), 10, 10);
+        } else {
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(QColor(0, 0, 0, int(20 + 14 * hover)));
+            painter.drawRoundedRect(QRectF(pill), 10, 10);
+            painter.setPen(QColor(255, 255, 255, int(18 + 22 * hover)));
+            painter.drawLine(pill.left() + 10, pill.top() + 1, pill.right() - 10,
+                             pill.top() + 1);
+        }
         painter.setPen(Qt::NoPen);
     }
 
@@ -79,7 +101,7 @@ void TrackRowWidget::paintEvent(QPaintEvent *)
             painter.save();
             painter.setOpacity(1.0 - hover);
             painter.setFont(Theme::font(13));
-            painter.setPen(Theme::muted());
+            painter.setPen(mutedColor);
             painter.drawText(QRect(x, 0, 26, height()), Qt::AlignCenter, QString::number(m_number));
             painter.restore();
         }
@@ -92,7 +114,7 @@ void TrackRowWidget::paintEvent(QPaintEvent *)
         }
         if (hover <= 0.01) {
             painter.setFont(Theme::font(13));
-            painter.setPen(Theme::muted());
+            painter.setPen(mutedColor);
             painter.drawText(QRect(x, 0, 26, height()), Qt::AlignCenter, QString::number(m_number));
         }
         x += 32;
@@ -104,7 +126,9 @@ void TrackRowWidget::paintEvent(QPaintEvent *)
         clip.addRoundedRect(QRectF(cover), 4, 4);
         painter.save();
         painter.setClipPath(clip);
-        painter.drawPixmap(cover, Theme::coverFor(m_track, 40));
+        if (m_coverCache.isNull())
+            m_coverCache = Theme::coverFor(m_track, 40);
+        painter.drawPixmap(cover, m_coverCache);
         painter.restore();
         x = cover.right() + 12;
     }
@@ -121,7 +145,7 @@ void TrackRowWidget::paintEvent(QPaintEvent *)
                                : QFontMetrics(badgeFont).horizontalAdvance(variant) + 14;
 
     painter.setFont(Theme::font(13, QFont::DemiBold));
-    painter.setPen(Theme::text());
+    painter.setPen(textColor);
     const int titleWidth = qMax(20, textWidth - (badgeWidth > 0 ? badgeWidth + 8 : 0));
     const QString elidedTitle =
         painter.fontMetrics().elidedText(m_track.title, Qt::ElideRight, titleWidth);
@@ -140,18 +164,18 @@ void TrackRowWidget::paintEvent(QPaintEvent *)
         painter.drawText(badge, Qt::AlignCenter, variant);
     }
     painter.setFont(Theme::font(11));
-    painter.setPen(Theme::muted());
+    painter.setPen(mutedColor);
     painter.drawText(QRect(x, 28, textWidth, 18), Qt::AlignLeft | Qt::AlignVCenter,
                      painter.fontMetrics().elidedText(m_track.artist, Qt::ElideRight, textWidth));
 
     if (m_showPlayCount) {
         painter.setFont(Theme::font(11));
-        painter.setPen(Theme::muted());
+        painter.setPen(mutedColor);
         painter.drawText(QRect(width() - 100, 0, 88, height()), Qt::AlignRight | Qt::AlignVCenter,
                          QLocale(QLocale::English).toString(m_track.playCount));
     } else if (showDuration && hover <= 0.01) {
         painter.setFont(Theme::font(11));
-        painter.setPen(Theme::muted());
+        painter.setPen(mutedColor);
         painter.drawText(QRect(width() - 52, 0, 40, height()), Qt::AlignRight | Qt::AlignVCenter,
                          formatDuration(m_track.durationSec));
     }
@@ -159,7 +183,7 @@ void TrackRowWidget::paintEvent(QPaintEvent *)
     if (hover > 0.01) {
         painter.save();
         painter.setOpacity(hover);
-        const QPixmap more = Theme::iconPixmap(QStringLiteral("more"), Theme::muted(), 18);
+        const QPixmap more = Theme::iconPixmap(QStringLiteral("more"), mutedColor, 18);
         painter.drawPixmap(width() - 30, centerY - 9, more);
         painter.restore();
     }

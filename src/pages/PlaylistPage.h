@@ -24,8 +24,9 @@ public:
 
     void setTracks(const QVector<Track> &tracks);
     // Marks this page as backed by a LocalLibrary playlist (id >= 0):
-    // track menus gain "Remove from playlist".
-    void setLocalPlaylistId(int playlistId) { m_localPlaylistId = playlistId; }
+    // track menus gain "Remove from playlist" and the header title
+    // becomes inline-renameable.
+    void setLocalPlaylistId(int playlistId);
     int trackCount() const { return m_tracks.size(); }
     void setLibraryKey(const QString &kind, const QString &id, const QString &title,
                        const QString &artist = {});

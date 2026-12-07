@@ -3,6 +3,7 @@
 #include "ArtworkCache.h"
 #include "Backend.h"
 #include "ListeningStats.h"
+#include "LocalLibrary.h"
 #include "MetadataClient.h"
 #include "Theme.h"
 #include "TrackRegistry.h"
@@ -19,6 +20,7 @@
 #include <QJsonObject>
 #include <QMediaPlayer>
 #include <QRandomGenerator>
+#include <QSaveFile>
 #include <QSettings>
 #include <QStandardPaths>
 
@@ -31,7 +33,9 @@ namespace moodify {
 namespace {
 
 
-constexpr int kPrefetchCount = 15;
+// Prefetch only the next few tracks: 15 deep (the old value) meant up
+// to 15 search+download yt-dlp launches competing with playback.
+constexpr int kPrefetchCount = 3;
 
 QString playHistoryFilePath()
 {
@@ -101,9 +105,55 @@ PlayerController::PlayerController(QObject *parent)
     loadPlayHistory();
     m_stats = new ListeningStats(this);
 
+    // Moodify-local liked music (LocalLibrary) is the persistent source of
+    // truth for hearts, cached in m_liked for O(1) paint-time lookups.
+    // Kept separate from Spotify saved tracks / YouTube liked videos.
+    const auto reloadLikedCache = [this] {
+        QSet<QString> keys;
+        for (const Track &track : LocalLibrary::instance()->likedTracks())
+            keys.insert(trackKey(track));
+        if (keys != m_liked) {
+            m_liked = keys;
+            emit likedSongsChanged();
+        }
+    };
+    reloadLikedCache();
+    // Incremental updates: setLiked is the only liked_tracks writer, so
+    // maintain the cache from likedChanged instead of re-reading the
+    // whole table on every libraryChanged (playlist edits included).
+    connect(LocalLibrary::instance(), &LocalLibrary::likedChanged, this,
+            [this](const Track &track, bool liked) {
+                const QString key = trackKey(track);
+                bool changed = false;
+                if (liked && !m_liked.contains(key)) {
+                    m_liked.insert(key);
+                    changed = true;
+                } else if (!liked && m_liked.remove(key)) {
+                    changed = true;
+                }
+                if (changed)
+                    emit likedSongsChanged();
+            });
+
     m_timer.setInterval(250);
     m_timer.setTimerType(Qt::CoarseTimer);
     connect(&m_timer, &QTimer::timeout, this, &PlayerController::tick);
+
+    m_volumeSaveTimer.setSingleShot(true);
+    m_volumeSaveTimer.setInterval(250);
+    connect(&m_volumeSaveTimer, &QTimer::timeout, this, [this] {
+        QSettings settings;
+        settings.setValue(QStringLiteral("moodify/volume"), m_volume);
+        settings.setValue(QStringLiteral("moodify/muted"), m_muted);
+    });
+
+    // Play-history writes were a synchronous full-file rewrite on every
+    // track load; debounce them and flush once more at quit.
+    m_historySaveTimer.setSingleShot(true);
+    m_historySaveTimer.setInterval(2000);
+    connect(&m_historySaveTimer, &QTimer::timeout, this, [this] { savePlayHistory(); });
+    connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this,
+            [this] { savePlayHistory(); });
 
     m_player = Backend::instance()->player();
     m_resolver = new YtDlp(this);
@@ -157,10 +207,14 @@ PlayerController::PlayerController(QObject *parent)
         if (m_simulated)
             return;
         if (m_pendingSeekMs > 0) {
+            // In DSP mode every seek restarts the FFmpeg pipeline, so
+            // retrying 12x on successive position reports is very
+            // costly; 2 retries there, 12 on the native path.
+            const int maxSeekAttempts = m_player->usingDsp() ? 2 : 12;
             if (ms >= m_pendingSeekMs - 1500) {
                 m_pendingSeekMs = 0;
                 m_pendingSeekAttempts = 0;
-            } else if (m_pendingSeekAttempts < 12) {
+            } else if (m_pendingSeekAttempts < maxSeekAttempts) {
                 ++m_pendingSeekAttempts;
                 m_player->seek(m_pendingSeekMs);
             } else {
@@ -186,6 +240,7 @@ PlayerController::PlayerController(QObject *parent)
         m_playing = state == QMediaPlayer::PlayingState;
         qInfo() << "Player state" << int(state) << m_currentTrack.title;
         emit playbackStateChanged(m_playing);
+        m_player->setPowerThrottlingExempt(m_playing);
     });
     connect(m_player, &Player::mediaStatusChanged, this, [this](QMediaPlayer::MediaStatus status) {
         if (m_simulated)
@@ -357,6 +412,11 @@ void PlayerController::loadCurrent(bool autoplay)
     emit trackChanged(m_currentTrack);
     emitPositionChanged();
     emit playbackStateChanged(m_playing);
+    // Keep the process unthrottled while this track is (meant to be)
+    // playing, including the simulated-clock path below where Player
+    // itself reports Stopped: a throttled background process freezes
+    // the 250ms tick and Repeat-All/Autoplay never advance.
+    m_player->setPowerThrottlingExempt(m_playing);
 
     if (autoplay) {
         beginResolve();
@@ -421,9 +481,12 @@ void PlayerController::savePlayHistory() const
 
     const QString path = playHistoryFilePath();
     QDir().mkpath(QFileInfo(path).absolutePath());
-    QFile file(path);
-    if (file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+    // QSaveFile writes to a temp file and atomically replaces the
+    // target on commit, so a crash mid-write can't corrupt history.
+    QSaveFile file(path);
+    if (file.open(QIODevice::WriteOnly))
         file.write(QJsonDocument(items).toJson());
+    file.commit();
 }
 
 void PlayerController::recordPlayHistory(const Track &track)
@@ -438,7 +501,7 @@ void PlayerController::recordPlayHistory(const Track &track)
     m_playHistory.prepend(entry);
     while (m_playHistory.size() > 60)
         m_playHistory.removeLast();
-    savePlayHistory();
+    m_historySaveTimer.start(); // debounced; flushed at quit via aboutToQuit
     emit playHistoryChanged(m_playHistory);
 }
 
@@ -637,6 +700,7 @@ void PlayerController::togglePlay()
         m_timer.stop();
     }
     emit playbackStateChanged(m_playing);
+    m_player->setPowerThrottlingExempt(m_playing);
 }
 
 void PlayerController::rebuildShuffleBag()
@@ -785,8 +849,10 @@ void PlayerController::setVolume(int volume)
     if (m_volume > 0)
         m_muted = false;
     m_player->setVolume(m_muted ? 0 : effectiveVolume());
-    QSettings().setValue(QStringLiteral("moodify/volume"), m_volume);
-    QSettings().setValue(QStringLiteral("moodify/muted"), m_muted);
+    // Persist debounced: slider drags fire this per step, and writing
+    // QSettings twice per step churns the registry/settings sync on
+    // the UI thread mid-drag. The audible change above is immediate.
+    m_volumeSaveTimer.start();
     emit volumeChanged(m_volume, m_muted);
 }
 
@@ -828,25 +894,15 @@ void PlayerController::cycleRepeat()
 
 void PlayerController::toggleLike(const Track &track)
 {
-    const QString key = trackKey(track);
-    if (m_liked.contains(key))
-        m_liked.remove(key);
-    else
-        m_liked.insert(key);
-    emit likedSongsChanged();
+    // Persists to the Moodify-local liked store; its libraryChanged signal
+    // refreshes m_liked and re-emits likedSongsChanged (see constructor).
+    LocalLibrary::instance()->setLiked(track, !isLiked(track));
 }
 
 void PlayerController::toggleLikeCurrent()
 {
     if (hasTrack())
         toggleLike(m_currentTrack);
-}
-
-void PlayerController::setLikedSongs(const QVector<Track> &tracks)
-{
-    for (const Track &track : tracks)
-        m_liked.insert(trackKey(track));
-    emit likedSongsChanged();
 }
 
 void PlayerController::addToQueue(const Track &track)
@@ -968,6 +1024,7 @@ void PlayerController::stopAtQueueEnd()
     m_simulated = true;
     emit videoModeChanged(false);
     emit playbackStateChanged(false);
+    m_player->setPowerThrottlingExempt(false);
 }
 
 void PlayerController::maybeAutoplayNext()
@@ -1086,12 +1143,22 @@ void PlayerController::onAutoplaySearchFinished(const QVector<Track> &tracks)
             score += 6;
         if (candidate.explicitFlag == m_autoplaySeed.explicitFlag)
             score += 4;
-        if (m_stats)
-            score += m_stats->scoringBonus(candidate);
         if (!candidate.album.isEmpty()
             && norm(candidate.album) == norm(m_autoplaySeed.album))
             score -= 15;
         pool.append({candidate, score});
+    }
+
+    // Listening-history bonus for the whole pool in two aggregate
+    // queries (was two synchronous queries per candidate).
+    if (m_stats && !pool.isEmpty()) {
+        QVector<Track> poolTracks;
+        poolTracks.reserve(pool.size());
+        for (const ScoredCandidate &entry : pool)
+            poolTracks.append(entry.track);
+        const QVector<int> bonuses = m_stats->scoringBonuses(poolTracks);
+        for (int i = 0; i < pool.size() && i < bonuses.size(); ++i)
+            pool[i].score += bonuses.at(i);
     }
 
     QVector<Track> usable;
@@ -1323,6 +1390,8 @@ void PlayerController::onPrefetchAudioFailed(const Track &track, const QString &
 
     m_prefetchActive = false;
     m_prefetchCurrent = Track();
+    if (m_prefetchFailedKeys.size() > 1000)
+        m_prefetchFailedKeys.clear();
     if (!failedKey.isEmpty())
         m_prefetchFailedKeys.insert(failedKey);
     else

@@ -31,6 +31,8 @@ signals:
 
 protected:
     void keyPressEvent(QKeyEvent *event) override;
+    void showEvent(QShowEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
 
 private:
     void buildLyrics();
@@ -41,6 +43,7 @@ private:
     void applyLineStyle(int index);
     void animateLine(int index);
     int lyricFontSize() const;
+    void updateWordTimer();
 
     Track m_track;
     QColor m_textColor = QColor(0, 0, 0);

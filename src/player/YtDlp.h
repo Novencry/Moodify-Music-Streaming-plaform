@@ -53,6 +53,8 @@ private:
     void downloadVideo(const Track &track, const QString &videoId, bool video = false);
     static QString findCachedFile(const QString &id);
     static QString findVideoFile(const QString &id);
+    static void pruneCache();
+    static void pruneCacheImpl();
 
     QProcess *m_searchProcess = nullptr;
 };

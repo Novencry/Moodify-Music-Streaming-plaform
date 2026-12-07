@@ -1,23 +1,82 @@
 #include "YtDlp.h"
 
+#include "Player.h"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QDateTime>
+#include <QHash>
+#include <QList>
+#include <QPair>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QRunnable>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QThreadPool>
+#include <QTimer>
 
+#include <algorithm>
+#include <atomic>
 #include <memory>
+#include <mutex>
 
 
 
 namespace moodify {
+namespace {
+
+// One entry per in-flight download, shared across all YtDlp instances
+// (resolver/prefetcher/video/backend): a second request for the same
+// video joins the running download as a waiter instead of spawning a
+// duplicate yt-dlp process writing the same output file.
+struct DownloadEntry {
+    bool video = false;
+    QList<QPair<YtDlp *, Track>> audioWaiters;
+    QList<QPair<YtDlp *, Track>> videoWaiters;
+};
+QHash<QString, DownloadEntry> &inFlightDownloads()
+{
+    static QHash<QString, DownloadEntry> downloads;
+    return downloads;
+}
+QString downloadKey(const QString &videoId, bool video)
+{
+    return videoId + (video ? QStringLiteral(":video") : QStringLiteral(":audio"));
+}
+
+// Spotify-track search result cache: searchQuery -> resolved videoId.
+// Lets replay/prefetch skip the second yt-dlp process launch entirely.
+QHash<QString, QString> &resolvedVideoIds()
+{
+    static QHash<QString, QString> ids;
+    return ids;
+}
+void rememberResolvedVideoId(const QString &query, const QString &videoId)
+{
+    if (query.isEmpty() || videoId.isEmpty())
+        return;
+    QHash<QString, QString> &ids = resolvedVideoIds();
+    if (ids.size() > 1000)
+        ids.clear();
+    ids.insert(query, videoId);
+}
+
+} // namespace
+
 YtDlp::YtDlp(QObject *parent) : QObject(parent) {
     QDir().mkpath(cacheDir());
+    // Prune once per process, off the UI thread: five YtDlp instances
+    // are constructed before the first frame, and each used to stat
+    // every cache file synchronously in its constructor.
+    static std::once_flag pruneOnce;
+    std::call_once(pruneOnce, [] {
+        QThreadPool::globalInstance()->start([] { pruneCacheImpl(); });
+    });
 }
 
 QString YtDlp::cacheDir() {
@@ -25,6 +84,57 @@ QString YtDlp::cacheDir() {
     if (base.isEmpty())
         base = QDir::tempPath() + "/MusicPlayer";
     return base + "/audio";
+}
+
+void YtDlp::pruneCache() {
+    // Debounced wrapper for the per-download call site: at most one
+    // full directory scan per two minutes (the startup scan runs once
+    // via the constructor's call_once).
+    static std::atomic<qint64> lastPruneMs{0};
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    qint64 last = lastPruneMs.load();
+    if (nowMs - last < 120000)
+        return;
+    if (!lastPruneMs.compare_exchange_strong(last, nowMs))
+        return;
+    pruneCacheImpl();
+}
+
+void YtDlp::pruneCacheImpl() {
+    // The download cache otherwise grows without bound: every played or
+    // prefetched track (audio and video) lands here permanently. Keep at
+    // most ~1 GiB, evicting least-recently-modified files first. Called at
+    // construction (startup, when nothing is downloading) and before each
+    // new download, so a long session cannot exceed the cap by more than
+    // the downloads already in flight.
+    constexpr qint64 kMaxCacheBytes = 1024LL * 1024 * 1024;
+
+    QFileInfoList entries = QDir(cacheDir()).entryInfoList(QDir::Files);
+    qint64 total = 0;
+    for (const QFileInfo &info : std::as_const(entries))
+        total += info.size();
+    if (total <= kMaxCacheBytes)
+        return;
+
+    std::sort(entries.begin(), entries.end(),
+              [](const QFileInfo &a, const QFileInfo &b) {
+                  return a.lastModified() < b.lastModified();
+              });
+
+    qint64 removedBytes = 0;
+    int removedCount = 0;
+    for (const QFileInfo &info : std::as_const(entries)) {
+        if (total <= kMaxCacheBytes)
+            break;
+        if (QFile::remove(info.absoluteFilePath())) {
+            total -= info.size();
+            removedBytes += info.size();
+            ++removedCount;
+        }
+    }
+    if (removedCount > 0)
+        qInfo() << "YtDlp cache pruned:" << removedCount << "files,"
+                << (removedBytes / (1024 * 1024)) << "MiB removed";
 }
 
 QString YtDlp::findExecutable() {
@@ -84,6 +194,21 @@ QString YtDlp::findVideoFile(const QString &id) {
 QString YtDlp::findCachedFile(const QString &id) {
     if (id.isEmpty())
         return {};
+    // Fast path: probe the extensions yt-dlp is asked for (and produces
+    // for bestaudio) directly instead of enumerating the whole cache
+    // directory on every lookup.
+    static const QStringList kExtensions = {
+        QStringLiteral("m4a"), QStringLiteral("opus"), QStringLiteral("mp3"),
+        QStringLiteral("webm"), QStringLiteral("ogg"),  QStringLiteral("flac"),
+        QStringLiteral("wav"), QStringLiteral("aac"),  QStringLiteral("mp4"),
+        QStringLiteral("mkv"),
+    };
+    const QString base = cacheDir() + QLatin1Char('/');
+    for (const QString &ext : std::as_const(kExtensions)) {
+        const QString candidate = base + id + QLatin1Char('.') + ext;
+        if (QFileInfo::exists(candidate))
+            return candidate;
+    }
     QDir dir(cacheDir());
     const QFileInfoList entries = dir.entryInfoList({id + ".*"}, QDir::Files, QDir::Time);
     for (const QFileInfo &fi : entries) {
@@ -141,6 +266,14 @@ void YtDlp::search(const QString &query, int maxResults) {
 
     process->start(exe, {"--flat-playlist", "--dump-single-json", "--no-warnings",
                          QStringLiteral("ytsearch%1:%2").arg(maxResults).arg(query)});
+    // A hung search must not hold the QProcess (and m_searchProcess) forever.
+    QTimer::singleShot(60000, process, [process] {
+        if (process->state() == QProcess::Running)
+            process->kill();
+    });
+    // Autoplay's search runs with the window tray-hidden/unfocused:
+    // keep the child out of EcoQoS throttling or the search crawls.
+    disablePowerThrottlingForProcess(process->processId());
 }
 
 void YtDlp::parseSearchOutput(const QByteArray &json) {
@@ -237,10 +370,38 @@ void YtDlp::fetchAudio(const Track &track, bool prefetch) {
 
     if (track.source == TrackSource::Spotify) {
 
+        // Replay/prefetch of a track resolved earlier in this session:
+        // go straight to the download (which itself hits the file cache
+        // when present) instead of paying for a second yt-dlp search.
+        if (const QString cachedId = resolvedVideoIds().value(track.searchQuery());
+            !cachedId.isEmpty()) {
+            Track resolved = track;
+            resolved.id = cachedId;
+            resolved.source = TrackSource::YouTube;
+            if (resolved.artworkUrl.isEmpty())
+                resolved.artworkUrl = QStringLiteral("https://i.ytimg.com/vi/%1/mqdefault.jpg").arg(cachedId);
+            emit audioProgress(tr("Downloading \"%1\"…").arg(resolved.title));
+            downloadVideo(resolved, cachedId);
+            return;
+        }
+
         emit audioProgress(tr("Finding a YouTube match for \"%1\"…").arg(track.searchQuery()));
         auto *process = new QProcess(this);
+        auto settled = std::make_shared<bool>(false);
+        connect(process, &QProcess::errorOccurred, this,
+                [this, process, track, settled](QProcess::ProcessError error) {
+                    if (error == QProcess::FailedToStart && !*settled) {
+                        *settled = true;
+                        process->deleteLater();
+                        emit audioFailed(track, tr("Could not start yt-dlp: %1")
+                                                    .arg(process->errorString()));
+                    }
+                });
         connect(process, &QProcess::finished, this,
-                [this, process, track, prefetch](int code, QProcess::ExitStatus status) mutable {
+                [this, process, track, prefetch, settled](int code, QProcess::ExitStatus status) mutable {
+                    if (*settled)
+                        return;
+                    *settled = true;
                     const QByteArray out = process->readAllStandardOutput();
                     const QByteArray err = process->readAllStandardError();
                     process->deleteLater();
@@ -280,6 +441,8 @@ void YtDlp::fetchAudio(const Track &track, bool prefetch) {
                         }
                     }
 
+                    rememberResolvedVideoId(track.searchQuery(), videoId);
+
                     Track resolved = track;
                     resolved.id = videoId;
                     resolved.source = TrackSource::YouTube;
@@ -296,6 +459,11 @@ void YtDlp::fetchAudio(const Track &track, bool prefetch) {
 
         process->start(exe, {"--flat-playlist", "--dump-single-json", "--no-warnings",
                              QStringLiteral("ytsearch1:%1").arg(track.searchQuery())});
+        QTimer::singleShot(60000, process, [process] {
+            if (process->state() == QProcess::Running)
+                process->kill();
+        });
+        disablePowerThrottlingForProcess(process->processId());
         return;
     }
 
@@ -310,10 +478,35 @@ void YtDlp::fetchVideo(const Track &track) {
     }
 
     if (track.source == TrackSource::Spotify) {
+        if (const QString cachedId = resolvedVideoIds().value(track.searchQuery());
+            !cachedId.isEmpty()) {
+            Track resolved = track;
+            resolved.id = cachedId;
+            resolved.source = TrackSource::YouTube;
+            if (resolved.artworkUrl.isEmpty())
+                resolved.artworkUrl = QStringLiteral("https://i.ytimg.com/vi/%1/hqdefault.jpg").arg(cachedId);
+            emit audioProgress(tr("Downloading music video \"%1\"…").arg(resolved.title));
+            downloadVideo(resolved, cachedId, true);
+            return;
+        }
+
         emit audioProgress(tr("Finding the music video for \"%1\"…").arg(track.searchQuery()));
         auto *process = new QProcess(this);
+        auto settled = std::make_shared<bool>(false);
+        connect(process, &QProcess::errorOccurred, this,
+                [this, process, track, settled](QProcess::ProcessError error) {
+                    if (error == QProcess::FailedToStart && !*settled) {
+                        *settled = true;
+                        process->deleteLater();
+                        emit videoFailed(track, tr("Could not start yt-dlp: %1")
+                                                    .arg(process->errorString()));
+                    }
+                });
         connect(process, &QProcess::finished, this,
-                [this, process, track](int code, QProcess::ExitStatus status) {
+                [this, process, track, settled](int code, QProcess::ExitStatus status) {
+                    if (*settled)
+                        return;
+                    *settled = true;
                     const QByteArray out = process->readAllStandardOutput();
                     const QByteArray err = process->readAllStandardError();
                     process->deleteLater();
@@ -341,6 +534,8 @@ void YtDlp::fetchVideo(const Track &track) {
                         return;
                     }
 
+                    rememberResolvedVideoId(track.searchQuery(), videoId);
+
                     Track resolved = track;
                     resolved.id = videoId;
                     resolved.source = TrackSource::YouTube;
@@ -355,6 +550,11 @@ void YtDlp::fetchVideo(const Track &track) {
 
         process->start(exe, {"--flat-playlist", "--dump-single-json", "--no-warnings",
                              QStringLiteral("ytsearch1:%1 official music video").arg(track.searchQuery())});
+        QTimer::singleShot(60000, process, [process] {
+            if (process->state() == QProcess::Running)
+                process->kill();
+        });
+        disablePowerThrottlingForProcess(process->processId());
         return;
     }
 
@@ -373,20 +573,85 @@ void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video
         return;
     }
 
+    // Join an identical download already in flight (possibly started by
+    // the prefetcher or video resolver instance) instead of spawning a
+    // second yt-dlp writing the same output file.
+    const QString key = downloadKey(videoId, video);
+    if (auto it = inFlightDownloads().find(key); it != inFlightDownloads().end()) {
+        (video ? it->videoWaiters : it->audioWaiters).append(qMakePair(this, track));
+        return;
+    }
+
     QDir().mkpath(cacheDir());
+    pruneCache();
     const QString outputTemplate =
         video ? cacheDir() + "/%(id)s.video.%(ext)s" : cacheDir() + "/%(id)s.%(ext)s";
 
 
     auto buffer = std::make_shared<QByteArray>();
     auto lastPercent = std::make_shared<int>(-1);
+    auto lastProgressMs = std::make_shared<qint64>(0);
+    auto lastActivityMs = std::make_shared<qint64>(QDateTime::currentMSecsSinceEpoch());
+    auto settled = std::make_shared<bool>(false);
 
     auto *process = new QProcess(this);
     process->setProcessChannelMode(QProcess::SeparateChannels);
+    {
+        DownloadEntry entry;
+        entry.video = video;
+        inFlightDownloads().insert(key, entry);
+    }
+    // Inactivity watchdog: a download that produces no stdout for 120 s
+    // is hung (slow-but-alive downloads keep printing progress and are
+    // left alone). Parenting the timer to the process cleans it up.
+    auto *watchdog = new QTimer(process);
+    watchdog->setInterval(30000);
+    connect(watchdog, &QTimer::timeout, process, [process, lastActivityMs] {
+        if (process->state() == QProcess::Running
+            && QDateTime::currentMSecsSinceEpoch() - *lastActivityMs > 120000)
+            process->kill();
+    });
+    watchdog->start();
+
+    connect(process, &QProcess::errorOccurred, this,
+            [this, process, track, video, settled, key](QProcess::ProcessError error) {
+                if (error == QProcess::FailedToStart && !*settled) {
+                    *settled = true;
+                    process->deleteLater();
+                    DownloadEntry entry;
+                    if (auto it = inFlightDownloads().find(key); it != inFlightDownloads().end()) {
+                        entry = it.value();
+                        inFlightDownloads().erase(it);
+                    }
+                    const QString message =
+                        tr("Could not start yt-dlp: %1").arg(process->errorString());
+                    if (video)
+                        emit videoFailed(track, message);
+                    else
+                        emit audioFailed(track, message);
+                    for (const auto &waiter : (video ? entry.videoWaiters : entry.audioWaiters)) {
+                        if (video)
+                            waiter.first->videoFailed(waiter.second, message);
+                        else
+                            waiter.first->audioFailed(waiter.second, message);
+                    }
+                }
+            });
 
     connect(process, &QProcess::readyReadStandardOutput, this,
-            [this, process, buffer, lastPercent]() {
+            [this, process, buffer, lastPercent, lastProgressMs, lastActivityMs]() {
                 buffer->append(process->readAllStandardOutput());
+                *lastActivityMs = QDateTime::currentMSecsSinceEpoch();
+                // Only the tail is ever parsed (progress %, final path);
+                // don't retain a whole download's stdout in RAM.
+                if (buffer->size() > 65536)
+                    buffer->remove(0, buffer->size() - 65536);
+                // Progress lines arrive per chunk; parsing/emitting at
+                // most 4x/s is plenty for a percentage label.
+                const qint64 nowMs = *lastActivityMs;
+                if (nowMs - *lastProgressMs < 250)
+                    return;
+                *lastProgressMs = nowMs;
                 static const QRegularExpression percentRe(
                     QStringLiteral("\\[download\\]\\s+(\\d+(?:\\.\\d+)?)%"));
                 const QString tail = QString::fromUtf8(buffer->right(300));
@@ -401,15 +666,31 @@ void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video
             });
 
     connect(process, &QProcess::finished, this,
-            [this, process, buffer, track, videoId, video](int code, QProcess::ExitStatus status) {
+            [this, process, buffer, track, videoId, video, settled, key](int code, QProcess::ExitStatus status) {
+                if (*settled)
+                    return;
+                *settled = true;
                 const QByteArray err = process->readAllStandardError();
                 process->deleteLater();
 
-                auto fail = [this, &track, video](const QString &message) {
+                DownloadEntry entry;
+                if (auto it = inFlightDownloads().find(key); it != inFlightDownloads().end()) {
+                    entry = it.value();
+                    inFlightDownloads().erase(it);
+                }
+
+                auto fail = [this, &track, video, &entry](const QString &message) {
                     if (video)
                         emit videoFailed(track, message);
                     else
                         emit audioFailed(track, message);
+                    for (const auto &waiter :
+                         (video ? entry.videoWaiters : entry.audioWaiters)) {
+                        if (video)
+                            waiter.first->videoFailed(waiter.second, message);
+                        else
+                            waiter.first->audioFailed(waiter.second, message);
+                    }
                 };
 
                 if (status != QProcess::NormalExit || code != 0) {
@@ -445,6 +726,14 @@ void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video
                     emit videoReady(ready, path);
                 else
                     emit audioReady(ready, path);
+                for (const auto &waiter : (video ? entry.videoWaiters : entry.audioWaiters)) {
+                    Track waiterReady = waiter.second;
+                    waiterReady.localFile = path;
+                    if (video)
+                        waiter.first->videoReady(waiterReady, path);
+                    else
+                        waiter.first->audioReady(waiterReady, path);
+                }
             });
 
     QStringList args;
@@ -466,6 +755,10 @@ void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video
     args << "-o" << outputTemplate
          << QStringLiteral("https://www.youtube.com/watch?v=%1").arg(videoId);
     process->start(executable(), args);
+    // Downloads for the next looped/autoplayed track often run entirely
+    // in the background; unthrottle the child so the transition is not
+    // delayed indefinitely behind a tray-hidden window.
+    disablePowerThrottlingForProcess(process->processId());
 }
 
 } // namespace moodify

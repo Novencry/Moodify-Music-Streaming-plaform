@@ -44,6 +44,8 @@ bool ListeningStats::ensureOpen() const
     }
 
     QSqlQuery query(database);
+    query.exec(QStringLiteral("PRAGMA journal_mode=WAL"));
+    query.exec(QStringLiteral("PRAGMA synchronous=NORMAL"));
     const bool created = query.exec(QStringLiteral(
         "CREATE TABLE IF NOT EXISTS plays ("
         "id INTEGER PRIMARY KEY AUTOINCREMENT, "
@@ -64,6 +66,9 @@ bool ListeningStats::ensureOpen() const
         "CREATE INDEX IF NOT EXISTS idx_plays_track_key ON plays(track_key)"));
     query.exec(QStringLiteral(
         "CREATE INDEX IF NOT EXISTS idx_plays_artist ON plays(artist)"));
+    // Expression index so the lower(artist) scoring query can use it.
+    query.exec(QStringLiteral(
+        "CREATE INDEX IF NOT EXISTS idx_plays_artist_lower ON plays(lower(artist))"));
     return true;
 }
 
@@ -146,6 +151,74 @@ int ListeningStats::scoringBonus(const Track &track) const
         }
     }
     return bonus;
+}
+
+QVector<int> ListeningStats::scoringBonuses(const QVector<Track> &tracks) const
+{
+    QVector<int> result(tracks.size(), 0);
+    if (!ensureOpen() || tracks.isEmpty())
+        return result;
+
+    QStringList trackKeys;
+    QStringList artists;
+    trackKeys.reserve(tracks.size());
+    artists.reserve(tracks.size());
+    for (const Track &track : tracks) {
+        trackKeys.append(statsKeyFor(track));
+        artists.append(track.artist.trimmed().toLower());
+    }
+
+    const auto placeholders = [](int count) {
+        QStringList marks;
+        marks.reserve(count);
+        for (int i = 0; i < count; ++i)
+            marks.append(QStringLiteral("?"));
+        return marks.join(QLatin1Char(','));
+    };
+
+    QHash<QString, int> trackBonus;
+    QHash<QString, int> artistPenalty;
+    QSqlQuery query(QSqlDatabase::database(m_connectionName));
+
+    query.prepare(QStringLiteral(
+                      "SELECT track_key, COUNT(*), COALESCE(SUM(skipped), 0) FROM plays "
+                      "WHERE track_key IN (%1) GROUP BY track_key")
+                      .arg(placeholders(trackKeys.size())));
+    for (const QString &key : trackKeys)
+        query.addBindValue(key);
+    if (query.exec()) {
+        while (query.next()) {
+            const int plays = query.value(1).toInt();
+            const int skips = query.value(2).toInt();
+            int bonus = qMin(12, plays * 2);
+            if (plays >= 3 && skips * 5 >= plays * 3)
+                bonus -= 15;
+            trackBonus.insert(query.value(0).toString(), bonus);
+        }
+    }
+
+    query.prepare(QStringLiteral(
+                      "SELECT lower(artist) AS a, COUNT(*), COALESCE(SUM(skipped), 0) "
+                      "FROM plays WHERE lower(artist) IN (%1) GROUP BY a")
+                      .arg(placeholders(artists.size())));
+    for (const QString &artist : artists)
+        query.addBindValue(artist);
+    if (query.exec()) {
+        while (query.next()) {
+            const int artistPlays = query.value(1).toInt();
+            const int artistSkips = query.value(2).toInt();
+            artistPenalty.insert(query.value(0).toString(),
+                                 (artistPlays >= 5 && artistSkips * 10 >= artistPlays * 7)
+                                     ? -10
+                                     : 0);
+        }
+    }
+
+    for (int i = 0; i < tracks.size(); ++i) {
+        result[i] = trackBonus.value(trackKeys.at(i), 0)
+                    + artistPenalty.value(artists.at(i), 0);
+    }
+    return result;
 }
 
 } // namespace moodify

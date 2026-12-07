@@ -2,13 +2,13 @@
 
 #include <QApplication>
 #include <QDateTime>
-#include <QFuture>
+#include <QMetaObject>
+#include <QThreadPool>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QPainter>
-#include <QTimer>
-#include <QtConcurrentRun>
+#include <QRegularExpression>
 #include <QWidget>
 
 
@@ -43,15 +43,18 @@ ArtworkCache::ArtworkCache(QObject *parent)
     : QObject(parent)
     , m_network(new QNetworkAccessManager(this))
 {
+}
 
-    m_repaintTimer = new QTimer(this);
-    m_repaintTimer->setSingleShot(true);
-    m_repaintTimer->setInterval(100);
-    connect(m_repaintTimer, &QTimer::timeout, this, [] {
-        const QList<QWidget *> widgets = QApplication::allWidgets();
-        for (QWidget *widget : widgets)
-            widget->update();
-    });
+void ArtworkCache::registerInterest(const QString &key, const QWidget *widget)
+{
+    if (key.isEmpty() || !widget)
+        return;
+    // Delegates paint through a const QStyleOptionViewItem::widget; we
+    // only ever call update() on registered widgets.
+    QList<QPointer<QWidget>> &list = m_interested[key];
+    const QPointer<QWidget> pointer(const_cast<QWidget *>(widget));
+    if (!list.contains(pointer))
+        list.append(pointer);
 }
 
 QString ArtworkCache::keyFor(const Track &track)
@@ -137,6 +140,7 @@ void ArtworkCache::fetch(const QString &key, const QString &url, const QString &
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                          QNetworkRequest::NoLessSafeRedirectPolicy);
     request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("MusicPlayer/1.0"));
+    request.setTransferTimeout(15000);
     request.setRawHeader("Accept", "image/jpeg,image/png,image/*;q=0.8");
 
     QNetworkReply *reply = m_network->get(request);
@@ -148,6 +152,8 @@ void ArtworkCache::fetch(const QString &key, const QString &url, const QString &
             // as permanently requested (with a short cooldown to avoid a
             // repaint-driven retry storm for permanently broken URLs).
             m_requested.remove(requestKey);
+            if (m_lastFailureMs.size() > 4000)
+                m_lastFailureMs.clear();
             m_lastFailureMs[key] = QDateTime::currentMSecsSinceEpoch();
         };
         if (reply->error() != QNetworkReply::NoError) {
@@ -161,22 +167,25 @@ void ArtworkCache::fetch(const QString &key, const QString &url, const QString &
 
 
 
-        QtConcurrent::run([data]() -> QImage {
-            QImage image;
-            if (!image.loadFromData(data))
-                return {};
-
-
-
-            if (image.width() > 512 || image.height() > 512)
-                image = image.scaled(512, 512, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-            return image;
-        }).then(this, [this, key, sourceUrl, requestKey, httpStatus](const QFuture<QImage> &future) {
-            const QImage image = future.result();
+        // Decode/downscale on the global thread pool (was QtConcurrent,
+        // the only reason Qt6::Concurrent was linked).
+        QThreadPool::globalInstance()->start(
+            [this, data, key, sourceUrl, requestKey, httpStatus]() {
+                QImage image;
+                if (!image.loadFromData(data))
+                    image = QImage();
+                else if (image.width() > 512 || image.height() > 512)
+                    image = image.scaled(512, 512, Qt::KeepAspectRatio,
+                                         Qt::SmoothTransformation);
+                QMetaObject::invokeMethod(
+                    this,
+                    [this, image, key, sourceUrl, requestKey, httpStatus]() {
             if (image.isNull()) {
                 qInfo() << "Artwork could not be decoded for" << key << "url:" << sourceUrl
                         << "status" << httpStatus;
                 m_requested.remove(requestKey);
+                if (m_lastFailureMs.size() > 4000)
+                    m_lastFailureMs.clear();
                 m_lastFailureMs[key] = QDateTime::currentMSecsSinceEpoch();
                 return;
             }
@@ -200,6 +209,12 @@ void ArtworkCache::fetch(const QString &key, const QString &url, const QString &
                 while (m_artworkOrder.size() > 200) {
                     const QString evict = m_artworkOrder.takeFirst();
                     m_artwork.remove(evict);
+                    for (auto it = m_scaled.begin(); it != m_scaled.end();) {
+                        if (it.key().startsWith(evict + QLatin1Char('|')))
+                            it = m_scaled.erase(it);
+                        else
+                            ++it;
+                    }
                     for (auto it = m_requested.begin(); it != m_requested.end();) {
                         if ((*it).startsWith(evict + QLatin1Char('|')))
                             it = m_requested.erase(it);
@@ -210,8 +225,24 @@ void ArtworkCache::fetch(const QString &key, const QString &url, const QString &
             }
 
 
-            m_repaintTimer->start();
-        });
+            // Repaint only the widgets that registered interest in this
+            // key (previously every widget in the app was updated,
+            // causing full-window repaints per arriving cover).
+            const auto interested = m_interested.find(key);
+            if (interested != m_interested.end()) {
+                QList<QPointer<QWidget>> &list = interested.value();
+                for (int i = list.size() - 1; i >= 0; --i) {
+                    if (QWidget *widget = list.at(i))
+                        widget->update();
+                    else
+                        list.removeAt(i);
+                }
+                if (list.isEmpty())
+                    m_interested.erase(interested);
+            }
+                    },
+                    Qt::QueuedConnection);
+            });
     });
 }
 

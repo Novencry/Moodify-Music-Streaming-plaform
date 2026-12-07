@@ -15,7 +15,9 @@
 
 #include <QCoreApplication>
 #include <QNetworkAccessManager>
+#include <QNetworkDiskCache>
 #include <QSettings>
+#include <QStandardPaths>
 
 
 
@@ -30,6 +32,14 @@ Backend::Backend(QObject *parent)
     : QObject(parent)
 {
     m_network = new QNetworkAccessManager(this);
+    // HTTP disk cache for the shared-NAM metadata/lyrics clients
+    // (Spotify/YouTube/artwork keep their own managers, uncached).
+    auto *diskCache = new QNetworkDiskCache(this);
+    diskCache->setCacheDirectory(
+        QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
+        + QStringLiteral("/network"));
+    diskCache->setMaximumCacheSize(50 * 1024 * 1024);
+    m_network->setCache(diskCache);
     m_ytdlp = new YtDlp(this);
     m_player = new Player(this);
     m_spotify = new SpotifyClient(this);
@@ -50,15 +60,17 @@ Backend::Backend(QObject *parent)
     m_deezerAlbumClient = new DeezerAlbumClient(m_network, this);
     m_jamendo = new JamendoClient(m_network, this);
 
-    m_discord = new DiscordRichPresence(this);
-    {
+}
+
+DiscordRichPresence *Backend::discord()
+{
+    if (!m_discord) {
+        m_discord = new DiscordRichPresence(this);
         QSettings settings;
         m_discord->setApplicationId(
             settings.value(QStringLiteral("discord/applicationId")).toString());
         bool enabled = settings.value(QStringLiteral("discord/enabled"), false).toBool();
         if (!settings.contains(QStringLiteral("moodify/discordSetupDone"))) {
-
-
             enabled = true;
             settings.setValue(QStringLiteral("discord/enabled"), true);
             settings.setValue(QStringLiteral("moodify/discordSetupDone"), true);
@@ -67,6 +79,7 @@ Backend::Backend(QObject *parent)
         }
         m_discord->setEnabled(enabled);
     }
+    return m_discord;
 }
 
 } // namespace moodify

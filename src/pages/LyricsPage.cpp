@@ -20,6 +20,8 @@
 #include <QScrollArea>
 #include <QSettings>
 #include <QScrollBar>
+#include <QShowEvent>
+#include <QHideEvent>
 #include <QTimer>
 #include <QToolButton>
 #include <QVariantAnimation>
@@ -57,10 +59,13 @@ public:
         setSizePolicy(policy);
         setColor(QColor(0, 0, 0, 150));
 
-
+        // Blur effect object exists but is installed lazily (see
+        // setBlurRadius): a permanently installed QGraphicsBlurEffect
+        // forces an offscreen render of every line on every repaint,
+        // even at radius 0.
         m_blurEffect = new QGraphicsBlurEffect(this);
         m_blurEffect->setBlurRadius(0.0);
-        setGraphicsEffect(m_blurEffect);
+        m_blurEffect->setEnabled(false);
     }
 
     void setAlignment(Qt::Alignment alignment) { m_alignment = alignment; }
@@ -87,7 +92,12 @@ public:
     }
     void setWordProgress(qreal progress)
     {
-        m_wordProgress = qBound(0.0, progress, 1.0);
+        const qreal bounded = qBound(0.0, progress, 1.0);
+        // Skip repaint when the change is sub-character (the word timer
+        // fires at 60 Hz; most ticks don't move the karaoke fill).
+        if (qAbs(bounded - m_wordProgress) * qMax(1, m_text.size()) < 0.5)
+            return;
+        m_wordProgress = bounded;
         update();
     }
     void setXOffset(int offset)
@@ -108,17 +118,30 @@ public:
     {
         if (!m_blurEffect)
             return;
+        if (qAbs(radius - m_blurRadius) < 0.01
+            && (!m_blurAnimation || m_blurAnimation->state() != QAbstractAnimation::Running))
+            return; // unchanged target: don't restart an animation per line
         if (!m_blurAnimation) {
             m_blurAnimation = new QVariantAnimation(this);
-            m_blurAnimation->setDuration(220);
-            m_blurAnimation->setEasingCurve(QEasingCurve::OutCubic);
+            m_blurAnimation->setDuration(240);
+            m_blurAnimation->setEasingCurve(Theme::easeOutQuint());
             connect(m_blurAnimation, &QVariantAnimation::valueChanged, this,
                     [this](const QVariant &value) {
                         m_blurRadius = value.toReal();
-                        m_blurEffect->setBlurRadius(m_blurRadius);
+                        if (m_blurRadius > 0.01) {
+                            if (graphicsEffect() != m_blurEffect) {
+                                m_blurEffect->setEnabled(true);
+                                setGraphicsEffect(m_blurEffect);
+                            }
+                            m_blurEffect->setBlurRadius(m_blurRadius);
+                        } else if (graphicsEffect() == m_blurEffect) {
+                            setGraphicsEffect(nullptr);
+                        }
                     });
         }
         m_blurAnimation->stop();
+        m_blurAnimation->setDuration(
+            Theme::scaledDuration(240, m_blurRadius / 4.0, radius / 4.0));
         m_blurAnimation->setStartValue(m_blurRadius);
         m_blurAnimation->setEndValue(radius);
         m_blurAnimation->start();
@@ -127,14 +150,18 @@ public:
     bool hasHeightForWidth() const override { return true; }
     int heightForWidth(int width) const override
     {
-
+        if (m_hfwWidth == width && m_hfwPixelSize == m_pixelSize)
+            return m_hfwResult;
 
         QFont metricsFont = font();
         metricsFont.setPixelSize(m_pixelSize);
         const QFontMetrics metrics(metricsFont);
         const int textHeight = metrics.boundingRect(QRect(0, 0, qMax(60, width), 10000),
                                                     Qt::TextWordWrap, m_text).height();
-        return textHeight + 16;
+        m_hfwWidth = width;
+        m_hfwPixelSize = m_pixelSize;
+        m_hfwResult = textHeight + 16;
+        return m_hfwResult;
     }
     QSize sizeHint() const override { return QSize(820, heightForWidth(820)); }
 
@@ -158,46 +185,15 @@ protected:
 
 
 
-        struct Atom {
-            QString text;
-            int startChar = 0;
-            bool spaceBefore = false;
-            int width = 0;
-        };
         const QFontMetrics metrics(lineFont);
-        const QString simplified = m_text.simplified();
-        const QStringList words = simplified.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-        if (words.isEmpty())
+        if (!ensureAtoms(metrics, lineFont.pixelSize(), textRect.width()))
             return;
-
-        const int spaceWidth = metrics.horizontalAdvance(QLatin1Char(' '));
-        QVector<Atom> atoms;
-        int charPos = 0;
-        for (int wordIndex = 0; wordIndex < words.size(); ++wordIndex) {
-            QString remaining = words.at(wordIndex);
-            bool firstPiece = true;
-            while (!remaining.isEmpty()) {
-                int take = remaining.size();
-                if (metrics.horizontalAdvance(remaining) > textRect.width()) {
-                    take = 1;
-                    while (take < remaining.size()
-                           && metrics.horizontalAdvance(remaining.left(take + 1))
-                                  <= textRect.width())
-                        ++take;
-                }
-                const QString piece = remaining.left(take);
-                atoms.append({piece, charPos, firstPiece && wordIndex > 0,
-                              metrics.horizontalAdvance(piece)});
-                charPos += take;
-                remaining = remaining.mid(take);
-                firstPiece = false;
-            }
-            ++charPos;
-        }
+        const QVector<Atom> &atoms = m_atoms;
+        const int spaceWidth = m_atomsSpaceWidth;
 
         const QColor litColor = m_hover ? m_hoverColor : m_color;
         const int unlitAlpha = int(litColor.alpha() * 0.42);
-        const qreal globalChar = m_wordProgress * simplified.size();
+        const qreal globalChar = m_wordProgress * m_atomsSimplifiedSize;
 
         int atomIndex = 0;
         int y = textRect.top() + metrics.ascent();
@@ -261,8 +257,70 @@ protected:
     }
 
 private:
+    struct Atom {
+        QString text;
+        int startChar = 0;
+        bool spaceBefore = false;
+        int width = 0;
+    };
+
+    // Karaoke layout cache: word atoms + measured widths depend only on
+    // (text, font pixel size, available width), but emphasis animates
+    // the pixel size, so the cache key includes it. Previously every
+    // paint re-split and re-measured the whole line (O(n^2) on long
+    // words) at word-timer rate.
+    bool ensureAtoms(const QFontMetrics &metrics, int pixelSize, int textWidth)
+    {
+        if (m_atomsText == m_text && m_atomsPixelSize == pixelSize
+            && m_atomsWidth == textWidth)
+            return m_atomsSimplifiedSize > 0;
+
+        m_atoms.clear();
+        m_atomsText = m_text;
+        m_atomsPixelSize = pixelSize;
+        m_atomsWidth = textWidth;
+        m_atomsSpaceWidth = metrics.horizontalAdvance(QLatin1Char(' '));
+
+        const QString simplified = m_text.simplified();
+        m_atomsSimplifiedSize = simplified.size();
+        const QStringList words = simplified.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+
+        int charPos = 0;
+        for (int wordIndex = 0; wordIndex < words.size(); ++wordIndex) {
+            QString remaining = words.at(wordIndex);
+            bool firstPiece = true;
+            while (!remaining.isEmpty()) {
+                int take = remaining.size();
+                if (metrics.horizontalAdvance(remaining) > textWidth) {
+                    take = 1;
+                    while (take < remaining.size()
+                           && metrics.horizontalAdvance(remaining.left(take + 1))
+                                  <= textWidth)
+                        ++take;
+                }
+                const QString piece = remaining.left(take);
+                m_atoms.append({piece, charPos, firstPiece && wordIndex > 0,
+                                metrics.horizontalAdvance(piece)});
+                charPos += take;
+                remaining = remaining.mid(take);
+                firstPiece = false;
+            }
+            ++charPos;
+        }
+        return m_atomsSimplifiedSize > 0;
+    }
+
     QString m_text;
     std::function<void()> m_onClick;
+    QVector<Atom> m_atoms;
+    QString m_atomsText;
+    int m_atomsPixelSize = -1;
+    int m_atomsWidth = -1;
+    int m_atomsSpaceWidth = 0;
+    int m_atomsSimplifiedSize = 0;
+    mutable int m_hfwWidth = -1;
+    mutable int m_hfwPixelSize = -1;
+    mutable int m_hfwResult = 0;
     QColor m_color = QColor(0, 0, 0, 150);
     QColor m_hoverColor = QColor(0, 0, 0);
     qreal m_emphasis = 0.0;
@@ -361,7 +419,7 @@ LyricsPage::LyricsPage(QWidget *parent, bool embedded)
 
     m_scrollAnimation = new QPropertyAnimation(m_scroll->verticalScrollBar(), "value", this);
     m_scrollAnimation->setDuration(480);
-    m_scrollAnimation->setEasingCurve(QEasingCurve::OutCubic);
+    m_scrollAnimation->setEasingCurve(Theme::easeOutQuint());
 
 
 
@@ -373,13 +431,17 @@ LyricsPage::LyricsPage(QWidget *parent, bool embedded)
             return;
         updateWordProgress(estimatedPositionMs());
     });
-    m_wordTimer->start();
+    // Not started here: updateWordTimer() runs it only while visible,
+    // playing, and timed lyrics are showing (see show/hide + playback
+    // handlers below), instead of 62 wakeups/s forever.
 
     PlayerController *player = PlayerController::instance();
     connect(player, &PlayerController::positionMillisecondsChanged, this,
             [this](int positionMs, int) {
                 m_basePositionMs = positionMs;
                 m_positionClock.restart();
+                if (!isVisible())
+                    return; // line styles refresh on the next tick after show
                 updateActiveLine(positionMs);
                 updateWordProgress(positionMs);
             });
@@ -389,6 +451,7 @@ LyricsPage::LyricsPage(QWidget *parent, bool embedded)
         m_playing = playing;
         if (playing)
             m_positionClock.restart();
+        updateWordTimer();
     });
     connect(player, &PlayerController::trackChanged, this, &LyricsPage::setTrack);
 
@@ -671,8 +734,8 @@ void LyricsPage::buildLyrics()
     auto *entrance = new QVariantAnimation(this);
     entrance->setStartValue(0.0);
     entrance->setEndValue(1.0);
-    entrance->setDuration(720);
-    entrance->setEasingCurve(QEasingCurve::OutCubic);
+    entrance->setDuration(760);
+    entrance->setEasingCurve(Theme::easeOutQuint());
     connect(entrance, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
         const qreal t = value.toReal();
         for (int i = 0; i < m_lines.size(); ++i) {
@@ -687,6 +750,31 @@ void LyricsPage::buildLyrics()
     });
     entrance->start();
     m_entranceAnimation = entrance;
+    updateWordTimer();
+}
+
+void LyricsPage::updateWordTimer()
+{
+    if (!m_wordTimer)
+        return;
+    const bool want = m_playing && m_hasTiming && isVisible();
+    if (want && !m_wordTimer->isActive())
+        m_wordTimer->start();
+    else if (!want && m_wordTimer->isActive())
+        m_wordTimer->stop();
+}
+
+void LyricsPage::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    updateWordTimer();
+}
+
+void LyricsPage::hideEvent(QHideEvent *event)
+{
+    if (m_wordTimer)
+        m_wordTimer->stop();
+    QWidget::hideEvent(event);
 }
 
 void LyricsPage::updateActiveLine(int positionMs)
@@ -742,9 +830,14 @@ void LyricsPage::updateActiveLine(int positionMs)
     const int y = line->mapTo(m_container, QPoint(0, 0)).y();
     const int target = y - m_scroll->viewport()->height() / 2 + line->height() / 2;
     QScrollBar *bar = m_scroll->verticalScrollBar();
+    const int clampedTarget = qBound(0, target, bar->maximum());
+    // Glide time grows with distance: a normal one-line step settles
+    // quickly, a seek across the song still arrives smoothly.
+    m_scrollAnimation->setDuration(
+        qBound(240, int(qAbs(clampedTarget - bar->value()) * 1.6), 620));
     m_scrollAnimation->stop();
     m_scrollAnimation->setStartValue(bar->value());
-    m_scrollAnimation->setEndValue(qBound(0, target, bar->maximum()));
+    m_scrollAnimation->setEndValue(clampedTarget);
     m_scrollAnimation->start();
 }
 
@@ -779,7 +872,10 @@ void LyricsPage::applyLineStyle(int index)
     if (m_activeLine >= 0) {
         const int distance = qAbs(index - m_activeLine);
         alpha = distance == 0 ? 255 : qMax(46, 160 - distance * 34);
-        blurRadius = distance == 0 ? 0.0 : distance == 1 ? 1.4 : distance == 2 ? 2.6 : 4.0;
+        // Blur only the two neighboring lines; farther lines rely on
+        // alpha dimming (a blur effect per line forces offscreen
+        // rendering of every line widget on every repaint).
+        blurRadius = distance == 1 ? 1.4 : distance == 2 ? 2.6 : 0.0;
     }
     m_lines.at(index)->setKaraoke(index == m_activeLine && m_hasTiming);
     m_lines.at(index)->setBlurRadius(blurRadius);
@@ -804,8 +900,8 @@ void LyricsPage::animateLine(int index)
     auto *animation = new QVariantAnimation(this);
     animation->setStartValue(0.0);
     animation->setEndValue(1.0);
-    animation->setDuration(360);
-    animation->setEasingCurve(QEasingCurve::OutCubic);
+    animation->setDuration(400);
+    animation->setEasingCurve(Theme::easeOutQuint());
     connect(animation, &QVariantAnimation::valueChanged, this,
             [this, index, previous](const QVariant &value) {
                 const qreal t = value.toReal();

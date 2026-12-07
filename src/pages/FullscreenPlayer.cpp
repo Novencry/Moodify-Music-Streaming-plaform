@@ -14,7 +14,10 @@
 #include <QPainter>
 #include <QRadialGradient>
 #include <QResizeEvent>
+#include <QShowEvent>
+#include <QHideEvent>
 #include <QSignalBlocker>
+#include <QThreadPool>
 #include <QMouseEvent>
 #include <QSlider>
 #include <QStyle>
@@ -127,6 +130,7 @@ FullscreenPlayer::FullscreenPlayer(QWidget *parent)
     coverShadow->setOffset(0, 16);
     coverShadow->setColor(QColor(0, 0, 0, 190));
     m_cover->setGraphicsEffect(coverShadow);
+    m_coverShadow = coverShadow;
     column->addWidget(m_cover, 0, Qt::AlignHCenter);
     column->addSpacing(28);
 
@@ -226,7 +230,12 @@ FullscreenPlayer::FullscreenPlayer(QWidget *parent)
     m_smoothTimer = new QTimer(this);
     m_smoothTimer->setInterval(33);
     connect(m_smoothTimer, &QTimer::timeout, this, &FullscreenPlayer::smoothTick);
-    m_smoothTimer->start();
+    m_bgDebounce = new QTimer(this);
+    m_bgDebounce->setSingleShot(true);
+    m_bgDebounce->setInterval(120);
+    connect(m_bgDebounce, &QTimer::timeout, this, [this] { refreshBackground(); });
+    // Not started here: updateSmoothTimer() runs it only while this
+    // (usually hidden, lazy-singleton) view is shown and playing.
     connect(player, &PlayerController::volumeChanged, this,
             &FullscreenPlayer::updateVolume);
     connect(player, &PlayerController::shuffleChanged, this,
@@ -315,6 +324,15 @@ void FullscreenPlayer::updateTrack(const Track &track)
     m_track = track;
     ensureDisplayData(m_track);
     m_cover->setCover(m_track.coverKey, m_track.color1, m_track.color2);
+    // The blur-64 cover shadow re-renders offscreen on every frame of
+    // the 320 ms cover fade; disable it until the fade settles.
+    if (m_coverShadow) {
+        m_coverShadow->setEnabled(false);
+        QTimer::singleShot(340, this, [this] {
+            if (m_coverShadow)
+                m_coverShadow->setEnabled(true);
+        });
+    }
     m_title->setText(m_track.title);
     m_artist->setText(m_track.artist);
 
@@ -342,6 +360,31 @@ void FullscreenPlayer::updatePlayback(bool playing)
     m_playPause->setIcon(
         Theme::icon(playing ? QStringLiteral("pause") : QStringLiteral("play"), Qt::white, 27));
     m_playPause->setToolTip(playing ? QStringLiteral("Pause") : QStringLiteral("Play"));
+    if (!playing)
+        smoothTick(); // final sync to the last reported position
+    updateSmoothTimer();
+}
+
+void FullscreenPlayer::updateSmoothTimer()
+{
+    const bool want = m_playing && isVisible();
+    if (want && !m_smoothTimer->isActive())
+        m_smoothTimer->start();
+    else if (!want && m_smoothTimer->isActive())
+        m_smoothTimer->stop();
+}
+
+void FullscreenPlayer::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    smoothTick(); // sync slider/labels to the current position
+    updateSmoothTimer();
+}
+
+void FullscreenPlayer::hideEvent(QHideEvent *event)
+{
+    m_smoothTimer->stop();
+    QWidget::hideEvent(event);
 }
 
 void FullscreenPlayer::updatePosition(int position, int duration)
@@ -358,6 +401,10 @@ void FullscreenPlayer::updatePositionMs(int positionMs, int durationMs)
     if (durationMs > 0)
         m_durationMs = durationMs;
     m_positionClock.restart();
+    // While paused the smooth timer is stopped; sync directly (arrow-key
+    // seek) instead of waiting for the next tick.
+    if (!m_playing)
+        smoothTick();
 }
 
 void FullscreenPlayer::smoothTick()
@@ -372,10 +419,17 @@ void FullscreenPlayer::smoothTick()
         const QSignalBlocker blocker(m_progress);
         if (m_progress->maximum() != int(m_durationMs))
             m_progress->setRange(0, int(m_durationMs));
-        m_progress->setValue(int(predicted));
+        if (m_progress->value() != int(predicted))
+            m_progress->setValue(int(predicted));
     }
-    m_elapsed->setText(formatDuration(int(predicted / 1000)));
-    m_total->setText(formatDuration(int(m_durationMs / 1000)));
+    // Change-guard the labels like PlayerBar does: setText() forces
+    // layout/paint checks even for an identical string, 30x/s.
+    const QString elapsedText = formatDuration(int(predicted / 1000));
+    if (m_elapsed->text() != elapsedText)
+        m_elapsed->setText(elapsedText);
+    const QString totalText = formatDuration(int(m_durationMs / 1000));
+    if (m_total->text() != totalText)
+        m_total->setText(totalText);
 }
 
 void FullscreenPlayer::updateVolume(int volume, bool muted)
@@ -414,26 +468,51 @@ void FullscreenPlayer::refreshBackground()
 {
     const QPixmap art = Theme::coverFor(m_track, 320);
     if (art.isNull()) {
-        m_backgroundSmall = QPixmap();
+        ++m_bgGeneration;
         m_backgroundFull = QPixmap();
         update();
         return;
     }
 
-
-
-    QPixmap blurred = art.scaledToWidth(96, Qt::SmoothTransformation);
-    blurred = blurred.scaledToWidth(32, Qt::SmoothTransformation);
-    m_backgroundSmall = blurred.scaledToWidth(12, Qt::SmoothTransformation);
-
-
     QSize backdropSize = size();
     if (qMax(backdropSize.width(), backdropSize.height()) > 480)
         backdropSize.scale(480, 480, Qt::KeepAspectRatio);
-    m_backgroundFull = m_backgroundSmall.scaled(backdropSize, Qt::KeepAspectRatioByExpanding,
-                                                Qt::SmoothTransformation);
-    update();
-    update();
+    const quint64 generation = ++m_bgGeneration;
+    const QImage source = art.toImage();
+
+    // Multi-pass smooth scaling off the UI thread (same pattern as the
+    // main-window backdrop), with the paint-time gradient/vignette
+    // overlays baked into the generated image.
+    QThreadPool::globalInstance()->start([source, backdropSize, generation, this] {
+        QImage small = source.scaledToWidth(96, Qt::SmoothTransformation);
+        small = small.scaledToWidth(32, Qt::SmoothTransformation);
+        small = small.scaledToWidth(12, Qt::SmoothTransformation);
+        QImage full = small.scaled(backdropSize, Qt::KeepAspectRatioByExpanding,
+                                   Qt::SmoothTransformation);
+
+        QPainter painter(&full);
+        QLinearGradient shade(0, 0, 0, full.height());
+        shade.setColorAt(0.0, QColor(0, 0, 0, 85));
+        shade.setColorAt(0.55, QColor(0, 0, 0, 60));
+        shade.setColorAt(1.0, QColor(0, 0, 0, 145));
+        painter.fillRect(full.rect(), shade);
+        QRadialGradient vignette(QPointF(full.width() / 2.0, full.height() / 2.0),
+                                 qMax(full.width(), full.height()) * 0.75);
+        vignette.setColorAt(0.55, QColor(0, 0, 0, 0));
+        vignette.setColorAt(1.0, QColor(0, 0, 0, 120));
+        painter.fillRect(full.rect(), vignette);
+        painter.end();
+
+        QMetaObject::invokeMethod(
+            this,
+            [this, generation, full] {
+                if (generation != m_bgGeneration)
+                    return;
+                m_backgroundFull = QPixmap::fromImage(full);
+                update();
+            },
+            Qt::QueuedConnection);
+    });
 }
 
 void FullscreenPlayer::paintEvent(QPaintEvent *)
@@ -441,13 +520,13 @@ void FullscreenPlayer::paintEvent(QPaintEvent *)
     QPainter painter(this);
     painter.setRenderHint(QPainter::SmoothPixmapTransform);
 
-    if (!m_backgroundFull.isNull())
+    if (!m_backgroundFull.isNull()) {
+        // Gradient + vignette overlays are baked into m_backgroundFull.
         painter.drawPixmap(rect(), m_backgroundFull);
-    else
-        painter.fillRect(rect(), QColor("#221E27"));
+        return;
+    }
 
-
-
+    painter.fillRect(rect(), QColor("#221E27"));
     QLinearGradient gradient(0, 0, 0, height());
     gradient.setColorAt(0.0, QColor(0, 0, 0, 85));
     gradient.setColorAt(0.55, QColor(0, 0, 0, 60));
@@ -468,6 +547,8 @@ void FullscreenPlayer::resizeEvent(QResizeEvent *event)
         const int side = qBound(140, qMin(width() / 5, height() - 480), 340);
         m_cover->setFixedSize(side, side);
     }
+    if (m_bgDebounce)
+        m_bgDebounce->start();
 
 
 

@@ -3,22 +3,13 @@
 #include <QByteArray>
 #include <QCoreApplication>
 #include <QDateTime>
-#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocalSocket>
+#include <QPointer>
 #include <QRandomGenerator>
-#include <QRegularExpression>
-#include <QSettings>
+#include <QStringList>
 #include <QTimer>
-#include <QUuid>
-
-#ifdef Q_OS_WIN
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#endif
 
 namespace moodify {
 namespace {
@@ -27,56 +18,9 @@ void append32(QByteArray &out, quint32 value) {
         out.append(char((value >> (i * 8)) & 0xff));
 }
 
-#ifdef Q_OS_WIN
-// Discord launches an app when a friend clicks Join via the protocol
-// `discord-<application_id>://` (see discord-rpc "hard mode" docs). This is
-// NOT the custom URL scheme in the Dev Portal (that one is for activity
-// buttons). Registering it on the friend's machine is what lets a Join click
-// start Moodify there; the join secret itself then arrives over IPC as an
-// ACTIVITY_JOIN dispatch once the launched instance connects.
-void registerDiscordProtocol(const QString &applicationId) {
-    const QString id = applicationId.trimmed();
-    if (id.isEmpty() || id.contains(QRegularExpression(QStringLiteral("[^A-Za-z0-9-]"))))
-        return;
-    const QString exe = QCoreApplication::applicationFilePath();
-    if (exe.isEmpty())
-        return;
-    const std::wstring keyPath =
-        L"Software\\Classes\\discord-" + id.toStdWString();
-    HKEY rootKey = nullptr;
-    if (RegCreateKeyExW(HKEY_CURRENT_USER, keyPath.c_str(), 0, nullptr, 0, KEY_SET_VALUE,
-                        nullptr, &rootKey, nullptr) != ERROR_SUCCESS)
-        return;
-    const auto setDefault = [](HKEY key, const std::wstring &value) {
-        RegSetValueExW(key, nullptr, 0, REG_SZ,
-                       reinterpret_cast<const BYTE *>(value.c_str()),
-                       DWORD((value.size() + 1) * sizeof(wchar_t)));
-    };
-    setDefault(rootKey, L"URL:Discord Protocol");
-    RegSetValueExW(rootKey, L"URL Protocol", 0, REG_SZ,
-                   reinterpret_cast<const BYTE *>(L""), DWORD(sizeof(wchar_t)));
-    HKEY commandKey = nullptr;
-    if (RegCreateKeyExW(rootKey, L"shell\\open\\command", 0, nullptr, 0, KEY_SET_VALUE,
-                        nullptr, &commandKey, nullptr) == ERROR_SUCCESS) {
-        setDefault(commandKey, L"\"" + exe.toStdWString() + L"\" \"%1\"");
-        RegCloseKey(commandKey);
-    }
-    RegCloseKey(rootKey);
-}
-
-void unregisterDiscordProtocol(const QString &applicationId) {
-    const QString id = applicationId.trimmed();
-    if (id.isEmpty() || id.contains(QRegularExpression(QStringLiteral("[^A-Za-z0-9-]"))))
-        return;
-    const std::wstring keyPath =
-        L"Software\\Classes\\discord-" + id.toStdWString();
-    RegDeleteTreeW(HKEY_CURRENT_USER, keyPath.c_str());
-}
-#endif
 }
 
 DiscordRichPresence::DiscordRichPresence(QObject *parent) : QObject(parent) {
-    m_partyId = QUuid::createUuid().toString(QUuid::WithoutBraces);
     m_activityRateTimer = new QTimer(this);
     m_activityRateTimer->setSingleShot(true);
     connect(m_activityRateTimer, &QTimer::timeout, this, [this] {
@@ -89,78 +33,6 @@ DiscordRichPresence::DiscordRichPresence(QObject *parent) : QObject(parent) {
         sendActivity(true, m_lastDetails, m_lastState, m_lastAlbum,
                      m_lastStartedEpochSec, m_lastArtworkUrl);
     });
-}
-
-bool DiscordRichPresence::listenAlongEnabled() const {
-    return QSettings().value(QStringLiteral("moodify/discord/listenAlong"), true).toBool();
-}
-
-void DiscordRichPresence::setListenAlongEnabled(bool enabled) {
-    QSettings().setValue(QStringLiteral("moodify/discord/listenAlong"), enabled);
-    if (!enabled) {
-        m_listenerCount = 0;
-        m_joinToken.clear();
-        m_tokenTrackKey.clear();
-    }
-    if (m_enabled && !m_lastDetails.isEmpty())
-        sendActivity(true, m_lastDetails, m_lastState, m_lastAlbum,
-                     m_lastStartedEpochSec, m_lastArtworkUrl);
-    qInfo() << "Discord Listen Along" << (enabled ? "enabled" : "disabled");
-}
-
-QString DiscordRichPresence::buildJoinToken(const QString &title, const QString &artist,
-                                            qint64 startedEpochSec, int durationSec) {
-    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
-    const qint64 positionMs = startedEpochSec > 0
-        ? qMax<qint64>(0, nowMs - startedEpochSec * 1000)
-        : 0;
-
-    QString trimmedTitle = title;
-    QString trimmedArtist = artist;
-    QString token;
-    for (int attempt = 0; attempt < 24; ++attempt) {
-        QJsonObject payload;
-        payload["v"] = 1;
-        payload["t"] = trimmedTitle;
-        payload["a"] = trimmedArtist;
-        payload["p"] = double(positionMs);
-        payload["ts"] = double(nowMs);
-        payload["d"] = durationSec;
-        const QByteArray json = QJsonDocument(payload).toJson(QJsonDocument::Compact);
-        token = QString::fromLatin1(
-            json.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
-        if (token.size() <= 120)
-            break;
-        if (trimmedTitle.size() > 1)
-            trimmedTitle.chop(4);
-        else if (trimmedArtist.size() > 1)
-            trimmedArtist.chop(4);
-        else
-            break;
-    }
-    return token;
-}
-
-void DiscordRichPresence::sendJoinRequestResponse(const QString &userId, bool accept) {
-    // Documented RPC commands for an Ask-to-Join request are
-    // SEND_ACTIVITY_JOIN_INVITE (accept) / CLOSE_ACTIVITY_REQUEST (reject).
-    QJsonObject frame;
-    frame["cmd"] = accept ? QStringLiteral("SEND_ACTIVITY_JOIN_INVITE")
-                          : QStringLiteral("CLOSE_ACTIVITY_REQUEST");
-    QJsonObject args;
-    args["user_id"] = userId;
-    frame["args"] = args;
-    frame["nonce"] = QString::number(QRandomGenerator::global()->generate64(), 16);
-    sendFrame(1, frame);
-}
-
-void DiscordRichPresence::sendSubscribe(const QString &eventName) {
-    QJsonObject frame;
-    frame["cmd"] = QStringLiteral("SUBSCRIBE");
-    frame["evt"] = eventName;
-    frame["args"] = QJsonObject();
-    frame["nonce"] = QString::number(QRandomGenerator::global()->generate64(), 16);
-    sendFrame(1, frame);
 }
 
 DiscordRichPresence::~DiscordRichPresence() {
@@ -180,6 +52,7 @@ void DiscordRichPresence::setEnabled(bool enabled) {
     m_enabled = enabled;
     if (!m_enabled) {
         clear();
+        m_connecting = false;
         if (m_socket) {
             m_socket->disconnect(this);
             m_socket->abort();
@@ -198,14 +71,10 @@ void DiscordRichPresence::setApplicationId(const QString &applicationId) {
     const QString effective = trimmed.isEmpty()
                                   ? QString::fromLatin1(kDefaultApplicationId)
                                   : trimmed;
-#ifdef Q_OS_WIN
-    if (!m_applicationId.isEmpty() && m_applicationId != effective)
-        unregisterDiscordProtocol(m_applicationId);
-    registerDiscordProtocol(effective);
-#endif
     if (m_applicationId == effective)
         return;
     m_applicationId = effective;
+    m_connecting = false;
     if (m_socket) {
         m_socket->disconnect(this);
         m_socket->abort();
@@ -220,8 +89,8 @@ void DiscordRichPresence::setApplicationId(const QString &applicationId) {
 bool DiscordRichPresence::connectIpc(bool force) {
     if (m_applicationId.isEmpty())
         return false;
-
-
+    if (m_connecting)
+        return true; // an async attempt sequence is already running
 
     const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
     if (!force && m_lastConnectAttemptMs > 0 && nowMs - m_lastConnectAttemptMs < 30000)
@@ -236,50 +105,75 @@ bool DiscordRichPresence::connectIpc(bool force) {
         m_socket = nullptr;
     }
 
+    // Async connect: probe the pipes one at a time via connected/error
+    // signals instead of waitForConnected() loops, which blocked the UI
+    // thread for up to ~2 s when Discord was not running.
+    m_connectAttempt = 0;
+    m_connecting = true;
+    startConnectAttempt();
+    return m_connecting;
+}
+
+void DiscordRichPresence::startConnectAttempt()
+{
+    QStringList names;
     for (int i = 0; i < 10; ++i) {
-        auto *socket = new QLocalSocket(this);
-
-
-        m_socket = socket;
-        connect(socket, &QLocalSocket::connected, this, &DiscordRichPresence::onConnected);
-        connect(socket, &QLocalSocket::disconnected, this, &DiscordRichPresence::onDisconnected);
-        connect(socket, &QLocalSocket::readyRead, this, &DiscordRichPresence::onReadyRead);
-
-
-
         const QString base = QStringLiteral("discord-ipc-%1").arg(i);
 #ifdef Q_OS_WIN
-        const QString winName = QStringLiteral("\\\\.\\pipe\\%1").arg(base);
-        socket->connectToServer(winName);
-        bool ok = socket->waitForConnected(100);
-        if (!ok) {
-            socket->abort();
-            socket->connectToServer(base);
-            ok = socket->waitForConnected(100);
-        }
-#else
-        socket->connectToServer(base);
-        const bool ok = socket->waitForConnected(100);
+        names << QStringLiteral("\\\\.\\pipe\\%1").arg(base);
 #endif
-        if (ok && socket->state() == QLocalSocket::ConnectedState) {
+        names << base;
+    }
+    if (m_connectAttempt >= names.size()) {
+        m_connecting = false;
+        qInfo() << "Discord RPC: no Discord IPC pipe available (is Discord running?)";
+        return;
+    }
 
-            return true;
-        }
-        m_socket = nullptr;
+    auto *socket = new QLocalSocket(this);
+    m_socket = socket;
+    connect(socket, &QLocalSocket::connected, this, &DiscordRichPresence::onConnected);
+    connect(socket, &QLocalSocket::disconnected, this, &DiscordRichPresence::onDisconnected);
+    connect(socket, &QLocalSocket::readyRead, this, &DiscordRichPresence::onReadyRead);
+    connect(socket, &QLocalSocket::errorOccurred, this,
+            [this](QLocalSocket::LocalSocketError) { advanceConnectAttempt(); });
+
+    socket->connectToServer(names.at(m_connectAttempt));
+
+    const QPointer<QLocalSocket> guard(socket);
+    QTimer::singleShot(150, this, [this, guard] {
+        if (!m_connecting || guard.isNull() || m_socket != guard.data())
+            return;
+        if (guard->state() == QLocalSocket::ConnectingState)
+            advanceConnectAttempt();
+    });
+}
+
+void DiscordRichPresence::advanceConnectAttempt()
+{
+    if (!m_connecting)
+        return;
+    QLocalSocket *socket = m_socket;
+    m_socket = nullptr;
+    ++m_connectAttempt;
+    if (socket) {
         socket->disconnect(this);
         socket->abort();
         socket->deleteLater();
     }
-    qInfo() << "Discord RPC: no Discord IPC pipe available (is Discord running?)";
-    return false;
+    startConnectAttempt();
 }
 
 void DiscordRichPresence::onConnected() {
+    m_connecting = false;
+    m_connectAttempt = 0;
     qInfo() << "Discord RPC connected";
     sendHandshake();
 }
 
 void DiscordRichPresence::onDisconnected() {
+    if (m_connecting)
+        return; // failed attempts are advanced by error/timeout instead
     m_ready = false;
     m_receiveBuffer.clear();
     if (auto *socket = qobject_cast<QLocalSocket *>(sender()))
@@ -301,6 +195,14 @@ void DiscordRichPresence::onReadyRead() {
 
     while (m_receiveBuffer.size() >= 8) {
         const quint32 length = readU32(m_receiveBuffer, 4);
+        // Discord RPC frames are a few KB at most; a larger declared
+        // length means a corrupt/hostile peer — drop the buffer instead
+        // of accumulating it without bound waiting for a frame that
+        // will never complete.
+        if (length > 1024 * 1024) {
+            m_receiveBuffer.clear();
+            break;
+        }
         if (m_receiveBuffer.size() < 8 + int(length))
             break;
         const QByteArray payload = m_receiveBuffer.mid(8, int(length));
@@ -318,44 +220,9 @@ void DiscordRichPresence::onReadyRead() {
                                      .toString();
             qInfo() << "Discord RPC ready" << user;
 
-            // ACTIVITY_JOIN / ACTIVITY_JOIN_REQUEST are only dispatched to
-            // clients that subscribed to them.
-            sendSubscribe(QStringLiteral("ACTIVITY_JOIN"));
-            sendSubscribe(QStringLiteral("ACTIVITY_JOIN_REQUEST"));
-
             if (!m_lastDetails.isEmpty())
                 sendActivity(true, m_lastDetails, m_lastState, m_lastAlbum,
                              m_lastStartedEpochSec, m_lastArtworkUrl);
-        } else if (frame.value(QStringLiteral("evt")) == QStringLiteral("ACTIVITY_JOIN")
-                   || frame.value(QStringLiteral("evt")) == QStringLiteral("GAME_JOIN")
-                   || frame.value(QStringLiteral("evt")) == QStringLiteral("JOIN_GAME")
-                   || frame.value(QStringLiteral("cmd")) == QStringLiteral("ACTIVITY_JOIN")
-                   || frame.value(QStringLiteral("cmd")) == QStringLiteral("JOIN_GAME")) {
-            const QString secret = frame.value(QStringLiteral("data"))
-                                       .toObject()
-                                       .value(QStringLiteral("secret"))
-                                       .toString();
-            qInfo() << "Discord Listen Along: join game received";
-            if (!secret.isEmpty())
-                emit joinGameReceived(secret);
-        } else if (frame.value(QStringLiteral("evt")) == QStringLiteral("ACTIVITY_JOIN_REQUEST")
-                   || frame.value(QStringLiteral("evt")) == QStringLiteral("JOIN_REQUEST")) {
-            const QJsonObject user = frame.value(QStringLiteral("data"))
-                                           .toObject()
-                                           .value(QStringLiteral("user"))
-                                           .toObject();
-            const QString username = user.value(QStringLiteral("username")).toString();
-            const QString userId = user.value(QStringLiteral("id")).toString();
-            qInfo() << "Discord Listen Along: join request from" << username;
-            emit joinRequestReceived(username);
-            if (listenAlongEnabled()) {
-                if (m_listenerCount < 9)
-                    ++m_listenerCount;
-                sendJoinRequestResponse(userId, true);
-                if (!m_lastDetails.isEmpty())
-                    sendActivity(true, m_lastDetails, m_lastState, m_lastAlbum,
-                                 m_lastStartedEpochSec, m_lastArtworkUrl);
-            }
         } else if (frame.value(QStringLiteral("cmd")) == QStringLiteral("SET_ACTIVITY")
                    && frame.value(QStringLiteral("evt")) != QStringLiteral("ERROR")
                    && !frame.value(QStringLiteral("data")).toObject().contains(QStringLiteral("code"))) {
@@ -401,7 +268,7 @@ void DiscordRichPresence::updateTrack(const QString &title, const QString &artis
     m_lastAlbum = album;
     m_lastArtworkUrl = artworkUrl;
     m_lastStartedEpochSec = startedEpochSec;
-    m_lastDurationSec = durationSec;
+    Q_UNUSED(durationSec); // presence shows elapsed time only; no join sync
     if (!m_socket || m_socket->state() != QLocalSocket::ConnectedState)
         connectIpc();
     sendActivity(true, title, artist, album, startedEpochSec, artworkUrl);
@@ -413,9 +280,6 @@ void DiscordRichPresence::clear() {
     m_lastAlbum.clear();
     m_lastArtworkUrl.clear();
     m_lastStartedEpochSec = 0;
-    m_lastDurationSec = 0;
-    m_joinToken.clear();
-    m_tokenTrackKey.clear();
     sendActivity(false, QString(), QString(), QString(), 0);
 }
 
@@ -461,14 +325,11 @@ void DiscordRichPresence::sendActivityNow(bool active, const QString &title, con
     QJsonObject args;
     args["pid"] = double(QCoreApplication::applicationPid());
     if (active) {
-        // Wire equivalent of the discordpp::Activity example
-        // (SetType(Playing) / SetDetails / SetState / SetParty / SetSecrets),
-        // published for the track shown in the bottom player bar. The
-        // Social SDK itself needs a Dev-Portal download plus a per-user
-        // OAuth sign-in, so the same activity is sent over the local IPC
-        // transport Discord already accepts from this app.
+        // Listening activity (type 2, not Playing) for the track shown in
+        // the bottom player bar, sent over the local IPC transport. No
+        // party/secrets: Listen Along join was removed.
         QJsonObject activity;
-        activity["type"] = 0; // ActivityTypes::Playing
+        activity["type"] = 2; // ActivityTypes::Listening
         activity["name"] = QStringLiteral("Moodify");
         activity["details"] = title.isEmpty() ? QStringLiteral("Unknown title") : title;
         activity["state"] = artist.isEmpty() ? QStringLiteral("Unknown artist") : artist;
@@ -483,27 +344,6 @@ void DiscordRichPresence::sendActivityNow(bool active, const QString &title, con
         QJsonObject timestamps;
         timestamps["start"] = double(startedEpochSec);
         activity["timestamps"] = timestamps;
-        if (listenAlongEnabled()) {
-            const QString trackKey = title + QLatin1Char('|') + artist;
-            const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
-            if (m_joinToken.isEmpty() || trackKey != m_tokenTrackKey
-                || nowMs - m_lastTokenMs >= 5000) {
-                m_joinToken = buildJoinToken(title, artist, startedEpochSec,
-                                             m_lastDurationSec);
-                m_tokenTrackKey = trackKey;
-                m_lastTokenMs = nowMs;
-            }
-            if (!m_joinToken.isEmpty() && !m_partyId.isEmpty()) {
-                QJsonObject party;
-                party["id"] = m_partyId;
-                party["size"] = QJsonArray{1 + m_listenerCount, 10};
-                party["privacy"] = 1; // ActivityPartyPrivacy::Public
-                activity["party"] = party;
-                QJsonObject secrets;
-                secrets["join"] = m_joinToken;
-                activity["secrets"] = secrets;
-            }
-        }
         args["activity"] = activity;
     } else {
         args["activity"] = QJsonValue::Null;

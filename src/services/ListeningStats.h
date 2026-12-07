@@ -4,6 +4,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QVector>
 
 namespace moodify {
 
@@ -16,6 +17,9 @@ public:
     void recordStart(const Track &track);
     void finalizeCurrent(bool completedNaturally, double fractionPlayed);
     int scoringBonus(const Track &track) const;
+    // Batched scoringBonus for many candidates: two aggregate queries
+    // total instead of two per candidate. Result aligns with `tracks`.
+    QVector<int> scoringBonuses(const QVector<Track> &tracks) const;
 
 private:
     bool ensureOpen() const;

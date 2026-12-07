@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QColor>
+#include <QPixmap>
 #include <QWidget>
 
 class QEnterEvent;
@@ -32,6 +33,8 @@ private:
 
     QString m_title;
     QString m_coverKey;
+    QPixmap m_coverCache;
+    int m_coverCacheSize = -1;
     QColor m_color = QColor("#282828");
     bool m_hover = false;
     qreal m_hoverProgress = 0.0;

@@ -1,12 +1,99 @@
 #include "TrackTableView.h"
 
+#include "Theme.h"
 #include "TrackDelegate.h"
 #include "TrackTableModel.h"
 
 #include <QContextMenuEvent>
 #include <QHeaderView>
 #include <QMouseEvent>
+#include <QPainter>
 #include <QScrollBar>
+#include <QStyle>
+
+namespace {
+
+// Header that paints its labels on the same grid as the rows: "#" stays
+// centered over the row numbers, text columns start at the row text
+// inset, and Duration right-aligns to the exact inset where duration
+// values end (the delegate reserves the last 70px of the cell for the
+// hover heart/menu icons). The stock header aligned Duration over the
+// full column, so the label and its values never lined up.
+class TrackHeaderView : public QHeaderView
+{
+public:
+    explicit TrackHeaderView(QWidget *parent = nullptr)
+        : QHeaderView(Qt::Horizontal, parent)
+    {
+        // The viewport auto-fills with the dark palette color; disable
+        // it so the card shows through behind the labels.
+        viewport()->setAutoFillBackground(false);
+    }
+
+protected:
+    // Skip QHeaderView's palette background fill: sections are painted
+    // directly onto the card, making the header seamless with it.
+    void paintEvent(QPaintEvent *event) override
+    {
+        Q_UNUSED(event);
+        // QHeaderView paints into its viewport, not onto itself.
+        QPainter painter(viewport());
+        for (int logicalIndex = 0; logicalIndex < count(); ++logicalIndex) {
+            if (isSectionHidden(logicalIndex))
+                continue;
+            const QRect rect(sectionViewportPosition(logicalIndex), 0,
+                             sectionSize(logicalIndex), height());
+            paintSection(&painter, rect, logicalIndex);
+        }
+    }
+
+    // Painted directly (instead of via CE_HeaderSection) so the label
+    // grid above is exact and the header stays seamless with the card;
+    // label color/font match the QHeaderView::section rule in
+    // Theme::styleSheet().
+    void paintSection(QPainter *painter, const QRect &rect, int logicalIndex) const override
+    {
+        painter->save();
+
+        // Seamless: no filled band or top border — the labels sit
+        // directly on the card like the rows below (paintEvent below
+        // skips the widget's palette background fill entirely), with
+        // only a faint hairline underneath.
+        painter->setPen(Theme::darkMode() ? QColor(255, 255, 255, 35) : QColor(0, 0, 0, 28));
+        painter->drawLine(rect.bottomLeft() - QPoint(0, 1), rect.bottomRight() - QPoint(0, 1));
+
+        const QString text = model() ? model()
+                                         ->headerData(logicalIndex, Qt::Horizontal,
+                                                      Qt::DisplayRole)
+                                         .toString()
+                                     : QString();
+        if (!text.isEmpty()) {
+            const bool duration = logicalIndex == TrackTableModel::DurationColumn;
+            const QRect textRect =
+                duration ? rect.adjusted(10, 0, -70, 0) : rect.adjusted(10, 0, -10, 0);
+            const Qt::Alignment alignment =
+                duration ? (Qt::AlignRight | Qt::AlignVCenter)
+                         : logicalIndex == TrackTableModel::IndexColumn
+                               ? Qt::AlignCenter
+                               : (Qt::AlignLeft | Qt::AlignVCenter);
+
+            // Matches the QHeaderView::section font in Theme::styleSheet().
+            QFont labelFont = font();
+            labelFont.setPixelSize(12);
+            labelFont.setWeight(QFont::DemiBold);
+            painter->setFont(labelFont);
+            painter->setPen(Theme::darkMode() ? QColor(255, 255, 255, 215)
+                                              : QColor(0x34, 0x34, 0x3C));
+            painter->drawText(textRect, alignment,
+                              painter->fontMetrics().elidedText(text, Qt::ElideRight,
+                                                                textRect.width()));
+        }
+
+        painter->restore();
+    }
+};
+
+} // namespace
 
 TrackTableView::TrackTableView(QWidget *parent)
     : QTableView(parent)
@@ -30,6 +117,8 @@ TrackTableView::TrackTableView(QWidget *parent)
 
     verticalHeader()->hide();
     verticalHeader()->setDefaultSectionSize(56);
+
+    setHorizontalHeader(new TrackHeaderView(this));
 
     QHeaderView *header = horizontalHeader();
     header->setHighlightSections(false);
@@ -84,8 +173,18 @@ void TrackTableView::mouseMoveEvent(QMouseEvent *event)
     const QModelIndex index = indexAt(event->pos());
     const int row = index.isValid() ? index.row() : -1;
     if (row != m_hoveredRow) {
+        const int oldRow = m_hoveredRow;
         m_hoveredRow = row;
-        viewport()->update();
+        // Repaint only the two affected rows, not the whole viewport
+        // (mouse sweeps across the list used to repaint every row).
+        const auto updateRow = [this](int r) {
+            if (r < 0 || !m_model)
+                return;
+            const QRect cell = visualRect(m_model->index(r, 0));
+            viewport()->update(QRect(0, cell.y(), viewport()->width(), cell.height()));
+        };
+        updateRow(oldRow);
+        updateRow(row);
     }
 
     if (row >= 0) {
@@ -102,8 +201,12 @@ void TrackTableView::mouseMoveEvent(QMouseEvent *event)
 void TrackTableView::leaveEvent(QEvent *event)
 {
     if (m_hoveredRow != -1) {
+        const int oldRow = m_hoveredRow;
         m_hoveredRow = -1;
-        viewport()->update();
+        if (m_model) {
+            const QRect cell = visualRect(m_model->index(oldRow, 0));
+            viewport()->update(QRect(0, cell.y(), viewport()->width(), cell.height()));
+        }
     }
     QTableView::leaveEvent(event);
 }

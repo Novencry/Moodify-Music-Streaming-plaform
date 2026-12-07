@@ -30,6 +30,8 @@ protected:
 
 private:
     QPixmap m_avatar;
+    QPixmap m_scaledAvatar;
+    QSize m_scaledAvatarForSize;
     QString m_name;
     QColor m_color1 = QColor("#7B4DFF");
     QColor m_color2 = QColor("#FF5DA2");

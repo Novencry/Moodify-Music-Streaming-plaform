@@ -71,11 +71,21 @@ void fileLogger(QtMsgType type, const QMessageLogContext &, const QString &messa
         return dir;
     }();
 
-    QFile file(logDir + QStringLiteral("/MusicPlayer.log"));
-    if (file.open(QIODevice::Append | QIODevice::Text)) {
-        file.write(line.toUtf8());
+    const QString logPath = logDir + QStringLiteral("/MusicPlayer.log");
+    QFile file(logPath);
+    if (!file.open(QIODevice::Append | QIODevice::Text))
+        return;
+    // Rotate at 5 MiB (single .1 backup) so the log cannot grow without bound.
+    if (file.size() > 5 * 1024 * 1024) {
         file.close();
+        const QString rotated = logDir + QStringLiteral("/MusicPlayer.log.1");
+        QFile::remove(rotated);
+        QFile::rename(logPath, rotated);
+        if (!file.open(QIODevice::Append | QIODevice::Text))
+            return;
     }
+    file.write(line.toUtf8());
+    file.close();
 }
 
 
@@ -200,36 +210,6 @@ void scheduleDeveloperCapture(QApplication &app, MainWindow &window)
 
 }
 
-static void registerMoodifyProtocol()
-{
-#ifdef Q_OS_WIN
-    const QString exe = QCoreApplication::applicationFilePath();
-    if (exe.isEmpty())
-        return;
-    const std::wstring command =
-        (L"\"" + exe.toStdWString() + L"\" --join \"%1\"");
-    HKEY rootKey = nullptr;
-    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Classes\\moodify", 0, nullptr, 0,
-                        KEY_SET_VALUE, nullptr, &rootKey, nullptr) != ERROR_SUCCESS)
-        return;
-    const auto setDefault = [](HKEY key, const std::wstring &value) {
-        RegSetValueExW(key, nullptr, 0, REG_SZ,
-                       reinterpret_cast<const BYTE *>(value.c_str()),
-                       DWORD((value.size() + 1) * sizeof(wchar_t)));
-    };
-    setDefault(rootKey, L"URL:Moodify Protocol");
-    RegSetValueExW(rootKey, L"URL Protocol", 0, REG_SZ,
-                   reinterpret_cast<const BYTE *>(L""), DWORD(sizeof(wchar_t)));
-    HKEY commandKey = nullptr;
-    if (RegCreateKeyExW(rootKey, L"shell\\open\\command", 0, nullptr, 0, KEY_SET_VALUE,
-                        nullptr, &commandKey, nullptr) == ERROR_SUCCESS) {
-        setDefault(commandKey, command);
-        RegCloseKey(commandKey);
-    }
-    RegCloseKey(rootKey);
-#endif
-}
-
 QString singleInstanceServerName()
 {
     QString user = qEnvironmentVariable("USERNAME");
@@ -239,38 +219,21 @@ QString singleInstanceServerName()
     return QStringLiteral("moodify-musicplayer-%1").arg(user);
 }
 
-bool forwardToRunningInstance(const QString &serverName, const QStringList &arguments)
-{
-    QLocalSocket socket;
-    socket.connectToServer(serverName);
-    if (!socket.waitForConnected(250))
-        return false;
-    const QString payload = arguments.mid(1).join(QLatin1Char('\n'));
-    // Always send at least a newline: with no arguments the payload would
-    // be empty and the running instance's readyRead might never fire, so
-    // a tray-minimized window would not be raised on plain relaunch.
-    socket.write(payload.isEmpty() ? QByteArray("\n") : payload.toUtf8());
-    socket.waitForBytesWritten(1000);
-    socket.disconnectFromServer();
-    return true;
-}
-
 int main(int argc, char *argv[])
 {
-    // Rendering/perf: keep full-resolution pixmaps and compress
-    // high-frequency pointer events (hover tracking on custom-painted
-    // widgets) so animations stay smooth without burning CPU.
-    QCoreApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);
+    // Rendering/perf: compress high-frequency pointer events (hover
+    // tracking on custom-painted widgets) so animations stay smooth
+    // without burning CPU. (AA_UseHighDpiPixmaps removed: always-on and
+    // a no-op warning on Qt 6.8.)
     QCoreApplication::setAttribute(Qt::AA_CompressHighFrequencyEvents);
 
     QApplication app(argc, argv);
 
 
     QApplication::setApplicationName(QStringLiteral("MusicPlayer"));
-    registerMoodifyProtocol();
     QApplication::setOrganizationName(QStringLiteral("MusicPlayer"));
     QGuiApplication::setApplicationDisplayName(QStringLiteral("Moodify"));
-    QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/m.ico")));
+    QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/m.png")));
 
     qInstallMessageHandler(fileLogger);
 
@@ -280,6 +243,11 @@ int main(int argc, char *argv[])
         app.setStyle(fusion);
     app.setFont(Theme::font(13));
     app.setStyleSheet(Theme::styleSheet());
+    // Developer override for screenshot automation (see Theme).
+    if (qEnvironmentVariableIsSet("MOODIFY_FORCE_DARK"))
+        Theme::setDarkMode(true);
+    else if (qEnvironmentVariableIsSet("MOODIFY_FORCE_LIGHT"))
+        Theme::setDarkMode(false);
 
     // Single instance: a second Moodify window would have its own player and
     // repeat/shuffle state while both write the same log/settings, which
@@ -291,44 +259,66 @@ int main(int argc, char *argv[])
         qEnvironmentVariableIsSet("MOODIFY_ALLOW_MULTIPLE_INSTANCES")
         || qEnvironmentVariableIsSet("SPOTIFYCLONE_SCREENSHOT");
     const QString instanceServerName = singleInstanceServerName();
-    if (!allowMultipleInstances
-        && forwardToRunningInstance(instanceServerName, QCoreApplication::arguments())) {
-        qInfo() << "Forwarded launch to the running Moodify instance";
-        return 0;
-    }
 
     MainWindow window;
     window.show();
 
     QLocalServer *instanceServer = nullptr;
     if (!allowMultipleInstances) {
-        instanceServer = new QLocalServer(&app);
-        QLocalServer::removeServer(instanceServerName);
-        if (instanceServer->listen(instanceServerName)) {
-            QObject::connect(instanceServer, &QLocalServer::newConnection, &app,
-                    [&instanceServer, &window] {
-                        QLocalSocket *socket = instanceServer->nextPendingConnection();
-                        if (!socket)
-                            return;
-                        QObject::connect(socket, &QLocalSocket::readyRead, &window,
-                                [socket, &window] {
-                                    const QString payload =
-                                        QString::fromUtf8(socket->readAll()).trimmed();
-                                    window.showNormal();
-                                    window.raise();
-                                    window.activateWindow();
-                                    QStringList forwardedArgs{QStringLiteral("moodify")};
-                                    forwardedArgs +=
-                                        payload.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
-                                    qInfo() << "Single instance: received forwarded launch"
-                                            << forwardedArgs;
-                                    window.handleExternalLaunch(forwardedArgs);
-                                    socket->disconnectFromServer();
-                                });
-                        QObject::connect(socket, &QLocalSocket::disconnected, socket,
-                                &QObject::deleteLater);
-                    });
-        }
+        // Async single-instance probe (was a blocking waitForConnected
+        // before the window existed): if a first instance answers,
+        // forward this launch and quit; otherwise (error/timeout)
+        // set up our own listening server. The server is only created
+        // after the probe fails, so removeServer() can never unlink a
+        // live instance's pipe from under the probe.
+        auto *probe = new QLocalSocket(&app);
+        auto settled = std::make_shared<bool>(false);
+        auto setupInstanceServer = [&app, &window, instanceServerName, &instanceServer, settled]() {
+            if (*settled)
+                return;
+            *settled = true;
+            instanceServer = new QLocalServer(&app);
+            QLocalServer::removeServer(instanceServerName);
+            if (instanceServer->listen(instanceServerName)) {
+                QObject::connect(instanceServer, &QLocalServer::newConnection, &app,
+                        [&instanceServer, &window] {
+                            QLocalSocket *socket = instanceServer->nextPendingConnection();
+                            if (!socket)
+                                return;
+                            QObject::connect(socket, &QLocalSocket::readyRead, &window,
+                                    [socket, &window] {
+                                        (void)socket->readAll();
+                                        window.showNormal();
+                                        window.raise();
+                                        window.activateWindow();
+                                        qInfo() << "Single instance: received forwarded launch";
+                                        socket->disconnectFromServer();
+                                    });
+                            QObject::connect(socket, &QLocalSocket::disconnected, socket,
+                                    &QObject::deleteLater);
+                        });
+            }
+        };
+        QObject::connect(probe, &QLocalSocket::connected, &app, [probe, &app, settled]() {
+            *settled = true;
+            const QString payload = QCoreApplication::arguments().mid(1).join(QLatin1Char('\n'));
+            // Always send at least a newline so the running instance's
+            // readyRead fires and raises its window on plain relaunch.
+            probe->write(payload.isEmpty() ? QByteArray("\n") : payload.toUtf8());
+            probe->waitForBytesWritten(1000);
+            qInfo() << "Forwarded launch to the running Moodify instance";
+            app.quit();
+        });
+        QObject::connect(probe, &QLocalSocket::errorOccurred, &app,
+                [probe, setupInstanceServer](QLocalSocket::LocalSocketError) {
+                    setupInstanceServer();
+                    probe->deleteLater();
+                });
+        QTimer::singleShot(1000, probe, [probe, setupInstanceServer]() {
+            setupInstanceServer();
+            probe->deleteLater();
+        });
+        probe->connectToServer(instanceServerName);
     }
 
 

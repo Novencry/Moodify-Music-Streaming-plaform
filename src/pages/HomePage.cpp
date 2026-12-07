@@ -59,6 +59,7 @@ HomePage::HomePage(QWidget *parent)
     });
 
     auto *scroll = new QScrollArea(this);
+    Theme::installSmoothScrolling(scroll);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);

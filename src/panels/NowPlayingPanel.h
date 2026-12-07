@@ -3,6 +3,7 @@
 #include "Track.h"
 
 #include <QFrame>
+#include <QImage>
 #include <QVideoFrame>
 
 class CoverWidget;
@@ -23,6 +24,8 @@ protected:
 
 private:
     QVideoFrame m_frame;
+    QImage m_image;
+    bool m_imageDirty = true;
 };
 
 

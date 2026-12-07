@@ -39,7 +39,7 @@ QPushButton *makeButton(const QString &text, const QString &objectName, QWidget 
 } // namespace
 
 ModalDialog::ModalDialog(const QString &title, const QString &message, Mode mode,
-                         const QString &confirmText, bool destructive, QWidget *parent)
+                         const QString &confirmText, QWidget *parent)
     : QDialog(parent)
 {
     setWindowTitle(title);
@@ -83,11 +83,7 @@ ModalDialog::ModalDialog(const QString &title, const QString &message, Mode mode
         buttons->addWidget(cancel);
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
     }
-    QPushButton *confirm = makeButton(
-        confirmText,
-        destructive ? QStringLiteral("ModalDestructive")
-                    : QStringLiteral("ModalPrimary"),
-        card);
+    QPushButton *confirm = makeButton(confirmText, QStringLiteral("ModalPrimary"), card);
     confirm->setDefault(true);
     buttons->addWidget(confirm);
     connect(confirm, &QPushButton::clicked, this, &QDialog::accept);
@@ -102,10 +98,10 @@ ModalDialog::ModalDialog(const QString &title, const QString &message, Mode mode
     // Fade-in via window opacity (compositor/GPU friendly, living in the
     // window manager rather than repainting the card every frame).
     m_fadeAnim = new QPropertyAnimation(this, "windowOpacity", this);
-    m_fadeAnim->setDuration(180);
+    m_fadeAnim->setDuration(210);
     m_fadeAnim->setStartValue(0.0);
     m_fadeAnim->setEndValue(1.0);
-    m_fadeAnim->setEasingCurve(QEasingCurve::OutCubic);
+    m_fadeAnim->setEasingCurve(Theme::easeOutQuint());
 }
 
 void ModalDialog::showEvent(QShowEvent *event)
@@ -134,7 +130,7 @@ void ModalDialog::setText(const QString &text)
 QString ModalDialog::getText(QWidget *parent, const QString &title, const QString &label,
                              const QString &initial, const QString &confirmText, bool *ok)
 {
-    ModalDialog dialog(title, label, Mode::Text, confirmText, false, parent);
+    ModalDialog dialog(title, label, Mode::Text, confirmText, parent);
     dialog.setText(initial);
     const bool accepted = dialog.exec() == QDialog::Accepted;
     if (ok)
@@ -142,16 +138,9 @@ QString ModalDialog::getText(QWidget *parent, const QString &title, const QStrin
     return dialog.text();
 }
 
-bool ModalDialog::confirm(QWidget *parent, const QString &title, const QString &message,
-                          const QString &confirmText, bool destructive)
-{
-    ModalDialog dialog(title, message, Mode::Confirm, confirmText, destructive, parent);
-    return dialog.exec() == QDialog::Accepted;
-}
-
 void ModalDialog::inform(QWidget *parent, const QString &title, const QString &message)
 {
-    ModalDialog dialog(title, message, Mode::Info, QStringLiteral("OK"), false, parent);
+    ModalDialog dialog(title, message, Mode::Info, QStringLiteral("OK"), parent);
     dialog.exec();
 }
 

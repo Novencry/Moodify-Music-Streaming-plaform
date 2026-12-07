@@ -5,6 +5,11 @@
 
 #include <QApplication>
 #include <QCoreApplication>
+#include <QWidget>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QVariantAnimation>
+#include <QWheelEvent>
 #include <QFontMetrics>
 #include <QHash>
 #include <QPainter>
@@ -29,19 +34,29 @@ QWidget {
 QMainWindow, QWidget#RootWindow, QWidget#TitleBar {
     background: transparent;
 }
-QFrame#Sidebar, QFrame#RightPanel {
+QFrame#Sidebar {
     background-color: rgba(26, 26, 36, 102);
-    border-radius: 20px;
-    border: 1px solid rgba(255, 255, 255, 44);
+    border-radius: 24px;
+    border: 1px solid rgba(255, 255, 255, 96);
+}
+QFrame#RightPanel {
+    background-color: rgba(26, 26, 36, 102);
+    border-radius: 24px;
+    border: 1px solid rgba(255, 255, 255, 64);
 }
 QFrame#ContentCard {
     background-color: rgba(22, 22, 30, 102);
-    border-radius: 20px;
-    border: 1px solid rgba(255, 255, 255, 36);
+    border-radius: 24px;
+    border: 1px solid rgba(255, 255, 255, 84);
 }
 QFrame#PlayerBar {
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0, rgba(58, 58, 74, 118), stop:1, rgba(20, 20, 28, 108));
-    border: 1px solid rgba(255, 255, 255, 52);
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255, 255, 255, 89), stop:0.45 rgba(255, 255, 255, 79), stop:1 rgba(255, 255, 255, 70));
+    border: 1px solid rgba(255, 255, 255, 96);
+    border-radius: 36px;
+}
+QWidget#PlayerBarNowPlaying {
+    background-color: rgba(0, 0, 0, 55);
+    border: 1px solid rgba(255, 255, 255, 36);
     border-radius: 20px;
 }
 QFrame#PlayerBar QLabel {
@@ -108,11 +123,6 @@ QFrame#SettingRow {
     background: transparent;
     border-bottom: 1px solid rgba(255, 255, 255, 22);
 }
-QFrame#Segmented {
-    background-color: rgba(255, 255, 255, 18);
-    border: 1px solid rgba(255, 255, 255, 28);
-    border-radius: 16px;
-}
 QLabel {
     background: transparent;
     color: #F5F5F7;
@@ -161,12 +171,6 @@ QLineEdit {
 }
 QLineEdit:focus {
     border: 1px solid #1DB954;
-}
-QLineEdit#GlobalSearch {
-    background-color: rgba(255, 255, 255, 28);
-    border-radius: 12px;
-    padding: 9px 16px;
-    font-size: 13px;
 }
 QLineEdit#SidebarSearch {
     border-radius: 6px;
@@ -235,14 +239,25 @@ QPushButton#IconButton:hover, QToolButton#IconButton:hover {
     background-color: rgba(255, 255, 255, 18);
 }
 QPushButton#Segment {
-    border-radius: 14px;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 20px;
     padding: 6px 14px;
-    color: #A7A7B3;
+    color: rgba(255, 255, 255, 170);
     font-weight: 600;
+}
+QPushButton#Segment:hover {
+    background-color: rgba(255, 255, 255, 28);
+    color: #FFFFFF;
+}
+QPushButton#Segment:pressed {
+    background-color: rgba(255, 255, 255, 45);
 }
 QPushButton#Segment:checked {
     background-color: #FFFFFF;
-    color: #111111;
+    border: none;
+    border-radius: 20px;
+    color: #14141A;
 }
 QToolButton {
     background: transparent;
@@ -278,31 +293,6 @@ QComboBox QAbstractItemView {
     selection-background-color: rgba(255, 255, 255, 28);
     padding: 4px;
     outline: none;
-    color: #F5F5F7;
-}
-QListView#SearchCompleterPopup {
-    background-color: rgba(34, 34, 44, 150);
-    border: 1px solid #1DB954;
-    border-top: none;
-    border-radius: 0px 0px 12px 12px;
-    padding: 6px;
-    outline: none;
-    color: #F5F5F7;
-}
-QLineEdit#GlobalSearch[dropdownOpen="true"] {
-    background-color: rgba(34, 34, 44, 150);
-    border: 1px solid #1DB954;
-    border-bottom: none;
-    border-bottom-left-radius: 0px;
-    border-bottom-right-radius: 0px;
-}
-QListView#SearchCompleterPopup::item {
-    border: none;
-    padding: 0;
-    color: #F5F5F7;
-}
-QListView#SearchCompleterPopup::item:selected {
-    background: transparent;
     color: #F5F5F7;
 }
 QSlider::groove:horizontal {
@@ -436,9 +426,9 @@ QFrame#CreateMenuDivider {
     margin: 6px 12px;
 }
 QFrame#ModalCard {
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0, rgba(54, 54, 66, 244), stop:1, rgba(30, 30, 40, 244));
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(54, 54, 66, 244), stop:1 rgba(30, 30, 40, 244));
     border: 1px solid rgba(255, 255, 255, 48);
-    border-radius: 18px;
+    border-radius: 24px;
 }
 QPushButton#ModalPrimary {
     background-color: #1DB954;
@@ -450,17 +440,6 @@ QPushButton#ModalPrimary {
 }
 QPushButton#ModalPrimary:hover {
     background-color: #1ED760;
-}
-QPushButton#ModalDestructive {
-    background-color: #FA2D48;
-    color: #FFFFFF;
-    border: none;
-    border-radius: 18px;
-    padding: 8px 18px;
-    font-weight: 700;
-}
-QPushButton#ModalDestructive:hover {
-    background-color: #FF3755;
 }
 QPushButton#ModalCancel {
     background-color: rgba(255, 255, 255, 16);
@@ -486,10 +465,10 @@ QPushButton#PlayButton:pressed {
     background-color: #1DB954;
 }
 QDialog {
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0, #262633, stop:1, #1B1B24);
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #262633, stop:1 #1B1B24);
 }
 QMessageBox {
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0, #262633, stop:1, #1B1B24);
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #262633, stop:1 #1B1B24);
 }
 QCheckBox {
     color: #F5F5F7;
@@ -612,6 +591,11 @@ const QHash<QString, QString> &svgIcons()
             QStringLiteral("<path d='M6 6l12 12M18 6 6 18' stroke='%1' stroke-width='1.7' stroke-linecap='round'/>"));
         add(QStringLiteral("pin"),
             QStringLiteral("<path d='M9 3h6l-1 6 4 4v2h-5v6h-2v-6H6v-2l4-4z' fill='%1'/>"));
+        add(QStringLiteral("edit"),
+            QStringLiteral("<path d='M12 20h9' fill='none' stroke='%1' stroke-width='1.8' "
+                           "stroke-linecap='round'/>"
+                           "<path d='M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z' fill='none' "
+                           "stroke='%1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/>"));
         add(QStringLiteral("clock"),
             QStringLiteral("<circle cx='12' cy='12' r='8.5' fill='none' stroke='%1' stroke-width='1.7'/>"
                            "<path d='M12 7v5.5l3.5 2' fill='none' stroke='%1' stroke-width='1.7' stroke-linecap='round'/>"));
@@ -652,14 +636,15 @@ namespace Theme {
 // iTunes/Apple-style default accent; replaced by the dynamic artwork
 // accent in setAccent() as soon as a track plays.
 static QColor s_accent = QColor(0xFA, 0x2D, 0x48);
+static bool s_darkMode = false;
 // Dark liquid-glass palette: translucent neutral-dark surfaces tinted by
 // the dynamic accent (see setAccent), light text on top.
-static QColor s_surface = QColor(30, 30, 36, 102);
-static QColor s_content = QColor(24, 24, 30, 102);
-static QColor s_card = QColor(42, 42, 50, 102);
-static QColor s_hover = QColor(64, 64, 74, 138);
+static QColor s_surface = QColor(30, 30, 36, 53);
+static QColor s_content = QColor(24, 24, 30, 48);
+static QColor s_card = QColor(42, 42, 50, 58);
+static QColor s_hover = QColor(64, 64, 74, 83);
 static QColor s_text = QColor(0xF5, 0xF5, 0xF7);
-static QColor s_muted = QColor(0xA7, 0xA7, 0xB3);
+static QColor s_muted = QColor(0xC6, 0xC6, 0xD2);
 
 static QColor mix(const QColor &a, const QColor &b, qreal t)
 {
@@ -682,12 +667,10 @@ static QString cssColor(const QColor &color)
 
 
 
-static QColor vibrantFromPixmap(const QPixmap &art)
+static QColor vibrantFromImage(const QImage &image)
 {
-    if (art.isNull())
+    if (image.isNull())
         return s_accent;
-    const QImage image = art.toImage().scaled(16, 16, Qt::IgnoreAspectRatio,
-                                              Qt::SmoothTransformation);
     struct Candidate {
         double score;
         QColor color;
@@ -728,6 +711,25 @@ static QColor vibrantFromPixmap(const QPixmap &art)
     return QColor::fromHsv(h, s, v);
 }
 
+// Palette derivation from the accent, shared by setAccent() and
+// applyTrackTheme() (the latter applies dark-mode + accent together
+// with a single stylesheet reparse instead of two).
+void recomputePalette(const QColor &accent)
+{
+    const QColor darkBase(0x1E, 0x1E, 0x24);
+    auto glass = [](const QColor &color, int alpha) {
+        QColor result = color;
+        result.setAlpha(alpha);
+        return result;
+    };
+    // ~19-23% opacity glass: panels are frosted glass over the blurred
+    // artwork backdrop, so the artwork tints strongly through them.
+    s_surface = glass(mix(darkBase, accent, 0.08), 53);
+    s_content = glass(mix(darkBase, accent, 0.05), 48);
+    s_card = glass(mix(darkBase, accent, 0.04), 58);
+    s_hover = glass(mix(QColor(0x3E, 0x3E, 0x48), accent, 0.10), 83);
+}
+
 }
 
 namespace Theme {
@@ -741,33 +743,144 @@ QColor hover() { return s_hover; }
 QColor muted() { return s_muted; }
 QColor text() { return s_text; }
 
+bool onSandedGlass(const QWidget *widget)
+{
+    // Dark mode: every panel is dark glass, so nothing counts as a
+    // light slab anymore (custom painters flip via panelText/Muted).
+    if (s_darkMode || !widget)
+        return false;
+
+    // Cached per widget (validated against its current parent):
+    // panelText/panelMuted are called several times per row per paint,
+    // and the ancestor walk copies objectName strings each time.
+    const quint64 parentKey = quint64(quintptr(widget->parentWidget()));
+    const QVariant cached = widget->property("_moodifySandedGlass");
+    if (cached.isValid()
+        && widget->property("_moodifySandedParent").toULongLong() == parentKey)
+        return cached.toBool();
+
+    bool result = false;
+    for (const QWidget *p = widget; p; p = p->parentWidget()) {
+        const QString name = p->objectName();
+        if (name == QLatin1String("Sidebar") || name == QLatin1String("ContentCard")
+            || name == QLatin1String("PlayerBar")) {
+            result = true;
+            break;
+        }
+        // Dark surfaces embedded in/near the light panels win when nearer.
+        if (name == QLatin1String("RightPanel") || name == QLatin1String("ModalCard")
+            || name == QLatin1String("CreateMenuPopover")
+            || name == QLatin1String("PlayerBarNowPlaying")) {
+            result = false;
+            break;
+        }
+    }
+
+    auto *mutableWidget = const_cast<QWidget *>(widget);
+    mutableWidget->setProperty("_moodifySandedGlass", result);
+    mutableWidget->setProperty("_moodifySandedParent", parentKey);
+    return result;
+}
+
+QColor panelText(const QWidget *widget)
+{
+    return onSandedGlass(widget) ? QColor(0x1D, 0x1D, 0x1F) : s_text;
+}
+
+QColor panelMuted(const QWidget *widget)
+{
+    return onSandedGlass(widget) ? QColor(0x55, 0x56, 0x5E) : s_muted;
+}
+
 void setAccent(const QColor &accent)
 {
     if (!accent.isValid())
         return;
+    // Every palette color derives deterministically from the accent, so
+    // re-applying the same one (trackChanged + artworkReady both call
+    // applyTrackTheme for the same track) would only re-parse the whole
+    // stylesheet and repolish every widget for an identical result.
+    if (accent == s_accent)
+        return;
     s_accent = accent;
-    const QColor darkBase(0x1E, 0x1E, 0x24);
-    auto glass = [](const QColor &color, int alpha) {
-        QColor result = color;
-        result.setAlpha(alpha);
-        return result;
-    };
-    // ~40% opacity glass: panels are frosted glass over the blurred
-    // artwork backdrop, so the artwork tints strongly through them.
-    s_surface = glass(mix(darkBase, accent, 0.08), 102);
-    s_content = glass(mix(darkBase, accent, 0.05), 102);
-    s_card = glass(mix(darkBase, accent, 0.04), 102);
-    s_hover = glass(mix(QColor(0x3E, 0x3E, 0x48), accent, 0.10), 138);
+    recomputePalette(accent);
     qInfo() << "Theme accent:" << s_accent.name();
     if (QApplication *app = qobject_cast<QApplication *>(QCoreApplication::instance()))
         app->setStyleSheet(styleSheet());
 }
+bool darkMode() { return s_darkMode; }
+
+void setDarkMode(bool dark)
+{
+    if (s_darkMode == dark)
+        return;
+    s_darkMode = dark;
+    qInfo() << "Theme dark mode:" << dark;
+    if (QApplication *app = qobject_cast<QApplication *>(QCoreApplication::instance()))
+        app->setStyleSheet(styleSheet());
+}
+
 void applyTrackTheme(const Track &track)
 {
-    QPixmap art = ArtworkCache::instance()->artworkFor(ArtworkCache::keyFor(track), 64);
+    // Called from both trackChanged and artworkReady for the same
+    // track: skip the analysis entirely on the duplicate call.
+    static QString lastArtworkKey;
+    static bool haveLastKey = false;
+    const QString artworkKey = ArtworkCache::keyFor(track);
+    if (haveLastKey && artworkKey == lastArtworkKey)
+        return;
+
+    QPixmap art = ArtworkCache::instance()->artworkFor(artworkKey, 64);
     if (art.isNull())
         art = coverFor(track, 64);
-    setAccent(vibrantFromPixmap(art));
+
+    // One 16x16 downscale serves both luminance (dark-mode choice) and
+    // the vibrant-accent candidate scan (previously scaled twice).
+    const QImage img = art.toImage().scaled(16, 16, Qt::IgnoreAspectRatio,
+                                            Qt::SmoothTransformation);
+    double luminance = 0.0;
+    int count = 0;
+    for (int y = 0; y < img.height(); ++y) {
+        for (int x = 0; x < img.width(); ++x) {
+            const QColor c = img.pixelColor(x, y);
+            luminance += 0.2126 * c.redF() + 0.7152 * c.greenF() + 0.0722 * c.blueF();
+            ++count;
+        }
+    }
+    const double meanLuminance = count > 0 ? luminance / count : 1.0;
+
+    // Adaptive dark mode from the artwork's mean luminance: the window
+    // backdrop is the blurred raw artwork, so this tracks how dark the
+    // background actually renders. Dark covers get dark glass panels
+    // with light text; bright covers keep the light sanded slabs.
+    // Developer overrides for screenshot automation (see README).
+    bool dark = meanLuminance < 0.40;
+    if (qEnvironmentVariableIsSet("MOODIFY_FORCE_DARK"))
+        dark = true;
+    else if (qEnvironmentVariableIsSet("MOODIFY_FORCE_LIGHT"))
+        dark = false;
+
+    const QColor accent = vibrantFromImage(img);
+    const bool changed = dark != s_darkMode || (accent.isValid() && accent != s_accent);
+    lastArtworkKey = artworkKey;
+    haveLastKey = true;
+    if (!changed)
+        return;
+
+    // Apply dark-mode + accent together with ONE stylesheet reparse
+    // (setDarkMode()+setAccent() used to reparse/repolish twice when
+    // both flipped, which is the common bright<->dark cover case).
+    if (accent.isValid() && accent != s_accent) {
+        s_accent = accent;
+        recomputePalette(accent);
+        qInfo() << "Theme accent:" << s_accent.name();
+    }
+    if (dark != s_darkMode) {
+        s_darkMode = dark;
+        qInfo() << "Theme dark mode:" << dark;
+    }
+    if (QApplication *app = qobject_cast<QApplication *>(QCoreApplication::instance()))
+        app->setStyleSheet(styleSheet());
 }
 
 QString styleSheet()
@@ -780,34 +893,373 @@ QString styleSheet()
     // Liquid-glass panels: vertical gradient (lighter specular top edge
     // fading down) over the translucent accent-tinted base colors.
     const auto glassGradient = [](const QColor &base) {
-        QColor top = base.lighter(118);
-        top.setAlpha(qMin(255, base.alpha() + 16));
+        QColor top = base.lighter(124);
+        top.setAlpha(qMin(255, base.alpha() + 28));
         return QStringLiteral(
-                   "qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0, %1, stop:1, %2)")
+                   "qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 %1, stop:1 %2)")
             .arg(cssColor(top), cssColor(base));
     };
+    // Sanded glass (reference style): a strong white tint is laid over the
+    // dark glass so the sidebar / content panel / player bar read as light
+    // frosted slabs standing out from the backdrop, while the right panel
+    // stays dark glass. Text inside the light slabs is dark (scoped QSS
+    // below + Theme::panelText()/panelMuted() for custom painters).
+    const auto sandedGradient = [](int top, int mid, int bottom) {
+        return QStringLiteral(
+                   "qlineargradient(x1:0, y1:0, x2:0, y2:1, "
+                   "stop:0 rgba(255, 255, 255, %1), "
+                   "stop:0.45 rgba(255, 255, 255, %2), "
+                   "stop:1 rgba(255, 255, 255, %3))")
+            .arg(top).arg(mid).arg(bottom);
+    };
     qss += QStringLiteral(
-               "QFrame#Sidebar, QFrame#RightPanel { background: %1; }"
-               "QFrame#ContentCard { background: %2; }"
-               "QFrame#Card { background: %3; }"
-               "QFrame#Card:hover { background: %4; }"
-               // Sidebar as a light frosted slab (reference style), lighter
-               // than the dark content/right panels.
-               "QFrame#Sidebar { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, "
-               "stop:0, rgba(255, 255, 255, 64), stop:1, rgba(255, 255, 255, 36)); "
-               "border: 1px solid rgba(255, 255, 255, 70); border-radius: 24px; }")
-               .arg(glassGradient(s_surface), glassGradient(s_content),
+               "QFrame#Sidebar { background: %1; }"
+               "QFrame#RightPanel { background: %2; }"
+               "QFrame#ContentCard { background: %3; }"
+               "QFrame#Card { background: %4; }"
+               "QFrame#Card:hover { background: %5; }")
+               .arg(s_darkMode ? glassGradient(s_surface) : sandedGradient(111, 99, 84),
+                    glassGradient(s_surface),
+                    s_darkMode ? glassGradient(s_content) : sandedGradient(90, 77, 63),
                     glassGradient(s_card), glassGradient(s_hover));
+
+    // Dark text/controls scoped to the sanded-glass panels (they are light
+    // slabs now). The right panel, menus and dialogs keep the dark-glass
+    // values above. Counter-rules at the end restore white text where it
+    // sits on artwork/dark capsules inside the light panels: playlist
+    // headers (objectName PageHeader) and the player bar's inset
+    // now-playing pill.
+    // In dark mode this whole block is skipped: the base stylesheet's
+    // dark-glass/light-text values apply to every panel instead.
+    if (!s_darkMode) {
+    qss += QStringLiteral(
+               "QFrame#Sidebar QLabel, QFrame#ContentCard QLabel,"
+               " QFrame#PlayerBar QLabel { color: #1E1E24; }"
+               "QFrame#Sidebar QLabel#Muted, QFrame#Sidebar QLabel#MutedLabel,"
+               " QFrame#Sidebar QLabel#SmallMuted,"
+               " QFrame#ContentCard QLabel#Muted, QFrame#ContentCard QLabel#MutedLabel,"
+               " QFrame#ContentCard QLabel#SmallMuted,"
+               " QFrame#PlayerBar QLabel#Muted, QFrame#PlayerBar QLabel#MutedLabel,"
+               " QFrame#PlayerBar QLabel#SmallMuted {"
+               " color: rgba(30, 30, 36, 168); }"
+               "QFrame#ContentCard QLabel#SectionTitle,"
+               " QFrame#ContentCard QLabel#PageTitle { color: #14141A; }"
+               "QFrame#ContentCard QLabel#Badge {"
+               " background-color: rgba(0, 0, 0, 16); color: #26262E; }"
+               "QFrame#Sidebar QPushButton, QFrame#ContentCard QPushButton,"
+               " QFrame#PlayerBar QPushButton, QFrame#PlayerBar QToolButton {"
+               " color: #26262E; }"
+               "QFrame#Sidebar QPushButton:hover, QFrame#ContentCard QPushButton:hover,"
+               " QFrame#PlayerBar QPushButton#IconButton:hover,"
+               " QFrame#PlayerBar QToolButton:hover {"
+               " background-color: rgba(0, 0, 0, 20); }"
+               "QFrame#Sidebar QPushButton#SidebarCreate { color: #26262E; }"
+               "QFrame#Sidebar QPushButton#SidebarCreate:hover {"
+               " background-color: rgba(0, 0, 0, 16); }"
+               "QFrame#Sidebar QToolButton:checked {"
+               " background-color: rgba(0, 0, 0, 28); }"
+               "QFrame#Sidebar QPushButton[chip=\"true\"],"
+               " QFrame#ContentCard QPushButton[chip=\"true\"] {"
+               " background-color: rgba(255, 255, 255, 110);"
+               " border: 1px solid rgba(0, 0, 0, 30); color: #26262E; }"
+               "QFrame#Sidebar QPushButton[chip=\"true\"]:checked,"
+               " QFrame#ContentCard QPushButton[chip=\"true\"]:checked {"
+               " background-color: #1D1D1F; color: #FFFFFF; }"
+               // Segmented control buttons on the light card (track and
+               // pill highlights are painted by SegmentedTrack /
+               // SegmentButton; these rules only carry font/color).
+               "QFrame#ContentCard QPushButton#Segment {"
+               " color: rgba(30, 30, 36, 165); }"
+               "QFrame#ContentCard QPushButton#Segment:hover {"
+               " background-color: rgba(255, 255, 255, 95); color: #14141A; }"
+               "QFrame#ContentCard QPushButton#Segment:pressed {"
+               " background-color: rgba(255, 255, 255, 150); }"
+               // Selected segment: raised frosted-white pill with fully
+               // rounded ends and a specular edge (player-bar capsule).
+               "QFrame#ContentCard QPushButton#Segment:checked {"
+               " background-color: #FFFFFF;"
+               " border: none;"
+               " border-radius: 20px;"
+               " color: #14141A; }"
+               "QFrame#ContentCard QPushButton#GreenPill,"
+               " QFrame#ContentCard QPushButton#PlayButton,"
+               " QFrame#Sidebar QPushButton#GreenPill { color: #FFFFFF; }"
+               "QFrame#ContentCard QPushButton#OutlinePill {"
+               " border: 1px solid rgba(0, 0, 0, 42); color: #26262E; }"
+               "QFrame#Sidebar QFrame#SidebarHeaderChip {"
+               " background-color: rgba(255, 255, 255, 120);"
+               " border: 1px solid rgba(0, 0, 0, 26); }"
+               "QFrame#Sidebar QLineEdit, QFrame#ContentCard QLineEdit {"
+               " background-color: rgba(255, 255, 255, 125);"
+               " border: 1px solid rgba(0, 0, 0, 30);"
+               " color: #1E1E24; placeholder-text-color: rgba(30, 30, 36, 150); }"
+               "QFrame#Sidebar QComboBox, QFrame#ContentCard QComboBox {"
+               " background-color: rgba(255, 255, 255, 115);"
+               " border: 1px solid rgba(0, 0, 0, 30); color: #26262E; }"
+               "QFrame#ContentCard QCheckBox { color: #26262E; }"
+               "QFrame#ContentCard QFrame#SettingRow {"
+               " border-bottom: 1px solid rgba(0, 0, 0, 18); }"
+               "QFrame#PlayerBar QSlider::groove:horizontal {"
+               " background: rgba(0, 0, 0, 42); }"
+               "QFrame#Sidebar QScrollBar::handle:vertical,"
+               " QFrame#ContentCard QScrollBar::handle:vertical {"
+               " background-color: rgba(0, 0, 0, 85); }"
+               "QFrame#Sidebar QScrollBar::handle:vertical:hover,"
+               " QFrame#ContentCard QScrollBar::handle:vertical:hover {"
+               " background-color: rgba(0, 0, 0, 125); }"
+               // Counter-rules (must stay last): white text on artwork
+               // headers and on the dark inset now-playing capsule.
+               "QWidget#PageHeader QLabel { color: #FFFFFF; }"
+               "QWidget#PageHeader QLabel#MutedLabel { color: rgba(255, 255, 255, 195); }"
+               "QWidget#PlayerBarNowPlaying QLabel { color: #FFFFFF; }"
+               "QWidget#PlayerBarNowPlaying QLabel#MutedLabel {"
+               " color: rgba(255, 255, 255, 195); }"
+               "QWidget#PlayerBarNowPlaying QPushButton,"
+               " QWidget#PlayerBarNowPlaying QToolButton { color: #FFFFFF; }");
+    }
+
+    if (s_darkMode) {
+        // Player bar in dark glass (the base rule is the light sanded
+        // gradient; labels/sliders already use light colors there).
+        qss += QStringLiteral(
+                   "QFrame#PlayerBar {"
+                   " background: qlineargradient(x1:0, y1:0, x2:0, y2:1,"
+                   " stop:0 rgba(46, 48, 60, 208), stop:0.5 rgba(32, 34, 44, 218),"
+                   " stop:1 rgba(21, 21, 29, 228));"
+                   " border: 1px solid rgba(255, 255, 255, 72); }"
+                   "QFrame#PlayerBar QSlider::groove:horizontal {"
+                   " background: rgba(255, 255, 255, 55); }");
+    }
+
+    // Global search bar: the same frosted glass as the panels (sanded
+    // white tint on light backdrops, accent-tinted dark glass otherwise),
+    // as a pill. The history popup is flush-mounted below it, so the
+    // open state must end at the popup's top color ("seam"): the closed
+    // gradient's bottom stop, the open bar's flat fill and the popup's
+    // painted top stop (CountryChartsManager) are all the seam color,
+    // which keeps bar+popup reading as one continuous sheet. The popup
+    // itself is a translucent top-level window painted by
+    // SearchHistoryPopup, so its QSS background stays transparent.
+    {
+        QString searchQss;
+        if (!s_darkMode) {
+            searchQss = QStringLiteral(
+                "QLineEdit#GlobalSearch {"
+                " background: qlineargradient(x1:0, y1:0, x2:0, y2:1,"
+                " stop:0 rgba(255, 255, 255, 216), stop:1 rgba(255, 255, 255, 205));"
+                " border: 1px solid rgba(255, 255, 255, 96);"
+                " border-radius: 20px;"
+                " padding: 9px 16px;"
+                " color: #1E1E24;"
+                " placeholder-text-color: rgba(30, 30, 36, 150);"
+                " selection-background-color: #1DB954;"
+                " selection-color: #FFFFFF;"
+                " font-size: 13px; }"
+                "QLineEdit#GlobalSearch:focus {"
+                " border: 1px solid #1DB954;"
+                " background: qlineargradient(x1:0, y1:0, x2:0, y2:1,"
+                " stop:0 rgba(255, 255, 255, 228), stop:1 rgba(255, 255, 255, 216)); }"
+                "QLineEdit#GlobalSearch[dropdownOpen=\"true\"] {"
+                " background: rgba(255, 255, 255, 205);"
+                " border: 1px solid #1DB954;"
+                " border-bottom: none;"
+                " border-bottom-left-radius: 0px;"
+                " border-bottom-right-radius: 0px; }"
+                "QListView#SearchCompleterPopup {"
+                " background: transparent; border: none; padding: 6px;"
+                " outline: none; color: #1E1E24; }"
+                "QListView#SearchCompleterPopup::item {"
+                " border: none; padding: 0; color: #1E1E24; }"
+                "QListView#SearchCompleterPopup::item:selected {"
+                " background: transparent; color: #1E1E24; }"
+                "QListView#SearchCompleterPopup QScrollBar::handle:vertical {"
+                " background: rgba(0, 0, 0, 70); }"
+                "QListView#SearchCompleterPopup QScrollBar::handle:vertical:hover {"
+                " background: rgba(0, 0, 0, 120); }");
+        } else {
+            QColor seam = s_surface;
+            seam.setAlpha(238);
+            QColor top = s_surface;
+            top.setAlpha(248);
+            QColor focusSeam = s_surface;
+            focusSeam.setAlpha(242);
+            searchQss = QStringLiteral(
+                            "QLineEdit#GlobalSearch {"
+                            " background: qlineargradient(x1:0, y1:0, x2:0, y2:1,"
+                            " stop:0 %1, stop:1 %2);"
+                            " border: 1px solid rgba(255, 255, 255, 72);"
+                            " border-radius: 20px;"
+                            " padding: 9px 16px;"
+                            " color: #F5F5F7;"
+                            " placeholder-text-color: rgba(255, 255, 255, 150);"
+                            " selection-background-color: #1DB954;"
+                            " selection-color: #FFFFFF;"
+                            " font-size: 13px; }"
+                            "QLineEdit#GlobalSearch:focus {"
+                            " border: 1px solid #1DB954;"
+                            " background: qlineargradient(x1:0, y1:0, x2:0, y2:1,"
+                            " stop:0 %3, stop:1 %4); }"
+                            "QLineEdit#GlobalSearch[dropdownOpen=\"true\"] {"
+                            " background: %2;"
+                            " border: 1px solid #1DB954;"
+                            " border-bottom: none;"
+                            " border-bottom-left-radius: 0px;"
+                            " border-bottom-right-radius: 0px; }"
+                            "QListView#SearchCompleterPopup {"
+                            " background: transparent; border: none; padding: 6px;"
+                            " outline: none; color: #F5F5F7; }"
+                            "QListView#SearchCompleterPopup::item {"
+                            " border: none; padding: 0; color: #F5F5F7; }"
+                            "QListView#SearchCompleterPopup::item:selected {"
+                            " background: transparent; color: #F5F5F7; }"
+                            "QListView#SearchCompleterPopup QScrollBar::handle:vertical {"
+                            " background: rgba(255, 255, 255, 80); }"
+                            "QListView#SearchCompleterPopup QScrollBar::handle:vertical:hover {"
+                            " background: rgba(255, 255, 255, 140); }")
+                            .arg(cssColor(top), cssColor(seam), cssColor(focusSeam),
+                                 cssColor(focusSeam));
+        }
+        searchQss.replace(QLatin1String("#1DB954"), s_accent.name());
+        qss += searchQss;
+    }
+
+    // Table header: static white-grey frosted band (not tinted by the
+    // dynamic accent) — specular top edge, fading down into the card,
+    // with dark grey labels.
+    qss += QStringLiteral(
+               "QFrame#ContentCard QHeaderView::section {"
+               " background: qlineargradient(x1:0, y1:0, x2:0, y2:1,"
+               " stop:0 rgba(255, 255, 255, 180),"
+               " stop:0.55 rgba(255, 255, 255, 110),"
+               " stop:1 rgba(255, 255, 255, 55));"
+               " color: #34343C;"
+               " border: none; border-top: 1px solid rgba(255, 255, 255, 210);"
+               " border-bottom: 1px solid rgba(0, 0, 0, 28);"
+               " padding: 6px 10px; font-weight: 600; font-size: 12px; }");
     return qss;
 }
 
 QFont font(int pixelSize, QFont::Weight weight)
 {
+    // Cached: this is called 2-5x per paint in custom painters, and
+    // constructing a QFont("Segoe UI") involves string allocation +
+    // font-database matching every time.
+    static QHash<quint64, QFont> cache;
+    const quint64 cacheKey = (quint64(quint32(pixelSize)) << 16) | quint64(quint32(weight));
+    const auto cached = cache.constFind(cacheKey);
+    if (cached != cache.constEnd())
+        return cached.value();
+
     QFont f(QStringLiteral("Segoe UI"));
     f.setStyleHint(QFont::SansSerif);
     f.setPixelSize(pixelSize);
     f.setWeight(weight);
+    if (cache.size() > 128)
+        cache.clear();
+    cache.insert(cacheKey, f);
     return f;
+}
+
+QEasingCurve easeOutQuint()
+{
+    return QEasingCurve(QEasingCurve::OutQuint);
+}
+
+QEasingCurve easeSnap()
+{
+    QEasingCurve curve(QEasingCurve::OutBack);
+    curve.setOvershoot(1.15);
+    return curve;
+}
+
+int scaledDuration(int fullMs, qreal from, qreal to)
+{
+    const qreal distance = qAbs(to - from);
+    return qMax(1, int(fullMs * distance + 0.5));
+}
+
+namespace {
+
+// Wheel-scroll smoother: accumulates wheel targets and glides the
+// scrollbar to them instead of stepping instantly per notch. Wheel
+// events that a child widget accepts (sliders, combos) never reach the
+// viewport, so native behavior there is untouched; dragging the
+// scrollbar cancels the glide immediately.
+class SmoothScrollController final : public QObject
+{
+    Q_OBJECT
+public:
+    explicit SmoothScrollController(QScrollArea *area)
+        : QObject(area)
+        , m_area(area)
+        , m_bar(area->verticalScrollBar())
+        , m_animation(new QVariantAnimation(this))
+    {
+        m_animation->setEasingCurve(Theme::easeOutQuint());
+        connect(m_animation, &QVariantAnimation::valueChanged, this,
+                [this](const QVariant &value) {
+                    const int target = value.toInt();
+                    if (m_bar && m_bar->value() != target)
+                        m_bar->setValue(target);
+                });
+        connect(m_bar, &QScrollBar::sliderPressed, this, [this] {
+            m_animation->stop();
+            m_target = m_bar->value();
+        });
+        area->viewport()->installEventFilter(this);
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (watched == m_area->viewport() && event->type() == QEvent::Wheel && m_bar
+            && m_bar->maximum() > m_bar->minimum()) {
+            const auto *wheel = static_cast<QWheelEvent *>(event);
+            const QPoint angle = wheel->angleDelta();
+            const QPoint pixels = wheel->pixelDelta();
+            if (qAbs(angle.x()) > qAbs(angle.y()) && pixels.y() == 0)
+                return QObject::eventFilter(watched, event);
+
+            int delta = pixels.y();
+            if (delta == 0) {
+                const int lineStep = QFontMetrics(m_area->viewport()->font()).height();
+                delta = int(angle.y() / 120.0 * qMax(24, lineStep * 3));
+            }
+            if (delta == 0)
+                return QObject::eventFilter(watched, event);
+
+            if (m_animation->state() != QAbstractAnimation::Running)
+                m_target = m_bar->value();
+            m_target = qBound(m_bar->minimum(), m_target - delta, m_bar->maximum());
+
+            const int from = m_bar->value();
+            const int distance = qAbs(m_target - from);
+            if (distance == 0)
+                return true;
+            m_animation->stop();
+            m_animation->setDuration(qBound(80, int(distance * 0.55), 190));
+            m_animation->setStartValue(from);
+            m_animation->setEndValue(m_target);
+            m_animation->start();
+            return true;
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    QScrollArea *m_area = nullptr;
+    QScrollBar *m_bar = nullptr;
+    QVariantAnimation *m_animation = nullptr;
+    int m_target = 0;
+};
+
+} // namespace
+
+void installSmoothScrolling(QScrollArea *area)
+{
+    if (!area || area->findChild<SmoothScrollController *>())
+        return;
+    new SmoothScrollController(area);
 }
 
 QPixmap iconPixmap(const QString &name, const QColor &color, int size)
@@ -1016,3 +1468,5 @@ QPixmap avatar(const QString &name, const QColor &color1, const QColor &color2, 
 }
 
 }
+
+#include "Theme.moc"

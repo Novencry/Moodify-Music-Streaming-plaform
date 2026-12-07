@@ -239,6 +239,7 @@ void YouTubeClient::exchangeCode(const QString &code) {
     body.addQueryItem("code_verifier", m_verifier);
 
     QNetworkRequest request{QUrl(kTokenUrl)};
+    request.setTransferTimeout(12000);
     request.setHeader(QNetworkRequest::ContentTypeHeader,
                       QStringLiteral("application/x-www-form-urlencoded"));
 
@@ -262,6 +263,14 @@ void YouTubeClient::refreshAccessToken(std::function<void()> onDone) {
             onDone();
         return;
     }
+    // Single-flight (see SpotifyClient): queue behind the in-flight
+    // refresh instead of POSTing /api/token per concurrent caller.
+    if (m_refreshInFlight) {
+        if (onDone)
+            m_refreshWaiters.append(std::move(onDone));
+        return;
+    }
+    m_refreshInFlight = true;
 
     QUrlQuery body;
     body.addQueryItem("grant_type", "refresh_token");
@@ -270,6 +279,7 @@ void YouTubeClient::refreshAccessToken(std::function<void()> onDone) {
     body.addQueryItem("client_secret", m_clientSecret);
 
     QNetworkRequest request{QUrl(kTokenUrl)};
+    request.setTransferTimeout(12000);
     request.setHeader(QNetworkRequest::ContentTypeHeader,
                       QStringLiteral("application/x-www-form-urlencoded"));
 
@@ -277,6 +287,9 @@ void YouTubeClient::refreshAccessToken(std::function<void()> onDone) {
     connect(reply, &QNetworkReply::finished, this, [this, reply, onDone]() {
         reply->deleteLater();
         const QByteArray data = reply->readAll();
+        QList<std::function<void()>> callbacks = m_refreshWaiters;
+        m_refreshWaiters.clear();
+        m_refreshInFlight = false;
         if (reply->error() == QNetworkReply::NoError) {
             saveTokens(data);
         } else {
@@ -290,6 +303,8 @@ void YouTubeClient::refreshAccessToken(std::function<void()> onDone) {
         }
         if (onDone)
             onDone();
+        for (auto &callback : callbacks)
+            callback();
     });
 }
 
@@ -352,6 +367,7 @@ void YouTubeClient::getJson(const QUrl &url, std::function<void(const QJsonObjec
     }
 
     QNetworkRequest request(url);
+    request.setTransferTimeout(12000);
     request.setRawHeader("Authorization", "Bearer " + m_accessToken.toUtf8());
 
     QNetworkReply *reply = m_net->get(request);
@@ -622,8 +638,11 @@ void YouTubeClient::searchMusic(const QString &queryText, int maxResults) {
     if (queryText.trimmed().isEmpty())
         return;
 
+    const quint64 generation = ++m_searchGeneration;
     ensureToken(
-        [this, queryText, maxResults]() {
+        [this, queryText, maxResults, generation]() {
+            if (generation != m_searchGeneration)
+                return;
             QUrl url(kApiBase + QStringLiteral("/search"));
             QUrlQuery query;
             query.addQueryItem("part", "snippet");
@@ -635,7 +654,9 @@ void YouTubeClient::searchMusic(const QString &queryText, int maxResults) {
 
             getJson(
                 url,
-                [this, queryText](const QJsonObject &root) {
+                [this, queryText, generation](const QJsonObject &root) {
+                    if (generation != m_searchGeneration)
+                        return;
                     QVector<Track> tracks;
                     for (const QJsonValue &value : root.value("items").toArray()) {
                         QJsonObject object = value.toObject();
@@ -649,9 +670,15 @@ void YouTubeClient::searchMusic(const QString &queryText, int maxResults) {
                     }
                     emit musicSearchLoaded(queryText, tracks);
                 },
-                [this](const QString &error) { emit feedFailed(error); });
+                [this, generation](const QString &error) {
+                    if (generation == m_searchGeneration)
+                        emit feedFailed(error);
+                });
         },
-        [this](const QString &error) { emit feedFailed(error); });
+        [this, generation](const QString &error) {
+            if (generation == m_searchGeneration)
+                emit feedFailed(error);
+        });
 }
 
 } // namespace moodify

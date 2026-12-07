@@ -9,6 +9,17 @@ void TrackTableModel::setTracks(const QVector<Track> &tracks)
 {
     beginResetModel();
     m_tracks = tracks;
+    for (Track &track : m_tracks)
+        ensureDisplayData(track);
+    endResetModel();
+}
+
+void TrackTableModel::setTracks(QVector<Track> &&tracks)
+{
+    beginResetModel();
+    m_tracks = std::move(tracks);
+    for (Track &track : m_tracks)
+        ensureDisplayData(track);
     endResetModel();
 }
 
@@ -54,7 +65,18 @@ QVariant TrackTableModel::data(const QModelIndex &index, int role) const
 
 QVariant TrackTableModel::headerData(int section, Qt::Orientation orientation, int role) const
 {
-    if (orientation != Qt::Horizontal || role != Qt::DisplayRole)
+    if (orientation != Qt::Horizontal)
+        return {};
+    if (role == Qt::TextAlignmentRole) {
+        // Match the row layout (see TrackDelegate): row numbers are
+        // centered, durations are right-aligned, the rest left-aligned.
+        if (section == DurationColumn)
+            return int(Qt::AlignRight | Qt::AlignVCenter);
+        if (section == IndexColumn)
+            return int(Qt::AlignCenter);
+        return int(Qt::AlignLeft | Qt::AlignVCenter);
+    }
+    if (role != Qt::DisplayRole)
         return {};
     switch (section) {
     case IndexColumn:

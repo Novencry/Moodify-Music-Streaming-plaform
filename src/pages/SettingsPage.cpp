@@ -60,6 +60,7 @@ SettingsPage::SettingsPage(QWidget *parent)
     root->setContentsMargins(0, 0, 0, 0);
 
     auto *scroll = new QScrollArea(this);
+    Theme::installSmoothScrolling(scroll);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -377,10 +378,6 @@ SettingsPage::SettingsPage(QWidget *parent)
     addRow(QStringLiteral("Discord Application ID"),
            QStringLiteral("Create an app at discord.com/developers and paste its ID here"),
            discordIdEdit, QStringLiteral("discord application id client"));
-    addToggleRow(QStringLiteral("Listen Along"),
-                 QStringLiteral("Friends can join your session from your Discord activity and play in sync"),
-                 true, QStringLiteral("listen along join session sync party"),
-                 QStringLiteral("moodify/discord/listenAlong"));
 
     addSection(QStringLiteral("Display"));
     addToggleRow(QStringLiteral("Show the now-playing panel when you click play"),

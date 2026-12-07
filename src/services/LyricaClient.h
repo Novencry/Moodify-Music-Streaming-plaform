@@ -1,11 +1,14 @@
 #pragma once
 
-#include <QNetworkAccessManager>
+#include <QHash>
 #include <QObject>
 #include <QString>
 
 
 
+
+class QNetworkReply;
+class QNetworkAccessManager;
 
 namespace moodify {
 class LyricaClient : public QObject {
@@ -27,7 +30,18 @@ signals:
     void lyricsFailed(const QString &artist, const QString &title, const QString &error);
 
 private:
+    struct CacheEntry {
+        QString lyrics;
+        bool synced = false;
+        QString provider;
+    };
+
+    void abortCurrentReply();
+
     QNetworkAccessManager *m_net = nullptr;
+    QNetworkReply *m_currentReply = nullptr;
+    quint64 m_generation = 0;
+    QHash<QString, CacheEntry> m_cache;
     QString m_baseUrl = QStringLiteral("http://127.0.0.1:9999");
     QString m_apiKey;
     bool m_translate = false;

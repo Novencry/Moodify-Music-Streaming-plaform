@@ -11,6 +11,7 @@ class QSlider;
 class QTimer;
 class QToolButton;
 class CoverWidget;
+class QGraphicsDropShadowEffect;
 
 
 
@@ -46,11 +47,17 @@ private slots:
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
+    bool event(QEvent *event) override;
 
 private:
     QToolButton *makeButton(const QString &icon, const QString &tooltip, int size = 18);
+    // Icon ink for the bar surface: dark on the light sanded bar,
+    // light on the dark-glass bar (adaptive dark mode).
+    QColor barInk() const;
+    void refreshBarIcons();
     void updateScrubBubble(int valueMs);
     void hideScrubBubble();
+    void updateSmoothTimer();
 
     CoverWidget *m_cover = nullptr;
     QLabel *m_title = nullptr;
@@ -73,6 +80,7 @@ private:
 
 
     QTimer *m_smoothTimer = nullptr;
+    QGraphicsDropShadowEffect *m_shadowEffect = nullptr;
     QElapsedTimer m_positionClock;
     qint64 m_targetPositionMs = 0;
     qint64 m_durationMs = 0;

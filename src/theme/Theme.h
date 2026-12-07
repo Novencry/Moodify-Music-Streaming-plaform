@@ -1,10 +1,13 @@
 #pragma once
 
 #include <QColor>
+#include <QEasingCurve>
 #include <QFont>
 #include <QIcon>
 #include <QPixmap>
 #include <QString>
+
+class QScrollArea;
 
 struct Track;
 
@@ -19,6 +22,23 @@ QColor card();
 QColor hover();
 QColor muted();
 QColor text();
+
+// Sanded-glass panels (Sidebar / ContentCard / PlayerBar) are light
+// frosted slabs, so custom-painted widgets on them need dark text/icons
+// while the same widgets on dark surfaces (right panel, menus, popovers)
+// keep the light theme colors. panelText/panelMuted resolve by walking
+// the widget's ancestors; the nearest recognized surface wins.
+bool onSandedGlass(const QWidget *widget);
+QColor panelText(const QWidget *widget);
+QColor panelMuted(const QWidget *widget);
+
+// Adaptive dark mode: when the dynamic backdrop (blurred cover art of
+// the current track) is dark, the panels switch from light sanded
+// glass to dark glass with light text. Decided per track from the
+// artwork's mean luminance in applyTrackTheme(); while active,
+// onSandedGlass() always returns false so custom painters flip too.
+bool darkMode();
+void setDarkMode(bool dark);
 
 
 void applyTrackTheme(const Track &track);
@@ -36,5 +56,22 @@ QPixmap avatar(const QString &name, const QColor &color1, const QColor &color2, 
 
 QFont font(int pixelSize, QFont::Weight weight = QFont::Normal);
 QString initials(const QString &text);
+
+// Shared motion language (the "snap" feel): short, fast-starting curves
+// that settle with a long gentle tail instead of stopping abruptly.
+// easeOutQuint is the workhorse for hovers/fades; easeSnap adds a small
+// spring overshoot for controls that should feel like they click into
+// place. scaledDuration keeps interruptible animations (hover in/out,
+// toggle flips) at constant velocity: reversing halfway takes half the
+// time instead of restarting the full duration from a standstill.
+QEasingCurve easeOutQuint();
+QEasingCurve easeSnap();
+int scaledDuration(int fullMs, qreal from, qreal to);
+
+// Opt-in smooth wheel scrolling for a QScrollArea: wheel notches are
+// accumulated and the scrollbar glides to the target (180 ms) instead of
+// jumping a fixed step per notch. Install once per scroll area; safe to
+// call more than once (later calls are no-ops).
+void installSmoothScrolling(QScrollArea *area);
 
 }

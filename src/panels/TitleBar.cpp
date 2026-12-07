@@ -2,6 +2,8 @@
 
 #include "Theme.h"
 
+#include <QAction>
+#include <QEvent>
 #include <QHBoxLayout>
 #include <QLineEdit>
 #include <QMenu>
@@ -35,8 +37,13 @@ TitleBar::TitleBar(QWidget *parent)
     m_search->setFixedHeight(40);
     m_search->setMinimumWidth(220);
     m_search->setMaximumWidth(460);
-    m_search->addAction(Theme::icon(QStringLiteral("search"), Theme::muted(), 16),
-                        QLineEdit::LeadingPosition);
+    // The search bar is a frosted pill whose ink flips with the panel
+    // mode (dark on the light sanded glass, light on dark glass), so
+    // the leading icon follows instead of staying light-on-light.
+    m_searchAction = m_search->addAction(
+        Theme::icon(QStringLiteral("search"),
+                    Theme::darkMode() ? Theme::muted() : QColor(0x55, 0x56, 0x5E), 16),
+        QLineEdit::LeadingPosition);
     layout->addWidget(m_search, 2);
     layout->addStretch(1);
 
@@ -124,6 +131,16 @@ void TitleBar::updateMaximizeIcon()
     m_maximize->setIcon(Theme::icon(maximized ? QStringLiteral("restore")
                                               : QStringLiteral("maximize"),
                                    Theme::text(), 14));
+}
+
+bool TitleBar::event(QEvent *event)
+{
+    if (event->type() == QEvent::StyleChange && m_searchAction) {
+        m_searchAction->setIcon(Theme::icon(
+            QStringLiteral("search"),
+            Theme::darkMode() ? Theme::muted() : QColor(0x55, 0x56, 0x5E), 16));
+    }
+    return QWidget::event(event);
 }
 
 void TitleBar::mousePressEvent(QMouseEvent *event)

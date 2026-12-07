@@ -1,6 +1,8 @@
 #include "LyricsClient.h"
 
+#ifdef MOODIFY_ARCH_MODULES
 #include "ArchModuleManager.h"
+#endif
 
 #include <QByteArray>
 #include <QJsonArray>
@@ -132,8 +134,29 @@ LyricsClient::Format LyricsClient::detectFormat(const QString &text) {
     return Format::Plain;
 }
 
+QNetworkReply *LyricsClient::trackReply(QNetworkReply *reply)
+{
+    abortCurrentReply();
+    m_currentReply = reply;
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        if (m_currentReply == reply)
+            m_currentReply = nullptr;
+    });
+    return reply;
+}
+
+void LyricsClient::abortCurrentReply()
+{
+    if (!m_currentReply)
+        return;
+    QNetworkReply *reply = m_currentReply;
+    m_currentReply = nullptr;
+    reply->abort();
+}
+
 void LyricsClient::cancel() {
     ++m_generation;
+    abortCurrentReply();
 }
 
 void LyricsClient::fetch(const Track &track) {
@@ -159,7 +182,17 @@ void LyricsClient::fetch(const QString &artist, const QString &title, const QStr
         return;
     }
 
+    abortCurrentReply();
 
+    // Repeat/reopen of an already-fetched track: serve from cache
+    // instead of re-running the provider waterfall.
+    if (const auto cached = m_cache.constFind(cacheKeyFor(q.artist, q.title));
+        cached != m_cache.constEnd()) {
+        emit lyricsReady(artist, title, cached->text, cached->format, cached->provider);
+        return;
+    }
+
+#ifdef MOODIFY_ARCH_MODULES
     if (m_modules) {
         Track t;
         t.id = videoId;
@@ -174,6 +207,7 @@ void LyricsClient::fetch(const QString &artist, const QString &title, const QStr
             return;
         }
     }
+#endif
 
     runStep(q, 0);
 }
@@ -185,6 +219,9 @@ void LyricsClient::acceptLyrics(const Query &q, const QString &artist, const QSt
         return;
     if (format == Format::Lrc || format == Format::Ttml) {
         m_fallbackPlain = {};
+        if (m_cache.size() > 64)
+            m_cache.clear();
+        m_cache.insert(cacheKeyFor(q.artist, q.title), {text, format, provider});
         emit lyricsReady(artist, title, text, format, provider);
         return;
     }
@@ -243,6 +280,10 @@ void LyricsClient::runStep(const Query &q, int stepIndex) {
     if (!m_fallbackPlain.text.isEmpty() && m_fallbackPlain.gen == q.gen) {
         const FallbackPlain fallback = m_fallbackPlain;
         m_fallbackPlain = {};
+        if (m_cache.size() > 64)
+            m_cache.clear();
+        m_cache.insert(cacheKeyFor(q.artist, q.title),
+                       {fallback.text, fallback.format, fallback.provider});
         emit lyricsReady(fallback.artist, fallback.title, fallback.text,
                          fallback.format, fallback.provider);
         return;
@@ -265,7 +306,8 @@ void LyricsClient::tryLrclib(const Query &q, int nextStep) {
 
         QNetworkRequest req(url);
         req.setHeader(QNetworkRequest::UserAgentHeader, kUserAgent);
-        QNetworkReply *reply = m_net->get(req);
+        req.setTransferTimeout(12000);
+        QNetworkReply *reply = trackReply(m_net->get(req));
         connect(reply, &QNetworkReply::finished, this, [this, reply, q, nextStep]() {
             reply->deleteLater();
             if (q.gen != m_generation)
@@ -321,7 +363,8 @@ void LyricsClient::tryLrclib(const Query &q, int nextStep) {
 
     QNetworkRequest req(url);
     req.setHeader(QNetworkRequest::UserAgentHeader, kUserAgent);
-    QNetworkReply *reply = m_net->get(req);
+    req.setTransferTimeout(12000);
+    QNetworkReply *reply = trackReply(m_net->get(req));
     connect(reply, &QNetworkReply::finished, this, [this, reply, q, nextStep, searchFallback]() {
         reply->deleteLater();
         if (q.gen != m_generation)
@@ -354,7 +397,8 @@ void LyricsClient::trySimpMusic(const Query &q, int nextStep) {
 
     QNetworkRequest req(url);
     req.setHeader(QNetworkRequest::UserAgentHeader, kUserAgent);
-    QNetworkReply *reply = m_net->get(req);
+    req.setTransferTimeout(12000);
+    QNetworkReply *reply = trackReply(m_net->get(req));
     connect(reply, &QNetworkReply::finished, this, [this, reply, q, nextStep]() {
         reply->deleteLater();
         if (q.gen != m_generation)
@@ -397,7 +441,8 @@ void LyricsClient::tryBetterLyrics(const Query &q, int nextStep) {
 
     QNetworkRequest req(url);
     req.setHeader(QNetworkRequest::UserAgentHeader, kUserAgent);
-    QNetworkReply *reply = m_net->get(req);
+    req.setTransferTimeout(12000);
+    QNetworkReply *reply = trackReply(m_net->get(req));
     connect(reply, &QNetworkReply::finished, this, [this, reply, q, nextStep]() {
         reply->deleteLater();
         if (q.gen != m_generation)
@@ -433,7 +478,8 @@ void LyricsClient::tryUnison(const Query &q, int nextStep) {
 
     QNetworkRequest req(url);
     req.setHeader(QNetworkRequest::UserAgentHeader, kUserAgent);
-    QNetworkReply *reply = m_net->get(req);
+    req.setTransferTimeout(12000);
+    QNetworkReply *reply = trackReply(m_net->get(req));
     connect(reply, &QNetworkReply::finished, this, [this, reply, q, nextStep]() {
         reply->deleteLater();
         if (q.gen != m_generation)
@@ -471,7 +517,8 @@ void LyricsClient::tryPaxsenix(const Query &q, int nextStep) {
 
     QNetworkRequest req(url);
     req.setHeader(QNetworkRequest::UserAgentHeader, kUserAgent);
-    QNetworkReply *reply = m_net->get(req);
+    req.setTransferTimeout(12000);
+    QNetworkReply *reply = trackReply(m_net->get(req));
     connect(reply, &QNetworkReply::finished, this, [this, reply, q, nextStep]() {
         reply->deleteLater();
         if (q.gen != m_generation)
@@ -497,7 +544,8 @@ void LyricsClient::tryPaxsenix(const Query &q, int nextStep) {
                     fetchUrl.setQuery(fp);
                     QNetworkRequest freq(fetchUrl);
                     freq.setHeader(QNetworkRequest::UserAgentHeader, kUserAgent);
-                    QNetworkReply *freply = m_net->get(freq);
+                    freq.setTransferTimeout(12000);
+                    QNetworkReply *freply = trackReply(m_net->get(freq));
                     connect(freply, &QNetworkReply::finished, this,
                             [this, freply, q, nextStep]() {
                                 freply->deleteLater();
@@ -542,7 +590,8 @@ void LyricsClient::tryBinimum(const Query &q, int nextStep) {
 
     QNetworkRequest req(url);
     req.setHeader(QNetworkRequest::UserAgentHeader, kUserAgent);
-    QNetworkReply *reply = m_net->get(req);
+    req.setTransferTimeout(12000);
+    QNetworkReply *reply = trackReply(m_net->get(req));
     connect(reply, &QNetworkReply::finished, this, [this, reply, q, nextStep]() {
         reply->deleteLater();
         if (q.gen != m_generation)
@@ -571,7 +620,8 @@ void LyricsClient::tryLrcRed(const Query &q, int nextStep) {
 
     QNetworkRequest req(url);
     req.setHeader(QNetworkRequest::UserAgentHeader, kUserAgent);
-    QNetworkReply *reply = m_net->get(req);
+    req.setTransferTimeout(12000);
+    QNetworkReply *reply = trackReply(m_net->get(req));
     connect(reply, &QNetworkReply::finished, this, [this, reply, q, nextStep]() {
         reply->deleteLater();
         if (q.gen != m_generation)
@@ -587,7 +637,8 @@ void LyricsClient::tryLrcRed(const Query &q, int nextStep) {
                     QNetworkRequest ttmlReq(
                         QUrl(QStringLiteral("https://lrc.red/s/%1.ttml").arg(isrc)));
                     ttmlReq.setHeader(QNetworkRequest::UserAgentHeader, kUserAgent);
-                    QNetworkReply *tReply = m_net->get(ttmlReq);
+                    ttmlReq.setTransferTimeout(12000);
+                    QNetworkReply *tReply = trackReply(m_net->get(ttmlReq));
                     connect(tReply, &QNetworkReply::finished, this,
                             [this, tReply, q, nextStep]() {
                                 tReply->deleteLater();
@@ -625,7 +676,8 @@ void LyricsClient::tryKuGou(const Query &q, int nextStep) {
 
     QNetworkRequest req(searchUrl);
     req.setHeader(QNetworkRequest::UserAgentHeader, kUserAgent);
-    QNetworkReply *reply = m_net->get(req);
+    req.setTransferTimeout(12000);
+    QNetworkReply *reply = trackReply(m_net->get(req));
     connect(reply, &QNetworkReply::finished, this, [this, reply, q, nextStep]() {
         reply->deleteLater();
         if (q.gen != m_generation)
@@ -663,7 +715,9 @@ void LyricsClient::tryKuGou(const Query &q, int nextStep) {
             kp.addQueryItem(QStringLiteral("duration"), QString::number(durMs));
         krcSearch.setQuery(kp);
 
-        QNetworkReply *kReply = m_net->get(QNetworkRequest(krcSearch));
+        QNetworkRequest kReq(krcSearch);
+        kReq.setTransferTimeout(12000);
+        QNetworkReply *kReply = trackReply(m_net->get(kReq));
         connect(kReply, &QNetworkReply::finished, this, [this, kReply, q, nextStep]() {
             kReply->deleteLater();
             if (q.gen != m_generation)
@@ -698,7 +752,9 @@ void LyricsClient::tryKuGou(const Query &q, int nextStep) {
             dp.addQueryItem(QStringLiteral("accesskey"), accesskey);
             dlUrl.setQuery(dp);
 
-            QNetworkReply *dlReply = m_net->get(QNetworkRequest(dlUrl));
+            QNetworkRequest dlReq(dlUrl);
+            dlReq.setTransferTimeout(12000);
+            QNetworkReply *dlReply = trackReply(m_net->get(dlReq));
             connect(dlReply, &QNetworkReply::finished, this, [this, dlReply, q, nextStep]() {
                 dlReply->deleteLater();
                 if (q.gen != m_generation)
@@ -728,7 +784,8 @@ void LyricsClient::tryMegalobiz(const Query &q, int nextStep) {
 
     QNetworkRequest req(url);
     req.setHeader(QNetworkRequest::UserAgentHeader, kUserAgent);
-    QNetworkReply *reply = m_net->get(req);
+    req.setTransferTimeout(12000);
+    QNetworkReply *reply = trackReply(m_net->get(req));
     connect(reply, &QNetworkReply::finished, this, [this, reply, q, nextStep]() {
         reply->deleteLater();
         if (q.gen != m_generation)
@@ -742,7 +799,8 @@ void LyricsClient::tryMegalobiz(const Query &q, int nextStep) {
                 QNetworkRequest pageReq(QUrl(QStringLiteral("https://www.megalobiz.com")
                                              + m.captured(1)));
                 pageReq.setHeader(QNetworkRequest::UserAgentHeader, kUserAgent);
-                QNetworkReply *pReply = m_net->get(pageReq);
+                pageReq.setTransferTimeout(12000);
+                QNetworkReply *pReply = trackReply(m_net->get(pageReq));
                 connect(pReply, &QNetworkReply::finished, this, [this, pReply, q, nextStep]() {
                     pReply->deleteLater();
                     if (q.gen != m_generation)

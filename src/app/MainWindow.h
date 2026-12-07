@@ -42,11 +42,6 @@ class MainWindow : public QMainWindow, public QAbstractNativeEventFilter
 public:
     explicit MainWindow(QWidget *parent = nullptr);
 
-    // Parse launch arguments (--join <token> / moodify://join/<token>) and
-    // act on them. Called from the constructor with this process's own
-    // arguments, and by the single-instance server with a second launch's.
-    void handleExternalLaunch(const QStringList &arguments);
-
 protected:
     bool nativeEvent(const QByteArray &eventType, void *message, qintptr *result) override;
     bool nativeEventFilter(const QByteArray &eventType, void *message, qintptr *result) override;
@@ -80,16 +75,21 @@ private:
     void clearPendingAlbum();
     void openArtist(const QString &artistName);
     void openLikedSongs();
+    void openLikedMusic();
     void openLocalPlaylist(int playlistId);
     void openLyrics();
     void closeLyrics();
+    // Lazy page factories (Settings/Profile/Lyrics are built on first
+    // visit instead of all in the constructor before first paint).
+    LyricsPage *ensureLyricsPage();
+    ProfilePage *ensureProfilePage();
+    SettingsPage *ensureSettingsPage();
     void openEqualizer();
     void openProfile();
     void openSettings();
     void setRightPanelVisible(bool visible);
     void toggleFullscreen();
     void restoreSpotifySession();
-    void joinListenAlong(const QString &token);
 
 
 
@@ -108,6 +108,7 @@ private:
 
 
     Qt::Edges resizeEdgesAt(const QPoint &globalPos) const;
+    bool applyNativeRoundedCorners(bool round);
 
 
     void updateResizeCursor(Qt::Edges edges);
@@ -137,7 +138,6 @@ private:
     int m_pendingAlbumStage = 99;
     bool m_pendingAlbumNavigate = false;
     QVector<Track> m_remoteRecentTracks;
-    QString m_pendingJoinToken;
     moodify::CountryChartsManager *m_countryCharts = nullptr;
     QWidget *m_currentPage = nullptr;
     QHash<QString, QString> m_spotifyPlaylistNames;
@@ -149,8 +149,6 @@ private:
     QSize m_backdropForSize;
     QGraphicsOpacityEffect *m_pageFade = nullptr;
     QPropertyAnimation *m_pageFadeAnimation = nullptr;
-    QPropertyAnimation *m_pageSlideAnimation = nullptr;
-    QPoint m_stackHomePos;
     QSystemTrayIcon *m_tray = nullptr;
 
 
@@ -161,4 +159,13 @@ private:
     bool m_minimizedToTray = false;
     bool m_resizeCursorActive = false;
     Qt::CursorShape m_resizeCursorShape = Qt::ArrowCursor;
+    // Resize-drag smoothness: while dragging, expensive per-frame work
+    // (player-bar shadow, smooth backdrop scaling, window mask) is paused
+    // and restored by m_resizeSettleTimer once the drag settles.
+    QTimer *m_resizeSettleTimer = nullptr;
+    bool m_resizing = false;
+    bool m_nativeCornersTried = false;
+    bool m_nativeCornersOk = false;
+    bool m_nativeRounded = false;
+    QSize m_lastMaskSize;
 };

@@ -1,5 +1,6 @@
 #include "BrowseTile.h"
 
+#include "ArtworkCache.h"
 #include "Theme.h"
 
 #include <QEnterEvent>
@@ -16,18 +17,28 @@ BrowseTile::BrowseTile(QWidget *parent)
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
 
     m_hoverAnimation = new QVariantAnimation(this);
-    m_hoverAnimation->setDuration(160);
-    m_hoverAnimation->setEasingCurve(QEasingCurve::OutCubic);
+    m_hoverAnimation->setDuration(190);
+    m_hoverAnimation->setEasingCurve(Theme::easeOutQuint());
     connect(m_hoverAnimation, &QVariantAnimation::valueChanged, this,
             [this](const QVariant &value) {
                 m_hoverProgress = value.toReal();
                 update();
+            });
+    connect(moodify::ArtworkCache::instance(), &moodify::ArtworkCache::artworkReady, this,
+            [this](const QString &key) {
+                if (key == m_coverKey) {
+                    m_coverCache = QPixmap();
+                    m_coverCacheSize = -1;
+                    update();
+                }
             });
 }
 
 void BrowseTile::animateHover(bool hovered)
 {
     m_hoverAnimation->stop();
+    m_hoverAnimation->setDuration(
+        Theme::scaledDuration(190, m_hoverProgress, hovered ? 1.0 : 0.0));
     m_hoverAnimation->setStartValue(m_hoverProgress);
     m_hoverAnimation->setEndValue(hovered ? 1.0 : 0.0);
     m_hoverAnimation->start();
@@ -38,6 +49,9 @@ void BrowseTile::setCategory(const QString &title, const QColor &color, const QS
     m_title = title;
     m_color = color;
     m_coverKey = coverKey;
+    moodify::ArtworkCache::instance()->registerInterest(coverKey, this);
+    m_coverCache = QPixmap();
+    m_coverCacheSize = -1;
     update();
 }
 
@@ -74,8 +88,15 @@ void BrowseTile::paintEvent(QPaintEvent *)
 
 
     const int artSize = int(qMin(width(), height()) * 3 / 4 * (1.0 + 0.05 * hover));
-    const QPixmap art = Theme::cover(m_coverKey, m_color.darker(140), m_color.lighter(130),
-                                    qMax(64, artSize));
+    // Bucket the requested size: hover animates artSize continuously,
+    // which previously re-resolved (and re-scaled) the cover every frame.
+    const int bucketSize = ((qMax(64, artSize) + 15) / 16) * 16;
+    if (m_coverCache.isNull() || m_coverCacheSize != bucketSize) {
+        m_coverCache = Theme::cover(m_coverKey, m_color.darker(140), m_color.lighter(130),
+                                    bucketSize);
+        m_coverCacheSize = bucketSize;
+    }
+    const QPixmap &art = m_coverCache;
     painter.save();
     painter.translate(width() - artSize * 0.28, height() - artSize * 0.22);
     painter.rotate(24);

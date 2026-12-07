@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QByteArray>
+#include <QList>
 #include <QObject>
 #include <QString>
 #include <QVector>
@@ -88,8 +89,11 @@ private:
     QString m_clientId;
     QString m_clientSecret;
     QString m_accessToken;
+    bool m_refreshInFlight = false;
+    QList<std::function<void()>> m_refreshWaiters;
     QString m_refreshToken;
     qint64 m_expiresAt = 0;
+    quint64 m_searchGeneration = 0;
 };
 
 } // namespace moodify

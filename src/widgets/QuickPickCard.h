@@ -2,6 +2,7 @@
 
 #include "MediaCardWidget.h"
 
+#include <QPixmap>
 #include <QWidget>
 
 class QEnterEvent;
@@ -35,6 +36,8 @@ private:
     void animateHover(bool hovered);
 
     CardData m_data;
+    QPixmap m_coverCache;
+    int m_coverCacheSize = -1;
     bool m_hover = false;
     qreal m_hoverProgress = 0.0;
     QVariantAnimation *m_hoverAnimation = nullptr;

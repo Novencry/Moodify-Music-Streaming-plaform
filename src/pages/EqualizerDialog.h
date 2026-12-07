@@ -34,6 +34,10 @@ signals:
     void equalizerChanged(bool enabled, double preampDb,
                           const std::array<double, moodify::Player::kBandCount> &gains);
 
+protected:
+    void showEvent(QShowEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
+
 private:
     class SpectrumView;
 

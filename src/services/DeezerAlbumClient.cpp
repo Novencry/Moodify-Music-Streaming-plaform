@@ -117,6 +117,11 @@ void DeezerAlbumClient::fetchAlbumTracks(const QString &albumTitle, const QStrin
     m_retriedTitleOnly = false;
     m_pendingTracks.clear();
     const quint64 generation = ++m_generation;
+    if (m_currentReply) {
+        m_currentReply->abort();
+        m_currentReply->deleteLater();
+        m_currentReply = nullptr;
+    }
 
     if (!m_network) {
         fail(QStringLiteral("Network manager unavailable."));
@@ -136,7 +141,10 @@ void DeezerAlbumClient::requestSearch(const QString &term, quint64 generation)
     url.setQuery(query);
 
     QNetworkReply *reply = m_network->get(makeRequest(url));
+    m_currentReply = reply;
     connect(reply, &QNetworkReply::finished, this, [this, reply, generation] {
+        if (m_currentReply == reply)
+            m_currentReply = nullptr;
         if (generation == m_generation)
             onSearchReply(reply);
         reply->deleteLater();
@@ -201,7 +209,10 @@ void DeezerAlbumClient::onSearchReply(QNetworkReply *reply)
     QUrl url(kApiBase + QStringLiteral("/album/") + bestId);
     const quint64 generation = m_generation;
     QNetworkReply *albumReply = m_network->get(makeRequest(url));
+    m_currentReply = albumReply;
     connect(albumReply, &QNetworkReply::finished, this, [this, albumReply, generation] {
+        if (m_currentReply == albumReply)
+            m_currentReply = nullptr;
         if (generation == m_generation)
             onAlbumReply(albumReply);
         albumReply->deleteLater();
@@ -232,6 +243,22 @@ void DeezerAlbumClient::onAlbumReply(QNetworkReply *reply)
     const QString releaseDate = album.value(QStringLiteral("release_date")).toString();
     m_albumYear = releaseDate.size() >= 4 ? releaseDate.left(4).toInt() : 0;
 
+    // The album response embeds its tracklist (tracks.data): use it
+    // directly and only paginate via /tracks when it is truncated.
+    const QJsonArray embedded = album.value(QStringLiteral("tracks"))
+                                    .toObject()
+                                    .value(QStringLiteral("data"))
+                                    .toArray();
+    if (!embedded.isEmpty()) {
+        appendTrackItems(embedded);
+        const int total = album.value(QStringLiteral("nb_tracks")).toInt();
+        if (total > m_pendingTracks.size())
+            requestTracks(m_pendingTracks.size());
+        else
+            finishPendingTracks();
+        return;
+    }
+
     requestTracks(0);
 }
 
@@ -245,7 +272,10 @@ void DeezerAlbumClient::requestTracks(int index)
 
     const quint64 generation = m_generation;
     QNetworkReply *reply = m_network->get(makeRequest(url));
+    m_currentReply = reply;
     connect(reply, &QNetworkReply::finished, this, [this, reply, generation, index] {
+        if (m_currentReply == reply)
+            m_currentReply = nullptr;
         if (generation == m_generation)
             onTracksReply(reply);
         reply->deleteLater();
@@ -264,6 +294,18 @@ void DeezerAlbumClient::onTracksReply(QNetworkReply *reply)
     const QJsonArray items = root.value(QStringLiteral("data")).toArray();
     const int total = root.value(QStringLiteral("total")).toInt();
 
+    appendTrackItems(items);
+
+    if (total > m_pendingTracks.size() && !items.isEmpty() && m_pendingTracks.size() < 500) {
+        requestTracks(m_pendingTracks.size());
+        return;
+    }
+
+    finishPendingTracks();
+}
+
+void DeezerAlbumClient::appendTrackItems(const QJsonArray &items)
+{
     for (const QJsonValue &value : items) {
         const QJsonObject item = value.toObject();
         Track track;
@@ -290,12 +332,10 @@ void DeezerAlbumClient::onTracksReply(QNetworkReply *reply)
         m_pendingTracks.append({qMax(1, item.value(QStringLiteral("disk_number")).toInt()),
                                 item.value(QStringLiteral("track_position")).toInt(), track});
     }
+}
 
-    if (total > m_pendingTracks.size() && !items.isEmpty() && m_pendingTracks.size() < 500) {
-        requestTracks(m_pendingTracks.size());
-        return;
-    }
-
+void DeezerAlbumClient::finishPendingTracks()
+{
     if (m_pendingTracks.isEmpty()) {
         fail(QStringLiteral("Album has no tracks on Deezer."));
         return;

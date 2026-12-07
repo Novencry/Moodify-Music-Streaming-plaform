@@ -1,12 +1,26 @@
 cmake_minimum_required(VERSION 3.21)
 project(MusicPlayer VERSION 1.0.0 LANGUAGES CXX)
 
+# Default to Release so a bare `cmake -S . -B build` is never an
+# unoptimized accidental build.
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Multimedia MultimediaWidgets Network Svg Qml Concurrent Sql)
+# ArchModuleManager (.arch JS lyrics modules) is currently never
+# instantiated; building it pulls in the whole Qt Qml/Quick chain
+# (several MB of DLLs mapped at every launch). Off by default.
+option(MOODIFY_ARCH_MODULES "Build ArchModuleManager (needs Qt Qml)" OFF)
+
+find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Multimedia Network Svg Sql)
+if(MOODIFY_ARCH_MODULES)
+    find_package(Qt6 REQUIRED COMPONENTS Qml)
+endif()
 qt_standard_project_setup()
 
 set_source_files_properties(assets/icons/appicon.rc PROPERTIES
@@ -29,6 +43,7 @@ qt_add_executable(MusicPlayer WIN32
     src/data/SampleData.cpp
     src/data/SampleData.h
     src/data/Track.h
+    src/data/Track.cpp
     src/data/SavedLibrary.cpp
     src/data/SavedLibrary.h
     src/data/TrackRegistry.cpp
@@ -53,6 +68,10 @@ qt_add_executable(MusicPlayer WIN32
     src/widgets/ModalDialog.h
     src/widgets/QuickPickCard.cpp
     src/widgets/QuickPickCard.h
+    src/widgets/SegmentButton.h
+    src/widgets/SegmentButton.cpp
+    src/widgets/SegmentedTrack.h
+    src/widgets/SegmentedTrack.cpp
     src/widgets/ToggleSwitch.cpp
     src/widgets/ToggleSwitch.h
     src/widgets/TrackDelegate.cpp
@@ -108,8 +127,6 @@ qt_add_executable(MusicPlayer WIN32
     # Metadata, streaming, lyrics & desktop services
     src/services/AlbumClient.cpp
     src/services/AlbumClient.h
-    src/services/ArchModuleManager.cpp
-    src/services/ArchModuleManager.h
     src/services/ArtworkCache.cpp
     src/services/ArtworkCache.h
     src/services/CountryChartClient.cpp
@@ -156,23 +173,41 @@ target_link_libraries(MusicPlayer PRIVATE
     Qt6::Multimedia
     Qt6::Network
     Qt6::Svg
-    Qt6::Concurrent
-    # Only for QJSEngine used by ArchModuleManager (custom lyrics modules).
-    # The UI itself is pure Qt Widgets - no QML or Qt Quick.
-    Qt6::Qml
     Qt6::Sql
-    Qt6::MultimediaWidgets
 )
 
+if(MOODIFY_ARCH_MODULES)
+    # Only for QJSEngine used by ArchModuleManager (custom lyrics modules).
+    # The UI itself is pure Qt Widgets - no QML or Qt Quick.
+    target_sources(MusicPlayer PRIVATE
+        src/services/ArchModuleManager.cpp
+        src/services/ArchModuleManager.h)
+    target_compile_definitions(MusicPlayer PRIVATE MOODIFY_ARCH_MODULES=1)
+    target_link_libraries(MusicPlayer PRIVATE Qt6::Qml)
+endif()
+
+target_precompile_headers(MusicPlayer PRIVATE <QtWidgets>)
+
+if(CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo"
+   OR CMAKE_BUILD_TYPE STREQUAL "MinSizeRel")
+    set_target_properties(MusicPlayer PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
+endif()
+
 if (MSVC)
-    target_compile_options(MusicPlayer PRIVATE /utf-8 /W3)
+    target_compile_options(MusicPlayer PRIVATE /utf-8 /W3 /permissive-
+        $<$<CONFIG:Release>:/Gy>)
+    target_link_options(MusicPlayer PRIVATE
+        $<$<CONFIG:Release>:/OPT:ICF>)
 endif()
 
 if (WIN32)
     find_program(WINDEPLOYQT_EXE windeployqt HINTS "${QT6_INSTALL_PREFIX}/bin")
     if (WINDEPLOYQT_EXE)
         add_custom_command(TARGET MusicPlayer POST_BUILD
-            COMMAND "${WINDEPLOYQT_EXE}" --no-translations --dir "$<TARGET_FILE_DIR:MusicPlayer>" "$<TARGET_FILE:MusicPlayer>"
+            COMMAND "${WINDEPLOYQT_EXE}" --no-translations --no-opengl-sw
+                    --no-system-d3d-compiler --no-system-dxc-compiler
+                    --no-quick-import
+                    --dir "$<TARGET_FILE_DIR:MusicPlayer>" "$<TARGET_FILE:MusicPlayer>"
             COMMENT "Deploying Qt runtime next to MusicPlayer.exe")
     endif()
 endif()
@@ -191,9 +226,8 @@ target_include_directories(MusicPlayerSelfTest PRIVATE src/data src/player)
 target_link_libraries(MusicPlayerSelfTest PRIVATE
     Qt6::Widgets
     Qt6::Multimedia
-    Qt6::MultimediaWidgets
     Qt6::Network
 )
 if (MSVC)
-    target_compile_options(MusicPlayerSelfTest PRIVATE /utf-8)
+    target_compile_options(MusicPlayerSelfTest PRIVATE /utf-8 /permissive-)
 endif()

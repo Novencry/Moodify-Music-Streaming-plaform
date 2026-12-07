@@ -1,7 +1,11 @@
 #include "EqualizerDialog.h"
 
+#include "Backend.h"
 #include "Theme.h"
 #include "ToggleSwitch.h"
+
+#include <QHideEvent>
+#include <QShowEvent>
 
 #include <QComboBox>
 #include <QFrame>
@@ -29,7 +33,8 @@ public:
     {
         if (bands.size() == Player::kBandCount)
             m_bands = bands;
-        update();
+        if (isVisible())
+            update();
     }
 
 protected:
@@ -71,6 +76,18 @@ protected:
 private:
     QVector<qreal> m_bands;
 };
+
+void EqualizerDialog::showEvent(QShowEvent *event)
+{
+    QDialog::showEvent(event);
+    Backend::instance()->player()->setSpectrumVisible(true);
+}
+
+void EqualizerDialog::hideEvent(QHideEvent *event)
+{
+    Backend::instance()->player()->setSpectrumVisible(false);
+    QDialog::hideEvent(event);
+}
 
 EqualizerDialog::EqualizerDialog(QWidget *parent)
     : QDialog(parent)

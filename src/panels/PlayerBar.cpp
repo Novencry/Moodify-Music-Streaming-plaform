@@ -69,6 +69,8 @@ PlayerBar::PlayerBar(QWidget *parent)
     : QFrame(parent)
 {
     setObjectName(QStringLiteral("PlayerBar"));
+    setAttribute(Qt::WA_StyledBackground);
+
 
 
     setFixedHeight(72);
@@ -79,20 +81,25 @@ PlayerBar::PlayerBar(QWidget *parent)
     shadow->setOffset(0, 3);
     shadow->setColor(QColor(0, 0, 0, 80));
     setGraphicsEffect(shadow);
+    m_shadowEffect = shadow;
 
     auto *root = new QHBoxLayout(this);
     root->setContentsMargins(12, 8, 12, 8);
     root->setSpacing(14);
 
 
+    // Inset now-playing pill inside the floating player bar (reference
+    // style): darker glass capsule holding cover + title/artist + like.
     auto *left = new QWidget(this);
+    left->setObjectName(QStringLiteral("PlayerBarNowPlaying"));
+    left->setAttribute(Qt::WA_StyledBackground);
     auto *leftLayout = new QHBoxLayout(left);
-    leftLayout->setContentsMargins(0, 0, 0, 0);
+    leftLayout->setContentsMargins(4, 4, 12, 4);
     leftLayout->setSpacing(10);
 
     m_cover = new CoverWidget(left);
-    m_cover->setFixedSize(56, 56);
-    m_cover->setCornerRadius(6);
+    m_cover->setFixedSize(48, 48);
+    m_cover->setCornerRadius(10);
     leftLayout->addWidget(m_cover);
 
     auto *textColumn = new QVBoxLayout;
@@ -242,7 +249,9 @@ PlayerBar::PlayerBar(QWidget *parent)
     m_smoothTimer = new QTimer(this);
     m_smoothTimer->setInterval(33);
     connect(m_smoothTimer, &QTimer::timeout, this, &PlayerBar::smoothTick);
-    m_smoothTimer->start();
+    // Not started here: updateSmoothTimer() (via updatePlayback below and
+    // Show/Hide events) runs it only while playing and visible, instead
+    // of waking the UI thread 30x/s forever, even in the tray.
 
 
     PlayerController *player = PlayerController::instance();
@@ -319,7 +328,7 @@ void PlayerBar::setEqualizerActive(bool active)
         return;
     m_eqButton->setChecked(active);
     m_eqButton->setIcon(Theme::icon(QStringLiteral("sliders"),
-                                    active ? Theme::green() : QColor(255, 255, 255, 205),
+                                    active ? Theme::green() : barInk(),
                                     17));
     m_eqButton->setToolTip(active ? QStringLiteral("Equalizer (on)")
                                   : QStringLiteral("Equalizer"));
@@ -331,7 +340,7 @@ void PlayerBar::setLyricsActive(bool active)
         return;
     m_lyricsButton->setChecked(active);
     m_lyricsButton->setIcon(Theme::icon(QStringLiteral("mic"),
-                                        active ? Theme::green() : QColor(255, 255, 255, 205),
+                                        active ? Theme::green() : barInk(),
                                         17));
     m_lyricsButton->setToolTip(active ? QStringLiteral("Close lyrics")
                                      : QStringLiteral("Lyrics"));
@@ -341,13 +350,72 @@ QToolButton *PlayerBar::makeButton(const QString &icon, const QString &tooltip, 
 {
     auto *button = new QToolButton(this);
     button->setObjectName(QStringLiteral("IconButton"));
-    button->setIcon(Theme::icon(icon, QColor(255, 255, 255, 205), size));
+    // Transport icons sit on the bar surface (the like button lives on
+    // the dark inset capsule and is recolored in updateLiked()).
+    button->setIcon(Theme::icon(icon, barInk(), size));
+    // Registered for recoloring when the bar surface flips between
+    // light sanded glass and dark glass (adaptive dark mode).
+    button->setProperty("moodifyIcon", icon);
+    button->setProperty("moodifyIconSize", size);
     button->setIconSize(QSize(size, size));
     button->setToolTip(tooltip);
     button->setCursor(Qt::PointingHandCursor);
     button->setFixedSize(28, 28);
     button->setAutoRaise(true);
     return button;
+}
+
+QColor PlayerBar::barInk() const
+{
+    return Theme::darkMode() ? QColor(255, 255, 255, 225) : QColor(0x26, 0x26, 0x2E);
+}
+
+bool PlayerBar::event(QEvent *event)
+{
+    // The stylesheet is reapplied on every accent/dark-mode change;
+    // recolor the transport icons for the new bar surface.
+    if (event->type() == QEvent::StyleChange)
+        refreshBarIcons();
+    else if (event->type() == QEvent::Show)
+        updateSmoothTimer();
+    else if (event->type() == QEvent::Hide)
+        m_smoothTimer->stop();
+    return QFrame::event(event);
+}
+
+void PlayerBar::updateSmoothTimer()
+{
+    const bool want = m_playing && isVisible();
+    if (want && !m_smoothTimer->isActive())
+        m_smoothTimer->start();
+    else if (!want && m_smoothTimer->isActive())
+        m_smoothTimer->stop();
+}
+
+void PlayerBar::refreshBarIcons()
+{
+    const QColor ink = barInk();
+    for (QToolButton *button : findChildren<QToolButton *>()) {
+        // Stateful buttons recolor themselves below.
+        if (button == m_shuffle || button == m_repeat || button == m_mute
+            || button == m_lyricsButton || button == m_eqButton || button == m_like)
+            continue;
+        const QString name = button->property("moodifyIcon").toString();
+        if (name.isEmpty())
+            continue;
+        button->setIcon(Theme::icon(name, ink,
+                                    button->property("moodifyIconSize").toInt()));
+    }
+
+    PlayerController *player = PlayerController::instance();
+    updateShuffle(player->shuffleEnabled());
+    updateRepeat(int(player->repeatMode()));
+    updateVolume(player->volume(), player->muted());
+    updateLiked();
+    if (m_lyricsButton)
+        setLyricsActive(m_lyricsButton->isChecked());
+    if (m_eqButton)
+        setEqualizerActive(m_eqButton->isChecked());
 }
 
 void PlayerBar::updateTrack(const Track &track)
@@ -376,6 +444,15 @@ void PlayerBar::updatePlayback(bool playing)
     m_playPause->setIcon(Theme::icon(playing ? QStringLiteral("pause") : QStringLiteral("play"),
                                      Qt::white, 22));
     m_playPause->setToolTip(playing ? QStringLiteral("Pause") : QStringLiteral("Play"));
+    // A drop-shadow effect forces an offscreen render of the whole bar
+    // on every repaint; during playback the progress slider repaints
+    // at 30 fps, so disable the shadow while playing (it returns when
+    // paused, when repaints are rare).
+    if (m_shadowEffect)
+        m_shadowEffect->setEnabled(!playing);
+    if (!playing)
+        smoothTick(); // final sync to the last reported position
+    updateSmoothTimer();
 }
 
 void PlayerBar::updatePosition(int position, int duration)
@@ -397,6 +474,10 @@ void PlayerBar::updatePositionMs(int positionMs, int durationMs)
         return;
     const QSignalBlocker blocker(m_progress);
     m_progress->setRange(0, int(qMax<qint64>(1, m_durationMs)));
+    // While paused the smooth timer is stopped; sync the slider/labels
+    // directly (e.g. keyboard seek) instead of waiting for the next tick.
+    if (!m_playing)
+        smoothTick();
 }
 
 void PlayerBar::smoothTick()
@@ -407,16 +488,24 @@ void PlayerBar::smoothTick()
     if (m_playing)
         predicted += m_positionClock.elapsed();
     predicted = qBound<qint64>(0, predicted, m_durationMs);
+    // This runs at 30 fps: only touch the slider/labels when the shown
+    // value actually changes (paused, or sub-second during play).
     {
         const QSignalBlocker blocker(m_progress);
         if (m_progress->maximum() != int(m_durationMs))
             m_progress->setRange(0, int(m_durationMs));
-        m_progress->setValue(int(predicted));
+        if (m_progress->value() != int(predicted))
+            m_progress->setValue(int(predicted));
     }
     const int seconds = int(predicted / 1000);
     const qint64 remainingMs = qMax<qint64>(0, m_durationMs - predicted);
-    m_elapsed->setText(formatDuration(seconds));
-    m_remaining->setText(QStringLiteral("-%1").arg(formatDuration(int(remainingMs / 1000))));
+    const QString elapsedText = formatDuration(seconds);
+    if (m_elapsed->text() != elapsedText)
+        m_elapsed->setText(elapsedText);
+    const QString remainingText =
+        QStringLiteral("-%1").arg(formatDuration(int(remainingMs / 1000)));
+    if (m_remaining->text() != remainingText)
+        m_remaining->setText(remainingText);
 }
 
 void PlayerBar::updateScrubBubble(int valueMs)
@@ -511,7 +600,7 @@ void PlayerBar::updateShuffle(bool enabled)
 {
     m_shuffle->setChecked(enabled);
     m_shuffle->setIcon(Theme::icon(QStringLiteral("shuffle"),
-                                   enabled ? Theme::green() : QColor(255, 255, 255, 165), 16));
+                                   enabled ? Theme::green() : barInk(), 16));
     m_shuffle->setToolTip(enabled ? QStringLiteral("Disable shuffle")
                                   : QStringLiteral("Enable shuffle"));
 }
@@ -521,7 +610,7 @@ void PlayerBar::updateRepeat(int mode)
     m_repeat->setChecked(mode != 0);
     m_repeat->setIcon(Theme::icon(mode == 2 ? QStringLiteral("repeat-one")
                                            : QStringLiteral("repeat"),
-                                 mode != 0 ? Theme::green() : QColor(255, 255, 255, 165), 16));
+                                 mode != 0 ? Theme::green() : barInk(), 16));
     m_repeat->setToolTip(mode == 0 ? QStringLiteral("Loop this song")
                                   : mode == 1 ? QStringLiteral("Repeat all")
                                               : QStringLiteral("Repeat one"));
@@ -533,6 +622,6 @@ void PlayerBar::updateVolume(int volume, bool muted)
     m_volume->setValue(volume);
     m_mute->setIcon(Theme::icon(muted || volume == 0 ? QStringLiteral("mute")
                                                     : QStringLiteral("volume"),
-                               QColor(255, 255, 255, 190), 17));
+                               barInk(), 17));
     m_mute->setToolTip(muted ? QStringLiteral("Unmute") : QStringLiteral("Mute"));
 }

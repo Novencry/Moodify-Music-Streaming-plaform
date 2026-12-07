@@ -6,6 +6,8 @@
 #include "CoverWidget.h"
 #include "PlayerController.h"
 #include "SampleData.h"
+#include "SegmentButton.h"
+#include "SegmentedTrack.h"
 #include "Theme.h"
 #include "TrackMenu.h"
 #include "TrackRowWidget.h"
@@ -86,6 +88,8 @@ public:
         clip.addRoundedRect(QRectF(cover), 4, 4);
         painter->save();
         painter->setClipPath(clip);
+        moodify::ArtworkCache::instance()->registerInterest(
+            moodify::ArtworkCache::keyFor(track), option.widget);
         painter->drawPixmap(cover, Theme::coverFor(track, 40));
         painter->restore();
 
@@ -133,7 +137,12 @@ VideoSurfaceWidget::VideoSurfaceWidget(QWidget *parent)
 void VideoSurfaceWidget::setFrame(const QVideoFrame &frame)
 {
     m_frame = frame;
-    update();
+    m_imageDirty = true;
+    // While hidden (queue tab / collapsed panel / audio-only), keep
+    // only the latest frame reference; the QImage conversion happens
+    // once on the next visible paint instead of per sink frame.
+    if (isVisible())
+        update();
 }
 
 void VideoSurfaceWidget::paintEvent(QPaintEvent *event)
@@ -141,12 +150,15 @@ void VideoSurfaceWidget::paintEvent(QPaintEvent *event)
     QPainter painter(this);
     painter.fillRect(rect(), Qt::black);
     if (m_frame.isValid()) {
-        const QImage image = m_frame.toImage();
-        if (!image.isNull()) {
-            const QSize scaledSize = image.size().scaled(rect().size(), Qt::KeepAspectRatio);
+        if (m_imageDirty) {
+            m_image = m_frame.toImage();
+            m_imageDirty = false;
+        }
+        if (!m_image.isNull()) {
+            const QSize scaledSize = m_image.size().scaled(rect().size(), Qt::KeepAspectRatio);
             const QPoint origin((width() - scaledSize.width()) / 2,
                                 (height() - scaledSize.height()) / 2);
-            painter.drawImage(QRect(origin, scaledSize), image);
+            painter.drawImage(QRect(origin, scaledSize), m_image);
         }
     }
     QWidget::paintEvent(event);
@@ -163,16 +175,17 @@ NowPlayingPanel::NowPlayingPanel(QWidget *parent)
     layout->setContentsMargins(12, 12, 12, 12);
     layout->setSpacing(10);
 
-    auto *segmented = new QFrame(this);
-    segmented->setObjectName(QStringLiteral("Segmented"));
+    auto *segmented = new SegmentedTrack(this);
+    // Not "Segmented": see PlaylistPage.cpp (QSS square frame issue).
+    segmented->setObjectName(QStringLiteral("SegmentedTrack"));
     segmented->setFixedHeight(36);
     auto *segLayout = new QHBoxLayout(segmented);
     segLayout->setContentsMargins(3, 3, 3, 3);
-    segLayout->setSpacing(0);
-    m_nowPlayingButton = new QPushButton(QStringLiteral("Now playing"), segmented);
+    segLayout->setSpacing(3);
+    m_nowPlayingButton = new SegmentButton(QStringLiteral("Now playing"), segmented);
     m_nowPlayingButton->setObjectName(QStringLiteral("Segment"));
     m_nowPlayingButton->setCheckable(true);
-    m_queueButton = new QPushButton(QStringLiteral("Queue"), segmented);
+    m_queueButton = new SegmentButton(QStringLiteral("Queue"), segmented);
     m_queueButton->setObjectName(QStringLiteral("Segment"));
     m_queueButton->setCheckable(true);
     auto *group = new QButtonGroup(this);
@@ -228,6 +241,7 @@ NowPlayingPanel::NowPlayingPanel(QWidget *parent)
 void NowPlayingPanel::buildNowPlayingView()
 {
     auto *scroll = new QScrollArea(this);
+    Theme::installSmoothScrolling(scroll);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);

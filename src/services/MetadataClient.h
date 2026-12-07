@@ -49,6 +49,7 @@ private:
     void sendRequest(const Track &track);
     void handleReply(const Track &track, QNetworkReply *reply);
     void finishWithMusicBrainz(const Track &track, const TrackMetadata &base);
+    void insertCache(const Track &track, const TrackMetadata &metadata);
 
     QNetworkAccessManager *m_network = nullptr;
     QNetworkReply *m_reply = nullptr;

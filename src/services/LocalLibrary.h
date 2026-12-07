@@ -3,9 +3,10 @@
 #include "Track.h"
 
 #include <QObject>
-#include <QSqlDatabase>
 #include <QString>
 #include <QVector>
+
+class QSqlDatabase;
 
 namespace moodify {
 
@@ -61,15 +62,27 @@ public:
     // Removes the first entry matching the track's title+artist.
     bool removeTrack(int playlistId, const Track &track);
 
+    // Moodify-local liked music: a persistent liked collection that is
+    // entirely separate from Spotify saved tracks / YouTube liked videos.
+    // Ordered most recently liked first.
+    QVector<Track> likedTracks() const;
+    bool isLiked(const Track &track) const;
+    bool setLiked(const Track &track, bool liked);
+
 signals:
     void libraryChanged();
+    // Incremental liked-set change (setLiked is the only writer to
+    // liked_tracks), so listeners can update caches without reloading
+    // the whole table.
+    void likedChanged(const Track &track, bool liked);
 
 private:
     explicit LocalLibrary(QObject *parent = nullptr);
     bool openDatabase();
     bool touchPlaylist(int playlistId);
+    QSqlDatabase db() const;
 
-    QSqlDatabase m_db;
+    QString m_connectionName = QStringLiteral("moodify-local");
     bool m_available = false;
 };
 

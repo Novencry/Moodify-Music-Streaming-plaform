@@ -2,6 +2,7 @@
 
 #include "Track.h"
 
+#include <QPixmap>
 #include <QWidget>
 
 class QEnterEvent;
@@ -36,6 +37,7 @@ private:
     void animateHover(bool hovered);
 
     Track m_track;
+    QPixmap m_coverCache;
     int m_number = -1;
     bool m_showCover = true;
     bool m_showPlayCount = true;

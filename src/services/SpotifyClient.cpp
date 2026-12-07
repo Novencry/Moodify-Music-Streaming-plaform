@@ -263,6 +263,7 @@ void SpotifyClient::exchangeCode(const QString &code) {
     body.addQueryItem("code_verifier", m_verifier);
 
     QNetworkRequest request{QUrl(kTokenUrl)};
+    request.setTransferTimeout(12000);
     request.setHeader(QNetworkRequest::ContentTypeHeader,
                       QStringLiteral("application/x-www-form-urlencoded"));
 
@@ -286,6 +287,15 @@ void SpotifyClient::refreshAccessToken(std::function<void()> onDone) {
             onDone();
         return;
     }
+    // Single-flight: concurrent callers (startup fires profile +
+    // playlists + recent in parallel; 401 retries likewise) queue
+    // behind the one in-flight refresh instead of each POSTing /api/token.
+    if (m_refreshInFlight) {
+        if (onDone)
+            m_refreshWaiters.append(std::move(onDone));
+        return;
+    }
+    m_refreshInFlight = true;
 
     QUrlQuery body;
     body.addQueryItem("grant_type", "refresh_token");
@@ -293,6 +303,7 @@ void SpotifyClient::refreshAccessToken(std::function<void()> onDone) {
     body.addQueryItem("client_id", m_clientId);
 
     QNetworkRequest request{QUrl(kTokenUrl)};
+    request.setTransferTimeout(12000);
     request.setHeader(QNetworkRequest::ContentTypeHeader,
                       QStringLiteral("application/x-www-form-urlencoded"));
 
@@ -300,6 +311,9 @@ void SpotifyClient::refreshAccessToken(std::function<void()> onDone) {
     connect(reply, &QNetworkReply::finished, this, [this, reply, onDone]() {
         reply->deleteLater();
         const QByteArray data = reply->readAll();
+        QList<std::function<void()>> callbacks = m_refreshWaiters;
+        m_refreshWaiters.clear();
+        m_refreshInFlight = false;
         if (reply->error() == QNetworkReply::NoError) {
             saveTokens(data);
         } else {
@@ -313,6 +327,8 @@ void SpotifyClient::refreshAccessToken(std::function<void()> onDone) {
         }
         if (onDone)
             onDone();
+        for (auto &callback : callbacks)
+            callback();
     });
 }
 
@@ -342,15 +358,26 @@ void SpotifyClient::searchTracks(const QString &query, int limit) {
         return;
     }
 
+    const quint64 generation = ++m_searchGeneration;
+    if (m_searchReply) {
+        m_searchReply->abort();
+        m_searchReply->deleteLater();
+        m_searchReply = nullptr;
+    }
+
     const bool expired = m_expiresAt > 0 && QDateTime::currentSecsSinceEpoch() >= m_expiresAt;
     if (expired && !m_refreshToken.isEmpty()) {
-        refreshAccessToken([this, query, limit]() { searchRequest(query, limit, true); });
+        refreshAccessToken([this, query, limit, generation]() {
+            if (generation == m_searchGeneration)
+                searchRequest(query, limit, true, generation);
+        });
         return;
     }
-    searchRequest(query, limit, false);
+    searchRequest(query, limit, false, generation);
 }
 
-void SpotifyClient::searchRequest(const QString &query, int limit, bool retried) {
+void SpotifyClient::searchRequest(const QString &query, int limit, bool retried,
+                                  quint64 generation) {
     if (m_accessToken.isEmpty()) {
         emit searchFailed(tr("Spotify session expired. Use Spotify → Connect again."));
         return;
@@ -364,16 +391,26 @@ void SpotifyClient::searchRequest(const QString &query, int limit, bool retried)
     url.setQuery(queryParams);
 
     QNetworkRequest request(url);
+    request.setTransferTimeout(12000);
     request.setRawHeader("Authorization", "Bearer " + m_accessToken.toUtf8());
 
     QNetworkReply *reply = m_net->get(request);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, query, limit, retried]() {
+    m_searchReply = reply;
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply, query, limit, retried, generation]() {
         reply->deleteLater();
+        if (m_searchReply == reply)
+            m_searchReply = nullptr;
+        if (generation != m_searchGeneration)
+            return; // superseded by a newer search
         const QByteArray data = reply->readAll();
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
 
         if (status == 401 && !retried && !m_refreshToken.isEmpty()) {
-            refreshAccessToken([this, query, limit]() { searchRequest(query, limit, true); });
+            refreshAccessToken([this, query, limit, generation]() {
+                if (generation == m_searchGeneration)
+                    searchRequest(query, limit, true, generation);
+            });
             return;
         }
 
@@ -403,8 +440,11 @@ void SpotifyClient::searchRequest(const QString &query, int limit, bool retried)
 }
 
 void SpotifyClient::searchPodcasts(const QString &query, int limit) {
+    const quint64 generation = ++m_podcastGeneration;
     ensureToken(
-        [this, query, limit]() {
+        [this, query, limit, generation]() {
+            if (generation != m_podcastGeneration)
+                return;
             QUrl url(kApiBase + QStringLiteral("/search"));
             QUrlQuery params;
             params.addQueryItem("q", query);
@@ -413,7 +453,9 @@ void SpotifyClient::searchPodcasts(const QString &query, int limit) {
             url.setQuery(params);
             getJson(
                 url,
-                [this](const QJsonObject &root) {
+                [this, generation](const QJsonObject &root) {
+                    if (generation != m_podcastGeneration)
+                        return;
                     QVector<Track> tracks;
                     const QJsonArray items = root.value("episodes")
                                                  .toObject()
@@ -441,9 +483,15 @@ void SpotifyClient::searchPodcasts(const QString &query, int limit) {
                     }
                     emit podcastSearchFinished(tracks);
                 },
-                [this](const QString &error) { emit podcastSearchFailed(error); });
+                [this, generation](const QString &error) {
+                    if (generation == m_podcastGeneration)
+                        emit podcastSearchFailed(error);
+                });
         },
-        [this](const QString &error) { emit podcastSearchFailed(error); });
+        [this, generation](const QString &error) {
+            if (generation == m_podcastGeneration)
+                emit podcastSearchFailed(error);
+        });
 }
 
 void SpotifyClient::fetchPlaylists() {
@@ -466,24 +514,41 @@ void SpotifyClient::fetchPlaylists() {
     QUrlQuery query;
     query.addQueryItem("limit", QStringLiteral("50"));
     url.setQuery(query);
-    requestPlaylists(url, false, {});
+
+    const quint64 generation = ++m_playlistsGeneration;
+    if (m_playlistsReply) {
+        m_playlistsReply->abort();
+        m_playlistsReply->deleteLater();
+        m_playlistsReply = nullptr;
+    }
+    requestPlaylists(url, false, std::make_shared<QVector<SpotifyPlaylist>>(), generation);
 }
 
 void SpotifyClient::requestPlaylists(const QUrl &url, bool retried,
-                                     QVector<SpotifyPlaylist> playlists) {
+                                     std::shared_ptr<QVector<SpotifyPlaylist>> playlists,
+                                     quint64 generation) {
     QNetworkRequest request(url);
+    request.setTransferTimeout(12000);
     request.setRawHeader("Authorization", "Bearer " + m_accessToken.toUtf8());
 
     QNetworkReply *reply = m_net->get(request);
+    m_playlistsReply = reply;
     connect(reply, &QNetworkReply::finished, this,
-            [this, reply, retried, playlists]() mutable {
+            [this, reply, retried, playlists, generation]() {
                 reply->deleteLater();
+                if (m_playlistsReply == reply)
+                    m_playlistsReply = nullptr;
+                if (generation != m_playlistsGeneration)
+                    return;
                 const QByteArray data = reply->readAll();
                 const int status =
                     reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
 
                 if (status == 401 && !retried && !m_refreshToken.isEmpty()) {
-                    refreshAccessToken([this]() { fetchPlaylists(); });
+                    refreshAccessToken([this, generation]() {
+                        if (generation == m_playlistsGeneration)
+                            fetchPlaylists();
+                    });
                     return;
                 }
 
@@ -512,16 +577,16 @@ void SpotifyClient::requestPlaylists(const QUrl &url, bool retried,
                     const QJsonArray images = object.value("images").toArray();
                     if (!images.isEmpty())
                         playlist.imageUrl = images.first().toObject().value("url").toString();
-                    playlists.push_back(playlist);
+                    playlists->push_back(playlist);
                 }
 
                 const QString next = root.value("next").toString();
                 if (!next.isEmpty()) {
-                    requestPlaylists(QUrl(next), false, playlists);
+                    requestPlaylists(QUrl(next), false, playlists, generation);
                     return;
                 }
 
-                emit playlistsLoaded(playlists);
+                emit playlistsLoaded(*playlists);
             });
 }
 
@@ -547,25 +612,43 @@ void SpotifyClient::fetchPlaylistTracks(const QString &playlistId) {
     QUrlQuery query;
     query.addQueryItem("limit", QStringLiteral("100"));
     url.setQuery(query);
-    requestPlaylistTracks(playlistId, url, false, {});
+
+    const quint64 generation = ++m_playlistTracksGeneration;
+    if (m_playlistTracksReply) {
+        m_playlistTracksReply->abort();
+        m_playlistTracksReply->deleteLater();
+        m_playlistTracksReply = nullptr;
+    }
+    requestPlaylistTracks(playlistId, url, false, std::make_shared<QVector<Track>>(),
+                          generation);
 }
 
 void SpotifyClient::requestPlaylistTracks(const QString &playlistId, const QUrl &url,
-                                          bool retried, QVector<Track> tracks) {
+                                          bool retried,
+                                          std::shared_ptr<QVector<Track>> tracks,
+                                          quint64 generation) {
     QNetworkRequest request(url);
+    request.setTransferTimeout(12000);
     request.setRawHeader("Authorization", "Bearer " + m_accessToken.toUtf8());
 
     QNetworkReply *reply = m_net->get(request);
+    m_playlistTracksReply = reply;
     connect(reply, &QNetworkReply::finished, this,
-            [this, reply, playlistId, retried, tracks]() mutable {
+            [this, reply, playlistId, retried, tracks, generation]() {
                 reply->deleteLater();
+                if (m_playlistTracksReply == reply)
+                    m_playlistTracksReply = nullptr;
+                if (generation != m_playlistTracksGeneration)
+                    return;
                 const QByteArray data = reply->readAll();
                 const int status =
                     reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
 
                 if (status == 401 && !retried && !m_refreshToken.isEmpty()) {
-                    refreshAccessToken(
-                        [this, playlistId]() { fetchPlaylistTracks(playlistId); });
+                    refreshAccessToken([this, playlistId, generation]() {
+                        if (generation == m_playlistTracksGeneration)
+                            fetchPlaylistTracks(playlistId);
+                    });
                     return;
                 }
 
@@ -589,24 +672,29 @@ void SpotifyClient::requestPlaylistTracks(const QString &playlistId, const QUrl 
 
                     const Track track = parseTrackObject(object);
                     if (!track.id.isEmpty())
-                        tracks.push_back(track);
+                        tracks->push_back(track);
                 }
 
                 const QString next = root.value("next").toString();
                 if (!next.isEmpty()) {
-                    requestPlaylistTracks(playlistId, QUrl(next), false, tracks);
+                    requestPlaylistTracks(playlistId, QUrl(next), false, tracks, generation);
                     return;
                 }
 
-                emit playlistTracksLoaded(playlistId, tracks);
+                emit playlistTracksLoaded(playlistId, *tracks);
             });
 }
 
 void SpotifyClient::fetchAlbumTracks(const QString &albumId) {
+    const quint64 generation = ++m_albumGeneration;
     ensureToken(
-        [this, albumId]() {
+        [this, albumId, generation]() {
+            if (generation != m_albumGeneration)
+                return;
             getJson(QUrl(kApiBase + QStringLiteral("/albums/") + albumId),
-                    [this, albumId](const QJsonObject &root) {
+                    [this, albumId, generation](const QJsonObject &root) {
+                        if (generation != m_albumGeneration)
+                            return;
                         const QString albumName = root.value("name").toString();
                         QString artworkUrl;
                         const QJsonArray images = root.value("images").toArray();
@@ -619,19 +707,30 @@ void SpotifyClient::fetchAlbumTracks(const QString &albumId) {
                         QUrlQuery query;
                         query.addQueryItem("limit", QStringLiteral("50"));
                         tracksUrl.setQuery(query);
-                        requestAlbumTracks(albumId, tracksUrl, {}, albumName, artworkUrl, year);
+                        requestAlbumTracks(albumId, tracksUrl,
+                                           std::make_shared<QVector<Track>>(), albumName,
+                                           artworkUrl, year, generation);
                     },
-                    [this, albumId](const QString &error) { emit albumTracksFailed(albumId, error); });
+                    [this, albumId, generation](const QString &error) {
+                        if (generation == m_albumGeneration)
+                            emit albumTracksFailed(albumId, error);
+                    });
         },
-        [this, albumId](const QString &error) { emit albumTracksFailed(albumId, error); });
+        [this, albumId, generation](const QString &error) {
+            if (generation == m_albumGeneration)
+                emit albumTracksFailed(albumId, error);
+        });
 }
 
 void SpotifyClient::requestAlbumTracks(const QString &albumId, const QUrl &url,
-                                       QVector<Track> tracks, const QString &albumName,
-                                       const QString &artworkUrl, int year) {
+                                       std::shared_ptr<QVector<Track>> tracks,
+                                       const QString &albumName, const QString &artworkUrl,
+                                       int year, quint64 generation) {
     getJson(
         url,
-        [this, albumId, tracks, albumName, artworkUrl, year](const QJsonObject &root) mutable {
+        [this, albumId, tracks, albumName, artworkUrl, year, generation](const QJsonObject &root) {
+            if (generation != m_albumGeneration)
+                return;
             for (const QJsonValue &value : root.value("items").toArray()) {
                 Track track = parseTrackObject(value.toObject());
                 if (track.id.isEmpty())
@@ -643,17 +742,21 @@ void SpotifyClient::requestAlbumTracks(const QString &albumId, const QUrl &url,
                     track.artworkUrl = artworkUrl;
                 if (track.year == 0)
                     track.year = year;
-                tracks.push_back(track);
+                tracks->push_back(track);
             }
 
             const QString next = root.value("next").toString();
-            if (!next.isEmpty() && tracks.size() < 1000) {
-                requestAlbumTracks(albumId, QUrl(next), tracks, albumName, artworkUrl, year);
+            if (!next.isEmpty() && tracks->size() < 1000) {
+                requestAlbumTracks(albumId, QUrl(next), tracks, albumName, artworkUrl, year,
+                                   generation);
                 return;
             }
-            emit albumTracksLoaded(albumId, tracks);
+            emit albumTracksLoaded(albumId, *tracks);
         },
-        [this, albumId](const QString &error) { emit albumTracksFailed(albumId, error); });
+        [this, albumId, generation](const QString &error) {
+            if (generation == m_albumGeneration)
+                emit albumTracksFailed(albumId, error);
+        });
 }
 
 void SpotifyClient::fetchAlbumTracksBySearch(const QString &albumTitle,
@@ -798,6 +901,7 @@ void SpotifyClient::getJson(const QUrl &url, std::function<void(const QJsonObjec
     }
 
     QNetworkRequest request(url);
+    request.setTransferTimeout(12000);
     request.setRawHeader("Authorization", "Bearer " + m_accessToken.toUtf8());
 
     QNetworkReply *reply = m_net->get(request);

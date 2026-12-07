@@ -24,6 +24,7 @@ ProfilePage::ProfilePage(QWidget *parent)
     root->setContentsMargins(0, 0, 0, 0);
 
     auto *scroll = new QScrollArea(this);
+    Theme::installSmoothScrolling(scroll);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -48,7 +49,8 @@ ProfilePage::ProfilePage(QWidget *parent)
     identity->addStretch(1);
     auto *tag = new QLabel(QStringLiteral("Profile"), header);
     tag->setFont(Theme::font(11, QFont::Bold));
-    tag->setStyleSheet(QStringLiteral("color:#B3B3B3; letter-spacing:1px;"));
+    tag->setStyleSheet(QStringLiteral("color:%1; letter-spacing:1px;")
+                           .arg(Theme::panelMuted(tag).name()));
     auto *name = new QLabel(QStringLiteral("Alex Morgan"), header);
     name->setFont(Theme::font(46, QFont::Black));
     auto *stats = new QLabel(

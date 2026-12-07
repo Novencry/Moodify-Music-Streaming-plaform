@@ -4,6 +4,9 @@
 
 Unicode true
 
+SetCompressor /SOLID lzma
+SetCompressorDictSize 64
+
 !include "MUI2.nsh"
 
 Name "Moodify"
@@ -41,9 +44,11 @@ Section "Moodify" SecMain
     SetOutPath "$INSTDIR"
     File /r "..\dist\stage\*.*"
 
-    ; Ship the Microsoft VC++ runtime if windeployqt staged it.
+    ; Ship the Microsoft VC++ runtime if windeployqt staged it, then
+    ; remove the 24 MB installer payload from disk.
     IfFileExists "$INSTDIR\vc_redist.x64.exe" 0 +2
         ExecWait '"$INSTDIR\vc_redist.x64.exe" /quiet /norestart'
+    Delete "$INSTDIR\vc_redist.x64.exe"
 
     WriteUninstaller "$INSTDIR\Uninstall.exe"
 
@@ -61,16 +66,8 @@ Section "Moodify" SecMain
     WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Moodify" "NoModify" 1
     WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Moodify" "NoRepair" 1
 
-    ; Protocol handlers so a Discord Join click (discord-<appId>://, registered
-    ; by the app at runtime for a custom app id) and moodify://join/<token>
-    ; links can launch Moodify even before its first run. The app re-registers
-    ; both at startup with its actual exe path.
-    WriteRegStr HKCU "Software\Classes\discord-1471077862894207160" "" "URL:Discord Protocol"
-    WriteRegStr HKCU "Software\Classes\discord-1471077862894207160" "URL Protocol" ""
-    WriteRegStr HKCU "Software\Classes\discord-1471077862894207160\shell\open\command" "" '"$INSTDIR\MusicPlayer.exe" "%1"'
-    WriteRegStr HKCU "Software\Classes\moodify" "" "URL:Moodify Protocol"
-    WriteRegStr HKCU "Software\Classes\moodify" "URL Protocol" ""
-    WriteRegStr HKCU "Software\Classes\moodify\shell\open\command" "" '"$INSTDIR\MusicPlayer.exe" --join "%1"'
+    ; No discord-*/moodify:// protocol handlers: Listen Along join was removed.
+    ; The uninstall section still deletes those keys for older installs.
 SectionEnd
 
 Section Uninstall

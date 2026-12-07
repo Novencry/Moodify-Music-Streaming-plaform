@@ -57,10 +57,10 @@
 #include <QIcon>
 #include <QSystemTrayIcon>
 #include <QVBoxLayout>
-#include <QFuture>
 #include <QImage>
+#include <QMetaObject>
+#include <QThreadPool>
 #include <QTimer>
-#include <QtConcurrentRun>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -81,10 +81,22 @@ MainWindow::MainWindow(QWidget *parent)
     m_backdropTimer->setInterval(120);
     connect(m_backdropTimer, &QTimer::timeout, this, [this] { regenerateBackdrop(); });
 
+    // Fires 120 ms after the last resize event of a drag: restores the
+    // per-frame work that resizeEvent() pauses while dragging.
+    m_resizeSettleTimer = new QTimer(this);
+    m_resizeSettleTimer->setSingleShot(true);
+    m_resizeSettleTimer->setInterval(120);
+    connect(m_resizeSettleTimer, &QTimer::timeout, this, [this] {
+        m_resizing = false;
+        if (m_playerBar && m_playerBar->graphicsEffect())
+            m_playerBar->graphicsEffect()->setEnabled(true);
+        updateBackdrop();
+    });
+
 
     m_backdropFade = new QVariantAnimation(this);
     m_backdropFade->setDuration(650);
-    m_backdropFade->setEasingCurve(QEasingCurve::OutCubic);
+    m_backdropFade->setEasingCurve(Theme::easeOutQuint());
     connect(m_backdropFade, &QVariantAnimation::valueChanged, this,
             [this](const QVariant &value) {
                 m_backdropFadeProgress = value.toReal();
@@ -133,7 +145,6 @@ MainWindow::MainWindow(QWidget *parent)
     m_sidebar->setSavedArtists(SavedLibrary::instance()->artists());
     m_sidebar->setSavedPlaylists(SavedLibrary::instance()->playlists());
     refreshRecentlyPlayed();
-    handleExternalLaunch(QCoreApplication::arguments());
     navigateTo(m_homePage);
     restoreSpotifySession();
     restoreUiState();
@@ -174,6 +185,8 @@ void MainWindow::setupUi()
 
     auto *centerCard = new QFrame(m_splitter);
     centerCard->setObjectName(QStringLiteral("ContentCard"));
+    centerCard->setAttribute(Qt::WA_StyledBackground);
+    // (sanded-glass background comes from the app stylesheet)
     auto *centerLayout = new QVBoxLayout(centerCard);
     centerLayout->setContentsMargins(0, 0, 0, 0);
     m_stack = new QStackedWidget(centerCard);
@@ -182,13 +195,25 @@ void MainWindow::setupUi()
 
     m_pageFade = new QGraphicsOpacityEffect(m_stack);
     m_pageFade->setOpacity(1.0);
+    // A permanently *enabled* graphics effect forces the whole content
+    // area through an offscreen render every frame (very visible as
+    // resize-drag jank). Keep it installed but disabled while idle, and
+    // enable it only for the 170 ms transition (see updateNavButtons).
+    // (Repeatedly installing/uninstalling the effect crashes in QtWidgets.)
+    m_pageFade->setEnabled(false);
     m_pageFadeAnimation = new QPropertyAnimation(m_pageFade, "opacity", this);
-    m_pageFadeAnimation->setDuration(170);
-    m_pageFadeAnimation->setEasingCurve(QEasingCurve::OutCubic);
-    m_pageSlideAnimation = new QPropertyAnimation(m_stack, "pos", this);
-    m_pageSlideAnimation->setDuration(220);
-    m_pageSlideAnimation->setEasingCurve(QEasingCurve::OutCubic);
-    m_stackHomePos = m_stack->pos();
+    m_pageFadeAnimation->setDuration(240);
+    m_pageFadeAnimation->setEasingCurve(Theme::easeOutQuint());
+    connect(m_pageFadeAnimation, &QPropertyAnimation::finished, this, [this] {
+        m_pageFade->setEnabled(false);
+    });
+    // No position slide: m_stack is managed by centerLayout, which
+    // reasserts the layout geometry on activation (resize/show), so an
+    // animated "pos" fought the layout — the stack jumped back to its
+    // home spot mid-animation or snapped on the next layout pass, and
+    // the cached home pos captured before first layout was stale. The
+    // fade alone (fast-start quint settle) reads smoother and never
+    // fights the layout.
 
     m_rightPanel = new NowPlayingPanel(m_splitter);
 
@@ -202,22 +227,50 @@ void MainWindow::setupUi()
     root->addWidget(m_splitter, 1);
 
     m_playerBar = new PlayerBar(central);
-    root->addWidget(m_playerBar);
+    // Floating pill: inset from the panel edges so the blurred backdrop
+    // frames it (reference style), layout otherwise unchanged.
+    auto *playerRow = new QHBoxLayout;
+    playerRow->setContentsMargins(10, 0, 10, 2);
+    playerRow->setSpacing(0);
+    playerRow->addWidget(m_playerBar);
+    root->addLayout(playerRow);
 }
 
 void MainWindow::setupPages()
 {
     m_homePage = new HomePage(this);
     m_searchPage = new SearchPage(this);
-    m_settingsPage = new SettingsPage(this);
-    m_profilePage = new ProfilePage(this);
-    m_lyricsPage = new LyricsPage(this);
+    // Settings/Profile/Lyrics are created lazily by ensure*Page() on
+    // first visit (navigateTo adds them to the stack then).
 
-    for (QWidget *page : {static_cast<QWidget *>(m_homePage), static_cast<QWidget *>(m_searchPage),
-                          static_cast<QWidget *>(m_settingsPage),
-                          static_cast<QWidget *>(m_profilePage),
-                          static_cast<QWidget *>(m_lyricsPage)})
+    for (QWidget *page : {static_cast<QWidget *>(m_homePage), static_cast<QWidget *>(m_searchPage)})
         m_stack->addWidget(page);
+}
+
+LyricsPage *MainWindow::ensureLyricsPage()
+{
+    if (!m_lyricsPage) {
+        m_lyricsPage = new LyricsPage(this);
+        connect(m_lyricsPage, &LyricsPage::closeRequested, this, &MainWindow::closeLyrics);
+    }
+    return m_lyricsPage;
+}
+
+ProfilePage *MainWindow::ensureProfilePage()
+{
+    if (!m_profilePage)
+        m_profilePage = new ProfilePage(this);
+    return m_profilePage;
+}
+
+SettingsPage *MainWindow::ensureSettingsPage()
+{
+    if (!m_settingsPage) {
+        m_settingsPage = new SettingsPage(this);
+        connect(m_settingsPage, &SettingsPage::openEqualizerRequested, this,
+                &MainWindow::openEqualizer);
+    }
+    return m_settingsPage;
 }
 
 void MainWindow::connectSignals()
@@ -259,11 +312,8 @@ void MainWindow::connectSignals()
         m_rightPanel->showQueueView();
     });
     connect(m_playerBar, &PlayerBar::lyricsRequested, this, &MainWindow::openLyrics);
-    connect(m_lyricsPage, &LyricsPage::closeRequested, this, &MainWindow::closeLyrics);
     connect(m_playerBar, &PlayerBar::fullscreenRequested, this, &MainWindow::toggleFullscreen);
     connect(m_playerBar, &PlayerBar::equalizerRequested, this, &MainWindow::openEqualizer);
-    connect(m_settingsPage, &SettingsPage::openEqualizerRequested, this,
-            &MainWindow::openEqualizer);
     m_playerBar->setEqualizerActive(Backend::instance()->player()->eqEnabled());
 
 
@@ -282,6 +332,8 @@ void MainWindow::connectSignals()
     connect(m_sidebar, &LibrarySidebar::openPlaylistRequested, this, &MainWindow::openPlaylist);
     connect(m_sidebar, &LibrarySidebar::openLikedSongsRequested, this,
             &MainWindow::openLikedSongs);
+    connect(m_sidebar, &LibrarySidebar::openLikedMusicRequested, this,
+            &MainWindow::openLikedMusic);
     connect(m_sidebar, &LibrarySidebar::openArtistRequested, this, [this](int id) {
         if (const ArtistInfo *artist = SampleData::instance().artistById(id))
             openArtist(artist->name);
@@ -356,11 +408,17 @@ void MainWindow::connectSignals()
                                                           QStringLiteral("Spotify Playlist"));
                 info.description = QStringLiteral("Loaded from your Spotify library.");
                 info.creator = QStringLiteral("Spotify");
-                info.color1 = QColor("#1DB954");
-                info.color2 = QColor("#14532D");
                 info.tracks = tracks;
                 for (Track &track : info.tracks)
                     ensureDisplayData(track);
+                // Dynamic header tint from the artwork (first track),
+                // falling back to the live dynamic accent — not fixed green.
+                info.color1 = !info.tracks.isEmpty() && info.tracks.first().color1.isValid()
+                                  ? info.tracks.first().color1
+                                  : Theme::accent();
+                info.color2 = !info.tracks.isEmpty() && info.tracks.first().color2.isValid()
+                                  ? info.tracks.first().color2
+                                  : Theme::accent().darker(150);
                 auto *page = new PlaylistPage(info, this);
                 page->setLibraryKey(QStringLiteral("spotify"), playlistId, info.title);
                 navigateTo(page);
@@ -375,11 +433,15 @@ void MainWindow::connectSignals()
                 liked.title = QStringLiteral("Liked Songs");
                 liked.description = QStringLiteral("Your saved tracks from Spotify.");
                 liked.creator = QStringLiteral("Spotify");
-                liked.color1 = QColor("#1DB954");
-                liked.color2 = QColor("#14532D");
                 liked.tracks = tracks;
                 for (Track &track : liked.tracks)
                     ensureDisplayData(track);
+                liked.color1 = !liked.tracks.isEmpty() && liked.tracks.first().color1.isValid()
+                                   ? liked.tracks.first().color1
+                                   : Theme::accent();
+                liked.color2 = !liked.tracks.isEmpty() && liked.tracks.first().color2.isValid()
+                                   ? liked.tracks.first().color2
+                                   : Theme::accent().darker(150);
                 navigateTo(new PlaylistPage(liked, this));
             });
 
@@ -387,7 +449,8 @@ void MainWindow::connectSignals()
         if (!profile.valid)
             return;
         qInfo() << "Spotify profile:" << profile.name << profile.country;
-        m_profilePage->setAccountName(profile.name);
+        if (m_profilePage)
+            m_profilePage->setAccountName(profile.name);
     });
 
     connect(spotify, &SpotifyClient::recentlyPlayedLoaded, this,
@@ -541,18 +604,6 @@ void MainWindow::connectSignals()
             });
     if (discordPlayer->hasTrack() && discordPlayer->isPlaying())
         publishDiscordTrack();
-
-    DiscordRichPresence *discord = Backend::instance()->discord();
-    connect(discord, &DiscordRichPresence::joinGameReceived, this,
-            [this](const QString &secret) { joinListenAlong(secret); });
-    connect(discord, &DiscordRichPresence::joinRequestReceived, this,
-            [this](const QString &username) {
-                qInfo() << "Listen Along listener joined:" << username;
-                if (m_tray && m_tray->isVisible())
-                    m_tray->showMessage(QStringLiteral("Listen Along"),
-                                        QStringLiteral("%1 joined your session").arg(username),
-                                        QSystemTrayIcon::Information, 4000);
-            });
 }
 
 void MainWindow::restoreUiState()
@@ -648,12 +699,6 @@ void MainWindow::setupTray()
     QAction *next = menu->addAction(Theme::icon(QStringLiteral("next"), Theme::text(), 16),
                                    QStringLiteral("Next"));
     menu->addSeparator();
-    QAction *listenAlong = menu->addAction(QStringLiteral("Listen Along"));
-    listenAlong->setCheckable(true);
-    listenAlong->setChecked(Backend::instance()->discord()->listenAlongEnabled());
-    connect(listenAlong, &QAction::toggled, this, [](bool on) {
-        Backend::instance()->discord()->setListenAlongEnabled(on);
-    });
     QAction *show = menu->addAction(QStringLiteral("Show Moodify"));
     QAction *quit = menu->addAction(QStringLiteral("Quit"));
     m_tray->setContextMenu(menu);
@@ -704,69 +749,6 @@ void MainWindow::restoreSpotifySession()
         m_sidebar->setYouTubeLikedAvailable(true);
 }
 
-void MainWindow::handleExternalLaunch(const QStringList &arguments)
-{
-    for (int i = 0; i < arguments.size(); ++i) {
-        const QString &arg = arguments.at(i);
-        if (arg == QLatin1String("--join") && i + 1 < arguments.size())
-            m_pendingJoinToken = arguments.at(i + 1);
-        else if (arg.startsWith(QStringLiteral("moodify://"), Qt::CaseInsensitive))
-            m_pendingJoinToken = arg;
-        // A `discord-<application_id>://` launch carries no token of its
-        // own: Discord delivers the secret over IPC (ACTIVITY_JOIN) once
-        // this instance connects, so such arguments are ignored here.
-    }
-    // Consume the token once: without clearing, a later plain relaunch
-    // (forwarded with no arguments) would replay the stale join.
-    const QString token = m_pendingJoinToken.trimmed();
-    m_pendingJoinToken.clear();
-    if (!token.isEmpty())
-        QTimer::singleShot(0, this, [this, token] { joinListenAlong(token); });
-}
-
-void MainWindow::joinListenAlong(const QString &token)
-{
-    // Accept a bare join token, a `--join <url>` value, or a full
-    // moodify://join/<token> / moodify://<token> launch URL.
-    QString normalizedToken = token.trimmed();
-    if (normalizedToken.startsWith(QStringLiteral("moodify://join/"), Qt::CaseInsensitive))
-        normalizedToken = normalizedToken.mid(QStringLiteral("moodify://join/").size());
-    else if (normalizedToken.startsWith(QStringLiteral("moodify://"), Qt::CaseInsensitive))
-        normalizedToken = normalizedToken.mid(QStringLiteral("moodify://").size());
-    normalizedToken = QString::fromUtf8(QByteArray::fromPercentEncoding(normalizedToken.toUtf8()))
-                          .section(QLatin1Char('/'), 0, 0)
-                          .section(QLatin1Char('?'), 0, 0)
-                          .section(QLatin1Char('#'), 0, 0)
-                          .trimmed();
-    const QByteArray raw =
-        QByteArray::fromBase64(normalizedToken.toLatin1(), QByteArray::Base64UrlEncoding);
-    const QJsonObject object = QJsonDocument::fromJson(raw).object();
-    const QString title = object.value(QStringLiteral("t")).toString().trimmed();
-    if (title.isEmpty()) {
-        qWarning() << "Listen Along: invalid join token";
-        return;
-    }
-    const qint64 positionMs = object.value(QStringLiteral("p")).toVariant().toLongLong();
-    const qint64 issuedMs = object.value(QStringLiteral("ts")).toVariant().toLongLong();
-    const qint64 targetMs = qMax<qint64>(
-        0, positionMs + (issuedMs > 0 ? QDateTime::currentMSecsSinceEpoch() - issuedMs : 0));
-
-    Track track;
-    track.source = TrackSource::Spotify;
-    track.title = title;
-    track.artist = object.value(QStringLiteral("a")).toString();
-    track.durationSec = object.value(QStringLiteral("d")).toInt();
-    ensureDisplayData(track);
-
-    qInfo() << "Listen Along: joining" << title << "at" << targetMs << "ms";
-    PlayerController::instance()->playTrackAtPosition(
-        track, {}, int(qMin<qint64>(targetMs, INT_MAX)));
-    if (m_tray && m_tray->isVisible())
-        m_tray->showMessage(QStringLiteral("Listen Along"),
-                            QStringLiteral("Joined session: %1").arg(title),
-                            QSystemTrayIcon::Information, 3000);
-}
-
 void MainWindow::refreshRecentlyPlayed()
 {
     if (!m_homePage)
@@ -795,8 +777,16 @@ void MainWindow::navigateTo(QWidget *page)
 
     while (m_history.size() > m_historyIndex + 1)
         m_history.removeLast();
-    m_history.append(page);
+    // Don't append consecutive duplicates (re-opening the current section),
+    // and cap the history: permanent pages are never pruned from it, so
+    // without a cap it grew by one entry per navigation forever.
+    if (m_history.isEmpty() || m_history.last() != page)
+        m_history.append(page);
     m_historyIndex = m_history.size() - 1;
+    while (m_history.size() > 50) {
+        m_history.removeFirst();
+        --m_historyIndex;
+    }
 
     if (m_stack->indexOf(page) < 0)
         m_stack->addWidget(page);
@@ -863,18 +853,11 @@ void MainWindow::updateNavButtons()
 
     if (m_pageFadeAnimation) {
         m_pageFadeAnimation->stop();
-        m_pageFade->setOpacity(0.55);
-        m_pageFadeAnimation->setStartValue(0.55);
+        m_pageFade->setEnabled(true);
+        m_pageFade->setOpacity(0.2);
+        m_pageFadeAnimation->setStartValue(0.2);
         m_pageFadeAnimation->setEndValue(1.0);
         m_pageFadeAnimation->start();
-    }
-    if (m_pageSlideAnimation && m_stack) {
-        m_pageSlideAnimation->stop();
-        const QPoint home = m_stackHomePos;
-        m_stack->move(home + QPoint(0, 14));
-        m_pageSlideAnimation->setStartValue(home + QPoint(0, 14));
-        m_pageSlideAnimation->setEndValue(home);
-        m_pageSlideAnimation->start();
     }
 }
 
@@ -1062,18 +1045,37 @@ void MainWindow::openLikedSongs()
     liked.title = QStringLiteral("Liked Songs");
     liked.description = QStringLiteral("Every song you've liked, in one place.");
     liked.creator = QStringLiteral("You");
-    liked.color1 = QColor("#1DB954");
-    liked.color2 = QColor("#14532D");
 
-    // Offline path: show this session's liked tracks that can be resolved
-    // against the known catalog. No demo/placeholder liked songs are
-    // substituted when the list is empty.
-    const QSet<QString> keys = PlayerController::instance()->likedKeys();
-    for (const Track &track : SampleData::instance().tracks()) {
-        if (keys.contains(trackKey(track)))
-            liked.tracks.append(track);
-    }
+    // Offline path: fall back to the Moodify-local liked tracks (full
+    // Track records, so YouTube/local likes show too — not just catalog
+    // matches). No demo/placeholder liked songs are substituted when the
+    // list is empty.
+    liked.tracks = LocalLibrary::instance()->likedTracks();
+    liked.color1 = !liked.tracks.isEmpty() && liked.tracks.first().color1.isValid()
+                       ? liked.tracks.first().color1
+                       : Theme::accent();
+    liked.color2 = !liked.tracks.isEmpty() && liked.tracks.first().color2.isValid()
+                       ? liked.tracks.first().color2
+                       : Theme::accent().darker(150);
     navigateTo(new PlaylistPage(liked, this));
+}
+
+void MainWindow::openLikedMusic()
+{
+    // Moodify's own liked collection: persistent, local, and separate from
+    // the Spotify "Liked Songs" and YouTube "Liked Videos" entries above.
+    PlaylistInfo liked;
+    liked.title = QStringLiteral("Liked Music");
+    liked.description = QStringLiteral("Every song you've liked in Moodify, in one place.");
+    liked.creator = QStringLiteral("You");
+    liked.color1 = QColor("#FA2D48");
+    liked.color2 = QColor("#7B2FF7");
+    liked.tracks = LocalLibrary::instance()->likedTracks();
+
+    auto *page = new PlaylistPage(liked, this);
+    connect(LocalLibrary::instance(), &LocalLibrary::libraryChanged, page,
+            [page] { page->setTracks(LocalLibrary::instance()->likedTracks()); });
+    navigateTo(page);
 }
 
 void MainWindow::openLyrics()
@@ -1083,10 +1085,11 @@ void MainWindow::openLyrics()
         closeLyrics();
         return;
     }
+    LyricsPage *lyrics = ensureLyricsPage();
     if (PlayerController::instance()->hasTrack())
-        m_lyricsPage->setTrack(PlayerController::instance()->currentTrack());
-    navigateTo(m_lyricsPage);
-    m_lyricsPage->setFocus();
+        lyrics->setTrack(PlayerController::instance()->currentTrack());
+    navigateTo(lyrics);
+    lyrics->setFocus();
 }
 
 void MainWindow::closeLyrics()
@@ -1125,12 +1128,18 @@ void MainWindow::openEqualizer()
 
 void MainWindow::openProfile()
 {
-    navigateTo(m_profilePage);
+    ProfilePage *page = ensureProfilePage();
+    navigateTo(page);
+    // Refresh the account name (the startup profileLoaded may have
+    // fired before this page existed).
+    SpotifyClient *spotify = Backend::instance()->spotify();
+    if (spotify->isAuthenticated())
+        spotify->fetchProfile();
 }
 
 void MainWindow::openSettings()
 {
-    navigateTo(m_settingsPage);
+    navigateTo(ensureSettingsPage());
 }
 
 void MainWindow::setRightPanelVisible(bool visible)
@@ -1176,26 +1185,55 @@ void MainWindow::toggleFullscreen()
 void MainWindow::resizeEvent(QResizeEvent *event)
 {
     QMainWindow::resizeEvent(event);
+
+    // While a resize drag is in flight (this fires per drag tick), pause
+    // the expensive per-frame work; m_resizeSettleTimer restores it once
+    // the drag settles. Rebuilding the window mask, re-rendering the
+    // player-bar shadow, and smooth-scaling the full-window backdrop on
+    // every tick is what made dragging feel laggy/jumpy.
+    m_resizing = true;
+    if (m_playerBar && m_playerBar->graphicsEffect())
+        m_playerBar->graphicsEffect()->setEnabled(false);
+    if (m_resizeSettleTimer)
+        m_resizeSettleTimer->start();
+
     // Rounded floating-window corners (cleared when maximized/fullscreen).
-    if (isMaximized() || isFullScreen()) {
+    // Prefer native DWM rounded corners (Windows 11): zero per-event cost.
+    // The rasterized mask is only a fallback for older Windows, and is
+    // skipped when the size hasn't actually changed.
+    const bool wantRound = !isMaximized() && !isFullScreen();
+    if (!m_nativeCornersTried) {
+        m_nativeCornersTried = true;
+        m_nativeCornersOk = applyNativeRoundedCorners(wantRound);
+        if (m_nativeCornersOk) {
+            m_nativeRounded = wantRound;
+            clearMask();
+        }
+    }
+    if (m_nativeCornersOk) {
+        if (wantRound != m_nativeRounded) {
+            applyNativeRoundedCorners(wantRound);
+            m_nativeRounded = wantRound;
+        }
+    } else if (!wantRound) {
         clearMask();
-    } else if (width() > 48 && height() > 48) {
+        m_lastMaskSize = QSize();
+    } else if (width() > 48 && height() > 48 && size() != m_lastMaskSize) {
+        m_lastMaskSize = size();
         QPainterPath rounded;
         rounded.addRoundedRect(QRectF(rect()), 24, 24);
         setMask(QRegion(rounded.toFillPolygon().toPolygon()));
     }
     if (m_fullscreenPlayer && m_fullscreenPlayer->isVisible())
         m_fullscreenPlayer->setGeometry(rect());
-    if (m_stack && (!m_pageSlideAnimation
-                    || m_pageSlideAnimation->state() != QAbstractAnimation::Running))
-        m_stackHomePos = m_stack->pos();
     updateBackdrop();
 }
 
 void MainWindow::paintEvent(QPaintEvent *event)
 {
     QPainter painter(this);
-    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    // Fast scaling while a resize drag is in flight; smooth again once settled.
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, !m_resizing);
     if (!m_backdrop.isNull() && !m_backdropOld.isNull() && m_backdropFadeProgress < 1.0) {
 
 
@@ -1229,13 +1267,8 @@ void MainWindow::regenerateBackdrop()
     PlayerController *player = PlayerController::instance();
     QString sourceKey;
     QImage source;
-    if (player->hasTrack()) {
-        const Track &track = player->currentTrack();
-        sourceKey = ArtworkCache::keyFor(track);
-        source = ArtworkCache::instance()->artworkImageFor(sourceKey);
-        if (source.isNull())
-            source = Theme::coverFor(track, 256).toImage();
-    }
+    if (player->hasTrack())
+        sourceKey = ArtworkCache::keyFor(player->currentTrack());
 
 
 
@@ -1251,13 +1284,26 @@ void MainWindow::regenerateBackdrop()
     m_backdropForSize = target;
     const quint64 generation = ++m_backdropGeneration;
 
+    // Source fetch happens only after the unchanged-check above (the
+    // pixmap->image copy used to run on every debounced resize settle).
+    if (player->hasTrack()) {
+        source = ArtworkCache::instance()->artworkImageFor(sourceKey);
+        if (source.isNull())
+            source = Theme::coverFor(player->currentTrack(), 256).toImage();
+    }
+
     if (source.isNull()) {
+        // Idle backdrop: saturated accent-tinted mesh (crimson -> violet ->
+        // teal) instead of near-black, so the frosted panels read as glass
+        // over color even before anything plays. The 24x24 source is
+        // upscaled smoothly below, which is what blurs it.
         source = QImage(24, 24, QImage::Format_RGB32);
         QPainter painter(&source);
         QLinearGradient gradient(0, 0, 24, 24);
-        gradient.setColorAt(0.0, QColor("#232636"));
-        gradient.setColorAt(0.5, QColor("#2E2138"));
-        gradient.setColorAt(1.0, QColor("#1C2A30"));
+        gradient.setColorAt(0.0, Theme::accent().darker(215));
+        gradient.setColorAt(0.45, QColor("#2E1B40"));
+        gradient.setColorAt(0.75, QColor("#16293A"));
+        gradient.setColorAt(1.0, QColor("#10262B"));
         painter.fillRect(source.rect(), gradient);
         painter.end();
     }
@@ -1265,7 +1311,9 @@ void MainWindow::regenerateBackdrop()
 
 
 
-    QtConcurrent::run([source, target]() -> QImage {
+    // Backdrop generation on the global thread pool (was QtConcurrent,
+    // the only reason Qt6::Concurrent was linked).
+    QThreadPool::globalInstance()->start([source, target, generation, sourceKey, this]() {
         const QImage tiny = source.scaled(24, 24, Qt::KeepAspectRatioByExpanding,
                                           Qt::SmoothTransformation);
         const QImage full = tiny.scaled(target, Qt::IgnoreAspectRatio,
@@ -1277,33 +1325,37 @@ void MainWindow::regenerateBackdrop()
         // dark glass panels to stay readable while the artwork color
         // shows through (reference-style full-window backdrop). The
         // crossfade animation in paintEvent is unchanged.
-        painter.fillRect(backdrop.rect(), QColor(10, 10, 16, 55));
+        painter.fillRect(backdrop.rect(), QColor(10, 10, 16, 30));
         QLinearGradient wash(0, 0, 0, backdrop.height());
-        wash.setColorAt(0.0, QColor(10, 10, 16, 42));
-        wash.setColorAt(1.0, QColor(10, 10, 16, 18));
+        wash.setColorAt(0.0, QColor(10, 10, 16, 24));
+        wash.setColorAt(1.0, QColor(10, 10, 16, 8));
         painter.fillRect(backdrop.rect(), wash);
-        return backdrop;
-    }).then(this, [this, generation, sourceKey](const QFuture<QImage> &future) {
-        if (generation != m_backdropGeneration)
-            return;
-        const bool artworkChanged = sourceKey != m_backdropAppliedKey;
-        if (artworkChanged && !m_backdrop.isNull() && m_backdropFade) {
+        painter.end();
 
-            m_backdropOld = m_backdrop;
-            m_backdrop = QPixmap::fromImage(future.result());
-            m_backdropAppliedKey = sourceKey;
-            m_backdropFade->stop();
-            m_backdropFade->setStartValue(0.0);
-            m_backdropFade->setEndValue(1.0);
-            m_backdropFadeProgress = 0.0;
-            m_backdropFade->start();
-        } else {
-            m_backdrop = QPixmap::fromImage(future.result());
-            m_backdropAppliedKey = sourceKey;
-            m_backdropFadeProgress = 1.0;
-            m_backdropOld = QPixmap();
-        }
-        update();
+        QMetaObject::invokeMethod(
+            this,
+            [this, generation, sourceKey, backdrop]() {
+                if (generation != m_backdropGeneration)
+                    return;
+                const bool artworkChanged = sourceKey != m_backdropAppliedKey;
+                if (artworkChanged && !m_backdrop.isNull() && m_backdropFade) {
+                    m_backdropOld = m_backdrop;
+                    m_backdrop = QPixmap::fromImage(backdrop);
+                    m_backdropAppliedKey = sourceKey;
+                    m_backdropFade->stop();
+                    m_backdropFade->setStartValue(0.0);
+                    m_backdropFade->setEndValue(1.0);
+                    m_backdropFadeProgress = 0.0;
+                    m_backdropFade->start();
+                } else {
+                    m_backdrop = QPixmap::fromImage(backdrop);
+                    m_backdropAppliedKey = sourceKey;
+                    m_backdropFadeProgress = 1.0;
+                    m_backdropOld = QPixmap();
+                }
+                update();
+            },
+            Qt::QueuedConnection);
     });
 }
 
@@ -1364,6 +1416,36 @@ Qt::CursorShape cursorShapeForEdges(Qt::Edges edges)
     return Qt::ArrowCursor;
 }
 
+}
+
+// Native Windows 11 rounded corners via DWMWA_WINDOW_CORNER_PREFERENCE.
+// Loaded dynamically so older Windows builds simply fall back to the
+// rasterized window mask in resizeEvent(). Returns false when unavailable.
+bool MainWindow::applyNativeRoundedCorners(bool round)
+{
+#ifdef Q_OS_WIN
+    using DwmSetWindowAttributeFn = HRESULT(WINAPI *)(HWND, DWORD, LPCVOID, DWORD);
+    static const DwmSetWindowAttributeFn dwmSetWindowAttribute = [] {
+        HMODULE lib = LoadLibraryW(L"dwmapi.dll");
+        return lib ? reinterpret_cast<DwmSetWindowAttributeFn>(
+                         GetProcAddress(lib, "DwmSetWindowAttribute"))
+                   : nullptr;
+    }();
+    if (!dwmSetWindowAttribute)
+        return false;
+    const HWND hwnd = reinterpret_cast<HWND>(winId());
+    if (!hwnd)
+        return false;
+    constexpr DWORD DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+    constexpr int DWMWCP_DONOTROUND = 1;
+    constexpr int DWMWCP_ROUND = 2;
+    const int preference = round ? DWMWCP_ROUND : DWMWCP_DONOTROUND;
+    return SUCCEEDED(dwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE,
+                                           &preference, sizeof(preference)));
+#else
+    Q_UNUSED(round);
+    return false;
+#endif
 }
 
 Qt::Edges MainWindow::resizeEdgesAt(const QPoint &globalPos) const

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QHash>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -9,6 +10,7 @@
 
 
 class QNetworkAccessManager;
+class QNetworkReply;
 namespace moodify {
 class ArchModuleManager;
 
@@ -79,11 +81,25 @@ private:
     void tryMegalobiz(const Query &q, int nextStep);
 
     static Format detectFormat(const QString &text);
+    QNetworkReply *trackReply(QNetworkReply *reply);
+    void abortCurrentReply();
+    static QString cacheKeyFor(const QString &artist, const QString &title)
+    {
+        return (artist.trimmed() + QLatin1Char('|') + title.trimmed()).toLower();
+    }
+
+    struct CacheEntry {
+        QString text;
+        Format format = Format::Plain;
+        QString provider;
+    };
 
     QNetworkAccessManager *m_net = nullptr;
+    QNetworkReply *m_currentReply = nullptr;
     ArchModuleManager *m_modules = nullptr;
     quint64 m_generation = 0;
     FallbackPlain m_fallbackPlain;
+    QHash<QString, CacheEntry> m_cache;
 };
 
 Q_DECLARE_METATYPE(LyricsClient::Format)

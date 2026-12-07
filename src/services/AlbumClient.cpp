@@ -126,6 +126,11 @@ void AlbumClient::fetchAlbumTracks(const QString &albumTitle, const QString &art
     m_artistHint = artistHint;
     m_retriedTitleOnly = false;
     const quint64 generation = ++m_generation;
+    if (m_currentReply) {
+        m_currentReply->abort();
+        m_currentReply->deleteLater();
+        m_currentReply = nullptr;
+    }
 
     if (!m_network) {
         fail(QStringLiteral("Network manager unavailable."));
@@ -147,7 +152,10 @@ void AlbumClient::requestSearch(const QString &term, quint64 generation)
     url.setQuery(query);
 
     QNetworkReply *reply = m_network->get(makeRequest(url));
+    m_currentReply = reply;
     connect(reply, &QNetworkReply::finished, this, [this, reply, generation] {
+        if (m_currentReply == reply)
+            m_currentReply = nullptr;
         if (generation == m_generation)
             onSearchReply(reply);
         reply->deleteLater();
@@ -216,7 +224,10 @@ void AlbumClient::onSearchReply(QNetworkReply *reply)
 
     const quint64 generation = m_generation;
     QNetworkReply *lookupReply = m_network->get(makeRequest(url));
+    m_currentReply = lookupReply;
     connect(lookupReply, &QNetworkReply::finished, this, [this, lookupReply, generation] {
+        if (m_currentReply == lookupReply)
+            m_currentReply = nullptr;
         if (generation == m_generation)
             onLookupReply(lookupReply);
         lookupReply->deleteLater();

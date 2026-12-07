@@ -6,6 +6,7 @@
 
 #include <QColor>
 #include <QFrame>
+#include <QPointer>
 #include <QSet>
 #include <QVector>
 
@@ -46,6 +47,7 @@ signals:
     void openArtistRequested(int artistId);
     void openAlbumRequested(int albumId);
     void openLikedSongsRequested();
+    void openLikedMusicRequested();
     void openSpotifyPlaylistRequested(const QString &playlistId);
     void openLocalPlaylistRequested(int playlistId);
     void openYouTubeLikedRequested();
@@ -71,9 +73,9 @@ private:
     void populateItems();
     void reloadLocalPlaylists();
     void createLocalPlaylist();
-    void createPromptedPlaylist();
     void createBlendPlaylist();
     void createFolder();
+    void startFolderRename(int folderId);
     void showCreateMenu(QWidget *anchor);
     void removeSavedItemsOfKind(const QString &kind);
     void rebuildList();
@@ -106,5 +108,9 @@ protected:
     QVector<moodify::SavedPlaylist> m_savedPlaylists;
     QList<moodify::ChartTrack> m_chartTracks;
     QSet<int> m_expandedFolders;
-    int m_pendingPromptedId = -1;
+    QPointer<QLineEdit> m_folderEditor;
+    // Create-menu dropdown state (toggle behavior, see showCreateMenu()).
+    QPointer<QWidget> m_createPopover;
+    QWidget *m_createMenuAnchor = nullptr;
+    qint64 m_createMenuClosedMs = 0;
 };

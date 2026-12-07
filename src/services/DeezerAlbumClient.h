@@ -2,6 +2,7 @@
 
 #include "Track.h"
 
+#include <QJsonArray>
 #include <QObject>
 #include <QString>
 #include <QVector>
@@ -35,6 +36,8 @@ private:
     void onAlbumReply(QNetworkReply *reply);
     void requestTracks(int index);
     void onTracksReply(QNetworkReply *reply);
+    void appendTrackItems(const QJsonArray &items);
+    void finishPendingTracks();
     void fail(const QString &error);
 
     QNetworkAccessManager *m_network = nullptr;
@@ -47,6 +50,7 @@ private:
     int m_albumYear = 0;
     bool m_retriedTitleOnly = false;
     quint64 m_generation = 0;
+    QNetworkReply *m_currentReply = nullptr;
 
     struct PendingTrack {
         int disc = 1;

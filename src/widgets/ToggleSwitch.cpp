@@ -14,14 +14,18 @@ ToggleSwitch::ToggleSwitch(QWidget *parent)
     setFocusPolicy(Qt::NoFocus);
 
     m_animation = new QPropertyAnimation(this, "knobPosition", this);
-    m_animation->setDuration(170);
-    m_animation->setEasingCurve(QEasingCurve::OutCubic);
+    m_animation->setDuration(210);
+    // Small spring overshoot: the knob clicks into place and settles
+    // back a hair — the "snap" in the switch's feel.
+    m_animation->setEasingCurve(Theme::easeSnap());
     connect(this, &QAbstractButton::toggled, this, &ToggleSwitch::animateTo);
 }
 
 void ToggleSwitch::setKnobPosition(qreal position)
 {
-    m_knobPosition = qBound(0.0, position, 1.0);
+    // Room for the easeSnap overshoot past either end (the paint
+    // extrapolates the track color/knob by the same fraction).
+    m_knobPosition = qBound(-0.06, position, 1.06);
     update();
 }
 
@@ -38,6 +42,8 @@ void ToggleSwitch::animateTo(bool checked)
         return;
     }
     m_animation->stop();
+    m_animation->setDuration(
+        Theme::scaledDuration(210, m_knobPosition, checked ? 1.0 : 0.0));
     m_animation->setStartValue(m_knobPosition);
     m_animation->setEndValue(checked ? 1.0 : 0.0);
     m_animation->start();

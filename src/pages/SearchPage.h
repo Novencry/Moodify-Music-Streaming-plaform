@@ -6,6 +6,7 @@
 #include <QWidget>
 
 class BrowseTile;
+class QLabel;
 class QCheckBox;
 class QGridLayout;
 class QPushButton;
@@ -50,6 +51,7 @@ private:
     void saveSearchHistory() const;
     void relayoutTiles();
     void rebuildResults();
+    void scheduleRebuild();
     void clearLayout(QVBoxLayout *layout);
     void fetchMoreResults();
     void fetchVariantResults(int filterId);
@@ -61,6 +63,7 @@ private:
     QStringList m_searchHistory;
     QGridLayout *m_tileGrid = nullptr;
     QVector<BrowseTile *> m_tiles;
+    int m_tileColumns = 0;
     QWidget *m_resultsContent = nullptr;
     QVBoxLayout *m_resultsLayout = nullptr;
     QPushButton *m_filterAll = nullptr;
@@ -74,6 +77,11 @@ private:
     QPushButton *m_filterPodcasts = nullptr;
     QCheckBox *m_originalOnlyCheck = nullptr;
     QScrollArea *m_resultsScroll = nullptr;
+    // The "Searching…/No results" label created by rebuildResults().
+    // Kept so setQuery() can retarget it while typing instead of
+    // rebuilding the whole results tree per keystroke. Reset whenever
+    // rebuildResults() clears the layout.
+    QLabel *m_statusLabel = nullptr;
     moodify::YtDlp *m_variantSearcher = nullptr;
     int m_activeFilterId = 0;
     int m_pendingVariantKind = -1;
@@ -85,6 +93,7 @@ private:
     bool m_fetchingMore = false;
     QTimer *m_debounce = nullptr;
     QTimer *m_historyTimer = nullptr;
+    QTimer *m_rebuildTimer = nullptr;
     QVector<Track> m_remoteTracks;
     QVector<Track> m_spotifyTracks;
     QVector<Track> m_jamendoTracks;

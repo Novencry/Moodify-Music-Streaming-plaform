@@ -26,18 +26,31 @@ MediaCardWidget::MediaCardWidget(QWidget *parent)
     setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 
     m_hoverAnimation = new QVariantAnimation(this);
-    m_hoverAnimation->setDuration(160);
-    m_hoverAnimation->setEasingCurve(QEasingCurve::OutCubic);
+    m_hoverAnimation->setDuration(190);
+    m_hoverAnimation->setEasingCurve(Theme::easeOutQuint());
     connect(m_hoverAnimation, &QVariantAnimation::valueChanged, this,
             [this](const QVariant &value) {
                 m_hoverProgress = value.toReal();
                 update();
+            });
+    connect(ArtworkCache::instance(), &ArtworkCache::artworkReady, this,
+            [this](const QString &key) {
+                if (key == m_data.coverKey
+                    || key == ArtworkCache::keyFor(m_data.representative)) {
+                    m_coverCache = QPixmap();
+                    m_coverCacheSize = -1;
+                    update();
+                }
             });
 }
 
 void MediaCardWidget::animateHover(bool hovered)
 {
     m_hoverAnimation->stop();
+    // Scale by remaining distance so leaving mid-hover reverses at the
+    // same velocity instead of restarting a full-length animation.
+    m_hoverAnimation->setDuration(
+        Theme::scaledDuration(190, m_hoverProgress, hovered ? 1.0 : 0.0));
     m_hoverAnimation->setStartValue(m_hoverProgress);
     m_hoverAnimation->setEndValue(hovered ? 1.0 : 0.0);
     m_hoverAnimation->start();
@@ -48,6 +61,9 @@ void MediaCardWidget::setData(const CardData &data)
     m_data = data;
     setToolTip(data.title);
     ArtworkCache::instance()->requestArtwork(data.representative);
+    ArtworkCache::instance()->registerInterest(ArtworkCache::keyFor(data.representative), this);
+    m_coverCache = QPixmap();
+    m_coverCacheSize = -1;
     update();
 }
 
@@ -102,8 +118,13 @@ void MediaCardWidget::paintEvent(QPaintEvent *)
     painter.setPen(Qt::NoPen);
 
     const QRect cover = coverRect();
-    const QPixmap artwork = Theme::cover(m_data.coverKey, m_data.color1, m_data.color2,
-                                        qMax(64, cover.width()));
+    const int requestedSize = qMax(64, cover.width());
+    if (m_coverCache.isNull() || m_coverCacheSize != requestedSize) {
+        m_coverCache = Theme::cover(m_data.coverKey, m_data.color1, m_data.color2,
+                                    requestedSize);
+        m_coverCacheSize = requestedSize;
+    }
+    const QPixmap &artwork = m_coverCache;
     QPainterPath clip;
     if (m_data.circular)
         clip.addEllipse(QRectF(cover));

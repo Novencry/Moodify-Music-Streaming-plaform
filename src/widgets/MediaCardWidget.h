@@ -3,6 +3,7 @@
 #include "Track.h"
 
 #include <QColor>
+#include <QPixmap>
 #include <QWidget>
 
 class QEnterEvent;
@@ -53,6 +54,8 @@ private:
     void animateHover(bool hovered);
 
     CardData m_data;
+    QPixmap m_coverCache;
+    int m_coverCacheSize = -1;
     QSize m_cardSize = QSize(176, 228);
     bool m_hover = false;
     qreal m_hoverProgress = 0.0;

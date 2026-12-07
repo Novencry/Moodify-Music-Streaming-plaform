@@ -28,6 +28,7 @@ private:
     QString clientId() const;
 
     QNetworkAccessManager *m_network = nullptr;
+    QNetworkReply *m_currentReply = nullptr;
     quint64 m_generation = 0;
 };
 

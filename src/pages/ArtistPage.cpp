@@ -140,10 +140,20 @@ private:
                         imageReply->deleteLater();
                         if (pixmap.isNull())
                             return;
-                        deezerBannerCache().insert(cacheKey, pixmap);
+                        // Bound the static cache: full-size banners are
+                        // ~4 MB each and were retained for every artist
+                        // ever viewed. Downscale to banner size and cap
+                        // the number of retained artists.
+                        if (pixmap.width() > 512 || pixmap.height() > 512)
+                            pixmap = pixmap.scaled(512, 512, Qt::KeepAspectRatio,
+                                                   Qt::SmoothTransformation);
+                        QHash<QString, QPixmap> &bannerCache = deezerBannerCache();
+                        if (!bannerCache.contains(cacheKey) && bannerCache.size() >= 32)
+                            bannerCache.clear();
+                        bannerCache.insert(cacheKey, pixmap);
                         qInfo() << "Artist banner loaded from Deezer for" << m_artist.name;
                         m_banner = pixmap;
-                        m_bannerScaled = QPixmap();
+                        m_bgCache = QPixmap();
                         update();
                         if (m_onImageLoaded)
                             m_onImageLoaded(m_banner);
@@ -152,25 +162,36 @@ private:
     }
 
 protected:
-    void paintEvent(QPaintEvent *) override
+    // Background (banner + gradients + glow + placeholder initials) is
+    // baked into a pixmap keyed by bucketed size/banner/colors, instead
+    // of being rebuilt in gradients on every paint. Banner scaling is
+    // bucketed to 16px so resize drags don't re-scale per tick.
+    void ensureBackground()
     {
-        QPainter painter(this);
+        const QSize bucket(qMax(16, ((width() + 15) / 16) * 16),
+                           qMax(16, ((height() + 15) / 16) * 16));
+        const quint64 bannerKey = m_banner.isNull() ? 0 : m_banner.cacheKey();
+        if (!m_bgCache.isNull() && m_bgCacheForSize == bucket
+            && m_bgCacheBannerKey == bannerKey && m_bgCacheColor1 == m_artist.color1
+            && m_bgCacheColor2 == m_artist.color2)
+            return;
+
+        QPixmap bg(bucket);
+        QPainter painter(&bg);
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setRenderHint(QPainter::SmoothPixmapTransform);
 
         const bool hasBanner = !m_banner.isNull();
         if (hasBanner) {
-            if (m_bannerScaled.isNull() || m_bannerScaledForSize != size()) {
-                m_bannerScaled = m_banner.scaled(size(), Qt::KeepAspectRatioByExpanding,
-                                                 Qt::SmoothTransformation);
-                m_bannerScaledForSize = size();
-            }
-            const QRect source((m_bannerScaled.width() - width()) / 2,
-                               (m_bannerScaled.height() - height()) / 2, width(), height());
-            painter.drawPixmap(rect(), m_bannerScaled, source);
+            const QPixmap scaled = m_banner.scaled(bucket, Qt::KeepAspectRatioByExpanding,
+                                                   Qt::SmoothTransformation);
+            const QRect source((scaled.width() - bucket.width()) / 2,
+                               (scaled.height() - bucket.height()) / 2, bucket.width(),
+                               bucket.height());
+            painter.drawPixmap(QRect(QPoint(0, 0), bucket), scaled, source);
         }
 
-        QLinearGradient gradient(0, 0, width(), height());
+        QLinearGradient gradient(0, 0, bucket.width(), bucket.height());
         QColor top = m_artist.color1.darker(120);
         QColor mid = mixColor(m_artist.color1, m_artist.color2, 0.45);
         QColor bottom("#14141C");
@@ -182,20 +203,39 @@ protected:
         gradient.setColorAt(0.0, top);
         gradient.setColorAt(0.55, mid);
         gradient.setColorAt(1.0, bottom);
-        painter.fillRect(rect(), gradient);
+        painter.fillRect(QRect(QPoint(0, 0), bucket), gradient);
 
-        QRadialGradient glow(QPointF(width() * 0.78, height() * 0.15), width() * 0.5);
+        QRadialGradient glow(QPointF(bucket.width() * 0.78, bucket.height() * 0.15),
+                             bucket.width() * 0.5);
         glow.setColorAt(0.0, QColor(m_artist.color2.red(), m_artist.color2.green(),
-                                   m_artist.color2.blue(), hasBanner ? 55 : 110));
+                                    m_artist.color2.blue(), hasBanner ? 55 : 110));
         glow.setColorAt(1.0, QColor(0, 0, 0, 0));
-        painter.fillRect(rect(), glow);
+        painter.fillRect(QRect(QPoint(0, 0), bucket), glow);
 
         if (!hasBanner) {
             painter.setFont(Theme::font(170, QFont::Black));
             painter.setPen(QColor(255, 255, 255, 18));
-            painter.drawText(rect().adjusted(0, -30, -30, 0), Qt::AlignRight | Qt::AlignVCenter,
+            painter.drawText(QRect(QPoint(0, 0), bucket).adjusted(0, -30, -30, 0),
+                             Qt::AlignRight | Qt::AlignVCenter,
                              Theme::initials(m_artist.name));
         }
+        painter.end();
+
+        m_bgCache = bg;
+        m_bgCacheForSize = bucket;
+        m_bgCacheBannerKey = bannerKey;
+        m_bgCacheColor1 = m_artist.color1;
+        m_bgCacheColor2 = m_artist.color2;
+    }
+
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+
+        ensureBackground();
+        painter.drawPixmap(rect(), m_bgCache);
 
         const int left = 24;
         const int listenersY = height() - 48;
@@ -205,10 +245,13 @@ protected:
         QFont nameFont = Theme::font(54, QFont::Black);
         painter.setFont(nameFont);
         painter.setPen(QColor("#FFFFFF"));
-        const QFontMetrics nameMetrics(nameFont);
-        const QString name = nameMetrics.elidedText(m_artist.name, Qt::ElideRight, width() - 48);
+        if (m_nameCacheWidth != width()) {
+            const QFontMetrics nameMetrics(nameFont);
+            m_nameCache = nameMetrics.elidedText(m_artist.name, Qt::ElideRight, width() - 48);
+            m_nameCacheWidth = width();
+        }
         painter.drawText(QRect(left, nameY, width() - 48, 64), Qt::AlignLeft | Qt::AlignVCenter,
-                         name);
+                         m_nameCache);
 
         const int badgeCenterY = verifiedY + 12;
         painter.setPen(Qt::NoPen);
@@ -224,11 +267,13 @@ protected:
         painter.setFont(Theme::font(13));
         painter.setPen(Theme::muted());
         if (m_artist.monthlyListeners > 0) {
+            if (m_listenersCache.isEmpty()) {
+                static const QLocale kLocale(QLocale::English);
+                m_listenersCache = QStringLiteral("%1 monthly listeners")
+                                       .arg(kLocale.toString(m_artist.monthlyListeners));
+            }
             painter.drawText(QRect(left, listenersY, width() - 48, 20),
-                             Qt::AlignLeft | Qt::AlignVCenter,
-                             QStringLiteral("%1 monthly listeners")
-                                 .arg(QLocale(QLocale::English).toString(
-                                     m_artist.monthlyListeners)));
+                             Qt::AlignLeft | Qt::AlignVCenter, m_listenersCache);
         }
     }
 
@@ -236,8 +281,14 @@ private:
     ArtistInfo m_artist;
     std::function<void(const QPixmap &)> m_onImageLoaded;
     QPixmap m_banner;
-    QPixmap m_bannerScaled;
-    QSize m_bannerScaledForSize;
+    QPixmap m_bgCache;
+    QSize m_bgCacheForSize;
+    quint64 m_bgCacheBannerKey = 0;
+    QColor m_bgCacheColor1;
+    QColor m_bgCacheColor2;
+    QString m_nameCache;
+    int m_nameCacheWidth = -1;
+    QString m_listenersCache;
 };
 
 class ClickableFrame : public QFrame
@@ -286,6 +337,7 @@ ArtistPage::ArtistPage(const ArtistInfo &artist, const QVector<Track> &extraTrac
     root->setSpacing(0);
 
     auto *scroll = new QScrollArea(this);
+    Theme::installSmoothScrolling(scroll);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);

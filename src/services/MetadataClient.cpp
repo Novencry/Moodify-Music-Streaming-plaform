@@ -48,9 +48,7 @@ QStringList tokenList(const QString &text) {
     return normalizeForMatch(text).split(QLatin1Char(' '), Qt::SkipEmptyParts);
 }
 
-double tokenSimilarity(const QString &left, const QString &right) {
-    const QStringList leftTokens = tokenList(left);
-    const QStringList rightTokens = tokenList(right);
+double tokenSimilarityForTokens(const QStringList &leftTokens, const QStringList &rightTokens) {
     if (leftTokens.isEmpty() || rightTokens.isEmpty())
         return 0.0;
 
@@ -78,9 +76,11 @@ double tokenSimilarity(const QString &left, const QString &right) {
     return qMax(dice, containment);
 }
 
-int commonTokenCount(const QString &left, const QString &right) {
-    const QStringList leftTokens = tokenList(left);
-    const QStringList rightTokens = tokenList(right);
+double tokenSimilarity(const QString &left, const QString &right) {
+    return tokenSimilarityForTokens(tokenList(left), tokenList(right));
+}
+
+int commonTokenCountForTokens(const QStringList &leftTokens, const QStringList &rightTokens) {
     const QSet<QString> rightSet(rightTokens.begin(), rightTokens.end());
 
     int common = 0;
@@ -89,6 +89,10 @@ int commonTokenCount(const QString &left, const QString &right) {
             ++common;
     }
     return common;
+}
+
+int commonTokenCount(const QString &left, const QString &right) {
+    return commonTokenCountForTokens(tokenList(left), tokenList(right));
 }
 
 
@@ -150,7 +154,7 @@ MetadataClient::MetadataClient(QNetworkAccessManager *network, QObject *parent)
                     merged.genre = genre;
                 if (merged.artworkUrl.isEmpty())
                     merged.artworkUrl = coverArtUrl;
-                m_cache.insert(cacheKeyFor(m_mbTrack), merged);
+                insertCache(m_mbTrack, merged);
                 emit metadataReady(m_mbTrack, merged);
             });
     connect(m_musicBrainz, &MusicBrainzClient::failed, this, [this](const QString &key) {
@@ -158,7 +162,7 @@ MetadataClient::MetadataClient(QNetworkAccessManager *network, QObject *parent)
             return;
         m_waitingForMusicBrainz = false;
         if (!m_mbBase.title.isEmpty()) {
-            m_cache.insert(cacheKeyFor(m_mbTrack), m_mbBase);
+            insertCache(m_mbTrack, m_mbBase);
             emit metadataReady(m_mbTrack, m_mbBase);
         } else {
             emit metadataFailed(m_mbTrack, QStringLiteral("No confident album match."));
@@ -168,6 +172,12 @@ MetadataClient::MetadataClient(QNetworkAccessManager *network, QObject *parent)
 
 MetadataClient::~MetadataClient() {
     cancel();
+}
+
+void MetadataClient::insertCache(const Track &track, const TrackMetadata &metadata) {
+    if (m_cache.size() > 1000)
+        m_cache.clear();
+    m_cache.insert(cacheKeyFor(track), metadata);
 }
 
 void MetadataClient::fetch(const Track &track, bool force) {
@@ -288,7 +298,11 @@ void MetadataClient::handleReply(const Track &track, QNetworkReply *reply) {
         return;
     }
 
-    if (tokenList(track.title).isEmpty()) {
+    // Tokenize the query track once; previously each candidate
+    // re-normalized/re-split both titles and both artists.
+    const QStringList trackTitleTokens = tokenList(track.title);
+    const QStringList trackArtistTokens = tokenList(track.artist);
+    if (trackTitleTokens.isEmpty()) {
         emit metadataFailed(track, QStringLiteral("No confident album match."));
         return;
     }
@@ -305,14 +319,14 @@ void MetadataClient::handleReply(const Track &track, QNetworkReply *reply) {
         if (candidate.title.isEmpty())
             continue;
 
-
-        if (commonTokenCount(track.title, candidate.title) == 0)
+        const QStringList candidateTitleTokens = tokenList(candidate.title);
+        if (commonTokenCountForTokens(trackTitleTokens, candidateTitleTokens) == 0)
             continue;
 
-        const double titleScore = tokenSimilarity(track.title, candidate.title);
+        const double titleScore = tokenSimilarityForTokens(trackTitleTokens, candidateTitleTokens);
         const double artistScore = track.artist.trimmed().isEmpty()
             ? titleScore
-            : tokenSimilarity(track.artist, candidate.artist);
+            : tokenSimilarityForTokens(trackArtistTokens, tokenList(candidate.artist));
         const double score = titleScore * 0.6 + artistScore * 0.4;
 
         if (score > bestScore) {
@@ -331,14 +345,14 @@ void MetadataClient::handleReply(const Track &track, QNetworkReply *reply) {
         return;
     }
 
-    m_cache.insert(cacheKeyFor(track), best);
+    insertCache(track, best);
     emit metadataReady(track, best);
 }
 
 void MetadataClient::finishWithMusicBrainz(const Track &track, const TrackMetadata &base) {
     if (!m_musicBrainz) {
         if (!base.title.isEmpty()) {
-            m_cache.insert(cacheKeyFor(track), base);
+            insertCache(track, base);
             emit metadataReady(track, base);
         } else {
             emit metadataFailed(track, QStringLiteral("No confident album match."));

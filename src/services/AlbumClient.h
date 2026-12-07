@@ -41,6 +41,7 @@ private:
     QString m_matchedArtist;
     bool m_retriedTitleOnly = false;
     quint64 m_generation = 0;
+    QNetworkReply *m_currentReply = nullptr;
 };
 
 } // namespace moodify

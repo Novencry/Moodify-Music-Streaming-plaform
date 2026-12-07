@@ -15,6 +15,7 @@ public:
     explicit TrackTableModel(QObject *parent = nullptr);
 
     void setTracks(const QVector<Track> &tracks);
+    void setTracks(QVector<Track> &&tracks);
     const QVector<Track> &tracks() const { return m_tracks; }
     const Track &trackAt(int row) const { return m_tracks.at(row); }
 

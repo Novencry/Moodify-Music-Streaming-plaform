@@ -1,5 +1,7 @@
 build/
+build-fix2/
 build-fixcheck/
+build-verify/
 out/
 dist/stage/
 .vs/

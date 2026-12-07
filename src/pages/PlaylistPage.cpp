@@ -2,9 +2,12 @@
 
 #include "ArtworkCache.h"
 #include "CoverWidget.h"
+#include "LocalLibrary.h"
 #include "Navigation.h"
 #include "PlayerController.h"
 #include "SavedLibrary.h"
+#include "SegmentButton.h"
+#include "SegmentedTrack.h"
 #include "Theme.h"
 #include "TrackMenu.h"
 #include "TrackTableView.h"
@@ -13,8 +16,11 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QFrame>
+#include <QGraphicsDropShadowEffect>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
+#include <QLineEdit>
 #include <QLinearGradient>
 #include <QMenu>
 #include <QPainter>
@@ -57,6 +63,13 @@ public:
         , m_color2(color2)
         , m_coverKey(coverKey)
     {
+        // Artwork-gradient header: labels stay white (see the PageHeader
+        // counter-rules in Theme::styleSheet()).
+        setObjectName(QStringLiteral("PageHeader"));
+        // The bottom fade erases to transparent (DestinationOut); without
+        // this the erased area composites as black instead of showing
+        // the card beneath.
+        setAttribute(Qt::WA_TranslucentBackground);
         setFixedHeight(286);
 
 
@@ -88,10 +101,39 @@ public:
         badgeLabel->setFont(Theme::font(11, QFont::Bold));
         text->addWidget(badgeLabel);
 
-        auto *titleLabel = new QLabel(title, this);
-        titleLabel->setFont(Theme::font(34, QFont::Black));
-        titleLabel->setWordWrap(true);
-        text->addWidget(titleLabel);
+        // Title row: label + inline editor (hidden until rename) + pencil.
+        auto *titleRow = new QHBoxLayout;
+        titleRow->setContentsMargins(0, 0, 0, 0);
+        titleRow->setSpacing(8);
+
+        m_titleLabel = new QLabel(title, this);
+        m_titleLabel->setFont(Theme::font(34, QFont::Black));
+        m_titleLabel->setWordWrap(true);
+        m_titleLabel->installEventFilter(this);
+        titleRow->addWidget(m_titleLabel);
+
+        m_titleEditor = new QLineEdit(title, this);
+        m_titleEditor->setFont(Theme::font(34, QFont::Black));
+        m_titleEditor->setStyleSheet(
+            QStringLiteral("QLineEdit { background: transparent; border: none; color: #FFFFFF; }"));
+        m_titleEditor->setMinimumWidth(220);
+        m_titleEditor->hide();
+        m_titleEditor->installEventFilter(this);
+        titleRow->addWidget(m_titleEditor, 1);
+        connect(m_titleEditor, &QLineEdit::editingFinished, this, [this] { commitEdit(); });
+
+        m_editButton = new QToolButton(this);
+        m_editButton->setObjectName(QStringLiteral("IconButton"));
+        m_editButton->setIcon(Theme::icon(QStringLiteral("edit"), Qt::white, 18));
+        m_editButton->setIconSize(QSize(18, 18));
+        m_editButton->setFixedSize(34, 34);
+        m_editButton->setCursor(Qt::PointingHandCursor);
+        m_editButton->setToolTip(QStringLiteral("Rename playlist"));
+        m_editButton->setAccessibleName(QStringLiteral("Rename playlist"));
+        m_editButton->hide();
+        connect(m_editButton, &QToolButton::clicked, this, [this] { startEdit(); });
+        titleRow->addWidget(m_editButton, 0, Qt::AlignTop);
+        text->addLayout(titleRow);
 
         if (!description.isEmpty()) {
             auto *descriptionLabel = new QLabel(description, this);
@@ -115,12 +157,93 @@ public:
             m_metaLabel->setText(text);
     }
 
+    // Inline rename (local playlists only): the pencil button / a
+    // double-click on the title swaps the label for an editor; Enter or
+    // focus-out commits through onTitleChanged, Esc cancels.
+    std::function<void(const QString &)> onTitleChanged;
+
+    void setEditable(bool editable)
+    {
+        m_editable = editable;
+        if (m_editButton)
+            m_editButton->setVisible(editable && !m_editing);
+    }
+
+    void setTitleText(const QString &text)
+    {
+        if (m_titleLabel)
+            m_titleLabel->setText(text);
+    }
+
+    void startEdit()
+    {
+        if (!m_editable || m_editing || !m_titleEditor)
+            return;
+        m_editing = true;
+        m_editCancelled = false;
+        m_titleEditor->setText(m_titleLabel->text());
+        m_titleLabel->hide();
+        m_editButton->hide();
+        m_titleEditor->show();
+        m_titleEditor->setFocus();
+        m_titleEditor->selectAll();
+    }
+
 protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (watched == m_titleEditor && event->type() == QEvent::KeyPress) {
+            auto *key = static_cast<QKeyEvent *>(event);
+            if (key->key() == Qt::Key_Escape) {
+                m_editCancelled = true;
+                commitEdit();
+                return true;
+            }
+        }
+        if (watched == m_titleLabel && event->type() == QEvent::MouseButtonDblClick) {
+            startEdit();
+            return true;
+        }
+        return QWidget::eventFilter(watched, event);
+    }
+
     void paintEvent(QPaintEvent *) override
     {
-        QPainter painter(this);
+        // The header background is baked into an offscreen pixmap
+        // (including the bottom fade) and blended over the card.
+        // Baking matters: erasing (DestinationOut) directly on the
+        // widget would also erase the card background already painted
+        // beneath in the shared backing store, leaving a black band.
+        const QColor accentNow = Theme::accent();
+        // Quantize the cache-key accent: it derives from artwork pixels,
+        // so an exact match rebakes the whole header on any 1-step
+        // accent change between tracks.
+        const auto quantizedAccent = [](const QColor &c) {
+            return QColor(c.red() / 8 * 8, c.green() / 8 * 8, c.blue() / 8 * 8);
+        };
+        const QColor accentKey = quantizedAccent(accentNow);
+        if (!m_headerPixmap.isNull() && m_headerForSize == size()
+            && m_headerForAccent == accentKey) {
+            QPainter cached(this);
+            cached.setRenderHint(QPainter::Antialiasing);
+            cached.setRenderHint(QPainter::SmoothPixmapTransform);
+            cached.drawPixmap(0, 0, m_headerPixmap);
+            return;
+        }
+        QPixmap pixmap(size());
+        pixmap.fill(Qt::transparent);
+        {
+        QPainter painter(&pixmap);
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setRenderHint(QPainter::SmoothPixmapTransform);
+
+        // Follow the content card's 24px rounded corners so the artwork
+        // doesn't square off over them. The bottom corners are rounded
+        // by the same clip but invisible: the fade below erases to
+        // transparent well before the bottom edge.
+        QPainterPath clipPath;
+        clipPath.addRoundedRect(QRectF(rect()), 24, 24);
+        painter.setClipPath(clipPath);
 
 
 
@@ -136,12 +259,20 @@ protected:
         if (!m_blurredCover.isNull())
             painter.drawPixmap(rect(), m_blurredCover);
 
+        // Dynamic tint: blend the artwork colors toward the live dynamic
+        // accent (the same color that tints the window backdrop), so the
+        // header follows it as tracks change instead of staying fixed —
+        // e.g. a playlist's hard-coded green becomes the accent's hue.
+        const QColor accent = Theme::accent();
+        const QColor base = mixColor(m_color1, accent, 0.65);
+        const QColor glowBase = mixColor(m_color2, accent, 0.5);
+
         QLinearGradient gradient(0, 0, width(), height());
-        QColor top = m_color1.lighter(108);
-        top.setAlpha(150);
+        QColor top = base.lighter(112);
+        top.setAlpha(172);
         gradient.setColorAt(0.0, top);
-        QColor mid = mixColor(m_color1, QColor("#14141C"), 0.68);
-        mid.setAlpha(168);
+        QColor mid = mixColor(base, QColor("#14141C"), 0.52);
+        mid.setAlpha(184);
         gradient.setColorAt(0.55, mid);
         QColor bottom("#14141C");
         bottom.setAlpha(242);
@@ -149,18 +280,64 @@ protected:
         painter.fillRect(rect(), gradient);
 
         QRadialGradient glow(QPointF(width() * 0.22, height() * 0.2), width() * 0.55);
-        glow.setColorAt(0.0, QColor(m_color2.red(), m_color2.green(), m_color2.blue(), 70));
+        glow.setColorAt(0.0, QColor(glowBase.red(), glowBase.green(), glowBase.blue(), 70));
         glow.setColorAt(1.0, QColor(0, 0, 0, 0));
         painter.fillRect(rect(), glow);
+
+        // Seamless bottom fade: erase the artwork toward the bottom so
+        // the header melts into the card/toolbar below instead of ending
+        // at a hard edge. Child widgets (cover, labels) paint afterwards
+        // and stay crisp.
+        painter.setCompositionMode(QPainter::CompositionMode_DestinationOut);
+        QLinearGradient fade(0, height() * 0.5, 0, height() * 0.88);
+        fade.setColorAt(0.0, QColor(0, 0, 0, 0));
+        fade.setColorAt(1.0, QColor(0, 0, 0, 255));
+        painter.fillRect(QRectF(0, height() * 0.5, width(), height() * 0.5), fade);
+        painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+        }
+        m_headerPixmap = pixmap;
+        m_headerForSize = size();
+        m_headerForAccent = accentKey;
+        QPainter result(this);
+        result.setRenderHint(QPainter::Antialiasing);
+        result.setRenderHint(QPainter::SmoothPixmapTransform);
+        result.drawPixmap(0, 0, m_headerPixmap);
     }
 
 private:
+    void commitEdit()
+    {
+        if (!m_editing || !m_titleEditor)
+            return;
+        m_editing = false;
+        const QString name = m_editCancelled ? m_titleLabel->text()
+                                             : m_titleEditor->text().trimmed();
+        m_titleEditor->hide();
+        m_titleLabel->show();
+        if (m_editable && m_editButton)
+            m_editButton->show();
+        if (!name.isEmpty() && name != m_titleLabel->text()) {
+            m_titleLabel->setText(name);
+            if (onTitleChanged)
+                onTitleChanged(name);
+        }
+    }
+
     QColor m_color1;
     QColor m_color2;
     QLabel *m_metaLabel = nullptr;
+    QLabel *m_titleLabel = nullptr;
+    QLineEdit *m_titleEditor = nullptr;
+    QToolButton *m_editButton = nullptr;
+    bool m_editable = false;
+    bool m_editing = false;
+    bool m_editCancelled = false;
     QString m_coverKey;
     QPixmap m_blurredCover;
     QSize m_blurredForSize;
+    QPixmap m_headerPixmap;
+    QSize m_headerForSize;
+    QColor m_headerForAccent;
 };
 
 }
@@ -197,6 +374,23 @@ PlaylistPage::PlaylistPage(const AlbumInfo &album, QWidget *parent)
                   .arg(duration);
           },
           album.color1, album.color2, album.title, album.tracks);
+}
+
+void PlaylistPage::setLocalPlaylistId(int playlistId)
+{
+    m_localPlaylistId = playlistId;
+    if (playlistId < 0 || !m_header)
+        return;
+    auto *header = static_cast<PlaylistHeader *>(m_header);
+    header->setEditable(true);
+    header->onTitleChanged = [this, header](const QString &name) {
+        if (LocalLibrary::instance()->renamePlaylist(m_localPlaylistId, name)) {
+            m_libraryTitle = name;
+        } else {
+            // DB unavailable/failed: revert the optimistic label update.
+            header->setTitleText(m_libraryTitle);
+        }
+    };
 }
 
 void PlaylistPage::setTracks(const QVector<Track> &tracks)
@@ -317,17 +511,22 @@ void PlaylistPage::setup(const QString &badge, const QString &title, const QStri
     moreButton->setIcon(Theme::icon(QStringLiteral("more"), Theme::muted(), 20));
     moreButton->setToolTip(QStringLiteral("More options"));
 
-    auto *viewFrame = new QFrame(toolbar);
-    viewFrame->setObjectName(QStringLiteral("Segmented"));
+    auto *viewFrame = new SegmentedTrack(toolbar);
+    // Not "Segmented": matching the QSS track rules would make the
+    // style paint a square frame under the custom rounded paint.
+    viewFrame->setObjectName(QStringLiteral("SegmentedTrack"));
     viewFrame->setFixedHeight(34);
+    // No drop-shadow effect here: rendering the styled background into
+    // the effect's source pixmap repaints the square QSS frame border
+    // under the custom rounded track, squaring its corners.
     auto *viewLayout = new QHBoxLayout(viewFrame);
     viewLayout->setContentsMargins(3, 3, 3, 3);
-    viewLayout->setSpacing(0);
-    auto *listButton = new QPushButton(QStringLiteral("List"), viewFrame);
+    viewLayout->setSpacing(3);
+    auto *listButton = new SegmentButton(QStringLiteral("List"), viewFrame);
     listButton->setObjectName(QStringLiteral("Segment"));
     listButton->setCheckable(true);
     listButton->setChecked(true);
-    auto *compactButton = new QPushButton(QStringLiteral("Compact"), viewFrame);
+    auto *compactButton = new SegmentButton(QStringLiteral("Compact"), viewFrame);
     compactButton->setObjectName(QStringLiteral("Segment"));
     compactButton->setCheckable(true);
     auto *viewGroup = new QButtonGroup(this);

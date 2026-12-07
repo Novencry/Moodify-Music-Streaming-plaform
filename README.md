@@ -30,7 +30,7 @@ A Windows desktop music player built with **C++20**, **Qt 6 Widgets**, **Qt Mult
 ## Features
 
 - **Shell & navigation** — frameless window with custom [`TitleBar`](src/panels/TitleBar.h) (back/forward history, home, global search pill, profile, window controls), collapsible [`LibrarySidebar`](src/panels/LibrarySidebar.h), collapsible [`NowPlayingPanel`](src/panels/NowPlayingPanel.h) (reorderable queue, artist bio, credits), and a compact floating [`PlayerBar`](src/panels/PlayerBar.h) with seek scrubbing, volume, shuffle, and repeat.
-- **Single-instance app** — launching Moodify again (shortcut, `moodify://` link, or a Discord **Join** click) forwards to the already-running window and raises it, instead of opening a rival player with competing playback/Discord state. Set `MOODIFY_ALLOW_MULTIPLE_INSTANCES=1` to opt out.
+- **Single-instance app** — launching Moodify again forwards to the already-running window and raises it, instead of opening a rival player with competing playback/Discord state. Set `MOODIFY_ALLOW_MULTIPLE_INSTANCES=1` to opt out.
 - **Home & discovery** — `All / Music / Podcasts` filters, **Quick Picks** (recently played + chart tracks in random order), *Recently played* (local play history merged with Spotify history when connected), and a **Top 50** album-card rail for your country from the free iTunes chart feed.
 - **Search that shows everything** — live search across YouTube (`yt-dlp`) and Spotify (when signed in) with `Songs / Artists / Playlists / Albums / Music Videos / Covers / Remixes / Podcasts` tabs. The specialised tabs show full scrollable lists with durations and variant badges (Live, Karaoke, slowed + reverb, …); the `All` view keeps the hero-card layout. Focusing the empty search bar opens a dropdown — flush-mounted to the bar with matched corners, a green accent outline, and a fade-in animation, like one continuous surface — holding your **persistent search history** (kept across restarts, most recent first). The country’s **Top 50** itself lives on the home page as an album rail, from the same free iTunes chart feed ([`CountryChartsManager`](src/services/CountryChartsManager.h), country configurable via `moodify/lastfm/country`, default Philippines).
 - **Artist, album & playlist pages** — discography/bio pages, full album tracklist resolution ([`AlbumClient`](src/services/AlbumClient.h), [`DeezerAlbumClient`](src/services/DeezerAlbumClient.h), [`MusicBrainzClient`](src/services/MusicBrainzClient.h)), and playlist/album views backed by `QAbstractTableModel` + custom delegates.
@@ -39,15 +39,15 @@ A Windows desktop music player built with **C++20**, **Qt 6 Widgets**, **Qt Mult
 - **10-band equalizer & DSP** — [`EqualizerDialog`](src/pages/EqualizerDialog.h) offers presets (*Flat, Bass Boost, Pop, Rock, Electronic, Vocal, Jazz, Late Night, Powerful, Custom*), preamp, and a live spectrum, backed by `Player`’s FFmpeg PCM biquad pipeline. With the EQ off, playback uses the native Qt Multimedia path; enabling DSP features transparently switches pipelines (including on seek and restart).
 - **Synced & karaoke lyrics** — [`LyricsPage`](src/pages/LyricsPage.h) talks to a local [Lyrica](https://github.com/Wilooper/Lyrica) server, falls back to multi-provider [`LyricsClient`](src/services/LyricsClient.h) and custom `.arch` JS modules ([`ArchModuleManager`](src/services/ArchModuleManager.h)), with click-to-seek and smooth scrolling.
 - **Fullscreen player** — full-bleed blurred-artwork backdrop, cover art, transport/volume controls, and synced lyrics (`Esc` exits, `Space` toggles play/pause, `M` mutes, arrow keys seek / adjust volume).
-- **Dark liquid-glass UI with dynamic accent** — translucent gradient-glass panels with specular edge highlights over a blurred-artwork backdrop that crossfades (650ms) every time a new song plays. [`Theme`](src/theme/Theme.h) extracts the accent color from the current track’s cover art and re-skins the whole UI live.
+- **Sanded-glass iTunes-style UI with dynamic accent** — the library, content panel and player bar are light frosted slabs (white tint over the glass, 24px radii, specular top-light) standing out from a blurred-artwork backdrop that crossfades (650ms) every time a new song plays; when idle the backdrop is a deep accent-tinted crimson/violet/teal mesh so the glass reads as frosted even before anything plays, while the right panel stays dark glass. The transport is a floating pill player bar with a dark inset now-playing capsule. [`Theme`](src/theme/Theme.h) extracts the accent color from the current track’s cover art and re-skins the whole UI live.
 - **Artwork that heals itself** — covers are cached, retried after transient failures (with a short cooldown), refetched after cache eviction, and `.webp` artwork URLs are normalised to `.jpg` (no WebP image plugin is deployed).
-- **Discord Rich Presence & Listen Along** — shows the current track, and with *Listen Along* enabled friends see Discord’s native **Join** button (party + join secret; activities carrying both buttons and secrets are rejected by Discord, so none are sent). Activity updates are coalesced to at most one per 2 seconds so rapid skipping doesn’t trip rate limits. The app registers the `discord-<application_id>://` protocol handler itself (see setup below), accepts Ask-to-Join requests, and a friend who clicks Join lands in your session in sync.
+- **Discord Rich Presence** — shows the current track as a **Listening** activity (title, artist, artwork, elapsed time). Activity updates are coalesced to at most one per 2 seconds so rapid skipping doesn’t trip rate limits. (The former Listen Along / Join sharing was removed.)
 - **Desktop integration & persistence** — system-tray minimize/menu/notifications, keyboard shortcuts, and persistent settings/state (volume, shuffle, repeat, queue, play history, listening stats) in `QSettings`/local files.
-- **Local library database** — the sidebar “Create playlist” button (or + button) opens a frosted create popover with **Playlist**, **Prompted Playlist (Beta)** (describe a vibe, tracks are generated for you), **Blend** (your recent plays mixed with trending chart tracks), and **Folder** (organize playlists into collapsible folders you can rename, delete, and move playlists into). Playlists can also be created, renamed, and deleted from the sidebar; add tracks from any track’s menu (or create-and-add in one step), remove them from the playlist page, and everything persists in a local SQLite database (`moodify.db`, via [`LocalLibrary`](src/services/LocalLibrary.h)) — no account needed. Local playlists show in *Your Library* under the Playlists filter alongside your Spotify/YouTube ones.
+- **Local library database** — the sidebar “Create playlist” button (or + button) opens a frosted create popover with **Playlist**, **Blend** (your recent plays mixed with trending chart tracks), and **Folder** (organize playlists into collapsible folders you can delete and move playlists into). Playlists are created with a default name and renamed inline in the playlist header; folders are renamed inline in the sidebar row. Playlists can also be deleted from the sidebar; add tracks from any track’s menu (or create-and-add in one step), remove them from the playlist page, and everything persists in a local SQLite database (`moodify.db`, via [`LocalLibrary`](src/services/LocalLibrary.h)) — no account needed. Local playlists show in *Your Library* under the Playlists filter alongside your Spotify/YouTube ones.
 
 ## Download
 
-Grab **`dist/Moodify-Setup.exe`** from this repository (stored with Git LFS — a normal clone needs `git lfs pull`, or just download the file from the GitHub web UI). The installer bundles the Qt runtime, FFmpeg (for the DSP equalizer), `yt-dlp` (for YouTube search/playback), and the VC++ runtime, and registers the `moodify://` and `discord-<application_id>://` protocol handlers so Discord Join clicks and `moodify://join/…` links launch Moodify on your machine.
+Grab **`dist/Moodify-Setup.exe`** from this repository (stored with Git LFS — a normal clone needs `git lfs pull`, or just download the file from the GitHub web UI). The installer bundles the Qt runtime, FFmpeg (for the DSP equalizer), `yt-dlp` (for YouTube search/playback), and the VC++ runtime.
 
 ## How it works
 
@@ -63,7 +63,7 @@ flowchart LR
     PL["Player<br/>native QMediaPlayer ⇄ FFmpeg DSP pipeline"]
     YT["YtDlp resolver<br/>disk cache + prefetch"]
     SVC["Services<br/>Spotify · YouTube · Lyrics/Lyrica · Charts · Albums"]
-    RPC["DiscordRichPresence<br/>party + join secret · 2s coalescing"]
+    RPC["DiscordRichPresence<br/>Listening activity · 2s coalescing"]
     MR --- HP
     MR --- PB
     MR --- LY
@@ -143,7 +143,7 @@ Everything works without accounts; connecting them adds library/metadata feature
 - **Spotify**: create an app at <https://developer.spotify.com/dashboard> with Redirect URI `http://127.0.0.1:8888/callback`, paste your Client ID under **Settings → Spotify account**, and sign in via PKCE OAuth to load your profile, playlists, liked songs, and search enrichment.
 - **YouTube**: enable **YouTube Data API v3** in Google Cloud Console with a Desktop OAuth client (`http://127.0.0.1:8889/callback`) and connect under **Settings → YouTube account** to load your YouTube liked videos.
 - **Lyrica**: point **Settings** at your local Lyrica server (default `http://127.0.0.1:9999`) for synced lyrics; Moodify falls back to built-in providers when it isn’t running.
-- **Discord Rich Presence**: Rich Presence is on by default once you paste a Discord Application ID under **Settings → Discord Application ID** (create the app at <https://discord.com/developers>). No Dev Portal URL-scheme setup is needed for Join: the app registers the `discord-<application_id>://` handler on Windows at startup (and the installer registers it for the default app ID), which is what lets a friend’s Join click launch Moodify on their machine — they just need Moodify launched/installed there once. Note the app sends **no custom activity buttons**: Discord rejects activities carrying both buttons *and* secrets (error 5005); the native Join button comes from the party + join secret instead.
+- **Discord Rich Presence**: Rich Presence is on by default once you paste a Discord Application ID under **Settings → Discord Application ID** (create the app at <https://discord.com/developers>). The activity is published as *Listening* with the track title/artist and artwork; no Join/listen-along sharing is sent.
 
 Diagnostics are written to:
 
@@ -167,7 +167,7 @@ When set, environment variables control startup state and automated screenshots:
 ## Troubleshooting
 
 - **A cover stays a gradient:** it usually means the fetch failed once (the new log lines show the HTTP status/URL). Covers now retry automatically; if one URL is permanently broken it will keep falling back to the generated gradient/initials tile by design.
-- **Discord Join button missing:** make sure Rich Presence is enabled, a track is *playing* (presence clears on pause), and *Listen Along* is on under Settings. On a friend’s machine, Moodify must have been launched/installed at least once so the `discord-<id>://` handler exists.
+- **Discord presence not updating:** make sure Rich Presence is enabled and a track is *playing* (the activity clears on pause).
 - **Nothing happens on a second launch:** that’s single-instance forwarding — the running window is raised instead. Quit Moodify from the tray first if you truly need a fresh process, or set `MOODIFY_ALLOW_MULTIPLE_INSTANCES=1`.
 
 ## Project layout
@@ -211,7 +211,7 @@ src/
                             WrapLabel
 ```
 
-*(Note: `Qt6::Qml` is linked solely for `QJSEngine` in `ArchModuleManager`; the entire UI is pure Qt Widgets with no QML or Qt Quick.)*
+*(Note: `Qt6::Qml` is only linked when `MOODIFY_ARCH_MODULES=ON` (for `QJSEngine` in `ArchModuleManager`, currently never instantiated); the entire UI is pure Qt Widgets with no QML or Qt Quick.)*
 
 ## License
 

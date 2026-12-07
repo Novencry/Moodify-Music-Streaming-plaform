@@ -1,5 +1,6 @@
 #include "TrackDelegate.h"
 
+#include "ArtworkCache.h"
 #include "PlayerController.h"
 #include "Theme.h"
 #include "TrackTableModel.h"
@@ -32,12 +33,27 @@ void TrackDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
     initStyleOption(&opt, index);
     opt.text.clear();
 
-    const Track track = index.data(TrackTableModel::TrackRole).value<Track>();
+    // Reference into the model instead of copying the whole Track out
+    // of a QVariant for every cell of every row on every paint.
+    Track fallback;
+    const Track *trackPtr = nullptr;
+    if (const auto *tableModel = qobject_cast<const TrackTableModel *>(index.model()))
+        trackPtr = &tableModel->trackAt(index.row());
+    else {
+        fallback = index.data(TrackTableModel::TrackRole).value<Track>();
+        trackPtr = &fallback;
+    }
+    const Track &track = *trackPtr;
     auto *view = qobject_cast<const TrackTableView *>(option.widget);
     const bool hovered = view && view->hoveredRow() == index.row();
     const bool selected = option.state & QStyle::State_Selected;
     const bool current = PlayerController::instance()->hasTrack()
         && PlayerController::instance()->currentTrack() == track;
+    // Track tables live on the content panel: dark text on the light
+    // sanded glass, light text on the dark glass (dark mode).
+    const bool dark = Theme::darkMode();
+    const QColor textColor = Theme::panelText(option.widget);
+    const QColor mutedColor = Theme::panelMuted(option.widget);
 
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing);
@@ -53,10 +69,23 @@ void TrackDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
                          option.rect.height() - 6);
         QPainterPath path;
         path.addRoundedRect(QRectF(pill), 10, 10);
-        painter->fillPath(path, QColor(0, 0, 0, selected ? 38 : 20));
-        painter->setPen(QColor(255, 255, 255, selected ? 36 : 20));
-        painter->drawLine(pill.left() + 10, pill.top() + 1, pill.right() - 10,
-                          pill.top() + 1);
+        QColor fill;
+        if (dark) {
+            fill = QColor(255, 255, 255, hovered ? 46 : 28);
+            if (selected)
+                fill.setAlpha(64);
+        } else {
+            fill = QColor(255, 255, 255, hovered ? 150 : 115);
+            if (selected)
+                fill.setAlpha(175);
+        }
+        if (current) {
+            fill = Theme::green();
+            fill.setAlpha(dark ? 78 : 55);
+        }
+        painter->fillPath(path, fill);
+        painter->setPen(dark ? QColor(255, 255, 255, 30) : QColor(0, 0, 0, 24));
+        painter->drawPath(path);
         painter->setPen(Qt::NoPen);
     }
 
@@ -68,7 +97,7 @@ void TrackDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
             painter->drawPixmap(r.center() - QPoint(play.width() / 2, play.height() / 2), play);
         } else {
             painter->setFont(Theme::font(13));
-            painter->setPen(Theme::muted());
+            painter->setPen(mutedColor);
             painter->drawText(r, Qt::AlignCenter, QString::number(index.row() + 1));
         }
         break;
@@ -79,13 +108,15 @@ void TrackDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
         clip.addRoundedRect(QRectF(cover), 4, 4);
         painter->save();
         painter->setClipPath(clip);
+        moodify::ArtworkCache::instance()->registerInterest(
+            moodify::ArtworkCache::keyFor(track), option.widget);
         painter->drawPixmap(cover, Theme::coverFor(track, 40));
         painter->restore();
 
         const int textX = cover.right() + 10;
         const int textWidth = r.right() - textX;
         painter->setFont(Theme::font(13, QFont::DemiBold));
-        painter->setPen(current ? Theme::green() : Theme::text());
+        painter->setPen(current ? Theme::green() : textColor);
         const QString variant = trackVariantBadge(track);
         const int variantWidth = variant.isEmpty()
             ? 0
@@ -101,10 +132,12 @@ void TrackDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
             const int x = textX + painter->fontMetrics().horizontalAdvance(title) + 6;
             const QRect badge(x, r.top() + 11, 14, 14);
             painter->setPen(Qt::NoPen);
-            painter->setBrush(Theme::muted());
+            painter->setBrush(mutedColor);
             painter->drawRoundedRect(badge, 2, 2);
             painter->setFont(Theme::font(9, QFont::Bold));
-            painter->setPen(Qt::white);
+            // Badge fill is mutedColor: dark text on the light muted in
+            // dark mode, white text on the dark muted in light mode.
+            painter->setPen(dark ? QColor(0x14, 0x14, 0x1A) : Qt::white);
             painter->drawText(badge, Qt::AlignCenter, QStringLiteral("E"));
         }
 
@@ -124,7 +157,7 @@ void TrackDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
         }
 
         painter->setFont(Theme::font(11));
-        painter->setPen(Theme::muted());
+        painter->setPen(mutedColor);
         painter->drawText(QRect(textX, r.top() + 28, textWidth, 17),
                           Qt::AlignLeft | Qt::AlignVCenter,
                           painter->fontMetrics().elidedText(track.artist, Qt::ElideRight, textWidth));
@@ -133,7 +166,7 @@ void TrackDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
     case TrackTableModel::AlbumColumn:
     case TrackTableModel::DateColumn: {
         painter->setFont(Theme::font(12));
-        painter->setPen(Theme::muted());
+        painter->setPen(mutedColor);
         const QString text = index.data(Qt::DisplayRole).toString();
         painter->drawText(r, Qt::AlignLeft | Qt::AlignVCenter,
                           painter->fontMetrics().elidedText(text, Qt::ElideRight, r.width()));
@@ -141,7 +174,7 @@ void TrackDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
     }
     case TrackTableModel::DurationColumn: {
         painter->setFont(Theme::font(12));
-        painter->setPen(Theme::muted());
+        painter->setPen(mutedColor);
         painter->drawText(QRect(r.left(), r.top(), r.width() - 64, r.height()),
                           Qt::AlignRight | Qt::AlignVCenter,
                           index.data(Qt::DisplayRole).toString());
@@ -150,9 +183,9 @@ void TrackDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
             const QRect heart = heartRect(option.rect);
             painter->drawPixmap(heart, Theme::iconPixmap(
                 liked ? QStringLiteral("heart-filled") : QStringLiteral("heart"),
-                liked ? Theme::green() : Theme::muted(), 16));
+                liked ? Theme::green() : mutedColor, 16));
             painter->drawPixmap(menuRect(option.rect),
-                                Theme::iconPixmap(QStringLiteral("more"), Theme::muted(), 16));
+                                Theme::iconPixmap(QStringLiteral("more"), mutedColor, 16));
         }
         break;
     }

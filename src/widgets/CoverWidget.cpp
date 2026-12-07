@@ -17,8 +17,8 @@ CoverWidget::CoverWidget(QWidget *parent)
     setCursor(Qt::PointingHandCursor);
 
     m_hoverAnimation = new QVariantAnimation(this);
-    m_hoverAnimation->setDuration(160);
-    m_hoverAnimation->setEasingCurve(QEasingCurve::OutCubic);
+    m_hoverAnimation->setDuration(190);
+    m_hoverAnimation->setEasingCurve(Theme::easeOutQuint());
     connect(m_hoverAnimation, &QVariantAnimation::valueChanged, this,
             [this](const QVariant &value) {
                 m_hoverProgress = value.toReal();
@@ -26,8 +26,8 @@ CoverWidget::CoverWidget(QWidget *parent)
             });
 
     m_coverFadeAnimation = new QVariantAnimation(this);
-    m_coverFadeAnimation->setDuration(300);
-    m_coverFadeAnimation->setEasingCurve(QEasingCurve::OutCubic);
+    m_coverFadeAnimation->setDuration(320);
+    m_coverFadeAnimation->setEasingCurve(Theme::easeOutQuint());
     m_coverFadeAnimation->setStartValue(0.35);
     m_coverFadeAnimation->setEndValue(1.0);
     connect(m_coverFadeAnimation, &QVariantAnimation::valueChanged, this,
@@ -40,6 +40,8 @@ CoverWidget::CoverWidget(QWidget *parent)
 void CoverWidget::animateHover(bool hovered)
 {
     m_hoverAnimation->stop();
+    m_hoverAnimation->setDuration(
+        Theme::scaledDuration(190, m_hoverProgress, hovered ? 1.0 : 0.0));
     m_hoverAnimation->setStartValue(m_hoverProgress);
     m_hoverAnimation->setEndValue(hovered ? 1.0 : 0.0);
     m_hoverAnimation->start();
@@ -60,6 +62,7 @@ void CoverWidget::setCover(const QPixmap &cover)
 void CoverWidget::setCover(const QString &key, const QColor &color1, const QColor &color2)
 {
     m_coverKey = key;
+    moodify::ArtworkCache::instance()->registerInterest(key, this);
     m_cover = Theme::cover(key, color1, color2, qMax(64, qMax(width(), height())));
     m_scaledCover = QPixmap();
     m_scaledForSize = QSize();

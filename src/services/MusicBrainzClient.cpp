@@ -49,14 +49,12 @@ void MusicBrainzClient::fetch(const QString &key, const QString &title, const QS
         emit failed(key);
         return;
     }
-    for (Pending &pending : m_pending) {
-        if (pending.key == key)
-            pending = {key, cleanTitle, cleaned(artist)};
-    }
     bool queued = false;
-    for (const Pending &pending : std::as_const(m_pending)) {
-        if (pending.key == key)
+    for (Pending &pending : m_pending) {
+        if (pending.key == key) {
+            pending = {key, cleanTitle, cleaned(artist)};
             queued = true;
+        }
     }
     if (!queued)
         m_pending.append({key, cleanTitle, cleaned(artist)});

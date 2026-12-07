@@ -2,6 +2,8 @@
 
 #include <QWidget>
 
+class QAction;
+class QEvent;
 class QLineEdit;
 class QToolButton;
 class QMouseEvent;
@@ -27,6 +29,7 @@ signals:
     void friendActivityToggled(bool enabled);
 
 protected:
+    bool event(QEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
     void mouseDoubleClickEvent(QMouseEvent *event) override;
 
@@ -37,6 +40,7 @@ private:
     void updateMaximizeIcon();
 
     QLineEdit *m_search = nullptr;
+    QAction *m_searchAction = nullptr;
     QToolButton *m_back = nullptr;
     QToolButton *m_forward = nullptr;
     QToolButton *m_friends = nullptr;

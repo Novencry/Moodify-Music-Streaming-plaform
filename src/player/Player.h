@@ -21,10 +21,16 @@ class QIODevice;
 class QProcess;
 class QVideoSink;
 class QTimer;
+class QMediaDevices;
 namespace moodify {
 
-
-
+// Opt an already-started child process (FFmpeg decode, yt-dlp resolve /
+// download) out of Windows power throttling. Children spawned while
+// Moodify is a background process are throttled to near-zero CPU, which
+// starves the pump/resolve work and freezes playback transitions; the
+// explicit opt-out keeps them running at full speed. No-op off Windows
+// or for pid <= 0.
+void disablePowerThrottlingForProcess(qint64 pid);
 
 class Player : public QObject {
     Q_OBJECT
@@ -46,6 +52,11 @@ public:
     void stop();
     void seek(int ms);
     void setVolume(int percent);
+    // Keep this process exempt from Windows power throttling (EcoQoS)
+    // while set. Player also applies the exemption automatically while
+    // real audio is in the Playing state; this flag covers the
+    // controller's simulated-clock fallback, which has no Player state.
+    void setPowerThrottlingExempt(bool exempt);
     void setPlaybackRate(double rate);
     void setCrossfade(bool enabled, int durationMs);
     void setEbuR128(bool enabled);
@@ -74,6 +85,11 @@ public:
     double preampDb() const { return m_preampDb; }
     const std::array<double, kBandCount> &eqGains() const { return m_eqGainsDb; }
     static QString ffmpegExecutable();
+    bool usingDsp() const { return m_usingDsp; }
+    // Spectrum FFT work (audioMetrics) only runs while the EQ dialog is
+    // visible; it has no other consumer.
+    void setSpectrumVisible(bool visible) { m_spectrumVisible = visible; }
+    bool spectrumVisible() const { return m_spectrumVisible; }
 
 signals:
     void stateChanged(QMediaPlayer::PlaybackState state);
@@ -100,10 +116,15 @@ private:
 
 
     void applyDefaultAudioOutput();
+    void updatePowerThrottlingExemption(bool force = false);
+    void watchdogTick();
+    void restartPlaybackAt(qint64 posMs);
     void startDspPipeline(const QString &path, qint64 startMs);
     void stopDspPipeline();
     void pumpDsp();
     void updateEqCoefficients();
+    void saveAudioSettings();
+    void scheduleDspRestart();
     void processFftAndBeat(const float *interleaved, int frameCount, int channels, int sampleRate);
     void onAudioBufferReceived(const QAudioBuffer &buffer);
     void probeDurationAsync(const QString &path);
@@ -117,7 +138,9 @@ private:
     bool m_videoMode = false;
     bool m_nextPlayIsVideo = false;
     QTimer *m_deviceWatchTimer = nullptr;
+    QMediaDevices *m_mediaDevices = nullptr;
     bool m_applyingOutputChange = false;
+
     QAudioBufferOutput *m_bufferOutput = nullptr;
     Track m_track;
     QString m_currentPath;
@@ -133,9 +156,26 @@ private:
     QMediaPlayer::PlaybackState m_dspState = QMediaPlayer::StoppedState;
     bool m_usingDsp = false;
     bool m_ffmpegEof = false;
+    bool m_dspDurationProbed = false;
+    QTimer *m_watchdogTimer = nullptr;
+    bool m_powerExemptPlaying = false;
+    bool m_powerExemptRequested = false;
+    bool m_powerExemptApplied = false;
+    bool m_powerOptOutFailureLogged = false;
+    qint64 m_lastWatchPosMs = -1;
+    qint64 m_watchRestartPosMs = -1;
+    int m_stallTicks = 0;
+    int m_stallRestarts = 0;
+    int m_endTicks = 0;
+    qint64 m_endTickPosMs = -1;
     qint64 m_dspBaseMs = 0;
     qint64 m_dspSamplesPlayed = 0;
     qint64 m_dspDurationMs = 0;
+    // Smoothed volume gain applied per-sample in pumpDsp() (the sink
+    // itself is held at unity), so the target from m_volumePercent
+    // takes effect on the next chunk written instead of after the
+    // sink's queued buffer drains.
+    float m_dspGain = 0.4f;
 
 
     bool m_crossfadeEnabled = false;
@@ -147,6 +187,8 @@ private:
     int m_crossfadeDurationMs = 3000;
     bool m_crossfadeActive = false;
     QTimer *m_fadeTimer = nullptr;
+    QTimer *m_eqSaveTimer = nullptr;
+    QTimer *m_dspRestartTimer = nullptr;
     QMediaPlayer *m_fadePlayer = nullptr;
     QAudioOutput *m_fadeAudio = nullptr;
     QString m_fadePath;
@@ -165,6 +207,15 @@ private:
     double m_smoothBeat = 0.0;
     QVector<qreal> m_smoothBands;
     qint64 m_lastMetricsEmitMs = 0;
+    bool m_spectrumVisible = false;
+    qint64 m_lastDspPositionEmitMs = 0;
+    QByteArray m_pcmChunk;
+    double m_cachedPreampGain = 1.0;
+    double m_cachedPreampGainDb = 0.0;
+    bool m_preampGainValid = false;
+    int m_goertzelSampleRate = -1;
+    int m_goertzelN = -1;
+    std::array<double, kBandCount> m_goertzelCoeffs{};
 };
 
 } // namespace moodify

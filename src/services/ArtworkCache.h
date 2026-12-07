@@ -4,15 +4,16 @@
 
 #include <QHash>
 #include <QImage>
+#include <QList>
 #include <QObject>
 #include <QPixmap>
+#include <QPointer>
 #include <QSet>
 #include <QVector>
 
 
-
 class QNetworkAccessManager;
-class QTimer;
+class QWidget;
 namespace moodify {
 
 
@@ -38,6 +39,13 @@ public:
 
     QPixmap artworkFor(const QString &key, int size);
 
+    // Register a widget that paints artwork for `key`, so only that
+    // widget (not every widget in the app) is repainted when the artwork
+    // arrives. Registration is idempotent and dead widgets are pruned
+    // lazily; stale registrations for keys a widget no longer shows only
+    // cost one extra update() for that key.
+    void registerInterest(const QString &key, const QWidget *widget);
+
 
 
     QImage artworkImageFor(const QString &key) const;
@@ -59,7 +67,9 @@ private:
     QHash<QString, QString> m_urlsByKey;
     QHash<QString, qint64> m_lastFailureMs;
     QVector<QString> m_artworkOrder;
-    QTimer *m_repaintTimer = nullptr;
+    // QList (not QSet): QPointer has no qHash in Qt 6.8, and the per-key
+    // lists are tiny (a handful of widgets), so linear dedup is fine.
+    QHash<QString, QList<QPointer<QWidget>>> m_interested;
 };
 
 } // namespace moodify

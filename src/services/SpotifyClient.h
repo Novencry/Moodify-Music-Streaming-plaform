@@ -1,18 +1,21 @@
 #pragma once
 
 #include <QByteArray>
+#include <QList>
 #include <QObject>
 #include <QString>
 #include <QStringList>
 #include <QVector>
 
 #include <functional>
+#include <memory>
 
 #include "Track.h"
 
 
 
 class QNetworkAccessManager;
+class QNetworkReply;
 class QJsonObject;
 class QTcpServer;
 class QUrl;
@@ -112,12 +115,15 @@ private:
     void handleAuthCallback();
     void exchangeCode(const QString &code);
     void refreshAccessToken(std::function<void()> onDone = {});
-    void searchRequest(const QString &query, int limit, bool retried);
-    void requestPlaylists(const QUrl &url, bool retried, QVector<SpotifyPlaylist> playlists);
+    void searchRequest(const QString &query, int limit, bool retried, quint64 generation);
+    void requestPlaylists(const QUrl &url, bool retried,
+                          std::shared_ptr<QVector<SpotifyPlaylist>> playlists,
+                          quint64 generation);
     void requestPlaylistTracks(const QString &playlistId, const QUrl &url, bool retried,
-                               QVector<Track> tracks);
-    void requestAlbumTracks(const QString &albumId, const QUrl &url, QVector<Track> tracks,
-                            const QString &albumName, const QString &artworkUrl, int year);
+                               std::shared_ptr<QVector<Track>> tracks, quint64 generation);
+    void requestAlbumTracks(const QString &albumId, const QUrl &url,
+                            std::shared_ptr<QVector<Track>> tracks, const QString &albumName,
+                            const QString &artworkUrl, int year, quint64 generation);
     void getJson(const QUrl &url, std::function<void(const QJsonObject &)> onOk,
                  std::function<void(const QString &)> onError, bool retried = false);
     void ensureToken(std::function<void()> onReady, std::function<void(const QString &)> onError);
@@ -129,9 +135,21 @@ private:
     QString m_verifier;
     QString m_clientId;
     QString m_accessToken;
+    bool m_refreshInFlight = false;
+    QList<std::function<void()>> m_refreshWaiters;
     QString m_refreshToken;
     QString m_market;
     qint64 m_expiresAt = 0;
+    // Supersede guards: a newer search/fetch increments its generation
+    // and aborts the previous reply; stale completions are dropped.
+    quint64 m_searchGeneration = 0;
+    quint64 m_podcastGeneration = 0;
+    quint64 m_playlistsGeneration = 0;
+    quint64 m_playlistTracksGeneration = 0;
+    quint64 m_albumGeneration = 0;
+    QNetworkReply *m_searchReply = nullptr;
+    QNetworkReply *m_playlistsReply = nullptr;
+    QNetworkReply *m_playlistTracksReply = nullptr;
 };
 
 } // namespace moodify

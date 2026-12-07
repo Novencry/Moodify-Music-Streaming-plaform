@@ -89,6 +89,17 @@ SearchPage::SearchPage(QWidget *parent)
     m_historyTimer->setInterval(1500);
     connect(m_historyTimer, &QTimer::timeout, this, [this] { recordSearch(m_query); });
 
+    // Provider completions arrive in bursts; coalesce their
+    // rebuildResults() calls (full widget teardown/rebuild) into one
+    // rebuild 50 ms after the last arrival.
+    m_rebuildTimer = new QTimer(this);
+    m_rebuildTimer->setSingleShot(true);
+    m_rebuildTimer->setInterval(50);
+    connect(m_rebuildTimer, &QTimer::timeout, this, [this] {
+        if (!m_query.isEmpty())
+            rebuildResults();
+    });
+
     m_debounce = new QTimer(this);
     m_debounce->setSingleShot(true);
     m_debounce->setInterval(420);
@@ -123,7 +134,7 @@ SearchPage::SearchPage(QWidget *parent)
             ensureDisplayData(track);
         m_remoteError.clear();
         if (!m_query.isEmpty())
-            rebuildResults();
+            scheduleRebuild();
     });
     connect(ytdlp, &YtDlp::searchFailed, this, [this](const QString &error) {
         if (m_remoteQuery != m_query)
@@ -133,7 +144,7 @@ SearchPage::SearchPage(QWidget *parent)
         m_remoteTracks.clear();
         m_remoteError = error;
         if (!m_query.isEmpty())
-            rebuildResults();
+            scheduleRebuild();
     });
 
     SpotifyClient *spotify = Backend::instance()->spotify();
@@ -145,14 +156,14 @@ SearchPage::SearchPage(QWidget *parent)
         for (Track &track : m_spotifyTracks)
             ensureDisplayData(track);
         if (!m_query.isEmpty())
-            rebuildResults();
+            scheduleRebuild();
     });
     connect(spotify, &SpotifyClient::searchFailed, this, [this](const QString &) {
         if (m_spotifyQuery != m_query)
             return;
         m_spotifyTracks.clear();
         if (!m_query.isEmpty())
-            rebuildResults();
+            scheduleRebuild();
     });
 
     JamendoClient *jamendo = Backend::instance()->jamendo();
@@ -163,7 +174,7 @@ SearchPage::SearchPage(QWidget *parent)
                 qInfo() << "Jamendo search results:" << tracks.size() << "for" << m_query;
                 m_jamendoTracks = tracks;
                 if (!m_query.isEmpty())
-                    rebuildResults();
+                    scheduleRebuild();
             });
     connect(jamendo, &JamendoClient::searchFailed, this,
             [this](const QString &query, const QString &error) {
@@ -172,7 +183,7 @@ SearchPage::SearchPage(QWidget *parent)
                 qWarning() << "Jamendo search failed:" << error;
                 m_jamendoTracks.clear();
                 if (!m_query.isEmpty())
-                    rebuildResults();
+                    scheduleRebuild();
             });
 
     connect(spotify, &SpotifyClient::podcastSearchFinished, this,
@@ -186,7 +197,7 @@ SearchPage::SearchPage(QWidget *parent)
                     m_podcastTracks.append(copy);
                 }
                 if (!m_query.isEmpty())
-                    rebuildResults();
+                    scheduleRebuild();
             });
     connect(spotify, &SpotifyClient::podcastSearchFailed, this,
             [](const QString &error) { qWarning() << "Spotify podcast search failed:" << error; });
@@ -210,7 +221,7 @@ SearchPage::SearchPage(QWidget *parent)
                         destination.append(track);
                 }
                 if (!m_query.isEmpty())
-                    rebuildResults();
+                    scheduleRebuild();
             });
     connect(m_variantSearcher, &YtDlp::searchFailed, this,
             [](const QString &error) { qWarning() << "Variant search failed:" << error; });
@@ -222,6 +233,7 @@ void SearchPage::buildDefaultView()
     layout->setContentsMargins(0, 0, 0, 0);
 
     auto *scroll = new QScrollArea(m_defaultView);
+    Theme::installSmoothScrolling(scroll);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -361,6 +373,7 @@ void SearchPage::buildResultsView()
 
     auto *scroll = new QScrollArea(m_resultsView);
     m_resultsScroll = scroll;
+    Theme::installSmoothScrolling(scroll);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -381,7 +394,16 @@ void SearchPage::buildResultsView()
 void SearchPage::setQuery(const QString &query)
 {
     const QString trimmed = query.trimmed();
-    if (trimmed != m_query) {
+    const bool changed = trimmed != m_query;
+    // Typing with an empty result set (the common case while a search
+    // is in flight): the results view only holds the status label, so
+    // retargeting its text is enough — the old code deleted and rebuilt
+    // the whole results tree on every keystroke.
+    const bool showingEmptyState = changed && m_statusLabel && m_resultsView->isVisible()
+        && m_remoteTracks.isEmpty() && m_spotifyTracks.isEmpty()
+        && m_jamendoTracks.isEmpty() && m_variantTracks.isEmpty()
+        && m_podcastTracks.isEmpty();
+    if (changed) {
         m_remoteTracks.clear();
         m_spotifyTracks.clear();
         m_jamendoTracks.clear();
@@ -402,7 +424,11 @@ void SearchPage::setQuery(const QString &query)
     m_defaultView->setVisible(!hasQuery);
     m_resultsView->setVisible(hasQuery);
     if (hasQuery) {
-        rebuildResults();
+        if (showingEmptyState && m_statusLabel) {
+            m_statusLabel->setText(QStringLiteral("Searching for \"%1\"…").arg(m_query));
+        } else {
+            rebuildResults();
+        }
         if (m_debounce)
             m_debounce->start();
         if (m_historyTimer)
@@ -503,10 +529,16 @@ void SearchPage::relayoutTiles()
     if (!m_tileGrid || m_tiles.isEmpty())
         return;
 
+    const int columns = qBound(2, (width() - 48) / 200, 6);
+    // resizeEvent fires per drag tick: only rebuild the grid when the
+    // column count actually changes (same guard as the sidebar chips).
+    if (columns == m_tileColumns)
+        return;
+    m_tileColumns = columns;
+
     while (QLayoutItem *item = m_tileGrid->takeAt(0))
         delete item;
 
-    const int columns = qBound(2, (width() - 48) / 200, 6);
     for (int i = 0; i < m_tiles.size(); ++i)
         m_tileGrid->addWidget(m_tiles.at(i), i / columns, i % columns);
     for (int column = 0; column < 6; ++column)
@@ -567,10 +599,25 @@ void SearchPage::fetchVariantResults(int filterId)
     m_variantSearcher->search(m_query + QLatin1Char(' ') + suffix, 15);
 }
 
+void SearchPage::scheduleRebuild()
+{
+    if (m_rebuildTimer)
+        m_rebuildTimer->start();
+    else
+        rebuildResults();
+}
+
 void SearchPage::rebuildResults()
 {
     if (!m_resultsLayout)
         return;
+    // Providers finish one by one and each finish rebuilds everything;
+    // without this the scroll position snapped back to the top under
+    // the user reading results (and on every paged fetchMore).
+    const int savedScroll = m_resultsScroll
+        ? m_resultsScroll->verticalScrollBar()->value()
+        : 0;
+    m_statusLabel = nullptr;
     clearLayout(m_resultsLayout);
 
     QVector<Track> trackMatches;
@@ -867,6 +914,7 @@ void SearchPage::rebuildResults()
         empty->setFont(Theme::font(17, QFont::DemiBold));
         empty->setAlignment(Qt::AlignCenter);
         empty->setContentsMargins(0, 80, 0, 0);
+        m_statusLabel = empty;
         m_resultsLayout->addWidget(empty);
         if (!m_remoteError.isEmpty()) {
             auto *hint = new QLabel(m_remoteError.left(220).simplified(), m_resultsContent);
@@ -879,4 +927,15 @@ void SearchPage::rebuildResults()
     }
 
     m_resultsLayout->addStretch(1);
+
+    if (savedScroll > 0 && m_resultsScroll) {
+        // Deferred: the scrollbar maximum only settles once the new
+        // layout activates.
+        QTimer::singleShot(0, this, [this, savedScroll] {
+            if (m_resultsScroll) {
+                QScrollBar *bar = m_resultsScroll->verticalScrollBar();
+                bar->setValue(qMin(savedScroll, bar->maximum()));
+            }
+        });
+    }
 }

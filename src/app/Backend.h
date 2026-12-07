@@ -46,7 +46,9 @@ public:
     LyricsClient *lyrics() const { return m_lyrics; }
     MetadataClient *metadata() const { return m_metadata; }
     LyricaClient *lyrica() const { return m_lyrica; }
-    DiscordRichPresence *discord() const { return m_discord; }
+    // Lazily constructed (with its settings setup) on first use, so
+    // startup doesn't pay for RPC setup before the first frame.
+    DiscordRichPresence *discord();
     CountryChartClient *countryChart() const { return m_countryChart; }
     AlbumClient *albumClient() const { return m_albumClient; }
     DeezerAlbumClient *deezerAlbumClient() const { return m_deezerAlbumClient; }

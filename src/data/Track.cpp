@@ -1,0 +1,163 @@
+#include "Track.h"
+
+#include <QRegularExpression>
+
+namespace {
+
+void computeVariant(const Track &track, TrackVariant &variant, QString &badge)
+{
+    const QString title = track.title.toLower();
+    auto finish = [&variant, &badge](TrackVariant v, const QString &b) {
+        variant = v;
+        badge = b;
+    };
+
+    if (title.contains(QStringLiteral("official music video"))
+        || title.contains(QStringLiteral("music video"))
+        || title.contains(QStringLiteral("official video"))
+        || title.contains(QStringLiteral("(mv)")) || title.contains(QStringLiteral("[mv]"))
+        || title.contains(QStringLiteral("music vid"))) {
+        finish(TrackVariant::MusicVideo, QStringLiteral("Music Video"));
+        return;
+    }
+    if (title.contains(QStringLiteral("lyric video")) || title.contains(QStringLiteral("lyrics video"))
+        || title.contains(QStringLiteral("official lyric"))) {
+        finish(TrackVariant::LyricVideo, QStringLiteral("Lyric Video"));
+        return;
+    }
+
+    static const QRegularExpression liveWord(QStringLiteral(R"(\blive\b)"));
+    const auto liveMatch = liveWord.match(title);
+    if (liveMatch.hasMatch() && liveMatch.capturedStart() > 0) {
+        finish(TrackVariant::Live, QStringLiteral("Live"));
+        return;
+    }
+
+    static const QRegularExpression remixWord(QStringLiteral(R"(\bremix\b)"));
+    if (remixWord.match(title).hasMatch()) {
+        finish(TrackVariant::Remix, QStringLiteral("Remix"));
+        return;
+    }
+
+    static const QRegularExpression coverWord(QStringLiteral(R"(\bcover\b)"));
+    if (coverWord.match(title).hasMatch()) {
+        finish(TrackVariant::Cover, QStringLiteral("Cover"));
+        return;
+    }
+
+    static const QRegularExpression acousticWord(QStringLiteral(R"(\bacoustic\b)"));
+    if (acousticWord.match(title).hasMatch()) {
+        finish(TrackVariant::Acoustic, QStringLiteral("Acoustic"));
+        return;
+    }
+
+    static const QRegularExpression otherWord(
+        QStringLiteral(R"(\b(karaoke|instrumental|nightcore|sped\s*up|slowed(?:\s*\+\s*reverb)?|reverb|lo-?fi|8d)\b)"));
+    const auto otherMatch = otherWord.match(title);
+    if (otherMatch.hasMatch()) {
+        static const QRegularExpression keyword(
+            QStringLiteral(R"(\b(karaoke|instrumental|nightcore|sped\s*up|slowed(?:\s*\+\s*reverb)?|reverb|lo-?fi|8d)\b)"),
+            QRegularExpression::CaseInsensitiveOption);
+        const auto match = keyword.match(track.title);
+        finish(TrackVariant::Other,
+               match.hasMatch() ? match.captured(1).trimmed() : QString());
+        return;
+    }
+
+    finish(TrackVariant::Original, QString());
+}
+
+} // namespace
+
+TrackVariant trackVariantOf(const Track &track)
+{
+    if (track.variantComputed)
+        return track.variant;
+    TrackVariant variant;
+    QString badge;
+    computeVariant(track, variant, badge);
+    return variant;
+}
+
+QString trackVariantBadge(const Track &track)
+{
+    if (track.variantComputed)
+        return track.variantBadge;
+    TrackVariant variant;
+    QString badge;
+    computeVariant(track, variant, badge);
+    return badge;
+}
+
+QString trackVariantLabel(const Track &track)
+{
+    return trackVariantBadge(track);
+}
+
+QString originalTrackTitle(const Track &track)
+{
+    QString title = track.title;
+
+    static const QRegularExpression bracketed(QStringLiteral(R"([\[(][^\]\)]*[\]\)])"));
+    static const QRegularExpression noiseWord(
+        QStringLiteral(R"(\b(official|music\s*video|lyric|video|audio|visualizer|live|cover|remix|acoustic|karaoke|instrumental|hd|hq|4k|explicit|remaster|performance|nightcore|sped|slowed|reverb|lo-?fi|8d|mv|topic)\b)"),
+        QRegularExpression::CaseInsensitiveOption);
+    QString cleaned;
+    int last = 0;
+    QRegularExpressionMatchIterator it = bracketed.globalMatch(title);
+    while (it.hasNext()) {
+        const QRegularExpressionMatch match = it.next();
+        if (!noiseWord.match(match.captured()).hasMatch())
+            continue;
+        cleaned += title.mid(last, match.capturedStart() - last);
+        last = match.capturedEnd();
+    }
+    cleaned += title.mid(last);
+    title = cleaned;
+
+    static const QRegularExpression officialTail(QStringLiteral(R"(\s*-\s*official\b.*$)"),
+                                                  QRegularExpression::CaseInsensitiveOption);
+    title.remove(officialTail);
+    static const QRegularExpression coverByTail(QStringLiteral(R"(\s+cover\s+by\s+.*$)"),
+                                                  QRegularExpression::CaseInsensitiveOption);
+    title.remove(coverByTail);
+    const int pipe = title.indexOf(QStringLiteral(" | "));
+    if (pipe > 0)
+        title = title.left(pipe);
+    return title.simplified();
+}
+
+bool isOfficialLabelTrack(const Track &track)
+{
+    static const QStringList labels = {
+        QStringLiteral("polyeast records"), QStringLiteral("sony music"),
+        QStringLiteral("universal music"), QStringLiteral("star music"),
+        QStringLiteral("mca music"), QStringLiteral("ivory music"),
+        QStringLiteral("warner music"), QStringLiteral("himig ng kabataan"),
+    };
+    const QString artist = track.artist.simplified().toLower();
+    if (artist.endsWith(QStringLiteral("- topic")) || artist.endsWith(QStringLiteral(" topic")))
+        return true;
+    if (artist.contains(QStringLiteral("vevo")))
+        return true;
+    for (const QString &label : labels) {
+        if (artist.contains(label))
+            return true;
+    }
+    return false;
+}
+
+void ensureDisplayData(Track &track)
+{
+    if (track.coverKey.isEmpty())
+        track.coverKey = track.album.isEmpty() ? track.title : track.album;
+    if (!track.color1.isValid() || !track.color2.isValid()) {
+        const uint seed = uint(qHash(track.coverKey));
+        track.color1 = QColor::fromHsv(int(seed % 360), 150, 190);
+        track.color2 = QColor::fromHsv(int((seed / 7) % 360), 170, 110);
+    }
+    if (!track.variantComputed) {
+        computeVariant(track, track.variant, track.variantBadge);
+        track.variantComputed = true;
+    }
+}

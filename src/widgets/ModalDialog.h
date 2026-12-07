@@ -17,11 +17,11 @@ class ModalDialog : public QDialog
 {
     Q_OBJECT
 public:
-    enum class Mode { Text, Confirm, Info };
+    enum class Mode { Text, Info };
 
     ModalDialog(const QString &title, const QString &message, Mode mode,
                 const QString &confirmText = QStringLiteral("OK"),
-                bool destructive = false, QWidget *parent = nullptr);
+                QWidget *parent = nullptr);
 
     QString text() const;
     void setText(const QString &text);
@@ -32,11 +32,6 @@ public:
                            const QString &initial = {},
                            const QString &confirmText = QStringLiteral("OK"),
                            bool *ok = nullptr);
-
-    // Yes/no confirmation. destructive=true styles the confirm button red.
-    static bool confirm(QWidget *parent, const QString &title, const QString &message,
-                        const QString &confirmText = QStringLiteral("OK"),
-                        bool destructive = false);
 
     // Single-button information alert.
     static void inform(QWidget *parent, const QString &title, const QString &message);

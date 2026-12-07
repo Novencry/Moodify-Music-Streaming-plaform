@@ -5,13 +5,12 @@
 #include <QString>
 #include <QStringList>
 
-class QCompleter;
 class QEvent;
-class QGraphicsOpacityEffect;
+class QListView;
 class QLineEdit;
+class QWidget;
 class QNetworkAccessManager;
 class QNetworkReply;
-class QPropertyAnimation;
 class QStringListModel;
 
 namespace moodify {
@@ -25,10 +24,24 @@ struct ChartTrack
     QString artworkUrl; // largest iTunes entry image, when available
 };
 
-// Asynchronously fetches a country's Top 50 tracks and offers them through
-// a QCompleter bound to a QLineEdit search bar, preceded by the user's
-// persistent search history. Typical chart display format:
-// "#1  Song Title - Artist".
+// Asynchronously fetches a country's Top 50 tracks. The chart itself is
+// shown on the home page (chartsUpdated); this manager also owns the
+// global search bar's history dropdown: a custom frosted-glass popup
+// (flush-mounted under the search pill) listing the user's persistent
+// search history. A hand-rolled popup replaces the old QCompleter,
+// whose automatic completion fought the user in several ways:
+//   * it reopened on its own after Esc/selection (focus returning to
+//     the bar retriggered it) unless a cooldown hack suppressed it;
+//   * it popped up while typing/clearing, resizing on every keystroke
+//     and covering the results being typed for;
+//   * Enter activated the highlighted history entry instead of
+//     submitting the typed query;
+//   * its popup could not be painted as real translucent frosted glass
+//     (and the permanent opacity effect used for its fade-in worked
+//     only on the very first show).
+// The popup here shows only on focus/click into the empty bar, hides
+// when text is typed or the bar moves/resizes, and starts with no
+// selection so Enter always submits what was typed.
 //
 // Data source: the free iTunes Top Songs RSS JSON feed
 // (https://itunes.apple.com/{storefront}/rss/topsongs/limit=50/json).
@@ -40,9 +53,8 @@ struct ChartTrack
 //   auto *charts = new CountryChartsManager(this);
 //   charts->setCountry("philippines");   // default; also triggers the fetch
 //   charts->attachToSearchBar(searchBar);
-//   charts->setSearchHistory(searchHistory);  // shown above the chart
-//   connect(charts, &CountryChartsManager::trackSelected, this,
-//           [](const QString &title, const QString &artist) { /* run search */ });
+//   charts->setSearchHistory(searchHistory);
+//   connect(charts, &CountryChartsManager::chartsUpdated, ...);
 //
 // Build note: make sure the Widgets and Network components are available:
 //   find_package(Qt6 REQUIRED COMPONENTS Widgets Network)   // CMake
@@ -60,18 +72,19 @@ public:
     QString country() const { return m_country; }
 
     QList<ChartTrack> tracks() const { return m_tracks; }
-    QCompleter *completer() const { return m_completer; }
+    QWidget *popup() const { return m_popup; }
+    QListView *popupList() const { return m_popupList; }
     QStringListModel *model() const { return m_model; }
 
-    // Search history shown at the top of the dropdown (most recent first).
+    // Search history shown in the dropdown (most recent first).
     // History itself is owned/persisted by SearchPage; this manager only
-    // mirrors it into the completer model.
+    // mirrors it into the popup model.
     void setSearchHistory(const QStringList &history);
     QStringList searchHistory() const { return m_history; }
 
-    // (Re)binds the completer to a search bar: installs it on the QLineEdit
-    // and shows history + the Top 50 when the empty bar gains focus/clicked.
-    // Starts a fetch if no chart is loaded yet.
+    // (Re)binds the history popup to a search bar: shows history when
+    // the empty bar gains focus or is clicked. Starts a chart fetch if
+    // no chart is loaded yet.
     void attachToSearchBar(QLineEdit *searchBar);
 
 public slots:
@@ -81,34 +94,44 @@ public slots:
 signals:
     // Emitted after a successful fetch/parse; tracks are ranked 1..50.
     void chartsUpdated(const QList<ChartTrack> &tracks);
-    // Emitted when the user picks a chart track from the dropdown.
-    // (Picking a history entry just fills the bar with that query.)
+    // Kept for API compatibility. Chart tracks are no longer offered in
+    // the search dropdown (they live on the home page), so this is not
+    // currently emitted.
     void trackSelected(const QString &title, const QString &artist);
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
-    void onCompleterActivated(const QString &displayText);
     void parseReply(QNetworkReply *reply);
     void rebuildModel();
+    void rebuildPopupEntries();
     void setDropdownOpen(bool open);
+    void showPopup();
+    void hidePopup();
+    void activateEntry(const QString &text);
     static QString formatTrack(const ChartTrack &track);
     static QString storefrontCodeForCountry(const QString &country);
 
     QNetworkAccessManager *m_network = nullptr;
     QStringListModel *m_model = nullptr;
-    QCompleter *m_completer = nullptr;
+    QWidget *m_popup = nullptr;
+    QListView *m_popupList = nullptr;
     QNetworkReply *m_reply = nullptr;
     QLineEdit *m_searchBar = nullptr;
     QList<ChartTrack> m_tracks;
     QStringList m_history;
     QString m_country = QStringLiteral("philippines");
-    // When the popup was last dismissed; auto-show is suppressed briefly
-    // after a dismissal so Esc / click-back doesn't instantly reopen it.
-    qint64 m_lastPopupDismissedMs = 0;
-    QGraphicsOpacityEffect *m_popupFade = nullptr;
-    QPropertyAnimation *m_popupFadeAnim = nullptr;
+    // Bar text at the last dismissal. While the bar still shows exactly
+    // this text the popup stays closed; any edit (or a fresh
+    // focus/click, which clears it) re-arms it. This replaces the old
+    // time-based cooldown that fought QCompleter's auto-show.
+    QString m_dismissedText;
+    bool m_hasDismissedText = false;
+    // When the popup was last hidden. Opening on focus/click is
+    // suppressed for 700 ms after a dismissal so the click that closed
+    // it (pressing back into the bar) does not instantly reopen it.
+    qint64 m_lastDismissedMs = 0;
 };
 
 } // namespace moodify

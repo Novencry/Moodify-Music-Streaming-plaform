@@ -6,28 +6,35 @@ TrackRegistry *TrackRegistry::instance()
     return &registry;
 }
 
-void TrackRegistry::appendUnique(QVector<Track> &tracks, const Track &track)
+void TrackRegistry::appendUnique(QVector<Track> &tracks, QSet<QString> &keys,
+                                 const Track &track)
 {
-    for (const Track &existing : tracks) {
-        if (existing == track)
-            return;
-    }
+    // Hash-set membership instead of a linear scan (was O(n) per track
+    // per remember() call, i.e. O(n^2) over a whole queue).
+    const QString key = trackKey(track);
+    if (keys.contains(key))
+        return;
+    keys.insert(key);
     tracks.append(track);
+    // Per-bucket FIFO cap instead of the old clear-everything cliff.
+    constexpr int kMaxPerBucket = 100;
+    while (tracks.size() > kMaxPerBucket) {
+        keys.remove(trackKey(tracks.first()));
+        tracks.removeFirst();
+    }
 }
 
 void TrackRegistry::remember(const QVector<Track> &tracks)
 {
     for (const Track &track : tracks) {
-        if (!track.artist.isEmpty())
-            appendUnique(m_byArtist[track.artist.toLower()], track);
-        if (!track.album.isEmpty())
-            appendUnique(m_byAlbum[track.album.toLower()], track);
-    }
-
-
-    if (m_byArtist.size() + m_byAlbum.size() > 1000) {
-        m_byArtist.clear();
-        m_byAlbum.clear();
+        if (!track.artist.isEmpty()) {
+            const QString artistKey = track.artist.toLower();
+            appendUnique(m_byArtist[artistKey], m_artistKeys[artistKey], track);
+        }
+        if (!track.album.isEmpty()) {
+            const QString albumKey = track.album.toLower();
+            appendUnique(m_byAlbum[albumKey], m_albumKeys[albumKey], track);
+        }
     }
 }
 

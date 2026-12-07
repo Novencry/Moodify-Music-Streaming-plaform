@@ -48,7 +48,6 @@ public:
 
     bool autoplayEnabled() const;
     bool isLiked(const Track &track) const;
-    QSet<QString> likedKeys() const { return m_liked; }
     int volume() const { return m_volume; }
     bool muted() const { return m_muted; }
     bool usingRealAudio() const { return !m_simulated; }
@@ -72,7 +71,6 @@ public slots:
     void removeFromQueue(int index);
     void setQueue(const QVector<Track> &tracks);
     void addToPlaylist(const QString &name, const Track &track);
-    void setLikedSongs(const QVector<Track> &tracks);
 
 signals:
     void trackChanged(const Track &track);
@@ -155,6 +153,10 @@ private:
     QHash<QString, QVector<Track>> m_userPlaylists;
 
     QTimer m_timer;
+    // Debounces persisting volume during slider drags (see setVolume).
+    QTimer m_volumeSaveTimer;
+    // Debounces play-history JSON rewrites (see recordPlayHistory).
+    QTimer m_historySaveTimer;
     YtDlp *m_resolver = nullptr;
     Player *m_player = nullptr;
     YtDlp *m_autoplaySearcher = nullptr;

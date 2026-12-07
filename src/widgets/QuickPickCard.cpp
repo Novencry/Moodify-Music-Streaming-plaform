@@ -23,18 +23,29 @@ QuickPickCard::QuickPickCard(QWidget *parent)
     setFixedHeight(64);
 
     m_hoverAnimation = new QVariantAnimation(this);
-    m_hoverAnimation->setDuration(160);
-    m_hoverAnimation->setEasingCurve(QEasingCurve::OutCubic);
+    m_hoverAnimation->setDuration(190);
+    m_hoverAnimation->setEasingCurve(Theme::easeOutQuint());
     connect(m_hoverAnimation, &QVariantAnimation::valueChanged, this,
             [this](const QVariant &value) {
                 m_hoverProgress = value.toReal();
                 update();
+            });
+    connect(ArtworkCache::instance(), &ArtworkCache::artworkReady, this,
+            [this](const QString &key) {
+                if (key == m_data.coverKey
+                    || key == ArtworkCache::keyFor(m_data.representative)) {
+                    m_coverCache = QPixmap();
+                    m_coverCacheSize = -1;
+                    update();
+                }
             });
 }
 
 void QuickPickCard::animateHover(bool hovered)
 {
     m_hoverAnimation->stop();
+    m_hoverAnimation->setDuration(
+        Theme::scaledDuration(190, m_hoverProgress, hovered ? 1.0 : 0.0));
     m_hoverAnimation->setStartValue(m_hoverProgress);
     m_hoverAnimation->setEndValue(hovered ? 1.0 : 0.0);
     m_hoverAnimation->start();
@@ -45,6 +56,9 @@ void QuickPickCard::setData(const CardData &data)
     m_data = data;
     setToolTip(data.title);
     ArtworkCache::instance()->requestArtwork(data.representative);
+    ArtworkCache::instance()->registerInterest(ArtworkCache::keyFor(data.representative), this);
+    m_coverCache = QPixmap();
+    m_coverCacheSize = -1;
     update();
 }
 
@@ -86,8 +100,13 @@ void QuickPickCard::paintEvent(QPaintEvent *)
     clip.addRoundedRect(QRectF(cover), 10, 10);
     painter.save();
     painter.setClipPath(clip);
-    painter.drawPixmap(cover, Theme::cover(m_data.coverKey, m_data.color1, m_data.color2,
-                                          qMax(64, cover.width())));
+    const int requestedSize = qMax(64, cover.width());
+    if (m_coverCache.isNull() || m_coverCacheSize != requestedSize) {
+        m_coverCache = Theme::cover(m_data.coverKey, m_data.color1, m_data.color2,
+                                    requestedSize);
+        m_coverCacheSize = requestedSize;
+    }
+    painter.drawPixmap(cover, m_coverCache);
     painter.restore();
 
     const int textX = cover.right() + 12;

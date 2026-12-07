@@ -51,9 +51,17 @@ void JamendoClient::searchTracks(const QString &query, int limit)
     request.setTransferTimeout(12000);
 
     const quint64 generation = ++m_generation;
+    if (m_currentReply) {
+        m_currentReply->abort();
+        m_currentReply->deleteLater();
+        m_currentReply = nullptr;
+    }
     QNetworkReply *reply = m_network->get(request);
+    m_currentReply = reply;
     connect(reply, &QNetworkReply::finished, this, [this, reply, generation, query] {
         reply->deleteLater();
+        if (m_currentReply == reply)
+            m_currentReply = nullptr;
         if (generation != m_generation)
             return;
         if (reply->error() != QNetworkReply::NoError) {

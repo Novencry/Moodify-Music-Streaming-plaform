@@ -27,6 +27,7 @@ void AvatarWidget::setIdentity(const QString &name, const QColor &color1, const 
 void AvatarWidget::setAvatar(const QPixmap &avatar)
 {
     m_avatar = avatar;
+    m_scaledAvatar = QPixmap();
     update();
 }
 
@@ -44,8 +45,16 @@ void AvatarWidget::paintEvent(QPaintEvent *)
     painter.save();
     painter.setClipPath(clip);
     if (!m_avatar.isNull()) {
-        painter.drawPixmap(circle, m_avatar.scaled(circle.size(), Qt::KeepAspectRatioByExpanding,
-                                                  Qt::SmoothTransformation));
+        // Cache the (potentially large-photo) downscale by bucketed
+        // size instead of smooth-scaling the full photo every paint.
+        const QSize bucket(qMax(16, ((circle.width() + 15) / 16) * 16),
+                           qMax(16, ((circle.height() + 15) / 16) * 16));
+        if (m_scaledAvatar.isNull() || m_scaledAvatarForSize != bucket) {
+            m_scaledAvatar = m_avatar.scaled(bucket, Qt::KeepAspectRatioByExpanding,
+                                             Qt::SmoothTransformation);
+            m_scaledAvatarForSize = bucket;
+        }
+        painter.drawPixmap(circle, m_scaledAvatar);
     } else {
         painter.drawPixmap(circle.topLeft(), Theme::avatar(m_name, m_color1, m_color2, side));
     }
@@ -95,6 +104,7 @@ void AvatarWidget::mouseReleaseEvent(QMouseEvent *event)
             QPixmap pixmap(path);
             if (!pixmap.isNull()) {
                 m_avatar = pixmap;
+                m_scaledAvatar = QPixmap();
                 update();
                 emit avatarChanged(pixmap);
             }

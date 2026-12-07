@@ -3,6 +3,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QUrl>
@@ -39,11 +40,30 @@ void LyricaClient::setTranslate(bool enabled) { m_translate = enabled; }
 void LyricaClient::setRomanize(bool enabled) { m_romanize = enabled; }
 void LyricaClient::setTargetLanguage(const QString &language) { m_language = language.trimmed(); }
 
+void LyricaClient::abortCurrentReply()
+{
+    if (!m_currentReply)
+        return;
+    QNetworkReply *reply = m_currentReply;
+    m_currentReply = nullptr;
+    reply->abort();
+}
+
 void LyricaClient::fetch(const QString &artist, const QString &title, const QString &album,
                          int durationSec, const QString &videoId) {
     Q_UNUSED(album); Q_UNUSED(videoId);
     if (!m_net) { emit lyricsFailed(artist, title, tr("No network")); return; }
     if (m_baseUrl.isEmpty()) { emit lyricsFailed(artist, title, tr("No Lyrica base URL")); return; }
+
+    const quint64 generation = ++m_generation;
+    abortCurrentReply();
+
+    const QString cacheKey =
+        (artist.trimmed() + QLatin1Char('|') + title.trimmed()).toLower();
+    if (const auto cached = m_cache.constFind(cacheKey); cached != m_cache.constEnd()) {
+        emit lyricsReady(artist, title, cached->lyrics, cached->synced, cached->provider);
+        return;
+    }
 
     QUrl url(m_baseUrl);
     QString path = url.path();
@@ -64,10 +84,16 @@ void LyricaClient::fetch(const QString &artist, const QString &title, const QStr
     url.setQuery(q);
 
     QNetworkRequest req(url);
+    req.setTransferTimeout(12000);
     if (!m_apiKey.isEmpty()) req.setRawHeader("Authorization", QStringLiteral("Bearer %1").arg(m_apiKey).toUtf8());
     QNetworkReply *reply = m_net->get(req);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, artist, title]() {
+    m_currentReply = reply;
+    connect(reply, &QNetworkReply::finished, this, [this, reply, artist, title, generation, cacheKey]() {
         reply->deleteLater();
+        if (m_currentReply == reply)
+            m_currentReply = nullptr;
+        if (generation != m_generation)
+            return;
         if (reply->error() != QNetworkReply::NoError) { emit lyricsFailed(artist, title, reply->errorString()); return; }
         const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
         const QJsonObject root = doc.object();
@@ -98,7 +124,13 @@ void LyricaClient::fetch(const QString &artist, const QString &title, const QStr
             lyrics = decodeHtmlEntities(data.value(QStringLiteral("lyrics")).toString());
         }
         if (lyrics.trimmed().isEmpty()) emit lyricsFailed(artist, title, tr("No lyrics"));
-        else emit lyricsReady(artist, title, lyrics.trimmed(), synced, data.value(QStringLiteral("source")).toString(QStringLiteral("lyrica")));
+        else {
+            const QString provider = data.value(QStringLiteral("source")).toString(QStringLiteral("lyrica"));
+            if (m_cache.size() > 64)
+                m_cache.clear();
+            m_cache.insert(cacheKey, {lyrics.trimmed(), synced, provider});
+            emit lyricsReady(artist, title, lyrics.trimmed(), synced, provider);
+        }
     });
 }
 

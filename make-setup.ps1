@@ -73,15 +73,32 @@ New-Item -ItemType Directory -Force $stageDir | Out-Null
 Copy-Item $exe $stageDir
 
 # Qt runtime deployed next to the exe by windeployqt (dlls in the build root).
-Get-ChildItem $buildDir -File -Filter *.dll | ForEach-Object { Copy-Item $_.FullName $stageDir }
+# Safety net: never stage the software-OpenGL / shader-compiler DLLs even if
+# windeployqt was run without its --no-* flags (CMake post-build passes them).
+# The Qt6Qml/Qt6Quick/Qt6OpenGL chain is likewise excluded while
+# MOODIFY_ARCH_MODULES is OFF (the default); remove those names from the
+# exclusion list if you build with it ON.
+Get-ChildItem $buildDir -File -Filter *.dll |
+    Where-Object { $_.Name -notin @("opengl32sw.dll", "dxcompiler.dll", "dxil.dll",
+                                    "d3dcompiler_47.dll", "Qt6Qml.dll", "Qt6QmlMeta.dll",
+                                    "Qt6QmlModels.dll", "Qt6QmlWorkerScript.dll",
+                                    "Qt6Quick.dll", "Qt6OpenGL.dll") } |
+    ForEach-Object { Copy-Item $_.FullName $stageDir }
 $redist = Join-Path $buildDir "vc_redist.x64.exe"
 if (Test-Path $redist) { Copy-Item $redist $stageDir }
 
 # ffmpeg.exe is required by the Player DSP pipeline (10-band EQ); without it
 # the EQ silently bypasses on machines that have no ffmpeg on PATH.
+# A vendored trimmed/essentials build in assets\tools wins over the full
+# ~220 MB build in the build dir / PATH (drop one there to slim the installer;
+# only the decoders + -af filters used by Player::startDspPipeline are needed).
 $ffmpegExe = $null
+$vendoredFfmpeg = Join-Path $root "assets\tools\ffmpeg.exe"
 $buildFfmpeg = Join-Path $buildDir "ffmpeg.exe"
-if (Test-Path $buildFfmpeg) {
+if (Test-Path $vendoredFfmpeg) {
+    $ffmpegExe = $vendoredFfmpeg
+}
+elseif (Test-Path $buildFfmpeg) {
     $ffmpegExe = $buildFfmpeg
 }
 else {
@@ -119,7 +136,8 @@ else {
 
 # Qt plugin folders deployed by windeployqt.
 foreach ($dir in @("platforms", "imageformats", "audio", "multimedia", "tls",
-                   "iconengines", "styles", "networkinformation", "generic")) {
+                   "iconengines", "styles", "networkinformation", "generic",
+                   "sqldrivers")) {
     $src = Join-Path $buildDir $dir
     if (Test-Path $src) {
         Copy-Item $src (Join-Path $stageDir $dir) -Recurse -Force

@@ -12,6 +12,7 @@ class QLabel;
 class QSlider;
 class QTimer;
 class QToolButton;
+class QGraphicsDropShadowEffect;
 
 
 
@@ -34,6 +35,8 @@ protected:
     void paintEvent(QPaintEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
+    void showEvent(QShowEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
 
 private:
     QToolButton *makeTopButton(const QString &icon, const QString &tooltip);
@@ -47,10 +50,12 @@ private:
     void updateShuffle(bool enabled);
     void updateRepeat(int mode);
     void refreshBackground();
+    void updateSmoothTimer();
 
     Track m_track;
-    QPixmap m_backgroundSmall;
     QPixmap m_backgroundFull;
+    quint64 m_bgGeneration = 0;
+    QTimer *m_bgDebounce = nullptr;
     CoverWidget *m_cover = nullptr;
     QLabel *m_title = nullptr;
     QLabel *m_artist = nullptr;
@@ -69,6 +74,7 @@ private:
 
 
     QTimer *m_smoothTimer = nullptr;
+    QGraphicsDropShadowEffect *m_coverShadow = nullptr;
     QElapsedTimer m_positionClock;
     qint64 m_targetPositionMs = 0;
     qint64 m_durationMs = 0;

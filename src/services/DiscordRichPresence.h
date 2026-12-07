@@ -27,17 +27,10 @@ public:
     void setApplicationId(const QString &applicationId);
     QString applicationId() const { return m_applicationId; }
 
-    void setListenAlongEnabled(bool enabled);
-    bool listenAlongEnabled() const;
-
     void updateTrack(const QString &title, const QString &artist, const QString &album,
                      qint64 startedEpochSec, const QString &artworkUrl = {},
                      int durationSec = 0);
     void clear();
-
-signals:
-    void joinGameReceived(const QString &secret);
-    void joinRequestReceived(const QString &username);
 
 private slots:
     void onConnected();
@@ -46,19 +39,16 @@ private slots:
 
 private:
     bool connectIpc(bool force = false);
+    void startConnectAttempt();
+    void advanceConnectAttempt();
     void sendFrame(int opcode, const QJsonObject &payload);
     void sendHandshake();
-    void sendSubscribe(const QString &eventName);
     void sendActivity(bool active, const QString &title, const QString &artist,
                       const QString &album, qint64 startedEpochSec,
                       const QString &artworkUrl = {});
     void sendActivityNow(bool active, const QString &title, const QString &artist,
                          const QString &album, qint64 startedEpochSec,
                          const QString &artworkUrl);
-    QString buildJoinToken(const QString &title, const QString &artist,
-                           qint64 startedEpochSec, int durationSec);
-    void sendJoinRequestResponse(const QString &userId, bool accept);
-
     QLocalSocket *m_socket = nullptr;
     QString m_applicationId = QString::fromLatin1(kDefaultApplicationId);
     bool m_enabled = false;
@@ -69,16 +59,12 @@ private:
     QString m_lastAlbum;
     QString m_lastArtworkUrl;
     qint64 m_lastStartedEpochSec = 0;
-    int m_lastDurationSec = 0;
     qint64 m_lastConnectAttemptMs = 0;
-    QString m_partyId;
+    int m_connectAttempt = 0;
+    bool m_connecting = false;
     QTimer *m_activityRateTimer = nullptr;
     bool m_activityDirty = false;
     qint64 m_lastActivitySentMs = 0;
-    QString m_joinToken;
-    QString m_tokenTrackKey;
-    qint64 m_lastTokenMs = 0;
-    int m_listenerCount = 0;
 };
 
 } // namespace moodify
