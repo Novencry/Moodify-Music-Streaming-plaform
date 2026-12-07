@@ -31,7 +31,10 @@
 #include <windows.h>
 #endif
 
+#include <cstdio>
+#include <cstdlib>
 #include <functional>
+#include <memory>
 
 
 using namespace moodify;
@@ -299,16 +302,29 @@ int main(int argc, char *argv[])
                         });
             }
         };
-        QObject::connect(probe, &QLocalSocket::connected, &app, [probe, &app, settled]() {
-            *settled = true;
-            const QString payload = QCoreApplication::arguments().mid(1).join(QLatin1Char('\n'));
-            // Always send at least a newline so the running instance's
-            // readyRead fires and raises its window on plain relaunch.
-            probe->write(payload.isEmpty() ? QByteArray("\n") : payload.toUtf8());
-            probe->waitForBytesWritten(1000);
-            qInfo() << "Forwarded launch to the running Moodify instance";
-            app.quit();
-        });
+        QObject::connect(probe, &QLocalSocket::connected, &app,
+                [probe, &app, &window, settled]() {
+                    *settled = true;
+                    const QString payload =
+                        QCoreApplication::arguments().mid(1).join(QLatin1Char('\n'));
+                    // Always send at least a newline so the running instance's
+                    // readyRead fires and raises its window on plain relaunch.
+                    probe->write(payload.isEmpty() ? QByteArray("\n") : payload.toUtf8());
+                    probe->waitForBytesWritten(1000);
+                    qInfo() << "Forwarded launch to the running Moodify instance";
+                    // Terminate immediately, like the old pre-exec
+                    // return from main() did: quit() can be vetoed by
+                    // tray-hidden windows, and even exit() left this
+                    // process hanging in static/thread-pool teardown
+                    // (the fully-constructed duplicate shares leaked
+                    // singletons with the running instance's lifetime).
+                    // This instance only forwarded a launch, so skipping
+                    // teardown is safe; the window close above still
+                    // saves geometry state first.
+                    window.close();
+                    std::fflush(nullptr);
+                    _Exit(0);
+                });
         QObject::connect(probe, &QLocalSocket::errorOccurred, &app,
                 [probe, setupInstanceServer](QLocalSocket::LocalSocketError) {
                     setupInstanceServer();
