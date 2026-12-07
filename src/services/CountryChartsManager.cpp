@@ -414,6 +414,7 @@ bool CountryChartsManager::eventFilter(QObject *watched, QEvent *event)
                 m_hasDismissedText = true;
             }
             m_dismissedThisTurn = true;
+            ++m_dismissCount;
             QTimer::singleShot(0, this, [this] { m_dismissedThisTurn = false; });
             setDropdownOpen(false);
         } else if (event->type() == QEvent::Show) {
@@ -432,11 +433,14 @@ bool CountryChartsManager::eventFilter(QObject *watched, QEvent *event)
                 // popup closed, that press handler set
                 // m_togglePressConsumed: skip (and clear) instead of
                 // reopening. Any later focus opens immediately.
-                QTimer::singleShot(0, this, [this] {
+                const quint64 dismissCount = m_dismissCount;
+                QTimer::singleShot(0, this, [this, dismissCount] {
                     if (m_togglePressConsumed) {
                         m_togglePressConsumed = false;
                         return;
                     }
+                    if (m_dismissCount != dismissCount)
+                        return;
                     if (m_searchBar && m_searchBar->hasFocus()
                         && m_searchBar->text().isEmpty() && m_popup
                         && !m_popup->isVisible())
@@ -446,6 +450,15 @@ bool CountryChartsManager::eventFilter(QObject *watched, QEvent *event)
         } else if (type == QEvent::MouseButtonPress) {
             const auto *mouse = static_cast<QMouseEvent *>(event);
             if (mouse->button() == Qt::LeftButton) {
+                if (m_popup && m_popup->isVisible()) {
+                    // Clicking the bar while open toggles it closed.
+                    // Hide it ourselves (Qt may also auto-hide on this
+                    // press, in either order) and consume the FocusIn
+                    // this press triggers so the pair can't reopen it.
+                    m_togglePressConsumed = true;
+                    hidePopup();
+                    return QObject::eventFilter(watched, event);
+                }
                 if (m_dismissedThisTurn) {
                     // This press is the one that just dismissed the
                     // popup (same event-loop turn): toggle-closed,
@@ -456,7 +469,10 @@ bool CountryChartsManager::eventFilter(QObject *watched, QEvent *event)
                 }
                 // An explicit click is intent to open.
                 m_hasDismissedText = false;
-                QTimer::singleShot(0, this, [this] {
+                const quint64 dismissCount = m_dismissCount;
+                QTimer::singleShot(0, this, [this, dismissCount] {
+                    if (m_dismissCount != dismissCount)
+                        return;
                     if (m_searchBar && m_searchBar->hasFocus()
                         && m_searchBar->text().isEmpty() && m_popup
                         && !m_popup->isVisible())

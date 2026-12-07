@@ -140,6 +140,11 @@ private:
     // Set when the dismissing press is consumed; the FocusIn deferred
     // check scheduled by that same press observes and clears it.
     bool m_togglePressConsumed = false;
+    // Incremented on every Hide. Deferred opens capture the count at
+    // schedule time and abort if a dismissal intervened — covers the
+    // ordering where the toggle press reaches the bar (and schedules
+    // an open) BEFORE Qt auto-hides the popup for that same press.
+    quint64 m_dismissCount = 0;
 };
 
 } // namespace moodify
