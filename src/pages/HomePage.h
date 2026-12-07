@@ -25,7 +25,7 @@ public:
 
     // Top 50 chart (rank order) as album cards; country is a display name
     // or 2-letter code used for the section heading.
-    void setChartTracks(const QList<moodify::ChartTrack> &tracks, const QString &country);
+    void setChartTracks(const QList<spexi::ChartTrack> &tracks, const QString &country);
 
 private:
     struct Section {
@@ -45,7 +45,7 @@ private:
     QWidget *m_quickPicksSection = nullptr;
     QGridLayout *m_quickPicksGrid = nullptr;
     QVector<Track> m_recentTracks;
-    QList<moodify::ChartTrack> m_chartTracks;
+    QList<spexi::ChartTrack> m_chartTracks;
     QVector<Track> m_chartPlayList;
     QWidget *m_liveRecentSection = nullptr;
     QHBoxLayout *m_liveRecentRow = nullptr;

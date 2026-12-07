@@ -34,7 +34,7 @@ inline void playCard(const CardData &data)
     if (context.isEmpty())
         return;
     Track track = data.representative.title.isEmpty() ? context.first() : data.representative;
-    moodify::PlayerController::instance()->playTrack(track, context);
+    spexi::PlayerController::instance()->playTrack(track, context);
 }
 
 inline void openCard(const CardData &data)

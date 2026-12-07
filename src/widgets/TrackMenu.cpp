@@ -11,7 +11,7 @@
 #include <QMenu>
 
 
-using namespace moodify;
+using namespace spexi;
 namespace TrackMenus {
 
 void show(QWidget *parent, const Track &track, const QPoint &globalPosition, int queueIndex,

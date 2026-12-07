@@ -24,15 +24,15 @@ public:
     explicit EqualizerDialog(QWidget *parent = nullptr);
 
     void setState(bool enabled, double preampDb,
-                  const std::array<double, moodify::Player::kBandCount> &gains);
+                  const std::array<double, spexi::Player::kBandCount> &gains);
     void setAudioBands(const QVector<qreal> &bands);
 
     static QStringList presetNames();
-    static std::array<double, moodify::Player::kBandCount> presetGains(const QString &name);
+    static std::array<double, spexi::Player::kBandCount> presetGains(const QString &name);
 
 signals:
     void equalizerChanged(bool enabled, double preampDb,
-                          const std::array<double, moodify::Player::kBandCount> &gains);
+                          const std::array<double, spexi::Player::kBandCount> &gains);
 
 private:
     class SpectrumView;
@@ -47,7 +47,7 @@ private:
     SpectrumView *m_spectrum = nullptr;
     QSlider *m_preampSlider = nullptr;
     QLabel *m_preampLabel = nullptr;
-    std::array<QSlider *, moodify::Player::kBandCount> m_bandSliders{};
-    std::array<QLabel *, moodify::Player::kBandCount> m_bandValueLabels{};
+    std::array<QSlider *, spexi::Player::kBandCount> m_bandSliders{};
+    std::array<QLabel *, spexi::Player::kBandCount> m_bandValueLabels{};
     bool m_updating = false;
 };

@@ -14,7 +14,7 @@
 
 #include <algorithm>
 
-using namespace moodify;
+using namespace spexi;
 
 class EqualizerDialog::SpectrumView : public QWidget
 {

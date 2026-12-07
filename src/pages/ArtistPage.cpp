@@ -48,7 +48,7 @@
 #include <memory>
 
 
-using namespace moodify;
+using namespace spexi;
 namespace {
 
 QColor mixColor(const QColor &a, const QColor &b, qreal t)
@@ -103,7 +103,7 @@ private:
 
         QNetworkRequest request(url);
         request.setHeader(QNetworkRequest::UserAgentHeader,
-                          QStringLiteral("Moodify/1.0 (Windows)"));
+                          QStringLiteral("Spexi/1.0 (Windows)"));
         request.setTransferTimeout(12000);
         QNetworkReply *reply = network->get(request);
         connect(reply, &QNetworkReply::finished, this, [this, reply, cacheKey] {
@@ -129,7 +129,7 @@ private:
                 return;
             QNetworkRequest bannerRequest{QUrl(imageUrl)};
             bannerRequest.setHeader(QNetworkRequest::UserAgentHeader,
-                                    QStringLiteral("Moodify/1.0 (Windows)"));
+                                    QStringLiteral("Spexi/1.0 (Windows)"));
             bannerRequest.setTransferTimeout(15000);
             QNetworkReply *imageReply = imageNetwork->get(bannerRequest);
             connect(imageReply, &QNetworkReply::finished, this,

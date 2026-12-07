@@ -12,7 +12,7 @@
 
 class QJSEngine;
 class QNetworkAccessManager;
-namespace moodify {
+namespace spexi {
 
 
 
@@ -74,5 +74,5 @@ private:
     QVector<LoadedModule> m_loaded;
 };
 
-} // namespace moodify
+} // namespace spexi
 

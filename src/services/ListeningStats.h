@@ -5,7 +5,7 @@
 #include <QObject>
 #include <QString>
 
-namespace moodify {
+namespace spexi {
 
 class ListeningStats : public QObject
 {
@@ -28,4 +28,4 @@ private:
     int m_currentDurationSec = 0;
 };
 
-} // namespace moodify
+} // namespace spexi

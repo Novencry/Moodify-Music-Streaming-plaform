@@ -10,7 +10,7 @@ $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' +
 & (Join-Path $PSScriptRoot 'build.ps1')
 
 $root = Split-Path -Parent $PSScriptRoot
-$exe = Join-Path $root 'build\MusicPlayer.exe'
+$exe = Join-Path $root 'build\Spexi.exe'
 if (-not (Test-Path $exe)) {
     throw "Executable not found at $exe"
 }

@@ -23,7 +23,7 @@
 
 
 
-namespace moodify {
+namespace spexi {
 namespace {
 
 const QString kRedirectUri = QStringLiteral("http://127.0.0.1:8889/callback");
@@ -654,5 +654,5 @@ void YouTubeClient::searchMusic(const QString &queryText, int maxResults) {
         [this](const QString &error) { emit feedFailed(error); });
 }
 
-} // namespace moodify
+} // namespace spexi
 

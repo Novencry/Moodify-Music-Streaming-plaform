@@ -14,7 +14,7 @@
 class QNetworkAccessManager;
 class QJsonObject;
 class QTcpServer;
-namespace moodify {
+namespace spexi {
 
 
 struct YouTubeChannel {
@@ -92,5 +92,5 @@ private:
     qint64 m_expiresAt = 0;
 };
 
-} // namespace moodify
+} // namespace spexi
 

@@ -68,7 +68,7 @@
 #endif
 
 
-using namespace moodify;
+using namespace spexi;
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
 {
@@ -103,9 +103,9 @@ MainWindow::MainWindow(QWidget *parent)
     // Country Top 50 (free iTunes chart feed, no API key) in the global
     // search bar dropdown, topped by the persistent search history.
     // SearchPage owns/persists the history; keep the completer in sync.
-    m_countryCharts = new moodify::CountryChartsManager(this);
+    m_countryCharts = new spexi::CountryChartsManager(this);
     m_countryCharts->setCountry(
-        QSettings().value(QStringLiteral("moodify/lastfm/country"),
+        QSettings().value(QStringLiteral("spexi/lastfm/country"),
                           QStringLiteral("philippines"))
             .toString());
     m_countryCharts->attachToSearchBar(m_titleBar->searchEdit());
@@ -115,7 +115,7 @@ MainWindow::MainWindow(QWidget *parent)
                 if (m_countryCharts)
                     m_countryCharts->setSearchHistory(history);
             });
-    connect(m_countryCharts, &moodify::CountryChartsManager::trackSelected, this,
+    connect(m_countryCharts, &spexi::CountryChartsManager::trackSelected, this,
             [this](const QString &title, const QString &artist) {
                 const QString query = artist.isEmpty()
                     ? title
@@ -124,8 +124,8 @@ MainWindow::MainWindow(QWidget *parent)
                 m_titleBar->searchEdit()->setText(query);
                 m_titleBar->searchEdit()->setFocus();
             });
-    connect(m_countryCharts, &moodify::CountryChartsManager::chartsUpdated, this,
-            [this](const QList<moodify::ChartTrack> &tracks) {
+    connect(m_countryCharts, &spexi::CountryChartsManager::chartsUpdated, this,
+            [this](const QList<spexi::ChartTrack> &tracks) {
                 m_homePage->setChartTracks(tracks, m_countryCharts->country());
                 m_sidebar->setChartTracks(tracks);
             });
@@ -142,7 +142,7 @@ MainWindow::MainWindow(QWidget *parent)
 
 void MainWindow::setupUi()
 {
-    setWindowTitle(QStringLiteral("Moodify"));
+    setWindowTitle(QStringLiteral("Spexi"));
     setWindowFlag(Qt::FramelessWindowHint);
     setMinimumSize(1080, 680);
     resize(1440, 900);
@@ -558,10 +558,10 @@ void MainWindow::connectSignals()
 void MainWindow::restoreUiState()
 {
     QSettings settings;
-    const QByteArray geometry = settings.value(QStringLiteral("moodify/geometry")).toByteArray();
+    const QByteArray geometry = settings.value(QStringLiteral("spexi/geometry")).toByteArray();
     if (!geometry.isEmpty())
         restoreGeometry(geometry);
-    const QByteArray splitterState = settings.value(QStringLiteral("moodify/splitter")).toByteArray();
+    const QByteArray splitterState = settings.value(QStringLiteral("spexi/splitter")).toByteArray();
     if (!splitterState.isEmpty())
         m_splitter->restoreState(splitterState);
 }
@@ -571,8 +571,8 @@ void MainWindow::closeEvent(QCloseEvent *event)
     Backend::instance()->discord()->clear();
     {
         QSettings settings;
-        settings.setValue(QStringLiteral("moodify/geometry"), saveGeometry());
-        settings.setValue(QStringLiteral("moodify/splitter"), m_splitter->saveState());
+        settings.setValue(QStringLiteral("spexi/geometry"), saveGeometry());
+        settings.setValue(QStringLiteral("spexi/splitter"), m_splitter->saveState());
     }
     QMainWindow::closeEvent(event);
 }
@@ -580,7 +580,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
 bool MainWindow::minimizeToTrayEnabled() const
 {
     return m_tray != nullptr
-        && QSettings().value(QStringLiteral("moodify/tray/minimize"), true).toBool();
+        && QSettings().value(QStringLiteral("spexi/tray/minimize"), true).toBool();
 }
 
 void MainWindow::restoreFromTray()
@@ -604,11 +604,11 @@ void MainWindow::changeEvent(QEvent *event)
         && minimizeToTrayEnabled() && !m_minimizedToTray) {
         m_minimizedToTray = true;
         hide();
-        if (!QSettings().value(QStringLiteral("moodify/tray/minimizeNotified"), false).toBool()) {
-            QSettings().setValue(QStringLiteral("moodify/tray/minimizeNotified"), true);
-            m_tray->showMessage(QStringLiteral("Moodify is in the tray"),
+        if (!QSettings().value(QStringLiteral("spexi/tray/minimizeNotified"), false).toBool()) {
+            QSettings().setValue(QStringLiteral("spexi/tray/minimizeNotified"), true);
+            m_tray->showMessage(QStringLiteral("Spexi is in the tray"),
                                 QStringLiteral("Playback continues in the background. "
-                                               "Click the tray icon to bring Moodify back."),
+                                               "Click the tray icon to bring Spexi back."),
                                 QSystemTrayIcon::Information, 4000);
         }
     }
@@ -620,7 +620,7 @@ void MainWindow::setupTray()
         return;
 
 
-    QIcon trayIcon(QStringLiteral(":/icons/m.ico"));
+    QIcon trayIcon(QStringLiteral(":/icons/spexi.ico"));
     if (trayIcon.isNull()) {
         QPixmap iconPixmap(64, 64);
         iconPixmap.fill(Qt::transparent);
@@ -635,7 +635,7 @@ void MainWindow::setupTray()
     }
 
     m_tray = new QSystemTrayIcon(trayIcon, this);
-    m_tray->setToolTip(QStringLiteral("Moodify"));
+    m_tray->setToolTip(QStringLiteral("Spexi"));
 
     auto *menu = new QMenu(this);
     QAction *nowPlaying = menu->addAction(QStringLiteral("Nothing playing"));
@@ -654,7 +654,7 @@ void MainWindow::setupTray()
     connect(listenAlong, &QAction::toggled, this, [](bool on) {
         Backend::instance()->discord()->setListenAlongEnabled(on);
     });
-    QAction *show = menu->addAction(QStringLiteral("Show Moodify"));
+    QAction *show = menu->addAction(QStringLiteral("Show Spexi"));
     QAction *quit = menu->addAction(QStringLiteral("Quit"));
     m_tray->setContextMenu(menu);
 
@@ -710,7 +710,7 @@ void MainWindow::handleExternalLaunch(const QStringList &arguments)
         const QString &arg = arguments.at(i);
         if (arg == QLatin1String("--join") && i + 1 < arguments.size())
             m_pendingJoinToken = arguments.at(i + 1);
-        else if (arg.startsWith(QStringLiteral("moodify://"), Qt::CaseInsensitive))
+        else if (arg.startsWith(QStringLiteral("spexi://"), Qt::CaseInsensitive))
             m_pendingJoinToken = arg;
         // A `discord-<application_id>://` launch carries no token of its
         // own: Discord delivers the secret over IPC (ACTIVITY_JOIN) once
@@ -727,12 +727,12 @@ void MainWindow::handleExternalLaunch(const QStringList &arguments)
 void MainWindow::joinListenAlong(const QString &token)
 {
     // Accept a bare join token, a `--join <url>` value, or a full
-    // moodify://join/<token> / moodify://<token> launch URL.
+    // spexi://join/<token> / spexi://<token> launch URL.
     QString normalizedToken = token.trimmed();
-    if (normalizedToken.startsWith(QStringLiteral("moodify://join/"), Qt::CaseInsensitive))
-        normalizedToken = normalizedToken.mid(QStringLiteral("moodify://join/").size());
-    else if (normalizedToken.startsWith(QStringLiteral("moodify://"), Qt::CaseInsensitive))
-        normalizedToken = normalizedToken.mid(QStringLiteral("moodify://").size());
+    if (normalizedToken.startsWith(QStringLiteral("spexi://join/"), Qt::CaseInsensitive))
+        normalizedToken = normalizedToken.mid(QStringLiteral("spexi://join/").size());
+    else if (normalizedToken.startsWith(QStringLiteral("spexi://"), Qt::CaseInsensitive))
+        normalizedToken = normalizedToken.mid(QStringLiteral("spexi://").size());
     normalizedToken = QString::fromUtf8(QByteArray::fromPercentEncoding(normalizedToken.toUtf8()))
                           .section(QLatin1Char('/'), 0, 0)
                           .section(QLatin1Char('?'), 0, 0)

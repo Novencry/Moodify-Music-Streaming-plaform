@@ -7,7 +7,7 @@
 #include <QString>
 #include <QVector>
 
-namespace moodify {
+namespace spexi {
 
 struct LocalPlaylist
 {
@@ -28,7 +28,7 @@ struct LocalFolder
 };
 
 // Local, database-backed user library (SQLite via Qt SQL, stored as
-// moodify.db in the app-data directory). Owns user-created playlists and
+// spexi.db in the app-data directory). Owns user-created playlists and
 // their tracks so they persist across restarts without any account.
 // All operations are synchronous on the GUI thread (small local DB) and
 // failures degrade to qWarning() with available() == false.
@@ -73,4 +73,4 @@ private:
     bool m_available = false;
 };
 
-} // namespace moodify
+} // namespace spexi

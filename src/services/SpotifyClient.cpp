@@ -22,7 +22,7 @@
 
 
 
-namespace moodify {
+namespace spexi {
 namespace {
 
 const QString kRedirectUri = QStringLiteral("http://127.0.0.1:8888/callback");
@@ -1024,5 +1024,5 @@ void SpotifyClient::fetchArtistTopTracks(const QString &artistId, int limit) {
 }
 
 
-} // namespace moodify
+} // namespace spexi
 

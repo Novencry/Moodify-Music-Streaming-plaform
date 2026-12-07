@@ -17,7 +17,7 @@
 #include <QVariantAnimation>
 
 
-using namespace moodify;
+using namespace spexi;
 MediaCardWidget::MediaCardWidget(QWidget *parent)
     : QWidget(parent)
 {

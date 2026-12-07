@@ -17,7 +17,7 @@
 #include <algorithm>
 
 
-using namespace moodify;
+using namespace spexi;
 namespace {
 
 const char *kStyleSheet = R"QSS(

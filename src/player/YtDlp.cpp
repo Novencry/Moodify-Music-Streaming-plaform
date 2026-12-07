@@ -15,7 +15,7 @@
 
 
 
-namespace moodify {
+namespace spexi {
 YtDlp::YtDlp(QObject *parent) : QObject(parent) {
     QDir().mkpath(cacheDir());
 }
@@ -23,7 +23,7 @@ YtDlp::YtDlp(QObject *parent) : QObject(parent) {
 QString YtDlp::cacheDir() {
     QString base = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
     if (base.isEmpty())
-        base = QDir::tempPath() + "/MusicPlayer";
+        base = QDir::tempPath() + "/Spexi";
     return base + "/audio";
 }
 
@@ -468,5 +468,5 @@ void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video
     process->start(executable(), args);
 }
 
-} // namespace moodify
+} // namespace spexi
 

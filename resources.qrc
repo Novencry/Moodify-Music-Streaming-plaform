@@ -1,5 +1,5 @@
 <RCC>
     <qresource prefix="/icons">
-        <file alias="m.ico">assets/icons/m.ico</file>
+        <file alias="spexi.ico">assets/icons/spexi.ico</file>
     </qresource>
 </RCC>

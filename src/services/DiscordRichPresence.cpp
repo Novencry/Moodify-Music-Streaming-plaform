@@ -20,7 +20,7 @@
 #include <windows.h>
 #endif
 
-namespace moodify {
+namespace spexi {
 namespace {
 void append32(QByteArray &out, quint32 value) {
     for (int i = 0; i < 4; ++i)
@@ -32,7 +32,7 @@ void append32(QByteArray &out, quint32 value) {
 // `discord-<application_id>://` (see discord-rpc "hard mode" docs). This is
 // NOT the custom URL scheme in the Dev Portal (that one is for activity
 // buttons). Registering it on the friend's machine is what lets a Join click
-// start Moodify there; the join secret itself then arrives over IPC as an
+// start Spexi there; the join secret itself then arrives over IPC as an
 // ACTIVITY_JOIN dispatch once the launched instance connects.
 void registerDiscordProtocol(const QString &applicationId) {
     const QString id = applicationId.trimmed();
@@ -92,11 +92,11 @@ DiscordRichPresence::DiscordRichPresence(QObject *parent) : QObject(parent) {
 }
 
 bool DiscordRichPresence::listenAlongEnabled() const {
-    return QSettings().value(QStringLiteral("moodify/discord/listenAlong"), true).toBool();
+    return QSettings().value(QStringLiteral("spexi/discord/listenAlong"), true).toBool();
 }
 
 void DiscordRichPresence::setListenAlongEnabled(bool enabled) {
-    QSettings().setValue(QStringLiteral("moodify/discord/listenAlong"), enabled);
+    QSettings().setValue(QStringLiteral("spexi/discord/listenAlong"), enabled);
     if (!enabled) {
         m_listenerCount = 0;
         m_joinToken.clear();
@@ -469,7 +469,7 @@ void DiscordRichPresence::sendActivityNow(bool active, const QString &title, con
         // transport Discord already accepts from this app.
         QJsonObject activity;
         activity["type"] = 0; // ActivityTypes::Playing
-        activity["name"] = QStringLiteral("Moodify");
+        activity["name"] = QStringLiteral("Spexi");
         activity["details"] = title.isEmpty() ? QStringLiteral("Unknown title") : title;
         activity["state"] = artist.isEmpty() ? QStringLiteral("Unknown artist") : artist;
         QJsonObject assets;
@@ -519,5 +519,5 @@ void DiscordRichPresence::sendActivityNow(bool active, const QString &title, con
                 << (artworkUrl.isEmpty() ? QString() : QStringLiteral("[cover art]"));
 }
 
-} // namespace moodify
+} // namespace spexi
 

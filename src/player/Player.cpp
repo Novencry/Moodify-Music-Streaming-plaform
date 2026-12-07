@@ -25,7 +25,7 @@
 
 
 
-namespace moodify {
+namespace spexi {
 namespace {
 
 constexpr int kDspSampleRate = 48000;
@@ -883,5 +883,5 @@ void Player::processFftAndBeat(const float *interleaved, int frameCount, int cha
     emit audioMetrics(m_smoothEnergy, m_smoothBeat, m_smoothBands);
 }
 
-} // namespace moodify
+} // namespace spexi
 

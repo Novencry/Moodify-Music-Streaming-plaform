@@ -26,7 +26,7 @@
 #include <QTimer>
 #include <QUrl>
 
-namespace moodify {
+namespace spexi {
 namespace {
 
 // The popup panel itself is a plain QListView styled by
@@ -365,7 +365,7 @@ void CountryChartsManager::refresh()
                        .arg(code));
 
     QNetworkRequest request(url);
-    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Moodify/1.0"));
+    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Spexi/1.0"));
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                          QNetworkRequest::NoLessSafeRedirectPolicy);
 
@@ -503,4 +503,4 @@ QString CountryChartsManager::formatTrack(const ChartTrack &track)
     return text;
 }
 
-} // namespace moodify
+} // namespace spexi

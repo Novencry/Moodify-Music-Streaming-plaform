@@ -111,7 +111,7 @@ void CoverWidget::paintEvent(QPaintEvent *)
     // placeholder snapshot taken at set time.
     bool drewLiveArtwork = false;
     if (!m_coverKey.isEmpty()) {
-        const QPixmap live = moodify::ArtworkCache::instance()->artworkFor(
+        const QPixmap live = spexi::ArtworkCache::instance()->artworkFor(
             m_coverKey, qMax(width(), height()));
         if (!live.isNull()) {
             painter.save();
@@ -120,7 +120,7 @@ void CoverWidget::paintEvent(QPaintEvent *)
             painter.restore();
             drewLiveArtwork = true;
         } else {
-            moodify::ArtworkCache::instance()->ensureArtwork(m_coverKey);
+            spexi::ArtworkCache::instance()->ensureArtwork(m_coverKey);
         }
     }
 

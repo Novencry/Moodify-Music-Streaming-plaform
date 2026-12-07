@@ -27,7 +27,7 @@
 
 
 
-namespace moodify {
+namespace spexi {
 namespace {
 
 
@@ -80,20 +80,20 @@ PlayerController::PlayerController(QObject *parent)
     {
         QSettings settings;
         m_volume = 40;
-        settings.setValue(QStringLiteral("moodify/volume"), m_volume);
-        m_muted = settings.value(QStringLiteral("moodify/muted"), false).toBool();
-        m_shuffle = settings.value(QStringLiteral("moodify/shuffle"), false).toBool();
+        settings.setValue(QStringLiteral("spexi/volume"), m_volume);
+        m_muted = settings.value(QStringLiteral("spexi/muted"), false).toBool();
+        m_shuffle = settings.value(QStringLiteral("spexi/shuffle"), false).toBool();
         m_repeat = static_cast<RepeatMode>(
-            qBound(0, settings.value(QStringLiteral("moodify/repeat"), 0).toInt(), 2));
+            qBound(0, settings.value(QStringLiteral("spexi/repeat"), 0).toInt(), 2));
         // One-time migration for the Off -> Repeat-One -> Repeat-All cycle
         // order: a mode persisted under the old order (notably Repeat-One)
         // would make the first click cycle *away* from looping the current
         // song. Start from Off once so the first click engages Repeat-One;
         // the chosen mode is persisted normally from then on.
-        if (!settings.contains(QStringLiteral("moodify/repeatCycleV2"))) {
-            settings.setValue(QStringLiteral("moodify/repeatCycleV2"), true);
+        if (!settings.contains(QStringLiteral("spexi/repeatCycleV2"))) {
+            settings.setValue(QStringLiteral("spexi/repeatCycleV2"), true);
             m_repeat = RepeatOff;
-            settings.setValue(QStringLiteral("moodify/repeat"), int(m_repeat));
+            settings.setValue(QStringLiteral("spexi/repeat"), int(m_repeat));
         }
     }
     qInfo() << "Restored player state - volume:" << m_volume << "muted:" << m_muted
@@ -251,7 +251,7 @@ PlayerController::PlayerController(QObject *parent)
 bool PlayerController::autoplayEnabled() const
 {
 
-    return QSettings().value(QStringLiteral("moodify/settings/autoplay"), true).toBool();
+    return QSettings().value(QStringLiteral("spexi/settings/autoplay"), true).toBool();
 }
 
 int PlayerController::effectiveVolume() const
@@ -785,8 +785,8 @@ void PlayerController::setVolume(int volume)
     if (m_volume > 0)
         m_muted = false;
     m_player->setVolume(m_muted ? 0 : effectiveVolume());
-    QSettings().setValue(QStringLiteral("moodify/volume"), m_volume);
-    QSettings().setValue(QStringLiteral("moodify/muted"), m_muted);
+    QSettings().setValue(QStringLiteral("spexi/volume"), m_volume);
+    QSettings().setValue(QStringLiteral("spexi/muted"), m_muted);
     emit volumeChanged(m_volume, m_muted);
 }
 
@@ -794,7 +794,7 @@ void PlayerController::toggleMute()
 {
     m_muted = !m_muted;
     m_player->setVolume(m_muted ? 0 : effectiveVolume());
-    QSettings().setValue(QStringLiteral("moodify/muted"), m_muted);
+    QSettings().setValue(QStringLiteral("spexi/muted"), m_muted);
     emit volumeChanged(m_volume, m_muted);
 }
 
@@ -803,7 +803,7 @@ void PlayerController::toggleShuffle()
     m_shuffle = !m_shuffle;
     qInfo() << "Shuffle toggled:" << m_shuffle;
     emit statusChanged(m_shuffle ? tr("Shuffle on") : tr("Shuffle off"));
-    QSettings().setValue(QStringLiteral("moodify/shuffle"), m_shuffle);
+    QSettings().setValue(QStringLiteral("spexi/shuffle"), m_shuffle);
     if (m_shuffle)
         rebuildShuffleBag();
     else
@@ -822,7 +822,7 @@ void PlayerController::cycleRepeat()
     emit statusChanged(m_repeat == RepeatOne ? tr("Looping this song")
                                               : m_repeat == RepeatAll ? tr("Looping queue")
                                                                       : tr("Repeat off"));
-    QSettings().setValue(QStringLiteral("moodify/repeat"), int(m_repeat));
+    QSettings().setValue(QStringLiteral("spexi/repeat"), int(m_repeat));
     emit repeatChanged(int(m_repeat));
 }
 
@@ -1343,5 +1343,5 @@ void PlayerController::onPrefetchAudioFailed(const Track &track, const QString &
     schedulePrefetch();
 }
 
-} // namespace moodify
+} // namespace spexi
 

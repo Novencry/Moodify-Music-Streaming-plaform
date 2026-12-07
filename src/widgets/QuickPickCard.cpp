@@ -13,7 +13,7 @@
 #include <QVariantAnimation>
 
 
-using namespace moodify;
+using namespace spexi;
 QuickPickCard::QuickPickCard(QWidget *parent)
     : QWidget(parent)
 {

@@ -9,7 +9,7 @@
 
 class QLocalSocket;
 class QTimer;
-namespace moodify {
+namespace spexi {
 
 
 class DiscordRichPresence : public QObject {
@@ -81,5 +81,5 @@ private:
     int m_listenerCount = 0;
 };
 
-} // namespace moodify
+} // namespace spexi
 

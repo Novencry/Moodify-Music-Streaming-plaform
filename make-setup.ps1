@@ -1,11 +1,11 @@
 <#
 .SYNOPSIS
-    Builds Moodify and packages it into a shareable installer (dist\Moodify-Setup.exe).
+    Builds Spexi and packages it into a shareable installer (dist\Spexi-Setup.exe).
 
 .DESCRIPTION
-    1. Builds the MusicPlayer target (Debug/Release follows the existing build dir).
+    1. Builds the Spexi target (Debug/Release follows the existing build dir).
     2. Stages the executable + deployed Qt runtime into dist\stage.
-    3. Compiles setup\Moodify.nsi with NSIS into dist\Moodify-Setup.exe.
+    3. Compiles setup\Spexi.nsi with NSIS into dist\Spexi-Setup.exe.
 
     NSIS is looked up in, in order: $env:MAKENSIS, PATH,
     C:\Users\denze\tools\nsis\makensis.exe, C:\Program Files (x86)\NSIS\makensis.exe.
@@ -25,7 +25,7 @@ $root = $PSScriptRoot
 $buildDir = Join-Path $root "build"
 $distDir = Join-Path $root "dist"
 $stageDir = Join-Path $distDir "stage"
-$setupExe = Join-Path $distDir "Moodify-Setup.exe"
+$setupExe = Join-Path $distDir "Spexi-Setup.exe"
 
 function Find-Makensis {
     if ($Makensis -and (Test-Path $Makensis)) { return $Makensis }
@@ -46,25 +46,25 @@ function Invoke-Build {
     $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
     if (-not (Test-Path $vswhere)) { throw "vswhere.exe not found; cannot locate the MSVC environment." }
     $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-    $batch = Join-Path $env:TEMP "moodify-make-setup.cmd"
+    $batch = Join-Path $env:TEMP "spexi-make-setup.cmd"
     @"
 @echo off
 call "$vsPath\VC\Auxiliary\Build\vcvars64.bat" >nul
-cmake --build "$buildDir" --target MusicPlayer
+cmake --build "$buildDir" --target Spexi
 "@ | Set-Content -Path $batch -Encoding ASCII
     & cmd /c $batch
     if ($LASTEXITCODE -ne 0) { throw "cmake build failed with exit code $LASTEXITCODE" }
 }
 
 if (-not $SkipBuild) {
-    Write-Host "Building MusicPlayer..." -ForegroundColor Cyan
+    Write-Host "Building Spexi..." -ForegroundColor Cyan
     Invoke-Build
 }
 else {
     Write-Host "Skipping build (-SkipBuild)" -ForegroundColor Yellow
 }
 
-$exe = Join-Path $buildDir "MusicPlayer.exe"
+$exe = Join-Path $buildDir "Spexi.exe"
 if (-not (Test-Path $exe)) { throw "Built executable not found: $exe" }
 
 Write-Host "Staging files into $stageDir ..." -ForegroundColor Cyan
@@ -130,7 +130,7 @@ $makensisExe = Find-Makensis
 Write-Host "Compiling installer with $makensisExe ..." -ForegroundColor Cyan
 Push-Location (Join-Path $root "setup")
 try {
-    & $makensisExe "Moodify.nsi"
+    & $makensisExe "Spexi.nsi"
     if ($LASTEXITCODE -ne 0) { throw "makensis failed with exit code $LASTEXITCODE" }
 }
 finally {

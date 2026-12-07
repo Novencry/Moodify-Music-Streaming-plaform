@@ -18,10 +18,10 @@
 
 
 
-namespace moodify {
+namespace spexi {
 namespace {
 
-const QString kUserAgent = QStringLiteral("MusicPlayer/0.2 (https://github.com/MusicPlayer)");
+const QString kUserAgent = QStringLiteral("Spexi/0.2 (https://github.com/Spexi)");
 
 QString cleanTitleForLyrics(QString title) {
     static const QRegularExpression noiseRe(
@@ -775,5 +775,5 @@ void LyricsClient::tryMegalobiz(const Query &q, int nextStep) {
     });
 }
 
-} // namespace moodify
+} // namespace spexi
 

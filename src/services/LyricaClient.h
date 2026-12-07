@@ -7,7 +7,7 @@
 
 
 
-namespace moodify {
+namespace spexi {
 class LyricaClient : public QObject {
     Q_OBJECT
 public:
@@ -35,5 +35,5 @@ private:
     QString m_language = QStringLiteral("en");
 };
 
-} // namespace moodify
+} // namespace spexi
 

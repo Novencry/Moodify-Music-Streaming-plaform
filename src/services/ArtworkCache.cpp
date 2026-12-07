@@ -13,7 +13,7 @@
 
 
 
-namespace moodify {
+namespace spexi {
 namespace {
 
 
@@ -136,7 +136,7 @@ void ArtworkCache::fetch(const QString &key, const QString &url, const QString &
     QNetworkRequest request{QUrl(url)};
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                          QNetworkRequest::NoLessSafeRedirectPolicy);
-    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("MusicPlayer/1.0"));
+    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Spexi/1.0"));
     request.setRawHeader("Accept", "image/jpeg,image/png,image/*;q=0.8");
 
     QNetworkReply *reply = m_network->get(request);
@@ -252,5 +252,5 @@ QImage ArtworkCache::artworkImageFor(const QString &key) const
     return it.value().toImage();
 }
 
-} // namespace moodify
+} // namespace spexi
 

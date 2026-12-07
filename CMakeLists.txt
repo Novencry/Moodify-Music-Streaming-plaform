@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(MusicPlayer VERSION 1.0.0 LANGUAGES CXX)
+project(Spexi VERSION 1.0.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -10,9 +10,9 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Multimedia MultimediaWidgets Ne
 qt_standard_project_setup()
 
 set_source_files_properties(assets/icons/appicon.rc PROPERTIES
-    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/m.ico")
+    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/spexi.ico")
 
-qt_add_executable(MusicPlayer WIN32
+qt_add_executable(Spexi WIN32
     assets/icons/appicon.rc
     resources.qrc
 
@@ -140,7 +140,7 @@ qt_add_executable(MusicPlayer WIN32
     src/services/YouTubeClient.h
 )
 
-target_include_directories(MusicPlayer PRIVATE
+target_include_directories(Spexi PRIVATE
     src/app
     src/data
     src/pages
@@ -151,7 +151,7 @@ target_include_directories(MusicPlayer PRIVATE
     src/widgets
 )
 
-target_link_libraries(MusicPlayer PRIVATE
+target_link_libraries(Spexi PRIVATE
     Qt6::Widgets
     Qt6::Multimedia
     Qt6::Network
@@ -165,21 +165,21 @@ target_link_libraries(MusicPlayer PRIVATE
 )
 
 if (MSVC)
-    target_compile_options(MusicPlayer PRIVATE /utf-8 /W3)
+    target_compile_options(Spexi PRIVATE /utf-8 /W3)
 endif()
 
 if (WIN32)
     find_program(WINDEPLOYQT_EXE windeployqt HINTS "${QT6_INSTALL_PREFIX}/bin")
     if (WINDEPLOYQT_EXE)
-        add_custom_command(TARGET MusicPlayer POST_BUILD
-            COMMAND "${WINDEPLOYQT_EXE}" --no-translations --dir "$<TARGET_FILE_DIR:MusicPlayer>" "$<TARGET_FILE:MusicPlayer>"
-            COMMENT "Deploying Qt runtime next to MusicPlayer.exe")
+        add_custom_command(TARGET Spexi POST_BUILD
+            COMMAND "${WINDEPLOYQT_EXE}" --no-translations --dir "$<TARGET_FILE_DIR:Spexi>" "$<TARGET_FILE:Spexi>"
+            COMMENT "Deploying Qt runtime next to Spexi.exe")
     endif()
 endif()
 
 # Console diagnostic: downloads and plays a YouTube video id for a few seconds.
-#   MusicPlayerSelfTest.exe <youtube-video-id> [seconds]
-qt_add_executable(MusicPlayerSelfTest
+#   SpexiSelfTest.exe <youtube-video-id> [seconds]
+qt_add_executable(SpexiSelfTest
     tools/selftest.cpp
     src/data/Track.h
     src/player/Player.cpp
@@ -187,13 +187,13 @@ qt_add_executable(MusicPlayerSelfTest
     src/player/YtDlp.cpp
     src/player/YtDlp.h
 )
-target_include_directories(MusicPlayerSelfTest PRIVATE src/data src/player)
-target_link_libraries(MusicPlayerSelfTest PRIVATE
+target_include_directories(SpexiSelfTest PRIVATE src/data src/player)
+target_link_libraries(SpexiSelfTest PRIVATE
     Qt6::Widgets
     Qt6::Multimedia
     Qt6::MultimediaWidgets
     Qt6::Network
 )
 if (MSVC)
-    target_compile_options(MusicPlayerSelfTest PRIVATE /utf-8)
+    target_compile_options(SpexiSelfTest PRIVATE /utf-8)
 endif()

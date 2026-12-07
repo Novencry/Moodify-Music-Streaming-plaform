@@ -19,7 +19,7 @@
 
 
 
-namespace moodify {
+namespace spexi {
 namespace {
 
 constexpr qint64 kThrottleMs = 1100;
@@ -256,7 +256,7 @@ void MetadataClient::sendRequest(const Track &track) {
 
     QNetworkRequest request(url);
     request.setHeader(QNetworkRequest::UserAgentHeader,
-                      QStringLiteral("MusicPlayer/0.1 (Windows)"));
+                      QStringLiteral("Spexi/0.1 (Windows)"));
     request.setRawHeader("Accept", "application/json");
     request.setTransferTimeout(12000);
 
@@ -354,5 +354,5 @@ void MetadataClient::finishWithMusicBrainz(const Track &track, const TrackMetada
     m_musicBrainz->fetch(m_mbKey, probe.title, track.artist);
 }
 
-} // namespace moodify
+} // namespace spexi
 

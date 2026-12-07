@@ -7,7 +7,7 @@
 #include <QSqlQuery>
 #include <QStandardPaths>
 
-namespace moodify {
+namespace spexi {
 
 namespace {
 
@@ -19,7 +19,7 @@ QString statsKeyFor(const Track &track)
 } // namespace
 
 ListeningStats::ListeningStats(QObject *parent)
-    : QObject(parent), m_connectionName(QStringLiteral("moodify-listening-stats"))
+    : QObject(parent), m_connectionName(QStringLiteral("spexi-listening-stats"))
 {
 }
 
@@ -148,4 +148,4 @@ int ListeningStats::scoringBonus(const Track &track) const
     return bonus;
 }
 
-} // namespace moodify
+} // namespace spexi

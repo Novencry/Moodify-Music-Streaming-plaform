@@ -32,7 +32,7 @@
 #include <algorithm>
 
 
-using namespace moodify;
+using namespace spexi;
 namespace {
 
 enum LibraryRole {
@@ -685,7 +685,7 @@ void LibrarySidebar::createLocalPlaylist()
     }
 }
 
-void LibrarySidebar::setChartTracks(const QList<moodify::ChartTrack> &tracks)
+void LibrarySidebar::setChartTracks(const QList<spexi::ChartTrack> &tracks)
 {
     m_chartTracks = tracks;
 }
@@ -740,7 +740,7 @@ void LibrarySidebar::createBlendPlaylist()
         if (i < history.size())
             addToPool(history.at(i));
         if (i < m_chartTracks.size() && pool.size() < 25) {
-            const moodify::ChartTrack &chart = m_chartTracks.at(i);
+            const spexi::ChartTrack &chart = m_chartTracks.at(i);
             Track track;
             track.title = chart.title;
             track.artist = chart.artist;
@@ -1044,11 +1044,11 @@ void LibrarySidebar::removeSavedItemsOfKind(const QString &kind)
     }
 }
 
-void LibrarySidebar::setSavedAlbums(const QVector<moodify::SavedAlbum> &albums)
+void LibrarySidebar::setSavedAlbums(const QVector<spexi::SavedAlbum> &albums)
 {
     m_savedAlbums = albums;
     removeSavedItemsOfKind(QStringLiteral("saved-album"));
-    for (const moodify::SavedAlbum &album : std::as_const(m_savedAlbums)) {
+    for (const spexi::SavedAlbum &album : std::as_const(m_savedAlbums)) {
         const uint seed = uint(qHash(album.title + album.artist));
         ItemData item;
         item.title = album.title;
@@ -1083,11 +1083,11 @@ void LibrarySidebar::setSavedArtists(const QStringList &artists)
     rebuildList();
 }
 
-void LibrarySidebar::setSavedPlaylists(const QVector<moodify::SavedPlaylist> &playlists)
+void LibrarySidebar::setSavedPlaylists(const QVector<spexi::SavedPlaylist> &playlists)
 {
     m_savedPlaylists = playlists;
     removeSavedItemsOfKind(QStringLiteral("saved-playlist"));
-    for (const moodify::SavedPlaylist &playlist : std::as_const(m_savedPlaylists)) {
+    for (const spexi::SavedPlaylist &playlist : std::as_const(m_savedPlaylists)) {
         if (playlist.kind == QLatin1String("youtube") && playlist.id == QLatin1String("liked"))
             continue;
         const uint seed = uint(qHash(playlist.title));

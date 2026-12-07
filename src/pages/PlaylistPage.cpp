@@ -26,7 +26,7 @@
 #include <QVBoxLayout>
 
 
-using namespace moodify;
+using namespace spexi;
 namespace {
 
 QString totalDuration(const QVector<Track> &tracks)

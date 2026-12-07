@@ -7,7 +7,7 @@
 #include <QSqlQuery>
 #include <QStandardPaths>
 
-namespace moodify {
+namespace spexi {
 
 LocalLibrary *LocalLibrary::instance()
 {
@@ -24,7 +24,7 @@ QString LocalLibrary::databasePath() const
 {
     const QString dir =
         QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    return dir + QStringLiteral("/moodify.db");
+    return dir + QStringLiteral("/spexi.db");
 }
 
 bool LocalLibrary::openDatabase()
@@ -34,7 +34,7 @@ bool LocalLibrary::openDatabase()
     QDir().mkpath(dir);
 
     m_db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"),
-                                     QStringLiteral("moodify-local"));
+                                     QStringLiteral("spexi-local"));
     m_db.setDatabaseName(databasePath());
     if (!m_db.open()) {
         qWarning() << "LocalLibrary: could not open" << databasePath()
@@ -459,4 +459,4 @@ bool LocalLibrary::removeTrack(int playlistId, const Track &track)
     return ok;
 }
 
-} // namespace moodify
+} // namespace spexi

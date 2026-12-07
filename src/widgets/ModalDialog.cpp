@@ -11,7 +11,7 @@
 #include <QShowEvent>
 #include <QVBoxLayout>
 
-namespace moodify {
+namespace spexi {
 namespace {
 
 QFrame *makeCard(QWidget *parent)
@@ -155,4 +155,4 @@ void ModalDialog::inform(QWidget *parent, const QString &title, const QString &m
     dialog.exec();
 }
 
-} // namespace moodify
+} // namespace spexi

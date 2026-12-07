@@ -13,7 +13,7 @@
 #include <QVariantAnimation>
 
 
-using namespace moodify;
+using namespace spexi;
 TrackRowWidget::TrackRowWidget(QWidget *parent)
     : QWidget(parent)
 {
