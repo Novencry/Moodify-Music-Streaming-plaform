@@ -16,8 +16,8 @@ jobs:
     runs-on: windows-2022
     steps:
       # Checkout by ref name, not SHA (SHA-256 repo: bare-SHA fetch is
-      # rejected by the server — see build.yml).
-      - uses: actions/checkout@v4
+      # rejected by the server — see build.yml). v5 handles SHA-256.
+      - uses: actions/checkout@v5
         with:
           ref: ${{ github.ref }}
 
