@@ -27,6 +27,7 @@ signals:
     void searchChanged(const QString &text);
     void profileActionRequested(const QString &action);
     void friendActivityToggled(bool enabled);
+    void themeModeChanged();
 
 protected:
     bool event(QEvent *event) override;
@@ -38,11 +39,13 @@ private:
     void buildProfileMenu();
     void buildNotificationsMenu();
     void updateMaximizeIcon();
+    void refreshThemeButton();
 
     QLineEdit *m_search = nullptr;
     QAction *m_searchAction = nullptr;
     QToolButton *m_back = nullptr;
     QToolButton *m_forward = nullptr;
     QToolButton *m_friends = nullptr;
+    QToolButton *m_themeButton = nullptr;
     QToolButton *m_maximize = nullptr;
 };

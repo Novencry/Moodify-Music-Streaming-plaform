@@ -275,6 +275,13 @@ SettingsPage *MainWindow::ensureSettingsPage()
 
 void MainWindow::connectSignals()
 {
+    connect(m_titleBar, &TitleBar::themeModeChanged, this, [] {
+        // Cycling back to Dynamic re-derives dark/accent from the
+        // current artwork; Dark/Light were applied by setThemeMode.
+        if (Theme::themeMode() == Theme::ThemeMode::Dynamic
+            && PlayerController::instance()->hasTrack())
+            Theme::applyTrackTheme(PlayerController::instance()->currentTrack());
+    });
     connect(m_titleBar, &TitleBar::backClicked, this, &MainWindow::goBack);
     connect(m_titleBar, &TitleBar::forwardClicked, this, &MainWindow::goForward);
     connect(m_titleBar, &TitleBar::homeClicked, this, &MainWindow::openHome);

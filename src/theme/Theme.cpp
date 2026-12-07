@@ -14,6 +14,7 @@
 #include <QHash>
 #include <QPainter>
 #include <QPainterPath>
+#include <QSettings>
 #include <QRadialGradient>
 #include <QSvgRenderer>
 #include <QVector>
@@ -601,6 +602,15 @@ const QHash<QString, QString> &svgIcons()
                            "<path d='M12 7v5.5l3.5 2' fill='none' stroke='%1' stroke-width='1.7' stroke-linecap='round'/>"));
         add(QStringLiteral("music"),
             QStringLiteral("<path fill='%1' d='M9 18.5a2.8 2.8 0 1 1-1.6-2.5V5.5L20 3v13.2a2.8 2.8 0 1 1-1.6-2.5V6.4L9 8.2z'/>"));
+        add(QStringLiteral("moon"),
+            QStringLiteral("<path fill='%1' d='M20.4 13.6A8.1 8.1 0 1 1 10.4 3.6a6.6 6.6 0 0 0 10 10z'/>"));
+        add(QStringLiteral("sun"),
+            QStringLiteral("<circle cx='12' cy='12' r='4' fill='none' stroke='%1' stroke-width='1.8'/>"
+                           "<path d='M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5 5l1.6 1.6M17.4 17.4 19 19M19 5l-1.6 1.6M6.6 17.4 5 19' "
+                           "stroke='%1' stroke-width='1.8' stroke-linecap='round'/>"));
+        add(QStringLiteral("contrast"),
+            QStringLiteral("<circle cx='12' cy='12' r='8.5' fill='none' stroke='%1' stroke-width='1.8'/>"
+                           "<path fill='%1' d='M12 3.5a8.5 8.5 0 0 1 0 17z'/>"));
         add(QStringLiteral("sliders"),
             QStringLiteral("<path d='M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6' "
                            "fill='none' stroke='%1' stroke-width='2' stroke-linecap='round'/>"));
@@ -637,6 +647,10 @@ namespace Theme {
 // accent in setAccent() as soon as a track plays.
 static QColor s_accent = QColor(0xFA, 0x2D, 0x48);
 static bool s_darkMode = false;
+static ThemeMode s_themeMode = ThemeMode::Dynamic;
+static bool s_themeModeLoaded = false;
+static QString s_lastArtworkKey;
+static bool s_haveLastArtworkKey = false;
 // Dark liquid-glass palette: translucent neutral-dark surfaces tinted by
 // the dynamic accent (see setAccent), light text on top.
 static QColor s_surface = QColor(30, 30, 36, 53);
@@ -820,14 +834,46 @@ void setDarkMode(bool dark)
         app->setStyleSheet(styleSheet());
 }
 
+ThemeMode themeMode()
+{
+    if (!s_themeModeLoaded) {
+        s_themeModeLoaded = true;
+        const int saved = QSettings().value(QStringLiteral("moodify/themeMode"), 0).toInt();
+        if (saved >= 0 && saved <= 2)
+            s_themeMode = static_cast<ThemeMode>(saved);
+    }
+    return s_themeMode;
+}
+
+void setThemeMode(ThemeMode mode)
+{
+    s_themeModeLoaded = true;
+    s_themeMode = mode;
+    QSettings().setValue(QStringLiteral("moodify/themeMode"), int(mode));
+    // A mode switch must re-run the per-track analysis on the next
+    // applyTrackTheme() call (Dynamic especially).
+    s_haveLastArtworkKey = false;
+    if (mode == ThemeMode::Dark)
+        setDarkMode(true);
+    else if (mode == ThemeMode::Light)
+        setDarkMode(false);
+}
+
+ThemeMode cycleThemeMode()
+{
+    const ThemeMode next = themeMode() == ThemeMode::Dynamic ? ThemeMode::Dark
+                             : themeMode() == ThemeMode::Dark   ? ThemeMode::Light
+                                                                : ThemeMode::Dynamic;
+    setThemeMode(next);
+    return next;
+}
+
 void applyTrackTheme(const Track &track)
 {
     // Called from both trackChanged and artworkReady for the same
     // track: skip the analysis entirely on the duplicate call.
-    static QString lastArtworkKey;
-    static bool haveLastKey = false;
     const QString artworkKey = ArtworkCache::keyFor(track);
-    if (haveLastKey && artworkKey == lastArtworkKey)
+    if (s_haveLastArtworkKey && artworkKey == s_lastArtworkKey)
         return;
 
     QPixmap art = ArtworkCache::instance()->artworkFor(artworkKey, 64);
@@ -855,6 +901,12 @@ void applyTrackTheme(const Track &track)
     // with light text; bright covers keep the light sanded slabs.
     // Developer overrides for screenshot automation (see README).
     bool dark = meanLuminance < 0.40;
+    // Pinned modes override the artwork-derived choice; the developer
+    // screenshot overrides below still win over everything.
+    if (themeMode() == ThemeMode::Dark)
+        dark = true;
+    else if (themeMode() == ThemeMode::Light)
+        dark = false;
     if (qEnvironmentVariableIsSet("MOODIFY_FORCE_DARK"))
         dark = true;
     else if (qEnvironmentVariableIsSet("MOODIFY_FORCE_LIGHT"))
@@ -862,8 +914,8 @@ void applyTrackTheme(const Track &track)
 
     const QColor accent = vibrantFromImage(img);
     const bool changed = dark != s_darkMode || (accent.isValid() && accent != s_accent);
-    lastArtworkKey = artworkKey;
-    haveLastKey = true;
+    s_lastArtworkKey = artworkKey;
+    s_haveLastArtworkKey = true;
     if (!changed)
         return;
 

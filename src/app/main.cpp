@@ -246,10 +246,16 @@ int main(int argc, char *argv[])
         app.setStyle(fusion);
     app.setFont(Theme::font(13));
     app.setStyleSheet(Theme::styleSheet());
-    // Developer override for screenshot automation (see Theme).
+    // Developer override for screenshot automation (see Theme); else
+    // honor a pinned Dark/Light theme mode from the last session so
+    // the first paint already matches (Dynamic decides per track).
     if (qEnvironmentVariableIsSet("MOODIFY_FORCE_DARK"))
         Theme::setDarkMode(true);
     else if (qEnvironmentVariableIsSet("MOODIFY_FORCE_LIGHT"))
+        Theme::setDarkMode(false);
+    else if (Theme::themeMode() == Theme::ThemeMode::Dark)
+        Theme::setDarkMode(true);
+    else if (Theme::themeMode() == Theme::ThemeMode::Light)
         Theme::setDarkMode(false);
 
     // Single instance: a second Moodify window would have its own player and

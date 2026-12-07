@@ -413,6 +413,8 @@ bool CountryChartsManager::eventFilter(QObject *watched, QEvent *event)
                 m_dismissedText = m_searchBar->text();
                 m_hasDismissedText = true;
             }
+            m_dismissedThisTurn = true;
+            QTimer::singleShot(0, this, [this] { m_dismissedThisTurn = false; });
             setDropdownOpen(false);
         } else if (event->type() == QEvent::Show) {
             setDropdownOpen(true);
@@ -425,30 +427,39 @@ bool CountryChartsManager::eventFilter(QObject *watched, QEvent *event)
         if (type == QEvent::FocusIn) {
             m_hasDismissedText = false;
             if (m_searchBar->text().isEmpty()) {
-                // Defer so focus handling finishes first; the fire-time
-                // checks stop a just-closed popup (Esc/click-back, which
-                // returns focus to the bar) from instantly reopening.
+                // Defer so focus handling finishes first. If this
+                // FocusIn came from the very press that toggled the
+                // popup closed, that press handler set
+                // m_togglePressConsumed: skip (and clear) instead of
+                // reopening. Any later focus opens immediately.
                 QTimer::singleShot(0, this, [this] {
+                    if (m_togglePressConsumed) {
+                        m_togglePressConsumed = false;
+                        return;
+                    }
                     if (m_searchBar && m_searchBar->hasFocus()
                         && m_searchBar->text().isEmpty() && m_popup
-                        && !m_popup->isVisible()
-                        && QDateTime::currentMSecsSinceEpoch() - m_lastDismissedMs > 700)
+                        && !m_popup->isVisible())
                         showPopup();
                 });
             }
         } else if (type == QEvent::MouseButtonPress) {
             const auto *mouse = static_cast<QMouseEvent *>(event);
             if (mouse->button() == Qt::LeftButton) {
-                // An explicit click is intent to open — unless it is
-                // the same click that just dismissed the popup by
-                // pressing back into the bar (toggle closed), which
-                // the 700 ms gate in the deferred check handles.
+                if (m_dismissedThisTurn) {
+                    // This press is the one that just dismissed the
+                    // popup (same event-loop turn): toggle-closed,
+                    // consume it (and the FocusIn it triggers).
+                    m_dismissedThisTurn = false;
+                    m_togglePressConsumed = true;
+                    return QObject::eventFilter(watched, event);
+                }
+                // An explicit click is intent to open.
                 m_hasDismissedText = false;
                 QTimer::singleShot(0, this, [this] {
                     if (m_searchBar && m_searchBar->hasFocus()
                         && m_searchBar->text().isEmpty() && m_popup
-                        && !m_popup->isVisible()
-                        && QDateTime::currentMSecsSinceEpoch() - m_lastDismissedMs > 700)
+                        && !m_popup->isVisible())
                         showPopup();
                 });
             }

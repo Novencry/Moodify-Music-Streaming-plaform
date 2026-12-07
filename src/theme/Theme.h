@@ -40,6 +40,14 @@ QColor panelMuted(const QWidget *widget);
 bool darkMode();
 void setDarkMode(bool dark);
 
+// User-selectable theme mode (persisted): Dynamic follows the current
+// artwork's luminance per track; Dark/Light pin the palette (the
+// "pure dark" mode ignores artwork). Cycled by the title-bar button.
+enum class ThemeMode { Dynamic, Dark, Light };
+ThemeMode themeMode();
+void setThemeMode(ThemeMode mode);
+ThemeMode cycleThemeMode();
+
 
 void applyTrackTheme(const Track &track);
 void setAccent(const QColor &accent);

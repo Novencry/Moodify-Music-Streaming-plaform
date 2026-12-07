@@ -128,10 +128,18 @@ private:
     // time-based cooldown that fought QCompleter's auto-show.
     QString m_dismissedText;
     bool m_hasDismissedText = false;
-    // When the popup was last hidden. Opening on focus/click is
-    // suppressed for 700 ms after a dismissal so the click that closed
-    // it (pressing back into the bar) does not instantly reopen it.
+    // When the popup was last hidden.
     qint64 m_lastDismissedMs = 0;
+    // Set on Hide, cleared at the end of the same event-loop turn. The
+    // press that dismissed the popup (clicking back into the bar) is
+    // delivered later in that same turn and must be consumed so it
+    // doesn't reopen instantly — but only that press: a later click
+    // opens immediately. (The previous 700 ms cooldown ate the first
+    // reopen click, forcing a double-click.)
+    bool m_dismissedThisTurn = false;
+    // Set when the dismissing press is consumed; the FocusIn deferred
+    // check scheduled by that same press observes and clears it.
+    bool m_togglePressConsumed = false;
 };
 
 } // namespace moodify

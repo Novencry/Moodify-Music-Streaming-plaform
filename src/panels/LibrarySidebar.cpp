@@ -166,15 +166,16 @@ protected:
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setRenderHint(QPainter::SmoothPixmapTransform);
 
+        const bool dark = Theme::darkMode();
         if (m_hover) {
             QPainterPath path;
             path.addRoundedRect(QRectF(rect()).adjusted(6, 2, -6, -2), 12, 12);
-            painter.fillPath(path, QColor(0, 0, 0, 14));
+            painter.fillPath(path, dark ? QColor(255, 255, 255, 18) : QColor(0, 0, 0, 14));
         }
 
         const QRect badgeRect(14, height() / 2 - 16, 32, 32);
-        painter.setPen(QColor(0, 0, 0, 18));
-        painter.setBrush(QColor(255, 255, 255, 150));
+        painter.setPen(dark ? QColor(255, 255, 255, 40) : QColor(0, 0, 0, 18));
+        painter.setBrush(dark ? QColor(255, 255, 255, 28) : QColor(255, 255, 255, 150));
         painter.drawEllipse(badgeRect);
         painter.drawPixmap(badgeRect.center() - QPoint(m_icon.width() / 2, m_icon.height() / 2),
                            m_icon);
@@ -185,7 +186,7 @@ protected:
 
         const QFont titleFont = Theme::font(14, QFont::DemiBold);
         painter.setFont(titleFont);
-        painter.setPen(QColor(0x1D, 0x1D, 0x1F));
+        painter.setPen(dark ? Theme::text() : QColor(0x1D, 0x1D, 0x1F));
         const int badgeReserve = m_badge.isEmpty() ? 0 : 64;
         const QString shownTitle = QFontMetrics(titleFont).elidedText(
             m_title, Qt::ElideRight, qMax(10, textW - badgeReserve));
@@ -208,7 +209,7 @@ protected:
 
         if (!m_subtitle.isEmpty()) {
             painter.setFont(Theme::font(12));
-            painter.setPen(QColor(0x55, 0x56, 0x5E));
+            painter.setPen(dark ? Theme::muted() : QColor(0x55, 0x56, 0x5E));
             painter.drawText(QRect(textX, height() / 2 + 3, textW, 16),
                              Qt::AlignLeft | Qt::AlignVCenter,
                              painter.fontMetrics().elidedText(m_subtitle, Qt::ElideRight, textW));
@@ -306,18 +307,20 @@ public:
         auto *headerLayout = new QHBoxLayout(header);
         headerLayout->setContentsMargins(4, 2, 4, 6);
         headerLayout->setSpacing(4);
+        const QColor inkMuted = Theme::darkMode() ? Theme::muted() : QColor(0x55, 0x56, 0x5E);
         auto *closeBtn = new QToolButton(header);
         closeBtn->setObjectName(QStringLiteral("IconButton"));
-        closeBtn->setIcon(Theme::icon(QStringLiteral("close"), QColor(0x55, 0x56, 0x5E), 16));
+        closeBtn->setIcon(Theme::icon(QStringLiteral("close"), inkMuted, 16));
         closeBtn->setFixedSize(28, 28);
         closeBtn->setCursor(Qt::PointingHandCursor);
         connect(closeBtn, &QToolButton::clicked, this, &QWidget::close);
         auto *title = new QLabel(QStringLiteral("Create"), header);
         title->setFont(Theme::font(15, QFont::DemiBold));
-        title->setStyleSheet(QStringLiteral("color:#1D1D1F;"));
+        title->setStyleSheet(QStringLiteral("color:%1;").arg(
+            (Theme::darkMode() ? Theme::text() : QColor(0x1D, 0x1D, 0x1F)).name()));
         auto *expandBtn = new QToolButton(header);
         expandBtn->setObjectName(QStringLiteral("IconButton"));
-        expandBtn->setIcon(Theme::icon(QStringLiteral("maximize"), QColor(0x55, 0x56, 0x5E), 14));
+        expandBtn->setIcon(Theme::icon(QStringLiteral("maximize"), inkMuted, 14));
         expandBtn->setFixedSize(28, 28);
         expandBtn->setCursor(Qt::PointingHandCursor);
         expandBtn->setToolTip(QStringLiteral("Create playlist"));
@@ -366,7 +369,9 @@ public:
     {
         auto *divider = new QFrame(this);
         divider->setObjectName(QStringLiteral("CreateMenuDivider"));
-        divider->setStyleSheet(QStringLiteral("background: rgba(0, 0, 0, 26);"));
+        divider->setStyleSheet(Theme::darkMode()
+                                   ? QStringLiteral("background: rgba(255, 255, 255, 28);")
+                                   : QStringLiteral("background: rgba(0, 0, 0, 26);"));
         divider->setFixedHeight(1);
         m_layout->addWidget(divider);
     }
@@ -405,14 +410,33 @@ protected:
                                QRectF(0, 0, m_backdrop.width(), m_backdrop.height()));
             painter.restore();
         }
+        // Surface follows the app theme: sanded white glass in light
+        // mode, accent-tinted dark glass in dark mode (previously the
+        // popover was always white, clashing with dark-mode UI).
         QLinearGradient glass(QPointF(0, 0), QPointF(0, height()));
-        glass.setColorAt(0.0, QColor(255, 255, 255, hasBackdrop ? 125 : 232));
-        glass.setColorAt(0.45, QColor(255, 255, 255, hasBackdrop ? 110 : 218));
-        glass.setColorAt(1.0, QColor(255, 255, 255, hasBackdrop ? 95 : 204));
-        painter.fillPath(path, glass);
-        painter.setPen(QColor(0, 0, 0, 38));
-        painter.drawPath(path);
-        painter.setPen(QColor(255, 255, 255, 120));
+        if (Theme::darkMode()) {
+            QColor top = Theme::card().lighter(118);
+            top.setAlpha(hasBackdrop ? 208 : 238);
+            QColor mid = Theme::card();
+            mid.setAlpha(hasBackdrop ? 196 : 226);
+            QColor bottom = Theme::card().darker(112);
+            bottom.setAlpha(hasBackdrop ? 184 : 214);
+            glass.setColorAt(0.0, top);
+            glass.setColorAt(0.45, mid);
+            glass.setColorAt(1.0, bottom);
+            painter.fillPath(path, glass);
+            painter.setPen(QColor(255, 255, 255, 46));
+            painter.drawPath(path);
+            painter.setPen(QColor(255, 255, 255, 70));
+        } else {
+            glass.setColorAt(0.0, QColor(255, 255, 255, hasBackdrop ? 125 : 232));
+            glass.setColorAt(0.45, QColor(255, 255, 255, hasBackdrop ? 110 : 218));
+            glass.setColorAt(1.0, QColor(255, 255, 255, hasBackdrop ? 95 : 204));
+            painter.fillPath(path, glass);
+            painter.setPen(QColor(0, 0, 0, 38));
+            painter.drawPath(path);
+            painter.setPen(QColor(255, 255, 255, 120));
+        }
         painter.drawLine(22, 1, width() - 22, 1);
     }
 

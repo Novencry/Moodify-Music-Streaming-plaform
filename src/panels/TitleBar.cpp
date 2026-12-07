@@ -47,6 +47,14 @@ TitleBar::TitleBar(QWidget *parent)
     layout->addWidget(m_search, 2);
     layout->addStretch(1);
 
+    m_themeButton = makeButton(QStringLiteral("contrast"), QStringLiteral("Theme: Dynamic"));
+    connect(m_themeButton, &QToolButton::clicked, this, [this] {
+        Theme::cycleThemeMode();
+        refreshThemeButton();
+        emit themeModeChanged();
+    });
+    refreshThemeButton();
+
     QToolButton *bell = makeButton(QStringLiteral("bell"), QStringLiteral("Notifications"));
     bell->setPopupMode(QToolButton::InstantPopup);
     QMenu *notifications = new QMenu(bell);
@@ -72,6 +80,7 @@ TitleBar::TitleBar(QWidget *parent)
     }
     profile->setMenu(profileMenu);
 
+    layout->addWidget(m_themeButton);
     layout->addWidget(bell);
     layout->addWidget(m_friends);
     layout->addWidget(profile);
@@ -123,6 +132,22 @@ void TitleBar::setForwardEnabled(bool enabled)
     m_forward->setEnabled(enabled);
 }
 
+void TitleBar::refreshThemeButton()
+{
+    if (!m_themeButton)
+        return;
+    const Theme::ThemeMode mode = Theme::themeMode();
+    const char *icon = mode == Theme::ThemeMode::Dark   ? "moon"
+                       : mode == Theme::ThemeMode::Light ? "sun"
+                                                         : "contrast";
+    m_themeButton->setIcon(Theme::icon(QLatin1String(icon), Theme::text(), 16));
+    m_themeButton->setToolTip(mode == Theme::ThemeMode::Dark
+                                  ? QStringLiteral("Theme: Pure Dark — click for Light")
+                              : mode == Theme::ThemeMode::Light
+                                  ? QStringLiteral("Theme: Light — click for Dynamic (auto from artwork)")
+                                  : QStringLiteral("Theme: Dynamic (auto from artwork) — click for Pure Dark"));
+}
+
 void TitleBar::updateMaximizeIcon()
 {
     if (!m_maximize)
@@ -139,6 +164,7 @@ bool TitleBar::event(QEvent *event)
         m_searchAction->setIcon(Theme::icon(
             QStringLiteral("search"),
             Theme::darkMode() ? Theme::muted() : QColor(0x55, 0x56, 0x5E), 16));
+        refreshThemeButton();
     }
     return QWidget::event(event);
 }
