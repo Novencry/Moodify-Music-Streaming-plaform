@@ -59,6 +59,7 @@ private:
     QString m_lastAlbum;
     QString m_lastArtworkUrl;
     qint64 m_lastStartedEpochSec = 0;
+    int m_lastDurationSec = 0;
     qint64 m_lastConnectAttemptMs = 0;
     int m_connectAttempt = 0;
     bool m_connecting = false;

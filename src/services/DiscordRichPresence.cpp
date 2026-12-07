@@ -268,7 +268,7 @@ void DiscordRichPresence::updateTrack(const QString &title, const QString &artis
     m_lastAlbum = album;
     m_lastArtworkUrl = artworkUrl;
     m_lastStartedEpochSec = startedEpochSec;
-    Q_UNUSED(durationSec); // presence shows elapsed time only; no join sync
+    m_lastDurationSec = durationSec;
     if (!m_socket || m_socket->state() != QLocalSocket::ConnectedState)
         connectIpc();
     sendActivity(true, title, artist, album, startedEpochSec, artworkUrl);
@@ -280,6 +280,7 @@ void DiscordRichPresence::clear() {
     m_lastAlbum.clear();
     m_lastArtworkUrl.clear();
     m_lastStartedEpochSec = 0;
+    m_lastDurationSec = 0;
     sendActivity(false, QString(), QString(), QString(), 0);
 }
 
@@ -328,21 +329,30 @@ void DiscordRichPresence::sendActivityNow(bool active, const QString &title, con
         // Listening activity (type 2, not Playing) for the track shown in
         // the bottom player bar, sent over the local IPC transport. No
         // party/secrets: Listen Along join was removed.
+        // Layout mirrors Spotify's Discord widget (within generic RPC
+        // limits): header "Listening to Moodify" (name), bold song
+        // title (details), "by <artist>" (state), album as the artwork
+        // hover text ("on <album>" — RPC has no third visible line),
+        // and a start+end timestamp pair so Discord draws the
+        // elapsed/total progress bar.
         QJsonObject activity;
         activity["type"] = 2; // ActivityTypes::Listening
         activity["name"] = QStringLiteral("Moodify");
         activity["details"] = title.isEmpty() ? QStringLiteral("Unknown title") : title;
-        activity["state"] = artist.isEmpty() ? QStringLiteral("Unknown artist") : artist;
+        activity["state"] = artist.isEmpty() ? QStringLiteral("Unknown artist")
+                                             : QStringLiteral("by %1").arg(artist);
         QJsonObject assets;
         if (artworkUrl.startsWith(QStringLiteral("http://"))
             || artworkUrl.startsWith(QStringLiteral("https://")))
             assets["large_image"] = artworkUrl;
         if (!album.isEmpty())
-            assets["large_text"] = album;
+            assets["large_text"] = QStringLiteral("on %1").arg(album);
         if (!assets.isEmpty())
             activity["assets"] = assets;
         QJsonObject timestamps;
         timestamps["start"] = double(startedEpochSec);
+        if (m_lastDurationSec > 0 && startedEpochSec > 0)
+            timestamps["end"] = double(startedEpochSec + m_lastDurationSec);
         activity["timestamps"] = timestamps;
         args["activity"] = activity;
     } else {

@@ -8,7 +8,6 @@
 #include "Theme.h"
 
 #include <QEnterEvent>
-#include <QGraphicsBlurEffect>
 #include <QKeyEvent>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -58,14 +57,6 @@ public:
         policy.setHeightForWidth(true);
         setSizePolicy(policy);
         setColor(QColor(0, 0, 0, 150));
-
-        // Blur effect object exists but is installed lazily (see
-        // setBlurRadius): a permanently installed QGraphicsBlurEffect
-        // forces an offscreen render of every line on every repaint,
-        // even at radius 0.
-        m_blurEffect = new QGraphicsBlurEffect(this);
-        m_blurEffect->setBlurRadius(0.0);
-        m_blurEffect->setEnabled(false);
     }
 
     void setAlignment(Qt::Alignment alignment) { m_alignment = alignment; }
@@ -114,37 +105,16 @@ public:
         updateGeometry();
         update();
     }
+    // No blur effect: dynamically installing/removing a
+    // QGraphicsBlurEffect on scroll-area line widgets crashed
+    // (access violation in QtCore) during playback, and a permanently
+    // installed effect forces an offscreen render of every line on
+    // every repaint. Distance is conveyed by alpha dimming instead
+    // (see LyricsPage::applyLineStyle). Kept as a no-op for call-site
+    // compatibility.
     void setBlurRadius(qreal radius)
     {
-        if (!m_blurEffect)
-            return;
-        if (qAbs(radius - m_blurRadius) < 0.01
-            && (!m_blurAnimation || m_blurAnimation->state() != QAbstractAnimation::Running))
-            return; // unchanged target: don't restart an animation per line
-        if (!m_blurAnimation) {
-            m_blurAnimation = new QVariantAnimation(this);
-            m_blurAnimation->setDuration(240);
-            m_blurAnimation->setEasingCurve(Theme::easeOutQuint());
-            connect(m_blurAnimation, &QVariantAnimation::valueChanged, this,
-                    [this](const QVariant &value) {
-                        m_blurRadius = value.toReal();
-                        if (m_blurRadius > 0.01) {
-                            if (graphicsEffect() != m_blurEffect) {
-                                m_blurEffect->setEnabled(true);
-                                setGraphicsEffect(m_blurEffect);
-                            }
-                            m_blurEffect->setBlurRadius(m_blurRadius);
-                        } else if (graphicsEffect() == m_blurEffect) {
-                            setGraphicsEffect(nullptr);
-                        }
-                    });
-        }
-        m_blurAnimation->stop();
-        m_blurAnimation->setDuration(
-            Theme::scaledDuration(240, m_blurRadius / 4.0, radius / 4.0));
-        m_blurAnimation->setStartValue(m_blurRadius);
-        m_blurAnimation->setEndValue(radius);
-        m_blurAnimation->start();
+        m_blurRadius = radius;
     }
 
     bool hasHeightForWidth() const override { return true; }
@@ -329,8 +299,6 @@ private:
     bool m_karaoke = false;
     int m_xOffset = 0;
     int m_pixelSize = 44;
-    QGraphicsBlurEffect *m_blurEffect = nullptr;
-    QVariantAnimation *m_blurAnimation = nullptr;
     qreal m_blurRadius = 0.0;
     bool m_hover = false;
     Qt::Alignment m_alignment = Qt::AlignLeft;
@@ -872,9 +840,8 @@ void LyricsPage::applyLineStyle(int index)
     if (m_activeLine >= 0) {
         const int distance = qAbs(index - m_activeLine);
         alpha = distance == 0 ? 255 : qMax(46, 160 - distance * 34);
-        // Blur only the two neighboring lines; farther lines rely on
-        // alpha dimming (a blur effect per line forces offscreen
-        // rendering of every line widget on every repaint).
+        // (Blur removed — see LyricLine::setBlurRadius; alpha dimming
+        // above carries the distance cue.)
         blurRadius = distance == 1 ? 1.4 : distance == 2 ? 2.6 : 0.0;
     }
     m_lines.at(index)->setKaraoke(index == m_activeLine && m_hasTiming);
