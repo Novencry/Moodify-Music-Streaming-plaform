@@ -50,6 +50,8 @@ qt_add_executable(MusicPlayer WIN32
     src/app/Backend.h
     src/app/MainWindow.cpp
     src/app/MainWindow.h
+    src/app/IntroSplash.cpp
+    src/app/IntroSplash.h
 
     # Data model & navigation
     src/data/Navigation.cpp
@@ -72,8 +74,8 @@ qt_add_executable(MusicPlayer WIN32
     src/widgets/AvatarWidget.h
     src/widgets/BarsLoader.cpp
     src/widgets/BarsLoader.h
-    src/widgets/BarsLoader.cpp
-    src/widgets/BarsLoader.h
+    src/widgets/CandleLoader.cpp
+    src/widgets/CandleLoader.h
     src/widgets/BrowseTile.cpp
     src/widgets/BrowseTile.h
     src/widgets/CardActions.h

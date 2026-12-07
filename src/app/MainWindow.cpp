@@ -4,6 +4,7 @@
 #include "ArtistPage.h"
 #include "ArtworkCache.h"
 #include "Backend.h"
+#include "IntroSplash.h"
 #include "UpdateChecker.h"
 #include "CountryChartClient.h"
 #include "CountryChartsManager.h"
@@ -152,6 +153,11 @@ MainWindow::MainWindow(QWidget *parent)
     restoreSpotifySession();
     restoreUiState();
     updateBackdrop();
+
+    // First-launch intro splash (candle loader), shown once.
+    if (IntroSplash::shouldShow()) {
+        QTimer::singleShot(250, this, [this] { IntroSplash::showIfFirst(this); });
+    }
 }
 
 void MainWindow::setupUi()
