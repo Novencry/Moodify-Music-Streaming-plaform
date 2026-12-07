@@ -5,6 +5,7 @@
 #include <QVector>
 #include <QWidget>
 
+class BarsLoaderWidget;
 class BrowseTile;
 class QLabel;
 class QCheckBox;
@@ -82,6 +83,7 @@ private:
     // rebuilding the whole results tree per keystroke. Reset whenever
     // rebuildResults() clears the layout.
     QLabel *m_statusLabel = nullptr;
+    BarsLoaderWidget *m_searchLoader = nullptr;
     moodify::YtDlp *m_variantSearcher = nullptr;
     int m_activeFilterId = 0;
     int m_pendingVariantKind = -1;

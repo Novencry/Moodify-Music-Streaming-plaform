@@ -2,6 +2,7 @@
 
 #include "ArtworkCache.h"
 #include "Backend.h"
+#include "BarsLoader.h"
 #include "BrowseTile.h"
 #include "JamendoClient.h"
 #include "CardActions.h"
@@ -426,6 +427,14 @@ void SearchPage::setQuery(const QString &query)
     if (hasQuery) {
         if (showingEmptyState && m_statusLabel) {
             m_statusLabel->setText(QStringLiteral("Searching for \"%1\"…").arg(m_query));
+            // Bars loader next to the retargeted status label (the
+            // typing path deliberately avoids a full rebuild).
+            if (!m_searchLoader && m_resultsLayout) {
+                m_searchLoader = new BarsLoaderWidget(m_resultsContent);
+                const int labelIndex = m_resultsLayout->indexOf(m_statusLabel);
+                m_resultsLayout->insertWidget(qMax(0, labelIndex), m_searchLoader, 0,
+                                              Qt::AlignCenter);
+            }
         } else {
             rebuildResults();
         }
@@ -436,6 +445,11 @@ void SearchPage::setQuery(const QString &query)
     } else {
         if (m_historyTimer)
             m_historyTimer->stop();
+        if (m_searchLoader) {
+            m_resultsLayout->removeWidget(m_searchLoader);
+            delete m_searchLoader;
+            m_searchLoader = nullptr;
+        }
         relayoutTiles();
     }
 }
@@ -618,6 +632,7 @@ void SearchPage::rebuildResults()
         ? m_resultsScroll->verticalScrollBar()->value()
         : 0;
     m_statusLabel = nullptr;
+    m_searchLoader = nullptr; // deleted by clearLayout below
     clearLayout(m_resultsLayout);
 
     QVector<Track> trackMatches;
@@ -907,6 +922,12 @@ void SearchPage::rebuildResults()
     }
 
     if (!addedAnything) {
+        if (m_searching) {
+            // Uiverse bars loader above the status line while a search
+            // round is in flight.
+            m_searchLoader = new BarsLoaderWidget(m_resultsContent);
+            m_resultsLayout->addWidget(m_searchLoader, 0, Qt::AlignCenter);
+        }
         auto *empty = new QLabel(
             m_searching ? QStringLiteral("Searching for \"%1\"…").arg(m_query)
                         : QStringLiteral("No results found for \"%1\"").arg(m_query),

@@ -10,6 +10,7 @@ class QPushButton;
 class QSlider;
 class QTimer;
 class QToolButton;
+class BarsLoaderWidget;
 class CoverWidget;
 class QGraphicsDropShadowEffect;
 
@@ -60,6 +61,7 @@ private:
     void updateSmoothTimer();
 
     CoverWidget *m_cover = nullptr;
+    BarsLoaderWidget *m_loader = nullptr;
     QLabel *m_title = nullptr;
     QLabel *m_artist = nullptr;
     QToolButton *m_like = nullptr;

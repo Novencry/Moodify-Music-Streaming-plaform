@@ -1,5 +1,6 @@
 #include "PlayerBar.h"
 
+#include "BarsLoader.h"
 #include "CoverWidget.h"
 #include "Navigation.h"
 #include "PlayerController.h"
@@ -101,6 +102,13 @@ PlayerBar::PlayerBar(QWidget *parent)
     m_cover->setFixedSize(48, 48);
     m_cover->setCornerRadius(10);
     leftLayout->addWidget(m_cover);
+
+    // Download/resolve indicator (Uiverse bars loader): shown while a
+    // status message ("Downloading… 42%", "Finding a YouTube match…")
+    // replaces the artist line; animation runs only while visible.
+    m_loader = new BarsLoaderWidget(left);
+    m_loader->hide();
+    leftLayout->addWidget(m_loader);
 
     auto *textColumn = new QVBoxLayout;
     textColumn->setContentsMargins(0, 0, 0, 0);
@@ -266,6 +274,8 @@ PlayerBar::PlayerBar(QWidget *parent)
     connect(player, &PlayerController::volumeChanged, this, &PlayerBar::updateVolume);
     connect(player, &PlayerController::statusChanged, this, [this](const QString &status) {
         m_artist->setText(status.isEmpty() ? m_track.artist : status);
+        if (m_loader)
+            m_loader->setVisible(!status.isEmpty());
     });
 
     connect(m_playPause, &QPushButton::clicked, player, &PlayerController::togglePlay);

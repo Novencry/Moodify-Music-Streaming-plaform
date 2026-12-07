@@ -56,6 +56,8 @@ qt_add_executable(MusicPlayer WIN32
     # Reusable widgets
     src/widgets/AvatarWidget.cpp
     src/widgets/AvatarWidget.h
+    src/widgets/BarsLoader.cpp
+    src/widgets/BarsLoader.h
     src/widgets/BrowseTile.cpp
     src/widgets/BrowseTile.h
     src/widgets/CardActions.h
