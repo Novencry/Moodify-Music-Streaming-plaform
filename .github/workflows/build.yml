@@ -47,7 +47,7 @@ jobs:
           & $py --version
           & $py -m pip install --upgrade aqtinstall
           if ($LASTEXITCODE -ne 0) { throw "pip install aqtinstall failed" }
-          & $py -m aqt install-qt windows desktop 6.8.0 win64_msvc2022_64 -m qtmultimedia qtsvg --outputdir C:\Qt
+          & $py -m aqt install-qt windows desktop 6.8.0 win64_msvc2022_64 -m qtmultimedia --outputdir C:\Qt
           if ($LASTEXITCODE -ne 0) { throw "aqt install-qt failed" }
           echo "qtPath=C:\Qt\6.8.0\msvc2022_64" >> $env:GITHUB_OUTPUT
 
