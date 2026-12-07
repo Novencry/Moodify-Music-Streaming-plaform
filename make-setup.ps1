@@ -82,7 +82,8 @@ Get-ChildItem $buildDir -File -Filter *.dll |
     Where-Object { $_.Name -notin @("opengl32sw.dll", "dxcompiler.dll", "dxil.dll",
                                     "d3dcompiler_47.dll", "Qt6Qml.dll", "Qt6QmlMeta.dll",
                                     "Qt6QmlModels.dll", "Qt6QmlWorkerScript.dll",
-                                    "Qt6Quick.dll", "Qt6OpenGL.dll") } |
+                                    "Qt6Quick.dll", "Qt6OpenGL.dll",
+                                    "Qt6MultimediaWidgets.dll", "Qt6Concurrent.dll") } |
     ForEach-Object { Copy-Item $_.FullName $stageDir }
 $redist = Join-Path $buildDir "vc_redist.x64.exe"
 if (Test-Path $redist) { Copy-Item $redist $stageDir }
