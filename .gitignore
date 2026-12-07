@@ -4,6 +4,10 @@ build-fixcheck/
 build-verify/
 out/
 dist/stage/
+# Release binaries are distributed via GitHub Releases, not committed
+# (make-setup.ps1 still writes the installer to dist/ locally).
+dist/*.exe
+/assets/tools/*.exe
 .vs/
 *.user
 *.log

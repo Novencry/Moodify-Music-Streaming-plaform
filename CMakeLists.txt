@@ -16,6 +16,20 @@ set(CMAKE_AUTORCC ON)
 # instantiated; building it pulls in the whole Qt Qml/Quick chain
 # (several MB of DLLs mapped at every launch). Off by default.
 option(MOODIFY_ARCH_MODULES "Build ArchModuleManager (needs Qt Qml)" OFF)
+option(MOODIFY_BUILD_TESTS "Build the QtTest unit tests in tests/" ON)
+if(MOODIFY_BUILD_TESTS)
+    enable_testing()
+endif()
+
+# Warnings are errors: a deprecation (C4996) must fail the build, not slip
+# into a release. Applied to every executable target in this project.
+function(moodify_apply_warning_options target)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /utf-8 /W3 /WX /permissive-)
+    elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Werror)
+    endif()
+endfunction()
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Multimedia Network Svg Sql)
 if(MOODIFY_ARCH_MODULES)
@@ -56,6 +70,8 @@ qt_add_executable(MusicPlayer WIN32
     # Reusable widgets
     src/widgets/AvatarWidget.cpp
     src/widgets/AvatarWidget.h
+    src/widgets/BarsLoader.cpp
+    src/widgets/BarsLoader.h
     src/widgets/BarsLoader.cpp
     src/widgets/BarsLoader.h
     src/widgets/BrowseTile.cpp
@@ -123,6 +139,10 @@ qt_add_executable(MusicPlayer WIN32
     src/player/Player.h
     src/player/PlayerController.cpp
     src/player/PlayerController.h
+    src/player/PlaybackQueue.cpp
+    src/player/PlaybackQueue.h
+    src/player/PlayHistoryStore.cpp
+    src/player/PlayHistoryStore.h
     src/player/YtDlp.cpp
     src/player/YtDlp.h
 
@@ -153,6 +173,8 @@ qt_add_executable(MusicPlayer WIN32
     src/services/LyricsClient.h
     src/services/MetadataClient.cpp
     src/services/MetadataClient.h
+    src/services/SecureTokenStore.cpp
+    src/services/SecureTokenStore.h
     src/services/SpotifyClient.cpp
     src/services/SpotifyClient.h
     src/services/YouTubeClient.cpp
@@ -195,14 +217,17 @@ if(CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_BUILD_TYPE STREQUAL "RelWithDebI
     set_target_properties(MusicPlayer PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
 endif()
 
+moodify_apply_warning_options(MusicPlayer)
 if (MSVC)
-    target_compile_options(MusicPlayer PRIVATE /utf-8 /W3 /permissive-
+    target_compile_options(MusicPlayer PRIVATE
         $<$<CONFIG:Release>:/Gy>)
     target_link_options(MusicPlayer PRIVATE
         $<$<CONFIG:Release>:/OPT:ICF>)
 endif()
 
 if (WIN32)
+    # DPAPI (CryptProtectData) for SecureTokenStore.
+    target_link_libraries(MusicPlayer PRIVATE Crypt32)
     find_program(WINDEPLOYQT_EXE windeployqt HINTS "${QT6_INSTALL_PREFIX}/bin")
     if (WINDEPLOYQT_EXE)
         add_custom_command(TARGET MusicPlayer POST_BUILD
@@ -230,6 +255,8 @@ target_link_libraries(MusicPlayerSelfTest PRIVATE
     Qt6::Multimedia
     Qt6::Network
 )
-if (MSVC)
-    target_compile_options(MusicPlayerSelfTest PRIVATE /utf-8 /permissive-)
+moodify_apply_warning_options(MusicPlayerSelfTest)
+
+if(MOODIFY_BUILD_TESTS)
+    add_subdirectory(tests)
 endif()

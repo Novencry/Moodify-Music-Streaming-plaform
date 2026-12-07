@@ -53,7 +53,7 @@ QString largestArtwork(const QJsonArray &images)
 QString countryNameForCode(const QString &code)
 {
     const QLocale locale(QStringLiteral("en_%1").arg(code.toUpper()));
-    const QString name = locale.nativeCountryName().trimmed();
+    const QString name = locale.nativeTerritoryName().trimmed();
     return name.isEmpty() ? code.toUpper() : name;
 }
 

@@ -9,6 +9,7 @@
 #include "TrackRegistry.h"
 
 #include "Player.h"
+#include "PlayHistoryStore.h"
 #include "YtDlp.h"
 
 #include <QCoreApplication>
@@ -36,12 +37,6 @@ namespace {
 // Prefetch only the next few tracks: 15 deep (the old value) meant up
 // to 15 search+download yt-dlp launches competing with playback.
 constexpr int kPrefetchCount = 3;
-
-QString playHistoryFilePath()
-{
-    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
-        + QStringLiteral("/play-history.json");
-}
 
 bool hasCachedAudio(const Track &track)
 {
@@ -199,8 +194,8 @@ PlayerController::PlayerController(QObject *parent)
                     m_currentTrack.year = metadata.year;
                 if (m_currentTrack.artworkUrl.isEmpty())
                     m_currentTrack.artworkUrl = metadata.artworkUrl;
-                if (m_currentIndex >= 0 && m_currentIndex < m_queue.size())
-                    m_queue[m_currentIndex] = m_currentTrack;
+                if (m_playback.currentIndex() >= 0 && m_playback.currentIndex() < m_playback.queue().size())
+                    m_playback.queue()[m_playback.currentIndex()] = m_currentTrack;
             });
 
     connect(m_player, &Player::positionChanged, this, [this](qint64 ms) {
@@ -229,8 +224,8 @@ PlayerController::PlayerController(QObject *parent)
         if (m_simulated || ms < 1000)
             return;
         m_currentTrack.durationSec = int(ms / 1000);
-        if (m_currentIndex >= 0 && m_currentIndex < m_queue.size())
-            m_queue[m_currentIndex].durationSec = m_currentTrack.durationSec;
+        if (m_playback.currentIndex() >= 0 && m_playback.currentIndex() < m_playback.queue().size())
+            m_playback.queue()[m_playback.currentIndex()].durationSec = m_currentTrack.durationSec;
         qInfo() << "Duration" << m_currentTrack.durationSec << m_currentTrack.title;
         emitPositionChanged();
     });
@@ -331,30 +326,16 @@ bool PlayerController::isLiked(const Track &track) const
 
 void PlayerController::playTrack(const Track &track, const QVector<Track> &context)
 {
-    if (!context.isEmpty())
-        m_queue = context;
-
-    int index = -1;
-    for (int i = 0; i < m_queue.size(); ++i) {
-        if (m_queue.at(i) == track) {
-            index = i;
-            break;
-        }
-    }
-    if (index < 0) {
-        m_queue.append(track);
-        index = m_queue.size() - 1;
-    }
+    const int index = m_playback.locateTrack(track, context);
     qInfo() << "Play track" << track.title << "index" << index;
-    m_currentIndex = index;
+    m_playback.setCurrentIndex(index);
 
-
-    m_navigationHistory.clear();
+    m_playback.clearNavigationHistory();
     if (m_shuffle)
-        rebuildShuffleBag();
+        m_playback.rebuildShuffleBag();
     else
-        m_shuffleBag.clear();
-    TrackRegistry::instance()->remember(m_queue);
+        m_playback.clearShuffleBag();
+    TrackRegistry::instance()->remember(m_playback.queue());
     loadCurrent(true);
     emit queueChanged();
 }
@@ -371,7 +352,7 @@ void PlayerController::playTrackAtPosition(const Track &track, const QVector<Tra
 
 void PlayerController::loadCurrent(bool autoplay)
 {
-    if (m_currentIndex < 0 || m_currentIndex >= m_queue.size())
+    if (m_playback.currentIndex() < 0 || m_playback.currentIndex() >= m_playback.queue().size())
         return;
 
     if (m_stats) {
@@ -384,9 +365,9 @@ void PlayerController::loadCurrent(bool autoplay)
     m_pendingSeekMs = 0;
     m_pendingSeekAttempts = 0;
 
-    m_currentTrack = m_queue.at(m_currentIndex);
+    m_currentTrack = m_playback.queue().at(m_playback.currentIndex());
     ensureDisplayData(m_currentTrack);
-    m_queue[m_currentIndex] = m_currentTrack;
+    m_playback.queue()[m_playback.currentIndex()] = m_currentTrack;
     m_waitingForPrefetchedCurrent = false;
 
     const QString key = trackKey(m_currentTrack);
@@ -428,65 +409,13 @@ void PlayerController::loadCurrent(bool autoplay)
 
 void PlayerController::loadPlayHistory()
 {
-    m_playHistory.clear();
-    QFile file(playHistoryFilePath());
-    if (!file.open(QIODevice::ReadOnly))
-        return;
-    const QJsonArray items =
-        QJsonDocument::fromJson(file.readAll()).array();
-    for (const QJsonValue &value : items) {
-        const QJsonObject object = value.toObject();
-        Track track;
-        track.source = static_cast<TrackSource>(object.value(QStringLiteral("source")).toInt());
-        track.id = object.value(QStringLiteral("id")).toString();
-        track.title = object.value(QStringLiteral("title")).toString();
-        track.artist = object.value(QStringLiteral("artist")).toString();
-        track.album = object.value(QStringLiteral("album")).toString();
-        track.albumId = object.value(QStringLiteral("albumId")).toString();
-        track.year = object.value(QStringLiteral("year")).toInt();
-        track.genre = object.value(QStringLiteral("genre")).toString();
-        track.durationSec = object.value(QStringLiteral("durationSec")).toInt();
-        track.artworkUrl = object.value(QStringLiteral("artworkUrl")).toString();
-        track.coverKey = object.value(QStringLiteral("coverKey")).toString();
-        track.explicitFlag = object.value(QStringLiteral("explicit")).toBool();
-        if (track.title.trimmed().isEmpty())
-            continue;
-        ensureDisplayData(track);
-        m_playHistory.append(track);
-        if (m_playHistory.size() >= 60)
-            break;
-    }
+    loadPlayHistoryFile(defaultPlayHistoryPath(), m_playHistory);
     qInfo() << "Loaded play history:" << m_playHistory.size() << "tracks";
 }
 
 void PlayerController::savePlayHistory() const
 {
-    QJsonArray items;
-    for (const Track &track : std::as_const(m_playHistory)) {
-        QJsonObject object;
-        object.insert(QStringLiteral("source"), int(track.source));
-        object.insert(QStringLiteral("id"), track.id);
-        object.insert(QStringLiteral("title"), track.title);
-        object.insert(QStringLiteral("artist"), track.artist);
-        object.insert(QStringLiteral("album"), track.album);
-        object.insert(QStringLiteral("albumId"), track.albumId);
-        object.insert(QStringLiteral("year"), track.year);
-        object.insert(QStringLiteral("genre"), track.genre);
-        object.insert(QStringLiteral("durationSec"), track.durationSec);
-        object.insert(QStringLiteral("artworkUrl"), track.artworkUrl);
-        object.insert(QStringLiteral("coverKey"), track.coverKey);
-        object.insert(QStringLiteral("explicit"), track.explicitFlag);
-        items.append(object);
-    }
-
-    const QString path = playHistoryFilePath();
-    QDir().mkpath(QFileInfo(path).absolutePath());
-    // QSaveFile writes to a temp file and atomically replaces the
-    // target on commit, so a crash mid-write can't corrupt history.
-    QSaveFile file(path);
-    if (file.open(QIODevice::WriteOnly))
-        file.write(QJsonDocument(items).toJson());
-    file.commit();
+    savePlayHistoryFile(defaultPlayHistoryPath(), m_playHistory);
 }
 
 void PlayerController::recordPlayHistory(const Track &track)
@@ -625,8 +554,8 @@ void PlayerController::onVideoFailed(const Track &track, const QString &error)
 void PlayerController::storeResolvedFile(const QString &filePath)
 {
     m_currentTrack.localFile = filePath;
-    if (m_currentIndex >= 0 && m_currentIndex < m_queue.size())
-        m_queue[m_currentIndex] = m_currentTrack;
+    if (m_playback.currentIndex() >= 0 && m_playback.currentIndex() < m_playback.queue().size())
+        m_playback.queue()[m_playback.currentIndex()] = m_currentTrack;
 }
 
 void PlayerController::onAudioReady(const Track &track, const QString &filePath)
@@ -672,9 +601,9 @@ void PlayerController::onAudioFailed(const Track &track, const QString &error)
 void PlayerController::togglePlay()
 {
     if (!hasTrack()) {
-        if (m_queue.isEmpty())
+        if (m_playback.queue().isEmpty())
             return;
-        m_currentIndex = 0;
+        m_playback.setCurrentIndex(0);
         loadCurrent(true);
         return;
     }
@@ -703,99 +632,25 @@ void PlayerController::togglePlay()
     m_player->setPowerThrottlingExempt(m_playing);
 }
 
-void PlayerController::rebuildShuffleBag()
-{
-    m_shuffleBag.clear();
-    if (m_queue.size() <= 1)
-        return;
-
-    QVector<int> bag;
-    for (int i = 0; i < m_queue.size(); ++i) {
-        if (i != m_currentIndex)
-            bag.append(i);
-    }
-
-    for (int i = bag.size() - 1; i > 0; --i) {
-        const int j = QRandomGenerator::global()->bounded(i + 1);
-        std::swap(bag[i], bag[j]);
-    }
-
-
-    const auto artistAt = [this](int index) {
-        return m_queue.at(index).artist.simplified().toLower();
-    };
-    for (int i = 0; i < bag.size(); ++i) {
-        const QString previous =
-            i == 0 ? artistAt(m_currentIndex) : artistAt(bag.at(i - 1));
-        if (previous.isEmpty() || artistAt(bag.at(i)) != previous)
-            continue;
-        for (int j = i + 1; j < bag.size(); ++j) {
-            if (artistAt(bag.at(j)) != previous) {
-                std::swap(bag[i], bag[j]);
-                break;
-            }
-        }
-    }
-    m_shuffleBag = bag;
-}
-
-int PlayerController::pickNextIndex()
-{
-    if (m_queue.isEmpty())
-        return -1;
-    if (m_queue.size() == 1)
-        return m_repeat == RepeatAll ? m_currentIndex : -1;
-
-    if (m_shuffle) {
-        while (!m_shuffleBag.isEmpty()) {
-            const int index = m_shuffleBag.takeFirst();
-            if (index >= 0 && index < m_queue.size() && index != m_currentIndex)
-                return index;
-        }
-        if (m_repeat == RepeatAll) {
-
-            rebuildShuffleBag();
-            if (!m_shuffleBag.isEmpty())
-                return m_shuffleBag.takeFirst();
-        }
-        return -1;
-    }
-
-    int index = m_currentIndex + 1;
-    if (index >= m_queue.size()) {
-        if (m_repeat == RepeatAll)
-            index = 0;
-        else
-            return -1;
-    }
-    return index;
-}
-
 void PlayerController::advanceToIndex(int index)
 {
-    if (index < 0 || index >= m_queue.size())
+    if (!m_playback.advanceTo(index))
         return;
-    if (index != m_currentIndex && m_currentIndex >= 0) {
-        m_navigationHistory.append(m_currentIndex);
-        while (m_navigationHistory.size() > 200)
-            m_navigationHistory.removeFirst();
-    }
-    m_currentIndex = index;
     loadCurrent(true);
 }
 
 void PlayerController::next()
 {
-    if (m_queue.isEmpty())
+    if (m_playback.queue().isEmpty())
         return;
-    const int index = pickNextIndex();
+    const int index = m_playback.pickNextIndex(m_shuffle, m_repeat == RepeatAll);
     if (index < 0) {
         qInfo() << "Transport next: queue exhausted (repeat" << int(m_repeat)
                 << "shuffle" << m_shuffle << ")";
         maybeAutoplayNext();
         return;
     }
-    qInfo() << "Transport next -> index" << index << "of" << m_queue.size()
+    qInfo() << "Transport next -> index" << index << "of" << m_playback.queue().size()
             << "(repeat" << int(m_repeat) << "shuffle" << m_shuffle << ")";
     advanceToIndex(index);
 }
@@ -810,25 +665,13 @@ void PlayerController::previous()
     }
 
 
-    while (!m_navigationHistory.isEmpty()) {
-        const int index = m_navigationHistory.takeLast();
-        if (index >= 0 && index < m_queue.size() && index != m_currentIndex) {
-            qInfo() << "Transport previous (history) -> index" << index;
-            m_currentIndex = index;
-            loadCurrent(m_playing);
-            return;
-        }
+    const int index = m_playback.takePreviousIndex(m_repeat == RepeatAll);
+    if (index < 0) {
+        seekTo(0);
+        return;
     }
-    int previousIndex = m_currentIndex - 1;
-    if (previousIndex < 0) {
-        if (m_repeat == RepeatAll)
-            previousIndex = m_queue.size() - 1;
-        else {
-            seekTo(0);
-            return;
-        }
-    }
-    m_currentIndex = previousIndex;
+    qInfo() << "Transport previous -> index" << index;
+    m_playback.setCurrentIndex(index);
     loadCurrent(m_playing);
 }
 
@@ -871,9 +714,9 @@ void PlayerController::toggleShuffle()
     emit statusChanged(m_shuffle ? tr("Shuffle on") : tr("Shuffle off"));
     QSettings().setValue(QStringLiteral("moodify/shuffle"), m_shuffle);
     if (m_shuffle)
-        rebuildShuffleBag();
+        m_playback.rebuildShuffleBag();
     else
-        m_shuffleBag.clear();
+        m_playback.clearShuffleBag();
     emit shuffleChanged(m_shuffle);
 }
 
@@ -881,9 +724,7 @@ void PlayerController::cycleRepeat()
 {
     // First click loops the current song infinitely; second click loops the
     // whole queue; third click turns repeat off.
-    m_repeat = m_repeat == RepeatOff ? RepeatOne
-               : m_repeat == RepeatOne ? RepeatAll
-                                       : RepeatOff;
+    m_repeat = cycleRepeatMode(m_repeat);
     qInfo() << "Repeat mode:" << int(m_repeat);
     emit statusChanged(m_repeat == RepeatOne ? tr("Looping this song")
                                               : m_repeat == RepeatAll ? tr("Looping queue")
@@ -907,9 +748,9 @@ void PlayerController::toggleLikeCurrent()
 
 void PlayerController::addToQueue(const Track &track)
 {
-    m_queue.append(track);
+    m_playback.queue().append(track);
     if (m_shuffle)
-        rebuildShuffleBag();
+        m_playback.rebuildShuffleBag();
     emit queueChanged();
     if (hasTrack())
         schedulePrefetch();
@@ -917,22 +758,10 @@ void PlayerController::addToQueue(const Track &track)
 
 void PlayerController::removeFromQueue(int index)
 {
-    if (index < 0 || index >= m_queue.size() || index == m_currentIndex)
+    Track removed;
+    if (!m_playback.removeAt(index, &removed))
         return;
 
-    const Track removed = m_queue.takeAt(index);
-    if (index < m_currentIndex)
-        --m_currentIndex;
-
-    const auto remap = [index](QVector<int> &indices) {
-        for (int &entry : indices) {
-            if (entry > index)
-                --entry;
-        }
-        indices.removeAll(index);
-    };
-    remap(m_shuffleBag);
-    remap(m_navigationHistory);
     qInfo() << "Removed from queue" << removed.title << "by" << removed.artist
             << "at queue index" << index;
     emit queueChanged();
@@ -941,29 +770,13 @@ void PlayerController::removeFromQueue(int index)
 
 void PlayerController::setQueue(const QVector<Track> &tracks)
 {
-    const Track current = m_currentTrack;
-    m_queue = tracks;
-    if (hasTrack()) {
-        int index = -1;
-        for (int i = 0; i < m_queue.size(); ++i) {
-            if (m_queue.at(i) == current) {
-                index = i;
-                break;
-            }
-        }
-        if (index < 0) {
-            m_queue.prepend(current);
-            index = 0;
-        }
-        m_currentIndex = index;
-    }
+    m_playback.setQueue(tracks, m_currentTrack);
 
-
-    m_navigationHistory.clear();
+    m_playback.clearNavigationHistory();
     if (m_shuffle)
-        rebuildShuffleBag();
+        m_playback.rebuildShuffleBag();
     else
-        m_shuffleBag.clear();
+        m_playback.clearShuffleBag();
     emit queueChanged();
     if (hasTrack())
         schedulePrefetch();
@@ -1001,7 +814,7 @@ void PlayerController::tick()
             return;
         }
         m_currentEndedNaturally = true;
-        if (m_currentIndex + 1 < m_queue.size() || m_repeat == RepeatAll || m_shuffle) {
+        if (m_playback.currentIndex() + 1 < m_playback.queue().size() || m_repeat == RepeatAll || m_shuffle) {
             next();
             return;
         }
@@ -1091,7 +904,7 @@ void PlayerController::onAutoplaySearchFinished(const QVector<Track> &tracks)
     }
 
     QSet<QString> queuedKeys;
-    for (const Track &queued : m_queue)
+    for (const Track &queued : m_playback.queue())
         queuedKeys.insert(trackKey(queued));
     const QSet<QString> recentKeys(m_recentKeys.begin(), m_recentKeys.end());
 
@@ -1222,8 +1035,7 @@ void PlayerController::finishAutoplay(const QVector<Track> &tracks)
         return;
     }
 
-    const int firstIndex = m_queue.size();
-    m_queue.append(tracks);
+    const int firstIndex = m_playback.appendTracks(tracks);
     TrackRegistry::instance()->remember(tracks);
     emit queueChanged();
 
@@ -1231,39 +1043,26 @@ void PlayerController::finishAutoplay(const QVector<Track> &tracks)
             << tracks.first().artist << "(" << tracks.size() << "songs queued)";
     emit statusChanged(tr("Autoplay: playing similar songs"));
 
-    if (m_currentIndex >= 0)
-        m_navigationHistory.append(m_currentIndex);
-    m_currentIndex = firstIndex;
+    m_playback.recordCurrentInNavigationHistory();
+    m_playback.setCurrentIndex(firstIndex);
     if (m_shuffle)
-        rebuildShuffleBag();
+        m_playback.rebuildShuffleBag();
     loadCurrent(true);
 }
 
 void PlayerController::schedulePrefetch()
 {
-    if (!hasTrack() || m_queue.isEmpty())
+    if (!hasTrack() || m_playback.queue().isEmpty())
         return;
 
-    const int queueSize = m_queue.size();
+    const int queueSize = m_playback.queue().size();
     QSet<QString> seen;
     seen.insert(trackKey(m_currentTrack));
 
 
 
-    QVector<int> upcoming;
-    if (m_shuffle && !m_shuffleBag.isEmpty()) {
-        upcoming = m_shuffleBag;
-    } else {
-        for (int offset = 1; offset < queueSize; ++offset) {
-            int index = m_currentIndex + offset;
-            if (index >= queueSize) {
-                if (m_repeat != RepeatAll)
-                    break;
-                index %= queueSize;
-            }
-            upcoming.append(index);
-        }
-    }
+    const QVector<int> upcoming =
+        m_playback.upcomingIndices(m_shuffle, m_repeat == RepeatAll, kPrefetchCount);
 
     QVector<Track> candidates;
     for (int i = 0; i < qMin(kPrefetchCount, int(upcoming.size())); ++i) {
@@ -1271,7 +1070,7 @@ void PlayerController::schedulePrefetch()
         if (index < 0 || index >= queueSize)
             continue;
 
-        const Track &candidate = m_queue.at(index);
+        const Track &candidate = m_playback.queue().at(index);
         const QString key = trackKey(candidate);
         if (seen.contains(key))
             continue;
@@ -1306,7 +1105,7 @@ void PlayerController::startNextPrefetch()
 
         Track candidate;
         bool found = false;
-        for (const Track &entry : m_queue) {
+        for (const Track &entry : m_playback.queue()) {
             if (entry == queued) {
                 candidate = entry;
                 found = true;
@@ -1334,7 +1133,7 @@ void PlayerController::startNextPrefetch()
 
 void PlayerController::cachePrefetchedTrack(const Track &track, const QString &filePath)
 {
-    for (Track &queued : m_queue) {
+    for (Track &queued : m_playback.queue()) {
         if (!sameSong(queued, track))
             continue;
         queued.localFile = filePath;

@@ -132,7 +132,7 @@ if ($ytdlpExe) {
     Write-Host "Staged yt-dlp.exe from $ytdlpExe" -ForegroundColor Cyan
 }
 else {
-    Write-Warning "yt-dlp.exe not found; download it to assets\tools\yt-dlp.exe so the installed app can search/play."
+    Write-Warning "yt-dlp.exe not found; download it to assets\tools\yt-dlp.exe (https://github.com/yt-dlp/yt-dlp/releases) so the installed app can search/play. It is gitignored and fetched by the release workflow."
 }
 
 # Qt plugin folders deployed by windeployqt.

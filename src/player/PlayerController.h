@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PlaybackQueue.h"
 #include "Track.h"
 
 #include <QHash>
@@ -25,20 +26,19 @@ class PlayerController : public QObject
 {
     Q_OBJECT
 public:
-    enum RepeatMode { RepeatOff = 0, RepeatAll = 1, RepeatOne = 2 };
-    Q_ENUM(RepeatMode)
-
+    // RepeatMode (moodify::RepeatMode) is defined in PlaybackQueue.h
+    // alongside the queue logic this controller delegates transport to.
     static PlayerController *instance();
 
     const Track &currentTrack() const { return m_currentTrack; }
-    int currentIndex() const { return m_currentIndex; }
-    bool hasTrack() const { return m_currentIndex >= 0; }
+    int currentIndex() const { return m_playback.currentIndex(); }
+    bool hasTrack() const { return m_playback.hasCurrent(); }
     bool isPlaying() const { return m_playing; }
     int positionSeconds() const { return m_positionMs / 1000; }
     int positionMilliseconds() const { return m_positionMs; }
     int durationSeconds() const { return m_currentTrack.durationSec; }
 
-    const QVector<Track> &queue() const { return m_queue; }
+    const QVector<Track> &queue() const { return m_playback.queue(); }
 
 
 
@@ -113,8 +113,6 @@ private:
 
 
 
-    void rebuildShuffleBag();
-    int pickNextIndex();
     void advanceToIndex(int index);
     void loadPlayHistory();
     void savePlayHistory() const;
@@ -139,8 +137,10 @@ private:
     void cachePrefetchedTrack(const Track &track, const QString &filePath);
 
     Track m_currentTrack;
-    QVector<Track> m_queue;
-    int m_currentIndex = -1;
+    // Queue order/current index/shuffle bag/transport history. The pure
+    // index logic lives in PlaybackQueue (unit tested); this controller
+    // keeps m_currentTrack (the loaded, possibly metadata-updated copy).
+    PlaybackQueue m_playback;
     bool m_playing = false;
     bool m_shuffle = false;
     RepeatMode m_repeat = RepeatOff;
@@ -166,8 +166,6 @@ private:
     int m_autoplayQueryIndex = -1;
     QVector<QString> m_recentKeys;
     QVector<Track> m_playHistory;
-    QVector<int> m_shuffleBag;
-    QVector<int> m_navigationHistory;
     ListeningStats *m_stats = nullptr;
     bool m_currentEndedNaturally = false;
     int m_pendingSeekMs = 0;

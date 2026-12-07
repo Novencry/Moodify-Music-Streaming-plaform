@@ -1,5 +1,7 @@
 #include "SpotifyClient.h"
 
+#include "SecureTokenStore.h"
+
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDesktopServices>
@@ -110,8 +112,10 @@ void SpotifyClient::loadTokens() {
     m_clientId = settings.value("spotify/clientId").toString();
     if (m_clientId.isEmpty())
         m_clientId = qEnvironmentVariable("SPOTIFY_CLIENT_ID");
-    m_accessToken = settings.value("spotify/accessToken").toString();
-    m_refreshToken = settings.value("spotify/refreshToken").toString();
+    // Tokens are DPAPI-protected at rest (readSecret also migrates any
+    // legacy plaintext values written by older builds).
+    m_accessToken = SecureTokenStore::readSecret("spotify/accessToken");
+    m_refreshToken = SecureTokenStore::readSecret("spotify/refreshToken");
     m_expiresAt = settings.value("spotify/expiresAt").toLongLong();
 }
 
@@ -125,8 +129,8 @@ void SpotifyClient::setClientId(const QString &clientId) {
     m_accessToken.clear();
     m_refreshToken.clear();
     m_expiresAt = 0;
-    settings.remove("spotify/accessToken");
-    settings.remove("spotify/refreshToken");
+    SecureTokenStore::removeSecret("spotify/accessToken");
+    SecureTokenStore::removeSecret("spotify/refreshToken");
     settings.remove("spotify/expiresAt");
 }
 
@@ -136,8 +140,8 @@ void SpotifyClient::disconnectSpotify() {
     m_expiresAt = 0;
 
     QSettings settings;
-    settings.remove("spotify/accessToken");
-    settings.remove("spotify/refreshToken");
+    SecureTokenStore::removeSecret("spotify/accessToken");
+    SecureTokenStore::removeSecret("spotify/refreshToken");
     settings.remove("spotify/expiresAt");
 
     emit authStatus(tr("Disconnected from Spotify."));
@@ -321,8 +325,8 @@ void SpotifyClient::refreshAccessToken(std::function<void()> onDone) {
             m_refreshToken.clear();
             m_expiresAt = 0;
             QSettings settings;
-            settings.remove("spotify/accessToken");
-            settings.remove("spotify/refreshToken");
+            SecureTokenStore::removeSecret("spotify/accessToken");
+            SecureTokenStore::removeSecret("spotify/refreshToken");
             settings.remove("spotify/expiresAt");
         }
         if (onDone)
@@ -346,10 +350,9 @@ void SpotifyClient::saveTokens(const QByteArray &json) {
     const int expiresIn = object.value("expires_in").toInt(3600);
     m_expiresAt = QDateTime::currentSecsSinceEpoch() + expiresIn - 60;
 
-    QSettings settings;
-    settings.setValue("spotify/accessToken", m_accessToken);
-    settings.setValue("spotify/refreshToken", m_refreshToken);
-    settings.setValue("spotify/expiresAt", m_expiresAt);
+    SecureTokenStore::writeSecret("spotify/accessToken", m_accessToken);
+    SecureTokenStore::writeSecret("spotify/refreshToken", m_refreshToken);
+    QSettings().setValue("spotify/expiresAt", m_expiresAt);
 }
 
 void SpotifyClient::searchTracks(const QString &query, int limit) {

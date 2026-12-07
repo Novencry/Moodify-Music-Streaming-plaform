@@ -9,6 +9,7 @@
 #include "LyricaClient.h"
 #include "MetadataClient.h"
 #include "Player.h"
+#include "SecureTokenStore.h"
 #include "SpotifyClient.h"
 #include "YtDlp.h"
 #include "YouTubeClient.h"
@@ -53,7 +54,7 @@ Backend::Backend(QObject *parent)
                                             QStringLiteral("http://127.0.0.1:9999"))
                                  .toString());
         m_lyrica->setApiKey(
-            settings.value(QStringLiteral("moodify/lyrica/apiKey"), QString()).toString());
+            SecureTokenStore::readSecret(QStringLiteral("moodify/lyrica/apiKey")));
     }
     m_countryChart = new CountryChartClient(m_network, this);
     m_albumClient = new AlbumClient(m_network, this);

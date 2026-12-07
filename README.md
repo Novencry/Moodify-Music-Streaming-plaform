@@ -47,7 +47,9 @@ A Windows desktop music player built with **C++20**, **Qt 6 Widgets**, **Qt Mult
 
 ## Download
 
-Grab **`dist/Moodify-Setup.exe`** from this repository (stored with Git LFS — a normal clone needs `git lfs pull`, or just download the file from the GitHub web UI). The installer bundles the Qt runtime, FFmpeg (for the DSP equalizer), `yt-dlp` (for YouTube search/playback), and the VC++ runtime.
+Grab **`Moodify-Setup.exe`** from the [GitHub Releases](https://github.com/Wilooper/Moodify/releases) page. Binaries are not committed to this repository (they are built and attached by the `release` workflow on version tags); a normal clone is source-only. The installer bundles the Qt runtime, FFmpeg (for the DSP equalizer), `yt-dlp` (for YouTube search/playback), and the VC++ runtime.
+
+To build the installer locally, drop `yt-dlp.exe` (and optionally `ffmpeg.exe`) into `assets\tools\` first — both are gitignored — then run `make-setup.ps1`, which writes `dist\Moodify-Setup.exe`.
 
 ## How it works
 
@@ -136,9 +138,20 @@ build\MusicPlayerSelfTest.exe 5NV6Rdv1a3I 6
 
 Downloads/reuses the cached audio for that YouTube video ID, plays for 6 seconds, prints position/state, and exits with `0` (`OK`) or `1` (`FAILED`).
 
+### Unit tests
+
+QtTest suites in [`tests/`](tests/) cover the extracted pure logic — shuffle/repeat/queue index arithmetic, play-history JSON, the SQLite local library, and DPAPI token storage:
+
+```powershell
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+CI builds with warnings-as-errors (`/WX` on MSVC) and runs the suites on every push and pull request; see [`.github/workflows/build.yml`](.github/workflows/build.yml). Design notes (singletons, test seams) live in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
 ## 3. Account & service setup (optional)
 
-Everything works without accounts; connecting them adds library/metadata features:
+Everything works without accounts; connecting them adds library/metadata features. Stored OAuth tokens, the YouTube client secret, and the Lyrica API key are protected at rest with Windows DPAPI (see `SecureTokenStore`) rather than sitting in `QSettings` as plaintext:
 
 - **Spotify**: create an app at <https://developer.spotify.com/dashboard> with Redirect URI `http://127.0.0.1:8888/callback`, paste your Client ID under **Settings → Spotify account**, and sign in via PKCE OAuth to load your profile, playlists, liked songs, and search enrichment.
 - **YouTube**: enable **YouTube Data API v3** in Google Cloud Console with a Desktop OAuth client (`http://127.0.0.1:8889/callback`) and connect under **Settings → YouTube account** to load your YouTube liked videos.
@@ -161,7 +174,7 @@ When set, environment variables control startup state and automated screenshots:
 - `SPOTIFYCLONE_SCREENSHOT=<png>`: saves a window grab and exits
 - `SPOTIFYCLONE_CAPTURE_DELAY=<ms>`: wait before capturing
 - `SPOTIFYCLONE_VOLUME=<0-100>`: initial volume
-- `SPOTIFYCLONE_DUMP=1`: dumps widget geometry to `build/geometry.txt`
+- `SPOTIFYCLONE_DUMP=1`: dumps widget geometry to `geometry.txt` in the app-data directory (`SPOTIFYCLONE_DUMP_PATH` overrides the file path)
 - `MOODIFY_ALLOW_MULTIPLE_INSTANCES=1`: bypass single-instance forwarding (screenshot automation already bypasses it)
 
 ## Troubleshooting
@@ -187,7 +200,10 @@ scripts/
 setup/
   Moodify.nsi               NSIS installer script -> dist\Moodify-Setup.exe
 dist/
-  Moodify-Setup.exe         prebuilt installer (Git LFS)
+  Moodify-Setup.exe         installer output of make-setup.ps1 (gitignored;
+                            published via GitHub Releases, not committed)
+tests/                      QtTest unit suites (queue, JSON, LocalLibrary,
+                            SecureTokenStore) — run via ctest
 tools/
   selftest.cpp              console playback self-test executable
 src/
@@ -197,11 +213,12 @@ src/
                             LyricsPage, FullscreenPlayer, ProfilePage,
                             SettingsPage, EqualizerDialog
   panels/                   TitleBar, LibrarySidebar, NowPlayingPanel, PlayerBar
-  player/                   Player, PlayerController, YtDlp
+  player/                   Player, PlayerController, PlaybackQueue,
+                            PlayHistoryStore, YtDlp
   services/                 SpotifyClient, YouTubeClient, LyricsClient,
                             LyricaClient, ArchModuleManager, MetadataClient,
                             AlbumClient, DeezerAlbumClient, MusicBrainzClient,
-                            CountryChartClient, CountryChartsManager, JamendoClient, LocalLibrary, ArtworkCache,
+                            CountryChartClient, CountryChartsManager, JamendoClient, LocalLibrary, SecureTokenStore, ArtworkCache,
                             DiscordRichPresence, ListeningStats
   theme/                    Theme (QSS, palette extraction, SVG icons, covers)
   widgets/                  AvatarWidget, BrowseTile, CardActions, CardFactory,

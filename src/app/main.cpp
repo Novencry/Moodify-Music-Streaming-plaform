@@ -14,6 +14,7 @@
 #include <QIcon>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QLocalServer>
@@ -163,7 +164,17 @@ void scheduleDeveloperCapture(QApplication &app, MainWindow &window)
     const int captureDelay = configuredDelay > 0 ? configuredDelay : 1800;
     QTimer::singleShot(captureDelay, &app, [&app, &window, screenshotPath, dump] {
         if (dump) {
-            QFile file(QStringLiteral("D:/MusicPlayer/build/geometry.txt"));
+            // SPOTIFYCLONE_DUMP_PATH overrides the output file; the default
+            // is geometry.txt in the app-data directory, which works for
+            // any build/install location (a checkout-relative path would
+            // only exist on the original developer's machine).
+            QString dumpPath = qEnvironmentVariable("SPOTIFYCLONE_DUMP_PATH");
+            if (dumpPath.isEmpty()) {
+                dumpPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+                    + QStringLiteral("/geometry.txt");
+            }
+            QDir().mkpath(QFileInfo(dumpPath).absolutePath());
+            QFile file(dumpPath);
             if (file.open(QIODevice::WriteOnly)) {
                 std::function<void(QWidget *, int)> walk = [&](QWidget *widget, int depth) {
                     const QString line = QString(depth * 2, QLatin1Char(' '))

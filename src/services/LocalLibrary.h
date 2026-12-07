@@ -4,6 +4,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QUuid>
 #include <QVector>
 
 class QSqlDatabase;
@@ -38,6 +39,16 @@ class LocalLibrary : public QObject
     Q_OBJECT
 public:
     static LocalLibrary *instance();
+
+    // Non-singleton construction against an explicit database file.
+    // Production code uses instance() (database in the app-data
+    // directory); tests construct their own instance on a temporary
+    // file instead of touching the user's real library. Each instance
+    // owns a uniquely named QSQLITE connection, closed and deregistered
+    // on destruction, so instances never collide with the singleton.
+    explicit LocalLibrary(QObject *parent = nullptr);
+    explicit LocalLibrary(const QString &databasePath, QObject *parent = nullptr);
+    ~LocalLibrary() override;
 
     bool available() const { return m_available; }
     QString databasePath() const;
@@ -77,12 +88,13 @@ signals:
     void likedChanged(const Track &track, bool liked);
 
 private:
-    explicit LocalLibrary(QObject *parent = nullptr);
     bool openDatabase();
     bool touchPlaylist(int playlistId);
     QSqlDatabase db() const;
 
-    QString m_connectionName = QStringLiteral("moodify-local");
+    QString m_databasePath; // empty = default app-data location
+    QString m_connectionName =
+        QStringLiteral("moodify-local-%1").arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
     bool m_available = false;
 };
 

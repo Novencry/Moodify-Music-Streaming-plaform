@@ -3,6 +3,7 @@
 #include "Backend.h"
 #include "DiscordRichPresence.h"
 #include "LyricaClient.h"
+#include "SecureTokenStore.h"
 #include "SpotifyClient.h"
 #include "Theme.h"
 #include "ToggleSwitch.h"
@@ -324,10 +325,10 @@ SettingsPage::SettingsPage(QWidget *parent)
     lyricaKeyEdit->setEchoMode(QLineEdit::Password);
     lyricaKeyEdit->setPlaceholderText(QStringLiteral("Optional API key"));
     lyricaKeyEdit->setText(
-        QSettings().value(QStringLiteral("moodify/lyrica/apiKey"), QString()).toString());
+        SecureTokenStore::readSecret(QStringLiteral("moodify/lyrica/apiKey")));
     connect(lyricaKeyEdit, &QLineEdit::editingFinished, this, [lyricaKeyEdit] {
         const QString key = lyricaKeyEdit->text().trimmed();
-        QSettings().setValue(QStringLiteral("moodify/lyrica/apiKey"), key);
+        SecureTokenStore::writeSecret(QStringLiteral("moodify/lyrica/apiKey"), key);
         Backend::instance()->lyrica()->setApiKey(key);
     });
     addRow(QStringLiteral("Lyrica API key"),

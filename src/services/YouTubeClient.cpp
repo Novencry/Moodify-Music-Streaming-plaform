@@ -1,5 +1,7 @@
 #include "YouTubeClient.h"
 
+#include "SecureTokenStore.h"
+
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDesktopServices>
@@ -81,11 +83,13 @@ void YouTubeClient::loadTokens() {
     m_clientId = settings.value("youtube/clientId").toString();
     if (m_clientId.isEmpty())
         m_clientId = qEnvironmentVariable("YOUTUBE_CLIENT_ID");
-    m_clientSecret = settings.value("youtube/clientSecret").toString();
+    // Secrets are DPAPI-protected at rest (readSecret also migrates any
+    // legacy plaintext values written by older builds).
+    m_clientSecret = SecureTokenStore::readSecret("youtube/clientSecret");
     if (m_clientSecret.isEmpty())
         m_clientSecret = qEnvironmentVariable("YOUTUBE_CLIENT_SECRET");
-    m_accessToken = settings.value("youtube/accessToken").toString();
-    m_refreshToken = settings.value("youtube/refreshToken").toString();
+    m_accessToken = SecureTokenStore::readSecret("youtube/accessToken");
+    m_refreshToken = SecureTokenStore::readSecret("youtube/refreshToken");
     m_expiresAt = settings.value("youtube/expiresAt").toLongLong();
 }
 
@@ -95,14 +99,14 @@ void YouTubeClient::setCredentials(const QString &clientId, const QString &clien
 
     QSettings settings;
     settings.setValue("youtube/clientId", m_clientId);
-    settings.setValue("youtube/clientSecret", m_clientSecret);
+    SecureTokenStore::writeSecret("youtube/clientSecret", m_clientSecret);
 
 
     m_accessToken.clear();
     m_refreshToken.clear();
     m_expiresAt = 0;
-    settings.remove("youtube/accessToken");
-    settings.remove("youtube/refreshToken");
+    SecureTokenStore::removeSecret("youtube/accessToken");
+    SecureTokenStore::removeSecret("youtube/refreshToken");
     settings.remove("youtube/expiresAt");
 }
 
@@ -112,8 +116,8 @@ void YouTubeClient::disconnectYouTube() {
     m_expiresAt = 0;
 
     QSettings settings;
-    settings.remove("youtube/accessToken");
-    settings.remove("youtube/refreshToken");
+    SecureTokenStore::removeSecret("youtube/accessToken");
+    SecureTokenStore::removeSecret("youtube/refreshToken");
     settings.remove("youtube/expiresAt");
 
     emit authStatus(tr("Disconnected from YouTube."));
@@ -297,8 +301,8 @@ void YouTubeClient::refreshAccessToken(std::function<void()> onDone) {
             m_refreshToken.clear();
             m_expiresAt = 0;
             QSettings settings;
-            settings.remove("youtube/accessToken");
-            settings.remove("youtube/refreshToken");
+            SecureTokenStore::removeSecret("youtube/accessToken");
+            SecureTokenStore::removeSecret("youtube/refreshToken");
             settings.remove("youtube/expiresAt");
         }
         if (onDone)
@@ -322,10 +326,9 @@ void YouTubeClient::saveTokens(const QByteArray &json) {
     const int expiresIn = object.value("expires_in").toInt(3600);
     m_expiresAt = QDateTime::currentSecsSinceEpoch() + expiresIn - 60;
 
-    QSettings settings;
-    settings.setValue("youtube/accessToken", m_accessToken);
-    settings.setValue("youtube/refreshToken", m_refreshToken);
-    settings.setValue("youtube/expiresAt", m_expiresAt);
+    SecureTokenStore::writeSecret("youtube/accessToken", m_accessToken);
+    SecureTokenStore::writeSecret("youtube/refreshToken", m_refreshToken);
+    QSettings().setValue("youtube/expiresAt", m_expiresAt);
 }
 
 void YouTubeClient::ensureToken(std::function<void()> onReady,

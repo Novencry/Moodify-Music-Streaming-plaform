@@ -3,6 +3,7 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
+#include <QFileInfo>
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
@@ -16,9 +17,26 @@ LocalLibrary *LocalLibrary::instance()
     return library;
 }
 
-LocalLibrary::LocalLibrary(QObject *parent) : QObject(parent)
+LocalLibrary::LocalLibrary(QObject *parent) : LocalLibrary(QString(), parent)
 {
+}
+
+LocalLibrary::LocalLibrary(const QString &databasePath, QObject *parent)
+    : QObject(parent)
+{
+    m_databasePath = databasePath;
     m_available = openDatabase();
+}
+
+LocalLibrary::~LocalLibrary()
+{
+    if (QSqlDatabase::contains(m_connectionName)) {
+        {
+            QSqlDatabase database = QSqlDatabase::database(m_connectionName);
+            database.close();
+        }
+        QSqlDatabase::removeDatabase(m_connectionName);
+    }
 }
 
 QSqlDatabase LocalLibrary::db() const
@@ -28,6 +46,8 @@ QSqlDatabase LocalLibrary::db() const
 
 QString LocalLibrary::databasePath() const
 {
+    if (!m_databasePath.isEmpty())
+        return m_databasePath;
     const QString dir =
         QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     return dir + QStringLiteral("/moodify.db");
@@ -35,13 +55,12 @@ QString LocalLibrary::databasePath() const
 
 bool LocalLibrary::openDatabase()
 {
-    const QString dir =
-        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    QDir().mkpath(dir);
+    const QString path = databasePath();
+    QDir().mkpath(QFileInfo(path).absolutePath());
 
     QSqlDatabase database = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"),
                                                       m_connectionName);
-    database.setDatabaseName(databasePath());
+    database.setDatabaseName(path);
     if (!database.open()) {
         qWarning() << "LocalLibrary: could not open" << databasePath()
                    << ":" << database.lastError().text();
