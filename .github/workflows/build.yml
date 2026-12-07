@@ -9,7 +9,12 @@ jobs:
   build-and-test:
     runs-on: windows-2022
     steps:
+      # Checkout by ref name, not SHA: this is a SHA-256 object-format
+      # repo, where fetching a bare commit SHA is rejected by the
+      # server ("couldn't find remote ref <sha>").
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
 
       - name: Install Qt 6.8 (MSVC 2022)
         uses: jurplel/install-qt-action@v4

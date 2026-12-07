@@ -15,7 +15,11 @@ jobs:
   release:
     runs-on: windows-2022
     steps:
+      # Checkout by ref name, not SHA (SHA-256 repo: bare-SHA fetch is
+      # rejected by the server — see build.yml).
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
 
       - name: Install Qt 6.8 (MSVC 2022)
         uses: jurplel/install-qt-action@v4
