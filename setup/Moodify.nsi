@@ -18,11 +18,12 @@ RequestExecutionLevel user
 Icon "..\assets\icons\m.ico"
 UninstallIcon "..\assets\icons\m.ico"
 
-VIProductVersion "1.0.0.0"
+; Keep in sync with CMakeLists.txt project VERSION (MOODIFY_VERSION).
+VIProductVersion "1.1.0.0"
 VIAddVersionKey "ProductName" "Moodify"
 VIAddVersionKey "FileDescription" "Moodify Setup"
 VIAddVersionKey "CompanyName" "Moodify"
-VIAddVersionKey "FileVersion" "1.0.0.0"
+VIAddVersionKey "FileVersion" "1.1.0.0"
 VIAddVersionKey "LegalCopyright" "Moodify"
 
 !define MUI_ICON "..\assets\icons\m.ico"
@@ -59,7 +60,7 @@ Section "Moodify" SecMain
 
     WriteRegStr HKCU "Software\Moodify" "InstallLocation" "$INSTDIR"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Moodify" "DisplayName" "Moodify"
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Moodify" "DisplayVersion" "1.0.0"
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Moodify" "DisplayVersion" "1.1.0"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Moodify" "Publisher" "Moodify"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Moodify" "DisplayIcon" "$INSTDIR\MusicPlayer.exe"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Moodify" "UninstallString" '"$INSTDIR\Uninstall.exe"'

@@ -11,6 +11,7 @@
 #include "Player.h"
 #include "SecureTokenStore.h"
 #include "SpotifyClient.h"
+#include "UpdateChecker.h"
 #include "YtDlp.h"
 #include "YouTubeClient.h"
 
@@ -60,7 +61,7 @@ Backend::Backend(QObject *parent)
     m_albumClient = new AlbumClient(m_network, this);
     m_deezerAlbumClient = new DeezerAlbumClient(m_network, this);
     m_jamendo = new JamendoClient(m_network, this);
-
+    m_updateChecker = new UpdateChecker(m_network, this);
 }
 
 DiscordRichPresence *Backend::discord()

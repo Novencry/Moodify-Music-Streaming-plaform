@@ -4,6 +4,7 @@
 #include "ArtistPage.h"
 #include "ArtworkCache.h"
 #include "Backend.h"
+#include "UpdateChecker.h"
 #include "CountryChartClient.h"
 #include "CountryChartsManager.h"
 #include "LocalLibrary.h"
@@ -44,6 +45,8 @@
 #include <QLinearGradient>
 #include <QMenu>
 #include <QMessageBox>
+#include <QProcess>
+#include <QProgressDialog>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -281,6 +284,57 @@ void MainWindow::connectSignals()
         if (Theme::themeMode() == Theme::ThemeMode::Dynamic
             && PlayerController::instance()->hasTrack())
             Theme::applyTrackTheme(PlayerController::instance()->currentTrack());
+    });
+
+    // Auto-update: check GitHub Releases shortly after startup (opt-out
+    // in Settings), prompt to download the installer, then launch it.
+    UpdateChecker *updater = Backend::instance()->updateChecker();
+    connect(updater, &UpdateChecker::updateAvailable, this,
+            [this, updater](const QString &version, const QUrl &downloadUrl) {
+                const QString text = tr("Moodify %1 is available (you have %2). "
+                                        "Download and install it now?")
+                                         .arg(version, UpdateChecker::currentVersion());
+                if (QMessageBox::question(this, tr("Update available"), text)
+                    != QMessageBox::Yes)
+                    return;
+
+                auto *dialog = new QProgressDialog(
+                    tr("Downloading update…"), tr("Cancel"), 0, 0, this);
+                dialog->setWindowModality(Qt::WindowModal);
+                dialog->setMinimumDuration(0);
+                dialog->setValue(0);
+                connect(dialog, &QProgressDialog::canceled, updater,
+                        [updater] { updater->cancelDownload(); });
+                connect(updater, &UpdateChecker::downloadProgress, dialog,
+                        [dialog](qint64 received, qint64 total) {
+                            if (total > 0) {
+                                dialog->setMaximum(int(total / 1024));
+                                dialog->setValue(int(received / 1024));
+                            }
+                        });
+                connect(updater, &UpdateChecker::downloadFinished, dialog,
+                        [this, dialog](const QString &filePath) {
+                            dialog->close();
+                            dialog->deleteLater();
+                            if (QMessageBox::question(
+                                    this, tr("Update downloaded"),
+                                    tr("Restart Moodify to install the update?"))
+                                == QMessageBox::Yes) {
+                                QProcess::startDetached(filePath);
+                                qApp->quit();
+                            }
+                        });
+                connect(updater, &UpdateChecker::downloadFailed, dialog,
+                        [this, dialog](const QString &error) {
+                            dialog->close();
+                            dialog->deleteLater();
+                            QMessageBox::warning(this, tr("Update failed"), error);
+                        });
+                updater->downloadUpdate(downloadUrl);
+            });
+    QTimer::singleShot(4000, this, [updater] {
+        if (QSettings().value(QStringLiteral("moodify/autoUpdateCheck"), true).toBool())
+            updater->checkForUpdates();
     });
     connect(m_titleBar, &TitleBar::backClicked, this, &MainWindow::goBack);
     connect(m_titleBar, &TitleBar::forwardClicked, this, &MainWindow::goForward);

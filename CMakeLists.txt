@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(MusicPlayer VERSION 1.0.0 LANGUAGES CXX)
+project(MusicPlayer VERSION 1.1.0 LANGUAGES CXX)
 
 # Default to Release so a bare `cmake -S . -B build` is never an
 # unoptimized accidental build.
@@ -164,6 +164,8 @@ qt_add_executable(MusicPlayer WIN32
     src/services/LocalLibrary.cpp
     src/services/LocalLibrary.h
     src/services/LyricaClient.cpp
+    src/services/UpdateChecker.cpp
+    src/services/UpdateChecker.h
     src/services/LyricaClient.h
     src/services/ListeningStats.cpp
     src/services/ListeningStats.h
@@ -211,6 +213,10 @@ if(MOODIFY_ARCH_MODULES)
 endif()
 
 target_precompile_headers(MusicPlayer PRIVATE <QtWidgets>)
+
+# Embeds the project version for the in-app update checker (must stay
+# in sync with the NSIS version numbers in setup/Moodify.nsi).
+target_compile_definitions(MusicPlayer PRIVATE MOODIFY_VERSION="${PROJECT_VERSION}")
 
 if(CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo"
    OR CMAKE_BUILD_TYPE STREQUAL "MinSizeRel")

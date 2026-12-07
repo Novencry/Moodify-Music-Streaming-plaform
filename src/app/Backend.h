@@ -20,6 +20,7 @@ class CountryChartClient;
 class DeezerAlbumClient;
 class DiscordRichPresence;
 class JamendoClient;
+class UpdateChecker;
 
 
 struct RemotePlaylist {
@@ -53,6 +54,7 @@ public:
     AlbumClient *albumClient() const { return m_albumClient; }
     DeezerAlbumClient *deezerAlbumClient() const { return m_deezerAlbumClient; }
     JamendoClient *jamendo() const { return m_jamendo; }
+    UpdateChecker *updateChecker() const { return m_updateChecker; }
     QNetworkAccessManager *network() const { return m_network; }
 
 private:
@@ -71,6 +73,7 @@ private:
     AlbumClient *m_albumClient = nullptr;
     DeezerAlbumClient *m_deezerAlbumClient = nullptr;
     JamendoClient *m_jamendo = nullptr;
+    UpdateChecker *m_updateChecker = nullptr;
 };
 
 } // namespace moodify

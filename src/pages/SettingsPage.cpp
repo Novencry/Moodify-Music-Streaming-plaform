@@ -2,6 +2,7 @@
 
 #include "Backend.h"
 #include "DiscordRichPresence.h"
+#include "UpdateChecker.h"
 #include "LyricaClient.h"
 #include "SecureTokenStore.h"
 #include "SpotifyClient.h"
@@ -379,6 +380,55 @@ SettingsPage::SettingsPage(QWidget *parent)
     addRow(QStringLiteral("Discord Application ID"),
            QStringLiteral("Create an app at discord.com/developers and paste its ID here"),
            discordIdEdit, QStringLiteral("discord application id client"));
+
+    addSection(QStringLiteral("Updates"));
+    addToggleRow(QStringLiteral("Check for updates automatically"),
+                 QStringLiteral("Look for new Moodify releases on GitHub when the app starts"),
+                 true, QStringLiteral("auto update check startup github releases"),
+                 QStringLiteral("moodify/autoUpdateCheck"));
+    {
+        auto *updateControl = new QWidget(columnWidget);
+        auto *updateLayout = new QVBoxLayout(updateControl);
+        updateLayout->setContentsMargins(0, 0, 0, 0);
+        updateLayout->setSpacing(6);
+        auto *checkButton = new QPushButton(QStringLiteral("Check now"), updateControl);
+        auto *updateStatus = new QLabel(
+            QStringLiteral("Moodify %1").arg(UpdateChecker::currentVersion()), updateControl);
+        updateStatus->setObjectName(QStringLiteral("MutedLabel"));
+        updateLayout->addWidget(checkButton);
+        updateLayout->addWidget(updateStatus);
+
+        UpdateChecker *updater = Backend::instance()->updateChecker();
+        connect(checkButton, &QPushButton::clicked, this, [updater] {
+            updater->checkForUpdates();
+        });
+        connect(updater, &UpdateChecker::checkStarted, this,
+                [checkButton, updateStatus] {
+                    checkButton->setEnabled(false);
+                    updateStatus->setText(QStringLiteral("Checking for updates…"));
+                });
+        connect(updater, &UpdateChecker::upToDate, this,
+                [checkButton, updateStatus](const QString &currentVersion) {
+                    checkButton->setEnabled(true);
+                    updateStatus->setText(
+                        QStringLiteral("You're up to date (v%1)").arg(currentVersion));
+                });
+        connect(updater, &UpdateChecker::updateAvailable, this,
+                [checkButton, updateStatus](const QString &version, const QUrl &) {
+                    checkButton->setEnabled(true);
+                    updateStatus->setText(
+                        QStringLiteral("Moodify %1 is available").arg(version));
+                });
+        connect(updater, &UpdateChecker::checkFailed, this,
+                [checkButton, updateStatus](const QString &error) {
+                    checkButton->setEnabled(true);
+                    updateStatus->setText(QStringLiteral("Couldn't check: %1").arg(error));
+                });
+
+        addRow(QStringLiteral("App updates"),
+               QStringLiteral("Check GitHub Releases for a newer Moodify build"),
+               updateControl, QStringLiteral("update upgrade version github release"));
+    }
 
     addSection(QStringLiteral("Display"));
     addToggleRow(QStringLiteral("Show the now-playing panel when you click play"),
