@@ -7,7 +7,7 @@
 
 $ErrorActionPreference = 'Continue'
 
-$log = Join-Path $env:TEMP 'musicplayer-setup.log'
+$log = Join-Path $env:TEMP 'spexi-setup.log'
 Set-Content -Path $log -Value "setup start $(Get-Date -Format s)" -Encoding utf8
 
 function Log([string]$message) {

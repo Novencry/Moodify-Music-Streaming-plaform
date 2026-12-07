@@ -32,7 +32,7 @@
 #include <QVBoxLayout>
 
 
-using namespace moodify;
+using namespace spexi;
 namespace {
 
 void clearLayoutRecursive(QLayout *layout)
@@ -74,7 +74,7 @@ SearchPage::SearchPage(QWidget *parent)
     m_resultsView->hide();
 
     m_searchHistory =
-        QSettings().value(QStringLiteral("moodify/searchHistory"), QStringList{}).toStringList();
+        QSettings().value(QStringLiteral("spexi/searchHistory"), QStringList{}).toStringList();
 
     buildDefaultView();
     buildResultsView();
@@ -343,12 +343,12 @@ void SearchPage::buildResultsView()
     m_originalOnlyCheck = new QCheckBox(QStringLiteral("Originals only"), chipBar);
     m_originalOnlyCheck->setCursor(Qt::PointingHandCursor);
     m_originalOnlyCheck->setChecked(
-        QSettings().value(QStringLiteral("moodify/settings/originalsOnly"), false).toBool());
+        QSettings().value(QStringLiteral("spexi/settings/originalsOnly"), false).toBool());
     m_originalOnlyCheck->setToolTip(QStringLiteral(
         "Show only original recordings (hides music videos, covers, remixes and live versions)"));
     chipLayout->addWidget(m_originalOnlyCheck);
     connect(m_originalOnlyCheck, &QCheckBox::toggled, this, [this](bool checked) {
-        QSettings().setValue(QStringLiteral("moodify/settings/originalsOnly"), checked);
+        QSettings().setValue(QStringLiteral("spexi/settings/originalsOnly"), checked);
         rebuildResults();
     });
     layout->addWidget(chipBar);
@@ -451,7 +451,7 @@ void SearchPage::clearSearchHistory()
 void SearchPage::saveSearchHistory() const
 {
     QSettings settings;
-    settings.setValue(QStringLiteral("moodify/searchHistory"), m_searchHistory);
+    settings.setValue(QStringLiteral("spexi/searchHistory"), m_searchHistory);
     settings.sync();
 }
 

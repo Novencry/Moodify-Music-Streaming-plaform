@@ -7,7 +7,7 @@
 #include <QStringList>
 #include <QVector>
 
-namespace moodify {
+namespace spexi {
 
 struct SavedAlbum {
     QString title;
@@ -50,4 +50,4 @@ private:
     QVector<SavedPlaylist> m_playlists;
 };
 
-} // namespace moodify
+} // namespace spexi

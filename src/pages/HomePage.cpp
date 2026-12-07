@@ -133,7 +133,7 @@ void HomePage::refreshQuickPicks()
     };
     for (const Track &track : m_recentTracks)
         addToPool(track);
-    for (const moodify::ChartTrack &chart : m_chartTracks) {
+    for (const spexi::ChartTrack &chart : m_chartTracks) {
         Track track;
         track.title = chart.title;
         track.artist = chart.artist;
@@ -155,13 +155,13 @@ void HomePage::refreshQuickPicks()
     const int shown = qMin(8, pool.size());
     for (int i = 0; i < shown; ++i) {
         const Track &track = pool.at(i);
-        moodify::ArtworkCache::instance()->requestArtwork(track);
+        spexi::ArtworkCache::instance()->requestArtwork(track);
 
         CardData card;
         card.title = track.title;
         card.subtitle = track.artist;
         card.coverKey = track.coverKey.isEmpty()
-            ? moodify::ArtworkCache::keyFor(track)
+            ? spexi::ArtworkCache::keyFor(track)
             : track.coverKey;
         card.color1 = track.color1;
         card.color2 = track.color2;
@@ -284,7 +284,7 @@ QWidget *HomePage::makeCountryTopRow()
     return section;
 }
 
-void HomePage::setChartTracks(const QList<moodify::ChartTrack> &tracks,
+void HomePage::setChartTracks(const QList<spexi::ChartTrack> &tracks,
                               const QString &country)
 {
     m_chartTracks = tracks;
@@ -310,7 +310,7 @@ void HomePage::setChartTracks(const QList<moodify::ChartTrack> &tracks,
     // the whole chart as its queue (Next follows chart order).
     m_chartPlayList.clear();
     m_chartPlayList.reserve(tracks.size());
-    for (const moodify::ChartTrack &chart : tracks) {
+    for (const spexi::ChartTrack &chart : tracks) {
         Track track;
         track.title = chart.title;
         track.artist = chart.artist;
@@ -340,10 +340,10 @@ void HomePage::setChartTracks(const QList<moodify::ChartTrack> &tracks,
         auto *cardWidget = new MediaCardWidget(m_countrySection);
         cardWidget->setData(card);
         connect(cardWidget, &MediaCardWidget::activated, this, [this, track] {
-            moodify::PlayerController::instance()->playTrack(track, m_chartPlayList);
+            spexi::PlayerController::instance()->playTrack(track, m_chartPlayList);
         });
         connect(cardWidget, &MediaCardWidget::playRequested, this, [this, track] {
-            moodify::PlayerController::instance()->playTrack(track, m_chartPlayList);
+            spexi::PlayerController::instance()->playTrack(track, m_chartPlayList);
         });
         m_countryRow->addWidget(cardWidget);
     }

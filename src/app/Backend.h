@@ -7,7 +7,7 @@
 
 
 class QNetworkAccessManager;
-namespace moodify {
+namespace spexi {
 class YtDlp;
 class Player;
 class SpotifyClient;
@@ -71,5 +71,5 @@ private:
     JamendoClient *m_jamendo = nullptr;
 };
 
-} // namespace moodify
+} // namespace spexi
 

@@ -29,7 +29,7 @@
 #include <QVideoSink>
 
 
-using namespace moodify;
+using namespace spexi;
 namespace {
 
 enum QueueRole {

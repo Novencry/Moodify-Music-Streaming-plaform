@@ -14,7 +14,7 @@ class QNetworkReply;
 class QPropertyAnimation;
 class QStringListModel;
 
-namespace moodify {
+namespace spexi {
 
 // One row of a country's Top 50 chart.
 struct ChartTrack
@@ -111,6 +111,6 @@ private:
     QPropertyAnimation *m_popupFadeAnim = nullptr;
 };
 
-} // namespace moodify
+} // namespace spexi
 
-Q_DECLARE_METATYPE(moodify::ChartTrack)
+Q_DECLARE_METATYPE(spexi::ChartTrack)

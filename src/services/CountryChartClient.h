@@ -10,7 +10,7 @@
 
 class QNetworkAccessManager;
 class QNetworkReply;
-namespace moodify {
+namespace spexi {
 
 
 
@@ -58,5 +58,5 @@ private:
     quint64 m_generation = 0;
 };
 
-} // namespace moodify
+} // namespace spexi
 

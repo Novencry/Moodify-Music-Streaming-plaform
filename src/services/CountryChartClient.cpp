@@ -11,14 +11,14 @@
 
 
 
-namespace moodify {
+namespace spexi {
 namespace {
 
 QNetworkRequest makeRequest(const QUrl &url)
 {
     QNetworkRequest request(url);
     request.setHeader(QNetworkRequest::UserAgentHeader,
-                      QStringLiteral("Moodify/1.0 (Windows)"));
+                      QStringLiteral("Spexi/1.0 (Windows)"));
     request.setRawHeader("Accept", "application/json");
     request.setTransferTimeout(12000);
     return request;
@@ -270,5 +270,5 @@ QString CountryChartClient::fallbackCountryCode() const
     return QStringLiteral("US");
 }
 
-} // namespace moodify
+} // namespace spexi
 

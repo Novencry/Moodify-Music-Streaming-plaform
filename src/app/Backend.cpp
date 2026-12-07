@@ -19,7 +19,7 @@
 
 
 
-namespace moodify {
+namespace spexi {
 Backend *Backend::instance()
 {
     static Backend *backend = new Backend(QCoreApplication::instance());
@@ -39,11 +39,11 @@ Backend::Backend(QObject *parent)
     m_lyrica = new LyricaClient(m_network, this);
     {
         const QSettings settings;
-        m_lyrica->setBaseUrl(settings.value(QStringLiteral("moodify/lyrica/baseUrl"),
+        m_lyrica->setBaseUrl(settings.value(QStringLiteral("spexi/lyrica/baseUrl"),
                                             QStringLiteral("http://127.0.0.1:9999"))
                                  .toString());
         m_lyrica->setApiKey(
-            settings.value(QStringLiteral("moodify/lyrica/apiKey"), QString()).toString());
+            settings.value(QStringLiteral("spexi/lyrica/apiKey"), QString()).toString());
     }
     m_countryChart = new CountryChartClient(m_network, this);
     m_albumClient = new AlbumClient(m_network, this);
@@ -56,12 +56,12 @@ Backend::Backend(QObject *parent)
         m_discord->setApplicationId(
             settings.value(QStringLiteral("discord/applicationId")).toString());
         bool enabled = settings.value(QStringLiteral("discord/enabled"), false).toBool();
-        if (!settings.contains(QStringLiteral("moodify/discordSetupDone"))) {
+        if (!settings.contains(QStringLiteral("spexi/discordSetupDone"))) {
 
 
             enabled = true;
             settings.setValue(QStringLiteral("discord/enabled"), true);
-            settings.setValue(QStringLiteral("moodify/discordSetupDone"), true);
+            settings.setValue(QStringLiteral("spexi/discordSetupDone"), true);
             qInfo() << "Discord RPC: setup enabled - add your Application ID in Settings "
                        "to show what's playing";
         }
@@ -69,5 +69,5 @@ Backend::Backend(QObject *parent)
     }
 }
 
-} // namespace moodify
+} // namespace spexi
 

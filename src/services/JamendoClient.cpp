@@ -10,7 +10,7 @@
 #include <QUrl>
 #include <QUrlQuery>
 
-namespace moodify {
+namespace spexi {
 
 JamendoClient::JamendoClient(QNetworkAccessManager *network, QObject *parent)
     : QObject(parent), m_network(network)
@@ -19,7 +19,7 @@ JamendoClient::JamendoClient(QNetworkAccessManager *network, QObject *parent)
 
 QString JamendoClient::clientId() const
 {
-    return QSettings().value(QStringLiteral("moodify/jamendo/clientId")).toString().trimmed();
+    return QSettings().value(QStringLiteral("spexi/jamendo/clientId")).toString().trimmed();
 }
 
 bool JamendoClient::isConfigured() const
@@ -46,7 +46,7 @@ void JamendoClient::searchTracks(const QString &query, int limit)
 
     QNetworkRequest request(url);
     request.setHeader(QNetworkRequest::UserAgentHeader,
-                      QStringLiteral("Moodify/1.0 (Windows)"));
+                      QStringLiteral("Spexi/1.0 (Windows)"));
     request.setRawHeader("Accept", "application/json");
     request.setTransferTimeout(12000);
 
@@ -92,4 +92,4 @@ void JamendoClient::searchTracks(const QString &query, int limit)
     });
 }
 
-} // namespace moodify
+} // namespace spexi

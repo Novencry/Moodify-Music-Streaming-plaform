@@ -12,7 +12,7 @@ class QPushButton;
 class QScrollArea;
 class QTimer;
 class QVBoxLayout;
-namespace moodify {
+namespace spexi {
 class YtDlp;
 }
 
@@ -28,7 +28,7 @@ public:
     void setQuery(const QString &query);
     QString query() const { return m_query; }
 
-    // Persistent search history (QSettings "moodify/searchHistory",
+    // Persistent search history (QSettings "spexi/searchHistory",
     // most-recent-first, de-duplicated, capped). This page owns the store;
     // MainWindow forwards historyChanged() to the search-bar completer.
     void recordSearch(const QString &query);
@@ -74,7 +74,7 @@ private:
     QPushButton *m_filterPodcasts = nullptr;
     QCheckBox *m_originalOnlyCheck = nullptr;
     QScrollArea *m_resultsScroll = nullptr;
-    moodify::YtDlp *m_variantSearcher = nullptr;
+    spexi::YtDlp *m_variantSearcher = nullptr;
     int m_activeFilterId = 0;
     int m_pendingVariantKind = -1;
     QString m_variantQuery;

@@ -31,15 +31,15 @@ public:
     void setCollapsed(bool collapsed);
 
 
-    void setSpotifyLibrary(const QVector<moodify::RemotePlaylist> &playlists);
+    void setSpotifyLibrary(const QVector<spexi::RemotePlaylist> &playlists);
 
     // Latest country chart (for Blend generation in the create menu).
-    void setChartTracks(const QList<moodify::ChartTrack> &tracks);
+    void setChartTracks(const QList<spexi::ChartTrack> &tracks);
 
     void setYouTubeLikedAvailable(bool available);
-    void setSavedAlbums(const QVector<moodify::SavedAlbum> &albums);
+    void setSavedAlbums(const QVector<spexi::SavedAlbum> &albums);
     void setSavedArtists(const QStringList &artists);
-    void setSavedPlaylists(const QVector<moodify::SavedPlaylist> &playlists);
+    void setSavedPlaylists(const QVector<spexi::SavedPlaylist> &playlists);
 
 signals:
     void openPlaylistRequested(int playlistId);
@@ -101,10 +101,10 @@ protected:
     QVector<ItemData> m_items;
     bool m_collapsed = false;
     bool m_youtubeAvailable = false;
-    QVector<moodify::SavedAlbum> m_savedAlbums;
+    QVector<spexi::SavedAlbum> m_savedAlbums;
     QStringList m_savedArtists;
-    QVector<moodify::SavedPlaylist> m_savedPlaylists;
-    QList<moodify::ChartTrack> m_chartTracks;
+    QVector<spexi::SavedPlaylist> m_savedPlaylists;
+    QList<spexi::ChartTrack> m_chartTracks;
     QSet<int> m_expandedFolders;
     int m_pendingPromptedId = -1;
 };

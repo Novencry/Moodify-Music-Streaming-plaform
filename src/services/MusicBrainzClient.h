@@ -8,7 +8,7 @@ class QNetworkAccessManager;
 class QNetworkReply;
 class QTimer;
 
-namespace moodify {
+namespace spexi {
 
 class MusicBrainzClient : public QObject
 {
@@ -40,4 +40,4 @@ private:
     qint64 m_lastStartMs = 0;
 };
 
-} // namespace moodify
+} // namespace spexi

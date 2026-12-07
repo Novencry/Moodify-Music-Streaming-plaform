@@ -34,7 +34,7 @@
 #include <functional>
 
 
-using namespace moodify;
+using namespace spexi;
 namespace {
 
 
@@ -71,7 +71,7 @@ void fileLogger(QtMsgType type, const QMessageLogContext &, const QString &messa
         return dir;
     }();
 
-    QFile file(logDir + QStringLiteral("/MusicPlayer.log"));
+    QFile file(logDir + QStringLiteral("/Spexi.log"));
     if (file.open(QIODevice::Append | QIODevice::Text)) {
         file.write(line.toUtf8());
         file.close();
@@ -150,7 +150,7 @@ void scheduleDeveloperCapture(QApplication &app, MainWindow &window)
     const int captureDelay = configuredDelay > 0 ? configuredDelay : 1800;
     QTimer::singleShot(captureDelay, &app, [&app, &window, screenshotPath, dump] {
         if (dump) {
-            QFile file(QStringLiteral("D:/MusicPlayer/build/geometry.txt"));
+            QFile file(QStringLiteral("D:/Spexi/build/geometry.txt"));
             if (file.open(QIODevice::WriteOnly)) {
                 std::function<void(QWidget *, int)> walk = [&](QWidget *widget, int depth) {
                     const QString line = QString(depth * 2, QLatin1Char(' '))
@@ -200,7 +200,7 @@ void scheduleDeveloperCapture(QApplication &app, MainWindow &window)
 
 }
 
-static void registerMoodifyProtocol()
+static void registerSpexiProtocol()
 {
 #ifdef Q_OS_WIN
     const QString exe = QCoreApplication::applicationFilePath();
@@ -209,7 +209,7 @@ static void registerMoodifyProtocol()
     const std::wstring command =
         (L"\"" + exe.toStdWString() + L"\" --join \"%1\"");
     HKEY rootKey = nullptr;
-    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Classes\\moodify", 0, nullptr, 0,
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Classes\\spexi", 0, nullptr, 0,
                         KEY_SET_VALUE, nullptr, &rootKey, nullptr) != ERROR_SUCCESS)
         return;
     const auto setDefault = [](HKEY key, const std::wstring &value) {
@@ -217,7 +217,7 @@ static void registerMoodifyProtocol()
                        reinterpret_cast<const BYTE *>(value.c_str()),
                        DWORD((value.size() + 1) * sizeof(wchar_t)));
     };
-    setDefault(rootKey, L"URL:Moodify Protocol");
+    setDefault(rootKey, L"URL:Spexi Protocol");
     RegSetValueExW(rootKey, L"URL Protocol", 0, REG_SZ,
                    reinterpret_cast<const BYTE *>(L""), DWORD(sizeof(wchar_t)));
     HKEY commandKey = nullptr;
@@ -236,7 +236,7 @@ QString singleInstanceServerName()
     if (user.isEmpty())
         user = QStringLiteral("user");
     user.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9]")), QStringLiteral("_"));
-    return QStringLiteral("moodify-musicplayer-%1").arg(user);
+    return QStringLiteral("spexi-spexi-%1").arg(user);
 }
 
 bool forwardToRunningInstance(const QString &serverName, const QStringList &arguments)
@@ -266,11 +266,11 @@ int main(int argc, char *argv[])
     QApplication app(argc, argv);
 
 
-    QApplication::setApplicationName(QStringLiteral("MusicPlayer"));
-    registerMoodifyProtocol();
-    QApplication::setOrganizationName(QStringLiteral("MusicPlayer"));
-    QGuiApplication::setApplicationDisplayName(QStringLiteral("Moodify"));
-    QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/m.ico")));
+    QApplication::setApplicationName(QStringLiteral("Spexi"));
+    registerSpexiProtocol();
+    QApplication::setOrganizationName(QStringLiteral("Spexi"));
+    QGuiApplication::setApplicationDisplayName(QStringLiteral("Spexi"));
+    QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/spexi.ico")));
 
     qInstallMessageHandler(fileLogger);
 
@@ -281,19 +281,19 @@ int main(int argc, char *argv[])
     app.setFont(Theme::font(13));
     app.setStyleSheet(Theme::styleSheet());
 
-    // Single instance: a second Moodify window would have its own player and
+    // Single instance: a second Spexi window would have its own player and
     // repeat/shuffle state while both write the same log/settings, which
     // makes settings like Repeat-One look broken (the audible instance is
     // not the one being clicked). Forward this launch to the running
     // instance instead. Automation/screenshot runs and an explicit opt-out
     // may still run multiple instances.
     const bool allowMultipleInstances =
-        qEnvironmentVariableIsSet("MOODIFY_ALLOW_MULTIPLE_INSTANCES")
+        qEnvironmentVariableIsSet("SPEXI_ALLOW_MULTIPLE_INSTANCES")
         || qEnvironmentVariableIsSet("SPOTIFYCLONE_SCREENSHOT");
     const QString instanceServerName = singleInstanceServerName();
     if (!allowMultipleInstances
         && forwardToRunningInstance(instanceServerName, QCoreApplication::arguments())) {
-        qInfo() << "Forwarded launch to the running Moodify instance";
+        qInfo() << "Forwarded launch to the running Spexi instance";
         return 0;
     }
 
@@ -317,7 +317,7 @@ int main(int argc, char *argv[])
                                     window.showNormal();
                                     window.raise();
                                     window.activateWindow();
-                                    QStringList forwardedArgs{QStringLiteral("moodify")};
+                                    QStringList forwardedArgs{QStringLiteral("spexi")};
                                     forwardedArgs +=
                                         payload.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
                                     qInfo() << "Single instance: received forwarded launch"

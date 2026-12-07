@@ -11,7 +11,7 @@
 
 
 
-namespace moodify {
+namespace spexi {
 class ListeningStats;
 class YtDlp;
 class Player;
@@ -179,5 +179,5 @@ private:
     QSet<QString> m_prefetchFailedKeys;
 };
 
-} // namespace moodify
+} // namespace spexi
 

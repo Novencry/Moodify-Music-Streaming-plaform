@@ -21,7 +21,7 @@ class QIODevice;
 class QProcess;
 class QVideoSink;
 class QTimer;
-namespace moodify {
+namespace spexi {
 
 
 
@@ -167,5 +167,5 @@ private:
     qint64 m_lastMetricsEmitMs = 0;
 };
 
-} // namespace moodify
+} // namespace spexi
 

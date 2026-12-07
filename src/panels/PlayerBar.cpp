@@ -21,7 +21,7 @@
 #include <QVBoxLayout>
 
 
-using namespace moodify;
+using namespace spexi;
 namespace {
 
 

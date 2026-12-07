@@ -29,7 +29,7 @@
 #include <functional>
 
 
-using namespace moodify;
+using namespace spexi;
 static QString cleanedTitle(const QString &title);
 static QString cleanedArtist(const QString &artist);
 
@@ -507,7 +507,7 @@ void LyricsPage::setTrack(const Track &track)
     Backend::instance()->lyrics()->fetch(m_queryArtist, m_queryTitle, track.album,
                                          track.durationSec, track.id);
 
-    if (QSettings().value(QStringLiteral("moodify/lyrica/enabled"), true).toBool()) {
+    if (QSettings().value(QStringLiteral("spexi/lyrica/enabled"), true).toBool()) {
         Backend::instance()->lyrica()->fetch(m_queryArtist, m_queryTitle, track.album,
                                              track.durationSec, track.id);
     }

@@ -9,7 +9,7 @@
 #include <QPainterPath>
 
 
-using namespace moodify;
+using namespace spexi;
 TrackDelegate::TrackDelegate(QObject *parent)
     : QStyledItemDelegate(parent)
 {

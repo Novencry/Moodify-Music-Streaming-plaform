@@ -14,16 +14,16 @@
 #include <QTimer>
 
 
-using namespace moodify;
+using namespace spexi;
 int main(int argc, char *argv[]) {
     QCoreApplication app(argc, argv);
-    QCoreApplication::setOrganizationName(QStringLiteral("MusicPlayer"));
-    QCoreApplication::setApplicationName(QStringLiteral("MusicPlayerSelfTest"));
+    QCoreApplication::setOrganizationName(QStringLiteral("Spexi"));
+    QCoreApplication::setApplicationName(QStringLiteral("SpexiSelfTest"));
 
     QTextStream out(stdout);
 
     if (argc < 2) {
-        out << "usage: MusicPlayerSelfTest <youtube-video-id> [seconds]\n";
+        out << "usage: SpexiSelfTest <youtube-video-id> [seconds]\n";
         return 2;
     }
 

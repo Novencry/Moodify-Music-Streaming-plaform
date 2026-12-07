@@ -21,7 +21,7 @@
 #include <QVBoxLayout>
 
 
-using namespace moodify;
+using namespace spexi;
 namespace {
 
 
@@ -215,7 +215,7 @@ SettingsPage::SettingsPage(QWidget *parent)
                         QStringLiteral("Français"), QStringLiteral("Deutsch"),
                         QStringLiteral("日本語"), QStringLiteral("Português")});
     language->setFixedWidth(190);
-    bindCombo(language, QStringLiteral("moodify/settings/language"));
+    bindCombo(language, QStringLiteral("spexi/settings/language"));
     addRow(QStringLiteral("Display language"),
            QStringLiteral("Choose the language used in the app"), language,
            QStringLiteral("locale region"));
@@ -227,7 +227,7 @@ SettingsPage::SettingsPage(QWidget *parent)
                          QStringLiteral("Very High")});
     streaming->setCurrentIndex(4);
     streaming->setFixedWidth(190);
-    bindCombo(streaming, QStringLiteral("moodify/settings/streamingQuality"));
+    bindCombo(streaming, QStringLiteral("spexi/settings/streamingQuality"));
     addRow(QStringLiteral("Streaming quality"),
            QStringLiteral("Higher quality uses more data"), streaming,
            QStringLiteral("bitrate download bandwidth"));
@@ -235,14 +235,14 @@ SettingsPage::SettingsPage(QWidget *parent)
     addToggleRow(QStringLiteral("Normalize volume"),
                  QStringLiteral("Keep every song at a similar loudness"), true,
                  QStringLiteral("loudness level ebu r128"),
-                 QStringLiteral("moodify/settings/normalizeVolume"));
+                 QStringLiteral("spexi/settings/normalizeVolume"));
 
     auto *volumeLevel = new QComboBox(columnWidget);
     volumeLevel->addItems({QStringLiteral("Quiet"), QStringLiteral("Normal"),
                            QStringLiteral("Loud")});
     volumeLevel->setCurrentIndex(1);
     volumeLevel->setFixedWidth(190);
-    bindCombo(volumeLevel, QStringLiteral("moodify/settings/volumeLevel"));
+    bindCombo(volumeLevel, QStringLiteral("spexi/settings/volumeLevel"));
     addRow(QStringLiteral("Volume level"), QStringLiteral("Adjust the target loudness"),
            volumeLevel, QStringLiteral("quiet normal loud"));
 
@@ -278,8 +278,8 @@ SettingsPage::SettingsPage(QWidget *parent)
     connect(crossfadeSlider, &QSlider::valueChanged, crossfadeValue, [crossfadeValue](int value) {
         crossfadeValue->setText(QStringLiteral("%1s").arg(value));
     });
-    bindToggle(crossfadeToggle, QStringLiteral("moodify/settings/crossfade"));
-    bindSlider(crossfadeSlider, QStringLiteral("moodify/settings/crossfadeSeconds"));
+    bindToggle(crossfadeToggle, QStringLiteral("spexi/settings/crossfade"));
+    bindSlider(crossfadeSlider, QStringLiteral("spexi/settings/crossfadeSeconds"));
     addRow(QStringLiteral("Crossfade songs"),
            QStringLiteral("Blend the end of one song into the next"), crossfadeControl,
            QStringLiteral("fade overlap seconds"));
@@ -287,31 +287,31 @@ SettingsPage::SettingsPage(QWidget *parent)
     addToggleRow(QStringLiteral("Automix"),
                  QStringLiteral("Let Spotify create smooth transitions between songs"), false,
                  QStringLiteral("mix transition"),
-                 QStringLiteral("moodify/settings/automix"));
+                 QStringLiteral("spexi/settings/automix"));
     addToggleRow(QStringLiteral("Autoplay similar content"),
                  QStringLiteral("When your queue ends, keep playing more songs of the same genre as the last song"), true,
                  QStringLiteral("radio continue recommendations"),
-                 QStringLiteral("moodify/settings/autoplay"));
+                 QStringLiteral("spexi/settings/autoplay"));
     addToggleRow(QStringLiteral("Minimize to tray"),
-                 QStringLiteral("Minimizing Moodify sends it to the system tray instead of the taskbar; playback keeps running in the background"), true,
+                 QStringLiteral("Minimizing Spexi sends it to the system tray instead of the taskbar; playback keeps running in the background"), true,
                  QStringLiteral("minimize tray taskbar background"),
-                 QStringLiteral("moodify/tray/minimize"));
+                 QStringLiteral("spexi/tray/minimize"));
 
     addSection(QStringLiteral("Lyrics (Lyrica)"));
     addToggleRow(QStringLiteral("Use Lyrica server"),
                  QStringLiteral("Synced lyrics from your local Lyrica server, with the built-in providers as fallback"), true,
                  QStringLiteral("lyrica lyrics server synced local"),
-                 QStringLiteral("moodify/lyrica/enabled"));
+                 QStringLiteral("spexi/lyrica/enabled"));
 
     auto *lyricaUrlEdit = new QLineEdit(columnWidget);
     lyricaUrlEdit->setFixedWidth(270);
     lyricaUrlEdit->setPlaceholderText(QStringLiteral("http://127.0.0.1:9999"));
-    lyricaUrlEdit->setText(QSettings().value(QStringLiteral("moodify/lyrica/baseUrl"),
+    lyricaUrlEdit->setText(QSettings().value(QStringLiteral("spexi/lyrica/baseUrl"),
                                              QStringLiteral("http://127.0.0.1:9999"))
                                 .toString());
     connect(lyricaUrlEdit, &QLineEdit::editingFinished, this, [lyricaUrlEdit] {
         const QString url = lyricaUrlEdit->text().trimmed();
-        QSettings().setValue(QStringLiteral("moodify/lyrica/baseUrl"), url);
+        QSettings().setValue(QStringLiteral("spexi/lyrica/baseUrl"), url);
         Backend::instance()->lyrica()->setBaseUrl(url);
     });
     addRow(QStringLiteral("Lyrica server URL"),
@@ -323,10 +323,10 @@ SettingsPage::SettingsPage(QWidget *parent)
     lyricaKeyEdit->setEchoMode(QLineEdit::Password);
     lyricaKeyEdit->setPlaceholderText(QStringLiteral("Optional API key"));
     lyricaKeyEdit->setText(
-        QSettings().value(QStringLiteral("moodify/lyrica/apiKey"), QString()).toString());
+        QSettings().value(QStringLiteral("spexi/lyrica/apiKey"), QString()).toString());
     connect(lyricaKeyEdit, &QLineEdit::editingFinished, this, [lyricaKeyEdit] {
         const QString key = lyricaKeyEdit->text().trimmed();
-        QSettings().setValue(QStringLiteral("moodify/lyrica/apiKey"), key);
+        QSettings().setValue(QStringLiteral("spexi/lyrica/apiKey"), key);
         Backend::instance()->lyrica()->setApiKey(key);
     });
     addRow(QStringLiteral("Lyrica API key"),
@@ -338,9 +338,9 @@ SettingsPage::SettingsPage(QWidget *parent)
     jamendoIdEdit->setFixedWidth(270);
     jamendoIdEdit->setPlaceholderText(QStringLiteral("Jamendo Client ID"));
     jamendoIdEdit->setText(
-        QSettings().value(QStringLiteral("moodify/jamendo/clientId"), QString()).toString());
+        QSettings().value(QStringLiteral("spexi/jamendo/clientId"), QString()).toString());
     connect(jamendoIdEdit, &QLineEdit::editingFinished, this, [jamendoIdEdit] {
-        QSettings().setValue(QStringLiteral("moodify/jamendo/clientId"),
+        QSettings().setValue(QStringLiteral("spexi/jamendo/clientId"),
                              jamendoIdEdit->text().trimmed());
     });
     addRow(QStringLiteral("Jamendo Client ID"),
@@ -380,27 +380,27 @@ SettingsPage::SettingsPage(QWidget *parent)
     addToggleRow(QStringLiteral("Listen Along"),
                  QStringLiteral("Friends can join your session from your Discord activity and play in sync"),
                  true, QStringLiteral("listen along join session sync party"),
-                 QStringLiteral("moodify/discord/listenAlong"));
+                 QStringLiteral("spexi/discord/listenAlong"));
 
     addSection(QStringLiteral("Display"));
     addToggleRow(QStringLiteral("Show the now-playing panel when you click play"),
                  QStringLiteral("Open the right-hand panel automatically"), false,
                  QStringLiteral("sidebar panel open"),
-                 QStringLiteral("moodify/settings/nowPlayingOnPlay"));
+                 QStringLiteral("spexi/settings/nowPlayingOnPlay"));
     addToggleRow(QStringLiteral("Show announcements about new releases"),
                  QStringLiteral("Occasional messages about music and features"), true,
                  QStringLiteral("notifications news"),
-                 QStringLiteral("moodify/settings/announcements"));
+                 QStringLiteral("spexi/settings/announcements"));
 
     addSection(QStringLiteral("Social"));
     addToggleRow(QStringLiteral("Share my listening activity on Spotify"),
                  QStringLiteral("Let friends see what you are playing"), true,
                  QStringLiteral("privacy friends activity"),
-                 QStringLiteral("moodify/settings/shareActivity"));
+                 QStringLiteral("spexi/settings/shareActivity"));
     addToggleRow(QStringLiteral("Show my recently played artists on my public profile"),
                  QStringLiteral("Display your recent artists to everyone"), false,
                  QStringLiteral("privacy profile artists"),
-                 QStringLiteral("moodify/settings/recentArtists"));
+                 QStringLiteral("spexi/settings/recentArtists"));
 
     m_column->addStretch(1);
     outer->addWidget(columnWidget, 1);

@@ -16,7 +16,7 @@
 #include <QVBoxLayout>
 
 
-using namespace moodify;
+using namespace spexi;
 ProfilePage::ProfilePage(QWidget *parent)
     : QWidget(parent)
 {

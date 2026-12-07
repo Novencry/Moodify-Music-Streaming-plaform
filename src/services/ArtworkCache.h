@@ -13,7 +13,7 @@
 
 class QNetworkAccessManager;
 class QTimer;
-namespace moodify {
+namespace spexi {
 
 
 
@@ -62,5 +62,5 @@ private:
     QTimer *m_repaintTimer = nullptr;
 };
 
-} // namespace moodify
+} // namespace spexi
 

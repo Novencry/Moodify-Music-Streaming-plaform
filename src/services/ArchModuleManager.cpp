@@ -20,7 +20,7 @@
 
 
 
-namespace moodify {
+namespace spexi {
 namespace {
 
 
@@ -44,7 +44,7 @@ public:
 
         QNetworkRequest req{QUrl(url)};
         req.setHeader(QNetworkRequest::UserAgentHeader,
-                      QStringLiteral("MusicPlayer-ArchRuntime/1.0"));
+                      QStringLiteral("Spexi-ArchRuntime/1.0"));
         for (auto it = headers.constBegin(); it != headers.constEnd(); ++it)
             req.setRawHeader(it.key().toUtf8(), it.value().toString().toUtf8());
 
@@ -528,5 +528,5 @@ QString ArchModuleManager::getHiResStreamUrl(const Track &track) {
 
 #include "ArchModuleManager.moc"
 
-} // namespace moodify
+} // namespace spexi
 

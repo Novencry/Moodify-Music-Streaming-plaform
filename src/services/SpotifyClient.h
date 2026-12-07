@@ -16,7 +16,7 @@ class QNetworkAccessManager;
 class QJsonObject;
 class QTcpServer;
 class QUrl;
-namespace moodify {
+namespace spexi {
 
 
 struct SpotifyPlaylist {
@@ -134,5 +134,5 @@ private:
     qint64 m_expiresAt = 0;
 };
 
-} // namespace moodify
+} // namespace spexi
 

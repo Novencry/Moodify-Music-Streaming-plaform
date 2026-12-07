@@ -8,7 +8,7 @@ class QLineEdit;
 class QPropertyAnimation;
 class QPushButton;
 
-namespace moodify {
+namespace spexi {
 
 // Polished frosted-glass modal sheet (Apple/Spotify-style): centered card
 // with soft shadow, fade-in animation, ghost Cancel + accent/destructive
@@ -49,4 +49,4 @@ private:
     QPropertyAnimation *m_fadeAnim = nullptr;
 };
 
-} // namespace moodify
+} // namespace spexi

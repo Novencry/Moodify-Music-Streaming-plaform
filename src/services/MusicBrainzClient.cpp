@@ -11,7 +11,7 @@
 #include <QUrl>
 #include <QUrlQuery>
 
-namespace moodify {
+namespace spexi {
 
 namespace {
 
@@ -89,7 +89,7 @@ void MusicBrainzClient::startNext()
 
     QNetworkRequest request(url);
     request.setHeader(QNetworkRequest::UserAgentHeader,
-                      QStringLiteral("Moodify/1.0.0 (moodify@localhost)"));
+                      QStringLiteral("Spexi/1.0.0 (spexi@localhost)"));
     request.setRawHeader("Accept", "application/json");
     request.setTransferTimeout(12000);
 
@@ -142,4 +142,4 @@ void MusicBrainzClient::onReply(QNetworkReply *reply)
     startNext();
 }
 
-} // namespace moodify
+} // namespace spexi

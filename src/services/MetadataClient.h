@@ -12,7 +12,7 @@
 class QNetworkAccessManager;
 class QNetworkReply;
 class QTimer;
-namespace moodify {
+namespace spexi {
 
 class MusicBrainzClient;
 
@@ -68,5 +68,5 @@ private:
     bool m_waitingForMusicBrainz = false;
 };
 
-} // namespace moodify
+} // namespace spexi
 

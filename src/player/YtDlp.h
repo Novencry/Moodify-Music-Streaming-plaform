@@ -10,7 +10,7 @@
 
 
 class QProcess;
-namespace moodify {
+namespace spexi {
 
 
 
@@ -57,5 +57,5 @@ private:
     QProcess *m_searchProcess = nullptr;
 };
 
-} // namespace moodify
+} // namespace spexi
 

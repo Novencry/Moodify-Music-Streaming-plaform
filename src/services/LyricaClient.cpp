@@ -10,7 +10,7 @@
 
 
 
-namespace moodify {
+namespace spexi {
 namespace {
 QString decodeHtmlEntities(QString text) {
     return text.replace(QStringLiteral("&lt;"), QStringLiteral("<"))
@@ -102,5 +102,5 @@ void LyricaClient::fetch(const QString &artist, const QString &title, const QStr
     });
 }
 
-} // namespace moodify
+} // namespace spexi
 

@@ -24,7 +24,7 @@
 #include <QVBoxLayout>
 
 
-using namespace moodify;
+using namespace spexi;
 namespace {
 
 
@@ -99,7 +99,7 @@ FullscreenPlayer::FullscreenPlayer(QWidget *parent)
     top->addWidget(minimize);
     top->addWidget(expand);
     top->addStretch(1);
-    auto *context = new QLabel(QStringLiteral("Moodify"), this);
+    auto *context = new QLabel(QStringLiteral("Spexi"), this);
     context->setFont(Theme::font(12, QFont::DemiBold));
     context->setAlignment(Qt::AlignCenter);
     context->setStyleSheet(QStringLiteral("color:rgba(255,255,255,190);"));

@@ -9,7 +9,7 @@
 #include <QJsonObject>
 #include <QStandardPaths>
 
-namespace moodify {
+namespace spexi {
 
 namespace {
 
@@ -215,4 +215,4 @@ void SavedLibrary::setPlaylistSaved(const QString &kind, const QString &id,
     }
 }
 
-} // namespace moodify
+} // namespace spexi

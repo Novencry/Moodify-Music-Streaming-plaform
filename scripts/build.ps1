@@ -43,7 +43,7 @@ if (-not $qtPath) {
 Write-Host "Qt:    $qtPath"
 Write-Host "MSVC:  $vsPath"
 
-$batch = Join-Path $env:TEMP 'musicplayer-build.cmd'
+$batch = Join-Path $env:TEMP 'spexi-build.cmd'
 @"
 @echo off
 call "$vcvars" >nul
@@ -65,4 +65,4 @@ if ($code -ne 0) {
 }
 
 Write-Host ""
-Write-Host "Built: $buildDir\MusicPlayer.exe"
+Write-Host "Built: $buildDir\Spexi.exe"

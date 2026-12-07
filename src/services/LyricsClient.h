@@ -9,7 +9,7 @@
 
 
 class QNetworkAccessManager;
-namespace moodify {
+namespace spexi {
 class ArchModuleManager;
 
 
@@ -88,5 +88,5 @@ private:
 
 Q_DECLARE_METATYPE(LyricsClient::Format)
 
-} // namespace moodify
+} // namespace spexi
 

@@ -10,7 +10,7 @@
 
 class QNetworkAccessManager;
 class QNetworkReply;
-namespace moodify {
+namespace spexi {
 
 
 
@@ -56,5 +56,5 @@ private:
     QVector<PendingTrack> m_pendingTracks;
 };
 
-} // namespace moodify
+} // namespace spexi
 

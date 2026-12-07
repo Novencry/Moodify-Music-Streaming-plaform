@@ -30,9 +30,9 @@ class SearchPage;
 class SettingsPage;
 class TitleBar;
 
-namespace moodify {
+namespace spexi {
 class CountryChartsManager;
-} // namespace moodify
+} // namespace spexi
 
 
 
@@ -42,7 +42,7 @@ class MainWindow : public QMainWindow, public QAbstractNativeEventFilter
 public:
     explicit MainWindow(QWidget *parent = nullptr);
 
-    // Parse launch arguments (--join <token> / moodify://join/<token>) and
+    // Parse launch arguments (--join <token> / spexi://join/<token>) and
     // act on them. Called from the constructor with this process's own
     // arguments, and by the single-instance server with a second launch's.
     void handleExternalLaunch(const QStringList &arguments);
@@ -138,7 +138,7 @@ private:
     bool m_pendingAlbumNavigate = false;
     QVector<Track> m_remoteRecentTracks;
     QString m_pendingJoinToken;
-    moodify::CountryChartsManager *m_countryCharts = nullptr;
+    spexi::CountryChartsManager *m_countryCharts = nullptr;
     QWidget *m_currentPage = nullptr;
     QHash<QString, QString> m_spotifyPlaylistNames;
     bool m_pendingLikedSongsOpen = false;
