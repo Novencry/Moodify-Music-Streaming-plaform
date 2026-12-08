@@ -6,6 +6,18 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
+## [3.0.1] - 2026-12-07
+
+### Fixed
+- **Spotify "client_id: Invalid" loop**: a non-Spotify value saved as
+  the Spotify Client ID (e.g. a Google OAuth secret pasted by
+  mistake) could never authorize and could never be cleared —
+  Connect only prompted when the stored ID was empty, so every
+  attempt reopened Spotify's bare error page. Client IDs are now
+  format-validated (32 hex chars) before the browser opens; an
+  invalid stored ID is cleared with a plain-language explanation so
+  the next Connect re-prompts.
+
 ## [3.0.0] - 2026-12-07
 
 Major feature release: internationalization, parallel lyrics

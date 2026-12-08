@@ -46,7 +46,7 @@ A Windows desktop music player built with **C++20**, **Qt 6 Widgets**, **Qt Mult
 
 ## Download
 
-Grab **`Moodify-Setup.exe`** from the [GitHub Releases](https://github.com/Novencry/Moodify-Music-Streaming-plaform/releases) page (latest: **v3.0.0**, see [`CHANGELOG.md`](CHANGELOG.md)). Binaries are not committed to this repository (they are built and attached by the `release` workflow on version tags); a normal clone is source-only. The installer bundles the Qt runtime, FFmpeg (for the DSP equalizer), `yt-dlp` (for YouTube search/playback), and the VC++ runtime. Upgrading over a running Moodify is safe: setup asks first, closes the app (and any leftover bundled `ffmpeg.exe`/`yt-dlp.exe` helpers in the install folder), then installs.
+Grab **`Moodify-Setup.exe`** from the [GitHub Releases](https://github.com/Novencry/Moodify-Music-Streaming-plaform/releases) page (latest: **v3.0.1**, see [`CHANGELOG.md`](CHANGELOG.md)). Binaries are not committed to this repository (they are built and attached by the `release` workflow on version tags); a normal clone is source-only. The installer bundles the Qt runtime, FFmpeg (for the DSP equalizer), `yt-dlp` (for YouTube search/playback), and the VC++ runtime. Upgrading over a running Moodify is safe: setup asks first, closes the app (and any leftover bundled `ffmpeg.exe`/`yt-dlp.exe` helpers in the install folder), then installs.
 
 To build the installer locally, drop `yt-dlp.exe` (and optionally `ffmpeg.exe`) into `assets\tools\` first — both are gitignored — then run `make-setup.ps1`, which writes `dist\Moodify-Setup.exe`.
 

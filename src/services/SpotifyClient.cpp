@@ -32,6 +32,25 @@ const QString kAuthorizeUrl = QStringLiteral("https://accounts.spotify.com/autho
 const QString kTokenUrl = QStringLiteral("https://accounts.spotify.com/api/token");
 const QString kApiBase = QStringLiteral("https://api.spotify.com/v1");
 
+// Spotify Client IDs are 32 hexadecimal characters. Anything else
+// (a Google OAuth secret "GOCSPX-...", a YouTube client ID, …) can
+// never authorize — Spotify just shows "client_id: Invalid" in the
+// browser, with no way back since Connect only prompts when the
+// stored ID is empty. Validate up front instead.
+bool looksLikeSpotifyClientId(const QString &value)
+{
+    const QString id = value.trimmed();
+    if (id.size() != 32)
+        return false;
+    for (const QChar ch : id) {
+        if (!ch.isDigit()
+            && !(ch >= QLatin1Char('a') && ch <= QLatin1Char('f'))
+            && !(ch >= QLatin1Char('A') && ch <= QLatin1Char('F')))
+            return false;
+    }
+    return true;
+}
+
 QString randomString(int length) {
     static constexpr char alphabet[] =
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
@@ -151,6 +170,26 @@ void SpotifyClient::disconnectSpotify() {
 void SpotifyClient::beginAuth() {
     if (m_clientId.isEmpty()) {
         emit authFailed(tr("Set a Spotify Client ID first (Spotify → Set Client ID…)."));
+        return;
+    }
+
+    if (!looksLikeSpotifyClientId(m_clientId)) {
+        // Wrong-credential paste (commonly a Google OAuth secret or
+        // YouTube ID saved earlier): clear the stored value so the
+        // next Connect prompts again instead of looping on Spotify's
+        // bare "client_id: Invalid" page.
+        const bool googleSecret =
+            m_clientId.trimmed().startsWith(QStringLiteral("GOCSPX-"));
+        m_clientId.clear();
+        QSettings().remove(QStringLiteral("spotify/clientId"));
+        emit authFailed(
+            googleSecret
+                ? tr("Invalid Spotify Client ID — cleared (that looks like a "
+                     "Google OAuth secret). Paste the ID from "
+                     "developer.spotify.com/dashboard.")
+                : tr("Invalid Spotify Client ID — cleared (Spotify IDs are "
+                     "32 letters/digits). Paste the ID from "
+                     "developer.spotify.com/dashboard."));
         return;
     }
 
