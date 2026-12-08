@@ -129,6 +129,36 @@ void YouTubeClient::beginAuth() {
         return;
     }
 
+    // Format-check before opening the browser: Google's authorize
+    // page only says "401 invalid_client / OAuth client not found"
+    // for a wrong Client ID, and a swapped ID/secret pair (a common
+    // paste mistake — the secret starts "GOCSPX-", the ID ends
+    // ".apps.googleusercontent.com") can never succeed. Clear the
+    // stored pair so the next Connect re-prompts, instead of looping
+    // on Google's error page (Connect only prompts when empty).
+    {
+        const QString id = m_clientId.trimmed();
+        const QString secret = m_clientSecret.trimmed();
+        const bool idOk = id.endsWith(QStringLiteral(".apps.googleusercontent.com"));
+        const bool swapped = secret.endsWith(QStringLiteral(".apps.googleusercontent.com"))
+                             || id.startsWith(QStringLiteral("GOCSPX-"));
+        if (!idOk || swapped) {
+            m_clientId.clear();
+            m_clientSecret.clear();
+            QSettings().remove(QStringLiteral("youtube/clientId"));
+            SecureTokenStore::removeSecret(QStringLiteral("youtube/clientSecret"));
+            emit authFailed(
+                swapped
+                    ? tr("YouTube credentials cleared — Client ID and Secret look "
+                         "swapped (ID ends .apps.googleusercontent.com, Secret "
+                         "starts GOCSPX-).")
+                    : tr("Invalid YouTube Client ID — cleared (must end "
+                         ".apps.googleusercontent.com; create a Desktop OAuth "
+                         "client in Google Cloud Console)."));
+            return;
+        }
+    }
+
     m_verifier = randomString(64);
     const QString challenge = base64Url(
         QCryptographicHash::hash(m_verifier.toUtf8(), QCryptographicHash::Sha256));

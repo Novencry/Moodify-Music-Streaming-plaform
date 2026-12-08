@@ -6,6 +6,18 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
+## [3.0.2] - 2026-12-07
+
+### Fixed
+- **YouTube "401 invalid_client / OAuth client not found" loop**:
+  same trap as the Spotify ID — a wrong Client ID (or ID/secret
+  fields swapped) saved earlier could never authorize and never be
+  cleared. YouTube credentials are now format-validated before the
+  browser opens (ID must end `.apps.googleusercontent.com`; a
+  `GOCSPX-…` value in the ID field or an ID-shaped secret means the
+  pair was swapped); an invalid stored pair is cleared with a
+  plain-language explanation so the next Connect re-prompts.
+
 ## [3.0.1] - 2026-12-07
 
 ### Fixed
