@@ -85,6 +85,7 @@ private:
     void clearPendingAlbum();
     void openArtist(const QString &artistName);
     void openLikedSongs();
+    void openSpotifyLikedSongs();
     void openLocalPlaylist(int playlistId);
     void openLyrics();
     void closeLyrics();

@@ -457,7 +457,8 @@ SettingsPage::SettingsPage(QWidget *parent)
                         QStringLiteral("You're up to date (v%1)").arg(currentVersion));
                 });
         connect(updater, &UpdateChecker::updateAvailable, this,
-                [checkButton, updateStatus](const QString &version, const QUrl &) {
+                [checkButton, updateStatus](const QString &version, const QUrl &,
+                                            qint64) {
                     checkButton->setEnabled(true);
                     updateStatus->setText(
                         QStringLiteral("Moodify %1 is available").arg(version));

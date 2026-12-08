@@ -314,12 +314,13 @@ void ProfilePage::rebuildPlaylists()
     bool any = false;
     QWidget *container = m_playlistsRow->parentWidget();
 
-    // Liked Songs (local, persistent).
+    // Liked Songs (local, persistent) — on-device likes only; Spotify
+    // saved tracks are the separate "Spotify Liked Songs" playlist.
     const QVector<Track> liked = LocalLibrary::instance()->likedTracks();
     {
         CardData card;
         card.title = QStringLiteral("Liked Songs");
-        card.subtitle = QStringLiteral("%1 songs").arg(liked.size());
+        card.subtitle = QStringLiteral("Local • %1 songs").arg(liked.size());
         card.kind = CardData::Playlist;
         card.externalKind = QStringLiteral("liked");
         card.representative = liked.value(0);

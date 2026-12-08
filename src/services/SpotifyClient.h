@@ -90,6 +90,9 @@ public:
 signals:
     void authStatus(const QString &message);
     void authenticated();
+    // Emitted by disconnectSpotify() (sign-out from Settings or the
+    // profile menu) so the sidebar can drop Spotify-only entries.
+    void signedOut();
     void authFailed(const QString &error);
     void searchFinished(const QVector<Track> &tracks);
     void searchFailed(const QString &error);

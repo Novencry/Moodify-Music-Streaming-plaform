@@ -16,9 +16,11 @@ inline QVector<Track> cardContext(const CardData &data)
         return moodify::LocalLibrary::instance()->tracks(data.externalId.toInt());
     if (data.externalKind == QLatin1String("liked"))
         return moodify::LocalLibrary::instance()->likedTracks();
-    // Spotify playlists are fetched asynchronously by MainWindow;
-    // there is no synchronous track list to play from here.
-    if (data.externalKind == QLatin1String("spotify"))
+    // Spotify playlists (incl. Spotify Liked Songs) are fetched
+    // asynchronously by MainWindow; there is no synchronous track
+    // list to play from here.
+    if (data.externalKind == QLatin1String("spotify")
+        || data.externalKind == QLatin1String("spotify-liked"))
         return {};
 
     const SampleData &sample = SampleData::instance();
@@ -45,6 +47,10 @@ inline QVector<Track> cardContext(const CardData &data)
 
 inline void playCard(const CardData &data)
 {
+    if (data.externalKind == QLatin1String("spotify-liked")) {
+        Navigation::instance()->openSpotifyLikedSongsRequested();
+        return;
+    }
     if (data.externalKind == QLatin1String("spotify")) {
         Navigation::instance()->openSpotifyPlaylistRequested(data.externalId);
         return;
@@ -68,6 +74,10 @@ inline void openCard(const CardData &data)
     }
     if (data.externalKind == QLatin1String("liked")) {
         Navigation::instance()->openLikedSongsRequested();
+        return;
+    }
+    if (data.externalKind == QLatin1String("spotify-liked")) {
+        Navigation::instance()->openSpotifyLikedSongsRequested();
         return;
     }
     if (data.kind == CardData::Playlist)

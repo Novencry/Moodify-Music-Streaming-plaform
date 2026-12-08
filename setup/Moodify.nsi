@@ -8,6 +8,7 @@ SetCompressor /SOLID lzma
 SetCompressorDictSize 64
 
 !include "MUI2.nsh"
+!include "LogicLib.nsh"
 
 Name "Moodify"
 OutFile "..\dist\Moodify-Setup.exe"
@@ -19,11 +20,11 @@ Icon "..\assets\icons\m.ico"
 UninstallIcon "..\assets\icons\m.ico"
 
 ; Keep in sync with CMakeLists.txt project VERSION (MOODIFY_VERSION).
-VIProductVersion "2.5.0.0"
+VIProductVersion "2.5.6.0"
 VIAddVersionKey "ProductName" "Moodify"
 VIAddVersionKey "FileDescription" "Moodify Setup"
 VIAddVersionKey "CompanyName" "Moodify"
-VIAddVersionKey "FileVersion" "2.5.0.0"
+VIAddVersionKey "FileVersion" "2.5.6.0"
 VIAddVersionKey "LegalCopyright" "Moodify"
 
 !define MUI_ICON "..\assets\icons\m.ico"
@@ -41,7 +42,109 @@ VIAddVersionKey "LegalCopyright" "Moodify"
 
 !insertmacro MUI_LANGUAGE "English"
 
+; ---------------------------------------------------------------------------
+; Running-app guard (fix for "Error opening file for writing: …\ffmpeg.exe").
+;
+; Extracting over a still-running Moodify locks every bundled binary the
+; app holds open — Moodify.exe itself, the DSP pipeline's ffmpeg.exe
+; child, and any in-flight yt-dlp.exe download. Before extracting (and
+; before RMDir on uninstall) we therefore:
+;   1. Detect Moodify.exe via tasklist; if running, confirm with the
+;      user (Retry = close it and continue, Cancel = stop setup).
+;   2. Close it gracefully first (taskkill without /F sends WM_CLOSE, so
+;      settings/state are saved), polling for exit, then force-kill.
+;   3. Stop any remaining ffmpeg.exe/yt-dlp.exe/Moodify.exe processes
+;      whose image lives in $INSTDIR (orphaned helpers of a crashed
+;      Moodify). Scoped by ExecutablePath via PowerShell so a user's
+;      unrelated ffmpeg elsewhere on the system is never touched, and
+;      excluding this setup/uninstaller process itself ($PID).
+; The logic is identical for installer and uninstaller; the macro is
+; expanded twice with a name prefix ("un." for the uninstaller copy).
+; ---------------------------------------------------------------------------
+Var MoodifyRunning
+Var TaskListOutputA
+Var TaskListOutputB
+Var TaskListFound
+Var ClosePolls
+
+!macro IsMoodifyRunning PREFIX
+Function ${PREFIX}IsMoodifyRunning
+    StrCpy $MoodifyRunning 0
+    nsExec::ExecToStack 'tasklist /FI "IMAGENAME eq Moodify.exe" /NH'
+    Pop $TaskListOutputA
+    Pop $TaskListOutputB
+    ; A matching tasklist /NH row starts with the image name; a miss
+    ; starts with "INFO: No tasks…". Checking the first 11 chars of
+    ; either ExecToStack pop (order-independent) needs no substring
+    ; plugin and stays uninstall-safe.
+    StrCpy $TaskListFound $TaskListOutputA 11
+    ${If} $TaskListFound == "Moodify.exe"
+        StrCpy $MoodifyRunning 1
+    ${EndIf}
+    ${If} $MoodifyRunning == 0
+        StrCpy $TaskListFound $TaskListOutputB 11
+        ${If} $TaskListFound == "Moodify.exe"
+            StrCpy $MoodifyRunning 1
+        ${EndIf}
+    ${EndIf}
+FunctionEnd
+!macroend
+
+!macro CloseRunningMoodify PREFIX
+Function ${PREFIX}CloseRunningMoodify
+    Call ${PREFIX}IsMoodifyRunning
+    ${While} $MoodifyRunning == 1
+        MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION|MB_TOPMOST "Moodify is currently running, so its files cannot be replaced while it is open.$\r$\n$\r$\nClick Retry to close Moodify and continue, or Cancel to stop setup/uninstall." /SD IDRETRY IDRETRY ${PREFIX}crm_close IDCANCEL ${PREFIX}crm_abort
+        ${PREFIX}crm_close:
+        DetailPrint "Closing the running Moodify…"
+        ; Graceful first: WM_CLOSE lets Moodify save its settings/state.
+        ExecWait 'taskkill /IM Moodify.exe'
+        StrCpy $ClosePolls 0
+        ${While} $ClosePolls < 10
+            Sleep 500
+            Call ${PREFIX}IsMoodifyRunning
+            ${If} $MoodifyRunning == 0
+                ${Break}
+            ${EndIf}
+            IntOp $ClosePolls $ClosePolls + 1
+        ${EndWhile}
+        ${If} $MoodifyRunning == 1
+            DetailPrint "Moodify did not exit, forcing it closed…"
+            ExecWait 'taskkill /F /IM Moodify.exe'
+            Sleep 800
+        ${EndIf}
+        Call ${PREFIX}IsMoodifyRunning
+    ${EndWhile}
+    Goto ${PREFIX}crm_done
+    ${PREFIX}crm_abort:
+    MessageBox MB_OK|MB_ICONSTOP|MB_TOPMOST "Setup was cancelled because Moodify is still running.$\r$\n$\r$\nClose Moodify (including from the system tray) and try again."
+    Abort
+    ${PREFIX}crm_done:
+    ; Orphaned helpers (e.g. ffmpeg.exe left by a crashed Moodify) whose
+    ; image is in $INSTDIR would still lock files; stop only those.
+    DetailPrint "Checking for leftover Moodify helper processes in $INSTDIR..."
+    ExecWait 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\kill-moodify-helpers.ps1" -InstDir "$INSTDIR"'
+    Sleep 300
+FunctionEnd
+!macroend
+
+!insertmacro IsMoodifyRunning ""
+!insertmacro CloseRunningMoodify ""
+!insertmacro IsMoodifyRunning "un."
+!insertmacro CloseRunningMoodify "un."
+
+Function .onInit
+    InitPluginsDir
+FunctionEnd
+
+Function un.onInit
+    InitPluginsDir
+FunctionEnd
+
 Section "Moodify" SecMain
+    SetOutPath "$PLUGINSDIR"
+    File "/oname=$PLUGINSDIR\kill-moodify-helpers.ps1" "kill-moodify-helpers.ps1"
+    Call CloseRunningMoodify
     SetOutPath "$INSTDIR"
     File /r "..\dist\stage\*.*"
 
@@ -60,7 +163,7 @@ Section "Moodify" SecMain
 
     WriteRegStr HKCU "Software\Moodify" "InstallLocation" "$INSTDIR"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Moodify" "DisplayName" "Moodify"
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Moodify" "DisplayVersion" "2.5.0"
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Moodify" "DisplayVersion" "2.5.6"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Moodify" "Publisher" "Moodify"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Moodify" "DisplayIcon" "$INSTDIR\Moodify.exe"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Moodify" "UninstallString" '"$INSTDIR\Uninstall.exe"'
@@ -72,6 +175,9 @@ Section "Moodify" SecMain
 SectionEnd
 
 Section Uninstall
+    SetOutPath "$PLUGINSDIR"
+    File "/oname=$PLUGINSDIR\kill-moodify-helpers.ps1" "kill-moodify-helpers.ps1"
+    Call un.CloseRunningMoodify
     Delete "$SMPROGRAMS\Moodify\Moodify.lnk"
     Delete "$SMPROGRAMS\Moodify\Uninstall Moodify.lnk"
     RMDir "$SMPROGRAMS\Moodify"

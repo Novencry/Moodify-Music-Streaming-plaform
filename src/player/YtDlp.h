@@ -36,6 +36,13 @@ public:
     void fetchAudio(const Track &track, bool prefetch = false);
     void fetchVideo(const Track &track);
 
+    // Kill every yt-dlp child this object spawned (search and the
+    // fire-and-forget audio/video downloads). Called before launching
+    // the updater installer: a still-running bundled yt-dlp.exe would
+    // lock the file NSIS is about to overwrite ("Error opening file
+    // for writing"). Signals from the killed processes are dropped.
+    void stopAllProcesses();
+
     // yt-dlp format selector for a Settings → Streaming quality index
     // (0 Automatic, 1 Low, 2 Normal, 3 High, 4 Very High). Pure so the
     // mapping is unit-testable.

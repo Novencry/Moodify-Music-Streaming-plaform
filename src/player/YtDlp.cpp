@@ -99,6 +99,22 @@ YtDlp::YtDlp(QObject *parent) : QObject(parent) {
     });
 }
 
+void YtDlp::stopAllProcesses() {
+    // Search process and the fire-and-forget download processes are all
+    // children of this object (see their `new QProcess(this)` sites).
+    const QList<QObject *> kids = children();
+    for (QObject *kid : kids) {
+        auto *process = qobject_cast<QProcess *>(kid);
+        if (!process)
+            continue;
+        process->disconnect(this);
+        if (process->state() != QProcess::NotRunning)
+            process->kill();
+        process->deleteLater();
+    }
+    m_searchProcess = nullptr;
+}
+
 QString YtDlp::cacheDir() {
     QString base = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
     if (base.isEmpty())

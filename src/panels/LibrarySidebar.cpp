@@ -615,6 +615,8 @@ LibrarySidebar::LibrarySidebar(QWidget *parent)
         const int id = item->data(IdRole).toInt();
         if (kind == QLatin1String("liked"))
             emit openLikedSongsRequested();
+        else if (kind == QLatin1String("spotify-liked"))
+            emit openSpotifyLikedSongsRequested();
         else if (kind == QLatin1String("youtube-liked"))
             emit openYouTubeLikedRequested();
         else if (kind == QLatin1String("spotify"))
@@ -1106,7 +1108,8 @@ void LibrarySidebar::rebuildList()
 
 
         kinds << QStringLiteral("playlist") << QStringLiteral("liked")
-              << QStringLiteral("spotify") << QStringLiteral("youtube-liked")
+              << QStringLiteral("spotify-liked") << QStringLiteral("spotify")
+              << QStringLiteral("youtube-liked")
               << QStringLiteral("saved-playlist") << QStringLiteral("local-playlist")
               << QStringLiteral("local-folder");
     if (m_artistsChip->isChecked())
@@ -1288,6 +1291,39 @@ void LibrarySidebar::setYouTubeLikedAvailable(bool available)
         item.kind = QStringLiteral("youtube-liked");
         item.pinned = true;
         m_items.insert(qMin(1, m_items.size()), item);
+    }
+    rebuildList();
+}
+
+void LibrarySidebar::setSpotifyLikedAvailable(bool available)
+{
+    if (m_spotifyLikedAvailable == available)
+        return;
+    m_spotifyLikedAvailable = available;
+
+    for (int i = m_items.size() - 1; i >= 0; --i) {
+        if (m_items.at(i).kind == QLatin1String("spotify-liked"))
+            m_items.removeAt(i);
+    }
+    if (available) {
+        ItemData item;
+        item.title = QStringLiteral("Spotify Liked Songs");
+        item.subtitle = QStringLiteral("Spotify");
+        item.coverKey = QStringLiteral("Spotify Liked Songs");
+        item.color1 = QColor("#1DB954");
+        item.color2 = QColor("#121212");
+        item.kind = QStringLiteral("spotify-liked");
+        item.pinned = true;
+        // Right after the local Liked Songs entry (pinned group order:
+        // local likes, Spotify likes, then everything else).
+        int insertAt = 1;
+        for (int i = 0; i < m_items.size(); ++i) {
+            if (m_items.at(i).kind == QLatin1String("liked")) {
+                insertAt = i + 1;
+                break;
+            }
+        }
+        m_items.insert(qMin(insertAt, m_items.size()), item);
     }
     rebuildList();
 }

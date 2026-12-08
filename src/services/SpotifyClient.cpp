@@ -144,6 +144,7 @@ void SpotifyClient::disconnectSpotify() {
     SecureTokenStore::removeSecret("spotify/refreshToken");
     settings.remove("spotify/expiresAt");
 
+    emit signedOut();
     emit authStatus(tr("Disconnected from Spotify."));
 }
 

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(MusicPlayer VERSION 2.5.0 LANGUAGES CXX)
+project(MusicPlayer VERSION 2.5.6 LANGUAGES CXX)
 
 # Default to Release so a bare `cmake -S . -B build` is never an
 # unoptimized accidental build.
@@ -86,6 +86,8 @@ qt_add_executable(MusicPlayer WIN32
     src/widgets/MediaCardWidget.h
     src/widgets/ModalDialog.cpp
     src/widgets/ModalDialog.h
+    src/widgets/UpdateDialog.cpp
+    src/widgets/UpdateDialog.h
     src/widgets/QuickPickCard.cpp
     src/widgets/QuickPickCard.h
     src/widgets/SegmentButton.h

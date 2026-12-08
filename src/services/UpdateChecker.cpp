@@ -11,7 +11,7 @@
 #include <QStandardPaths>
 
 #ifndef MOODIFY_VERSION
-#define MOODIFY_VERSION "2.5.0"
+#define MOODIFY_VERSION "2.5.6"
 #endif
 
 namespace moodify {
@@ -117,11 +117,15 @@ void UpdateChecker::onCheckFinished(QNetworkReply *reply)
     qInfo() << "Update available: v" << tag << "(current v" << currentVersion() << ")";
 
     QUrl downloadUrl;
+    qint64 installerBytes = -1;
     for (const QJsonValue &value : root.value(QStringLiteral("assets")).toArray()) {
         const QJsonObject asset = value.toObject();
         if (asset.value(QStringLiteral("name")).toString()
             == QStringLiteral("Moodify-Setup.exe")) {
             downloadUrl = QUrl(asset.value(QStringLiteral("browser_download_url")).toString());
+            installerBytes = asset.value(QStringLiteral("size")).toVariant().toLongLong();
+            if (installerBytes <= 0)
+                installerBytes = -1;
             break;
         }
     }
@@ -129,7 +133,7 @@ void UpdateChecker::onCheckFinished(QNetworkReply *reply)
         emit checkFailed(tr("Moodify %1 has no installer asset.").arg(tag));
         return;
     }
-    emit updateAvailable(tag, downloadUrl);
+    emit updateAvailable(tag, downloadUrl, installerBytes);
 }
 
 void UpdateChecker::downloadUpdate(const QUrl &url)

@@ -6,6 +6,7 @@
 #include "Backend.h"
 #include "IntroSplash.h"
 #include "UpdateChecker.h"
+#include "UpdateDialog.h"
 #include "CountryChartClient.h"
 #include "CountryChartsManager.h"
 #include "LocalLibrary.h"
@@ -32,10 +33,12 @@
 #include "TitleBar.h"
 #include "TrackRegistry.h"
 #include "MediaControls.h"
+#include "ModalDialog.h"
 #include "NotificationService.h"
 #include "WindowsToastNotifier.h"
 #include "UserProfile.h"
 #include "YouTubeClient.h"
+#include "YtDlp.h"
 
 #include <QFile>
 #include <QApplication>
@@ -52,8 +55,8 @@
 #include <QLinearGradient>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPointer>
 #include <QProcess>
-#include <QProgressDialog>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -334,55 +337,90 @@ void MainWindow::connectSignals()
     });
 
     // Auto-update: check GitHub Releases shortly after startup (opt-out
-    // in Settings), prompt to download the installer, then launch it.
+    // in Settings), confirm via UpdateDialog, download the installer,
+    // then — only after playback and the bundled ffmpeg/yt-dlp helpers
+    // are stopped — launch it and quit. Launching setup while those
+    // helpers still run was the source of NSIS's "Error opening file
+    // for writing: …\ffmpeg.exe" on update installs; the installer
+    // itself now also closes a running Moodify (see Moodify.nsi) as a
+    // safety net for manual setup runs.
     UpdateChecker *updater = Backend::instance()->updateChecker();
     connect(updater, &UpdateChecker::updateAvailable, this,
-            [this, updater](const QString &version, const QUrl &downloadUrl) {
+            [this, updater](const QString &version, const QUrl &downloadUrl,
+                            qint64 installerBytes) {
                 // Announcements off = no modal popup; the version is
                 // still recorded as a bell notification (its own
                 // connect below) and resurfaces when re-enabled.
                 if (!QSettings().value(QStringLiteral("moodify/settings/announcements"), true).toBool())
                     return;
-                const QString text = tr("Moodify %1 is available (you have %2). "
-                                        "Download and install it now?")
-                                         .arg(version, UpdateChecker::currentVersion());
-                if (QMessageBox::question(this, tr("Update available"), text)
-                    != QMessageBox::Yes)
+                // A manual "Check now" from Settings can re-fire this
+                // while a prompt is already up: refresh it, don't stack
+                // a second download flow on top.
+                if (UpdateDialog *existing = findChild<UpdateDialog *>()) {
+                    existing->showAvailable(version, UpdateChecker::currentVersion(),
+                                            installerBytes);
                     return;
+                }
 
-                auto *dialog = new QProgressDialog(
-                    tr("Downloading update…"), tr("Cancel"), 0, 0, this);
-                dialog->setWindowModality(Qt::WindowModal);
-                dialog->setMinimumDuration(0);
-                dialog->setValue(0);
-                connect(dialog, &QProgressDialog::canceled, updater,
-                        [updater] { updater->cancelDownload(); });
+                auto *dialog = new UpdateDialog(this);
+                dialog->setAttribute(Qt::WA_DeleteOnClose);
+                dialog->setProperty("downloadCancelled", false);
+                connect(dialog, &UpdateDialog::downloadRequested, this,
+                        [dialog, updater, downloadUrl] {
+                            dialog->setProperty("downloadCancelled", false);
+                            dialog->showDownloading();
+                            updater->downloadUpdate(downloadUrl);
+                        });
+                connect(dialog, &UpdateDialog::downloadCancelRequested, this,
+                        [dialog, updater] {
+                            dialog->setProperty("downloadCancelled", true);
+                            updater->cancelDownload();
+                            dialog->close();
+                        });
+                connect(dialog, &UpdateDialog::installRequested, this,
+                        [this, dialog] {
+                            dialog->showInstalling();
+                            // Kill the DSP ffmpeg child and any yt-dlp
+                            // download *before* setup starts extracting,
+                            // so it can overwrite ffmpeg.exe/yt-dlp.exe.
+                            Backend::instance()->player()->stop();
+                            Backend::instance()->ytdlp()->stopAllProcesses();
+                            const QPointer<UpdateDialog> guard(dialog);
+                            // TerminateProcess is async: give the helpers
+                            // a beat to actually exit (releasing their
+                            // image locks) before launching the installer.
+                            QTimer::singleShot(400, this, [this, guard] {
+                                if (!guard)
+                                    return;
+                                const QString filePath =
+                                    guard->property("updateFilePath").toString();
+                                if (QProcess::startDetached(filePath)) {
+                                    guard->close();
+                                    qApp->quit();
+                                } else {
+                                    guard->showFailed(tr("Could not start the "
+                                                         "installer at %1.")
+                                                          .arg(filePath));
+                                }
+                            });
+                        });
                 connect(updater, &UpdateChecker::downloadProgress, dialog,
                         [dialog](qint64 received, qint64 total) {
-                            if (total > 0) {
-                                dialog->setMaximum(int(total / 1024));
-                                dialog->setValue(int(received / 1024));
-                            }
+                            dialog->setDownloadProgress(received, total);
                         });
                 connect(updater, &UpdateChecker::downloadFinished, dialog,
-                        [this, dialog](const QString &filePath) {
-                            dialog->close();
-                            dialog->deleteLater();
-                            if (QMessageBox::question(
-                                    this, tr("Update downloaded"),
-                                    tr("Restart Moodify to install the update?"))
-                                == QMessageBox::Yes) {
-                                QProcess::startDetached(filePath);
-                                qApp->quit();
-                            }
+                        [dialog, version](const QString &filePath) {
+                            dialog->setProperty("updateFilePath", filePath);
+                            dialog->showReadyToInstall(version);
                         });
                 connect(updater, &UpdateChecker::downloadFailed, dialog,
-                        [this, dialog](const QString &error) {
-                            dialog->close();
-                            dialog->deleteLater();
-                            QMessageBox::warning(this, tr("Update failed"), error);
+                        [dialog](const QString &error) {
+                            if (dialog->property("downloadCancelled").toBool())
+                                return;
+                            dialog->showFailed(error);
                         });
-                updater->downloadUpdate(downloadUrl);
+                dialog->showAvailable(version, UpdateChecker::currentVersion(),
+                                      installerBytes);
             });
     QTimer::singleShot(4000, this, [updater] {
         if (QSettings().value(QStringLiteral("moodify/autoUpdateCheck"), true).toBool())
@@ -450,7 +488,7 @@ void MainWindow::connectSignals()
     connect(m_titleBar, &TitleBar::notificationsOpened, notifications,
             &NotificationService::refresh);
     connect(updater, &UpdateChecker::updateAvailable, this,
-            [notifications](const QString &version, const QUrl &) {
+            [notifications](const QString &version, const QUrl &, qint64) {
                 notifications->addUpdateNotification(version);
             });
     connect(m_titleBar, &TitleBar::notificationActivated, this,
@@ -516,6 +554,8 @@ void MainWindow::connectSignals()
     connect(m_sidebar, &LibrarySidebar::openPlaylistRequested, this, &MainWindow::openPlaylist);
     connect(m_sidebar, &LibrarySidebar::openLikedSongsRequested, this,
             &MainWindow::openLikedSongs);
+    connect(m_sidebar, &LibrarySidebar::openSpotifyLikedSongsRequested, this,
+            &MainWindow::openSpotifyLikedSongs);
     connect(m_sidebar, &LibrarySidebar::openArtistRequested, this, [this](int id) {
         if (const ArtistInfo *artist = SampleData::instance().artistById(id))
             openArtist(artist->name);
@@ -546,6 +586,8 @@ void MainWindow::connectSignals()
             });
     connect(navigation, &Navigation::openLikedSongsRequested, this,
             &MainWindow::openLikedSongs);
+    connect(navigation, &Navigation::openSpotifyLikedSongsRequested, this,
+            &MainWindow::openSpotifyLikedSongs);
 
 
     SpotifyClient *spotify = Backend::instance()->spotify();
@@ -623,7 +665,7 @@ void MainWindow::connectSignals()
                     return;
                 m_pendingLikedSongsOpen = false;
                 PlaylistInfo liked;
-                liked.title = QStringLiteral("Liked Songs");
+                liked.title = QStringLiteral("Spotify Liked Songs");
                 liked.description = QStringLiteral("Your saved tracks from Spotify.");
                 liked.creator = QStringLiteral("Spotify");
                 liked.tracks = tracks;
@@ -680,6 +722,15 @@ void MainWindow::connectSignals()
     connect(youtube, &YouTubeClient::authenticated, this, [this] {
         m_sidebar->setYouTubeLikedAvailable(true);
         Backend::instance()->youtube()->fetchLikedVideos(50);
+    });
+    // Spotify liked stays a separate sidebar entry from local likes:
+    // it appears on sign-in and disappears on sign-out, while the local
+    // Liked Songs entry is always there.
+    connect(spotify, &SpotifyClient::authenticated, this, [this] {
+        m_sidebar->setSpotifyLikedAvailable(true);
+    });
+    connect(spotify, &SpotifyClient::signedOut, this, [this] {
+        m_sidebar->setSpotifyLikedAvailable(false);
     });
 
 
@@ -961,6 +1012,7 @@ void MainWindow::restoreSpotifySession()
     qInfo() << "Spotify authenticated:" << spotify->isAuthenticated()
             << "client id:" << !spotify->clientId().isEmpty();
     if (spotify->isAuthenticated()) {
+        m_sidebar->setSpotifyLikedAvailable(true);
         spotify->fetchProfile();
         spotify->fetchPlaylists();
         spotify->fetchRecentlyPlayed(20);
@@ -1256,22 +1308,17 @@ void MainWindow::openLocalPlaylist(int playlistId)
 
 void MainWindow::openLikedSongs()
 {
-    SpotifyClient *spotify = Backend::instance()->spotify();
-    if (spotify->isAuthenticated()) {
-        m_pendingLikedSongsOpen = true;
-        spotify->fetchSavedTracks();
-        return;
-    }
-
+    // Local likes only: the tracks persisted in LocalLibrary on this
+    // device (heart button / "Save to Liked Songs"), as full Track
+    // records so YouTube/local likes show too — not just catalog
+    // matches. No demo/placeholder liked songs are substituted when the
+    // list is empty. Spotify saved tracks live in their own playlist
+    // (openSpotifyLikedSongs); routing this entry to Spotify whenever
+    // authenticated is what made local likes appear to disappear.
     PlaylistInfo liked;
     liked.title = QStringLiteral("Liked Songs");
-    liked.description = QStringLiteral("Every song you've liked, in one place.");
+    liked.description = QStringLiteral("Songs you've liked on this device.");
     liked.creator = QStringLiteral("You");
-
-    // Offline path: fall back to the Moodify-local liked tracks (full
-    // Track records, so YouTube/local likes show too — not just catalog
-    // matches). No demo/placeholder liked songs are substituted when the
-    // list is empty.
     liked.tracks = LocalLibrary::instance()->likedTracks();
     liked.color1 = !liked.tracks.isEmpty() && liked.tracks.first().color1.isValid()
                        ? liked.tracks.first().color1
@@ -1280,6 +1327,24 @@ void MainWindow::openLikedSongs()
                        ? liked.tracks.first().color2
                        : Theme::accent().darker(150);
     navigateTo(new PlaylistPage(liked, this));
+}
+
+void MainWindow::openSpotifyLikedSongs()
+{
+    // Spotify saved tracks, kept separate from the local Liked Songs
+    // above. The sidebar entry only exists while connected; this guard
+    // covers stale navigation/card opens after sign-out.
+    SpotifyClient *spotify = Backend::instance()->spotify();
+    if (!spotify->isAuthenticated()) {
+        ModalDialog::inform(
+            this, tr("Spotify Liked Songs"),
+            tr("Connect your Spotify account in Settings to see your Spotify "
+               "liked songs here.\n\nYour local Liked Songs are always "
+               "available in the sidebar."));
+        return;
+    }
+    m_pendingLikedSongsOpen = true;
+    spotify->fetchSavedTracks();
 }
 
 void MainWindow::openLyrics()

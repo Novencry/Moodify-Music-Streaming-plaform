@@ -11,9 +11,13 @@ A Windows desktop music player built with **C++20**, **Qt 6 Widgets**, **Qt Mult
 
 ## Screenshots
 
-| Search with variant tabs, hero result, and full song lists | Playlist page with blurred header and track table |
+| Search with variant tabs, hero result, and full song lists | Local Liked Songs playlist page with artwork header, play controls, and track table |
 |---|---|
-| ![Search results for ikaw lamang skusta, showing the hero card, Songs list with durations and variant badges, and artist carousel](docs/screenshots/search.png) | ![Liked Songs playlist page with artwork header, play controls, and track table](docs/screenshots/liked.png) |
+| ![Search results showing the hero card, Songs list with the top track, and artist carousel](docs/screenshots/search.png) | ![Local Liked Songs playlist page ("Songs you've liked on this device") with artwork header, play controls, and two liked tracks](docs/screenshots/liked.png) |
+| Settings with account, audio, and update controls | 10-band equalizer with preset, draggable bands, and preamp |
+| ![Settings page: local profile, Spotify/YouTube connect rows, streaming quality, and volume normalization](docs/screenshots/settings.png) | ![Equalizer page: Powerful preset curve across 10 bands with the preamp slider](docs/screenshots/equalizer.png) |
+| Update confirmation dialog | Restart-to-install confirmation |
+| ![Update available dialog: Moodify 2.5.6 is available, installer size, and "Download & install" / "Later" buttons](docs/screenshots/update.png) | ![Ready to install dialog explaining that restarting closes Moodify and launches the installer](docs/screenshots/update-ready.png) |
 
 ## ⚠️ Disclaimer
 
@@ -43,11 +47,12 @@ A Windows desktop music player built with **C++20**, **Qt 6 Widgets**, **Qt Mult
 - **Artwork that heals itself** — covers are cached, retried after transient failures (with a short cooldown), refetched after cache eviction, and `.webp` artwork URLs are normalised to `.jpg` (no WebP image plugin is deployed).
 - **Discord Rich Presence** — shows the current track as a **Listening** activity (title, artist, artwork, elapsed time). Activity updates are coalesced to at most one per 2 seconds so rapid skipping doesn’t trip rate limits. (The former Listen Along / Join sharing was removed.)
 - **Desktop integration & persistence** — Windows 11 media controls (the system media flyout, lock screen, and media keys show the current track, artwork, seek bar, and transport/shuffle/repeat controls via SMTC), a minimal system-tray icon (click to open the main window; right-click menu has just Show and Close), minimize-to-tray, keyboard shortcuts, and persistent settings/state (volume, shuffle, repeat, queue, play history, listening stats) in `QSettings`/local files.
-- **Local library database** — the sidebar “Create playlist” button (or + button) opens a frosted create popover with **Playlist**, **Blend** (your recent plays mixed with trending chart tracks), and **Folder** (organize playlists into collapsible folders you can delete and move playlists into). Playlists are created with a default name and renamed inline in the playlist header; folders are renamed inline in the sidebar row. Playlists can also be deleted from the sidebar; add tracks from any track’s menu (or create-and-add in one step), remove them from the playlist page, and everything persists in a local SQLite database (`moodify.db`, via [`LocalLibrary`](src/services/LocalLibrary.h)) — no account needed. Local playlists show in *Your Library* under the Playlists filter alongside your Spotify/YouTube ones.
+- **In-app updates with a confirmation dialog** — Moodify checks GitHub Releases for a newer build (configurable repo via `moodify/updateRepo`, opt-out in Settings) and walks you through it in a themed [`UpdateDialog`](src/widgets/UpdateDialog.h): what's new and how big the installer is → download progress (with Cancel) → a restart confirmation that warns playback will stop. Confirming the install first stops playback, the FFmpeg DSP pipeline and any yt-dlp downloads, so setup never collides with a locked `ffmpeg.exe`; and if you run the installer manually while Moodify is open (including in the tray), setup itself now asks, closes Moodify gracefully, and only then extracts.
+- **Local library database** — the sidebar “Create playlist” button (or + button) opens a frosted create popover with **Playlist**, **Blend** (your recent plays mixed with trending chart tracks), and **Folder** (organize playlists into collapsible folders you can delete and move playlists into). Playlists are created with a default name and renamed inline in the playlist header; folders are renamed inline in the sidebar row. Playlists can also be deleted from the sidebar; add tracks from any track’s menu (or create-and-add in one step), remove them from the playlist page, and everything persists in a local SQLite database (`moodify.db`, via [`LocalLibrary`](src/services/LocalLibrary.h)) — no account needed. Local playlists show in *Your Library* under the Playlists filter alongside your Spotify/YouTube ones. Liked songs are likewise split by source: the pinned **Liked Songs** always shows your on-device likes (heart button), while **Spotify Liked Songs** — shown only while a Spotify account is connected — shows your Spotify saved tracks, so connecting Spotify never makes your local likes “disappear”.
 
 ## Download
 
-Grab **`Moodify-Setup.exe`** from the [GitHub Releases](https://github.com/Wilooper/Moodify/releases) page. Binaries are not committed to this repository (they are built and attached by the `release` workflow on version tags); a normal clone is source-only. The installer bundles the Qt runtime, FFmpeg (for the DSP equalizer), `yt-dlp` (for YouTube search/playback), and the VC++ runtime.
+Grab **`Moodify-Setup.exe`** from the [GitHub Releases](https://github.com/Novencry/Moodify-Music-Streaming-plaform/releases) page (latest: **v2.5.6**, see [`CHANGELOG.md`](CHANGELOG.md)). Binaries are not committed to this repository (they are built and attached by the `release` workflow on version tags); a normal clone is source-only. The installer bundles the Qt runtime, FFmpeg (for the DSP equalizer), `yt-dlp` (for YouTube search/playback), and the VC++ runtime. Upgrading over a running Moodify is safe: setup asks first, closes the app (and any leftover bundled `ffmpeg.exe`/`yt-dlp.exe` helpers in the install folder), then installs.
 
 To build the installer locally, drop `yt-dlp.exe` (and optionally `ffmpeg.exe`) into `assets\tools\` first — both are gitignored — then run `make-setup.ps1`, which writes `dist\Moodify-Setup.exe`.
 
@@ -182,6 +187,7 @@ When set, environment variables control startup state and automated screenshots:
 - **A cover stays a gradient:** it usually means the fetch failed once (the new log lines show the HTTP status/URL). Covers now retry automatically; if one URL is permanently broken it will keep falling back to the generated gradient/initials tile by design.
 - **Discord presence not updating:** make sure Rich Presence is enabled and a track is *playing* (the activity clears on pause).
 - **Nothing happens on a second launch:** that’s single-instance forwarding — the running window is raised instead. Quit Moodify from the tray first if you truly need a fresh process, or set `MOODIFY_ALLOW_MULTIPLE_INSTANCES=1`.
+- **Setup says “Error opening file for writing: …\ffmpeg.exe”:** an older installer was extracting over files held open by a running Moodify (its bundled `ffmpeg.exe`/`yt-dlp.exe` helpers count too). Current installers detect this, ask, and close Moodify for you. On an old installer, quit Moodify completely first — including from the system tray — and check Task Manager for leftover `ffmpeg.exe`/`yt-dlp.exe` processes from the Moodify folder.
 
 ## Project layout
 
@@ -199,6 +205,7 @@ scripts/
   run.ps1                   builds & launches build\Moodify.exe
 setup/
   Moodify.nsi               NSIS installer script -> dist\Moodify-Setup.exe
+  kill-moodify-helpers.ps1  stops leftover bundled helpers in $INSTDIR (used by the installer)
 dist/
   Moodify-Setup.exe         installer output of make-setup.ps1 (gitignored;
                             published via GitHub Releases, not committed)
@@ -215,14 +222,15 @@ src/
   panels/                   TitleBar, LibrarySidebar, NowPlayingPanel, PlayerBar
   player/                   Player, PlayerController, PlaybackQueue,
                             PlayHistoryStore, YtDlp
-  services/                 SpotifyClient, YouTubeClient, LyricsClient,
+  services/                 SpotifyClient, YouTubeClient, LyricsClient, UpdateChecker,
                             LyricaClient, ArchModuleManager, MetadataClient,
                             AlbumClient, DeezerAlbumClient, MusicBrainzClient,
                             CountryChartClient, CountryChartsManager, JamendoClient, LocalLibrary, SecureTokenStore, ArtworkCache,
                             DiscordRichPresence, ListeningStats
   theme/                    Theme (QSS, palette extraction, SVG icons, covers)
   widgets/                  AvatarWidget, BrowseTile, CardActions, CardFactory,
-                            CoverWidget, MediaCardWidget, QuickPickCard,
+                            CoverWidget, MediaCardWidget, ModalDialog, QuickPickCard,
+                            UpdateDialog,
                             ToggleSwitch, TrackDelegate, TrackMenu,
                             TrackRowWidget, TrackTableModel, TrackTableView,
                             WrapLabel

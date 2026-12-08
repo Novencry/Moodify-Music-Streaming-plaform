@@ -79,8 +79,28 @@ jobs:
           $makensis = (Get-ChildItem "C:\ProgramData\chocolatey\lib\nsis" -Recurse -Filter makensis.exe | Select-Object -First 1).FullName
           .\make-setup.ps1 -Makensis $makensis -SkipBuild
 
+      # Curated notes: extract this tag's section from CHANGELOG.md
+      # ("## [x.y.z] - …" up to the next "## [") instead of GitHub's
+      # auto-generated notes, so every release body matches the
+      # changelog committed in the release commit itself.
+      - name: Extract release notes from CHANGELOG.md
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $version = $tag.TrimStart('v', 'V')
+          $raw = Get-Content CHANGELOG.md -Raw
+          $match = [regex]::Match($raw, "(?sm)^## \[$([regex]::Escape($version))\].*?(?=^## \[|\z)")
+          if ($match.Success) {
+            $body = $match.Value.Trim()
+          } else {
+            $body = "Moodify $tag"
+          }
+          $notes = "# Moodify $tag`n`n$body`n`nDownload and run ``Moodify-Setup.exe`` below (bundles the Qt runtime, FFmpeg, yt-dlp and the VC++ runtime).`n"
+          Set-Content -Path release-notes.md -Value $notes -Encoding UTF8
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          name: Moodify ${{ github.ref_name }}
+          body_path: release-notes.md
           files: dist/Moodify-Setup.exe
-          generate_release_notes: true

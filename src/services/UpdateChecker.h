@@ -32,7 +32,10 @@ public:
 
 signals:
     void checkStarted();
-    void updateAvailable(const QString &version, const QUrl &downloadUrl);
+    // installerBytes is the Moodify-Setup.exe asset size from the
+    // release, or -1 when the API response carried none.
+    void updateAvailable(const QString &version, const QUrl &downloadUrl,
+                         qint64 installerBytes);
     void upToDate(const QString &currentVersion);
     void checkFailed(const QString &error);
     void downloadProgress(qint64 received, qint64 total);

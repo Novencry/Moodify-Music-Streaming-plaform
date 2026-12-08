@@ -18,7 +18,9 @@ signals:
     // User-owned playlists (local library / connected accounts).
     void openLocalPlaylistRequested(int playlistId);
     void openSpotifyPlaylistRequested(const QString &playlistId);
+    // Local (on-device) liked songs; Spotify saved tracks are separate.
     void openLikedSongsRequested();
+    void openSpotifyLikedSongsRequested();
     void openLyricsRequested();
     void openProfileRequested();
     void openSettingsRequested();

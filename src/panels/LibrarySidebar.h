@@ -38,6 +38,9 @@ public:
     void setChartTracks(const QList<moodify::ChartTrack> &tracks);
 
     void setYouTubeLikedAvailable(bool available);
+    // Pinned "Spotify Liked Songs" entry, shown only while a Spotify
+    // account is connected (mirrors setYouTubeLikedAvailable).
+    void setSpotifyLikedAvailable(bool available);
     void setSavedAlbums(const QVector<moodify::SavedAlbum> &albums);
     void setSavedArtists(const QStringList &artists);
     void setSavedPlaylists(const QVector<moodify::SavedPlaylist> &playlists);
@@ -47,6 +50,7 @@ signals:
     void openArtistRequested(int artistId);
     void openAlbumRequested(int albumId);
     void openLikedSongsRequested();
+    void openSpotifyLikedSongsRequested();
     void openSpotifyPlaylistRequested(const QString &playlistId);
     void openLocalPlaylistRequested(int playlistId);
     void openYouTubeLikedRequested();
@@ -102,6 +106,7 @@ protected:
     QVector<ItemData> m_items;
     bool m_collapsed = false;
     bool m_youtubeAvailable = false;
+    bool m_spotifyLikedAvailable = false;
     QVector<moodify::SavedAlbum> m_savedAlbums;
     QStringList m_savedArtists;
     QVector<moodify::SavedPlaylist> m_savedPlaylists;
