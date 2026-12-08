@@ -98,8 +98,15 @@ ModalDialog::ModalDialog(const QString &title, const QString &message, Mode mode
     root->addWidget(card);
 
     setFixedSize(420, sizeHint().height() + 56);
-    if (parentWidget())
-        move(parentWidget()->rect().center() - rect().center());
+    if (parentWidget()) {
+        // Center on the parent *window's screen geometry*. (The old
+        // parentWidget()->rect().center() is in parent-widget
+        // coordinates, but move() takes screen coordinates — dialogs
+        // landed offset toward the top-left whenever the parent
+        // widget wasn't at the screen origin, e.g. Settings pages.)
+        const QRect windowRect = parentWidget()->window()->frameGeometry();
+        move(windowRect.center() - rect().center());
+    }
 
     // Fade-in via window opacity (compositor/GPU friendly, living in the
     // window manager rather than repainting the card every frame).

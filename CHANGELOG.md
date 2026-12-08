@@ -6,6 +6,17 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
+## [3.0.6] - 2026-12-07
+
+### Fixed
+- **ModalDialogs off-center**: dialogs (credential prompts, reset
+  confirmations, cache clear, restart prompt) centered using the
+  parent widget's local rect as if it were screen coordinates, so
+  they landed offset toward the top-left whenever the parent sat
+  inside the main window. They now center on the parent window's
+  screen geometry, in the same frosted-glass style as the rest of
+  the app.
+
 ## [3.0.5] - 2026-12-07
 
 ### Changed
