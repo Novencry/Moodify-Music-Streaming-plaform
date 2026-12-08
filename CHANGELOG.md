@@ -6,6 +6,16 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
+## [3.0.5] - 2026-12-07
+
+### Changed
+- **Language-change restart prompt matches the theme**: changing the
+  interface language now shows the same frosted confirm dialog as
+  the credential resets and the update flow (ghost Cancel + accent
+  primary), with a working **Restart now** action that relaunches
+  Moodify in the new language (playback session is saved first via
+  the normal quit path) instead of a plain "restart manually" note.
+
 ## [3.0.4] - 2026-12-07
 
 ### Changed

@@ -17,7 +17,9 @@
 #include "YtDlp.h"
 #include "YouTubeClient.h"
 
+#include <QApplication>
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QFile>
 #include <QFileDialog>
@@ -25,6 +27,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QProcess>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSettings>
@@ -794,9 +797,27 @@ SettingsPage::SettingsPage(QWidget *parent)
                     const QString code = kUiLanguages.value(
                         qBound(0, index, kUiLanguages.size() - 1));
                     QSettings().setValue(QStringLiteral("moodify/language"), code);
-                    ModalDialog::inform(
-                        this, tr("Language changed"),
-                        tr("Restart Moodify to apply the new language."));
+                    // Same themed confirm as the credential resets and
+                    // the update flow's restart prompt (ghost Cancel +
+                    // accent primary), with a working restart action.
+                    if (!ModalDialog::confirm(
+                            this, tr("Language changed"),
+                            tr("Restart Moodify now to apply the new language? "
+                               "Playback will stop."),
+                            tr("Restart now")))
+                        return;
+                    // Relaunch after this instance exits: a detached
+                    // shell waits out the single-instance handoff,
+                    // then starts a fresh process. Quitting first
+                    // flushes the playback session via aboutToQuit.
+                    QString command =
+                        QStringLiteral("timeout /t 2 /nobreak >nul & start \"\" \"%1\"")
+                            .arg(QCoreApplication::applicationFilePath());
+                    for (const QString &arg : QCoreApplication::arguments().mid(1))
+                        command += QStringLiteral(" \"%1\"").arg(arg);
+                    QProcess::startDetached(QStringLiteral("cmd.exe"),
+                                            {QStringLiteral("/c"), command});
+                    QApplication::quit();
                 });
         addRow(tr("Language"),
                tr("Moodify's interface language — takes effect after a restart"),
