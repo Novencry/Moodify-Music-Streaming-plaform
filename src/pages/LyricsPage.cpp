@@ -1,6 +1,8 @@
 #include "LyricsPage.h"
 
+#include "ArtworkCache.h"
 #include "Backend.h"
+#include "CoverWidget.h"
 #include "LyricsClient.h"
 #include "LyricaClient.h"
 #include "PlayerController.h"
@@ -8,19 +10,24 @@
 #include "Theme.h"
 
 #include <QEnterEvent>
+#include <QGraphicsOpacityEffect>
 #include <QKeyEvent>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLinearGradient>
+#include <QMetaObject>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QPalette>
 #include <QPropertyAnimation>
+#include <QRadialGradient>
 #include <QRegularExpression>
+#include <QResizeEvent>
 #include <QScrollArea>
 #include <QSettings>
 #include <QScrollBar>
 #include <QShowEvent>
 #include <QHideEvent>
+#include <QThreadPool>
 #include <QTimer>
 #include <QToolButton>
 #include <QVariantAnimation>
@@ -81,12 +88,17 @@ public:
         m_karaoke = karaoke;
         update();
     }
+    int textSize() const { return m_text.simplified().size(); }
+
     void setWordProgress(qreal progress)
     {
         const qreal bounded = qBound(0.0, progress, 1.0);
-        // Skip repaint when the change is sub-character (the word timer
-        // fires at 60 Hz; most ticks don't move the karaoke fill).
-        if (qAbs(bounded - m_wordProgress) * qMax(1, m_text.size()) < 0.5)
+        // Skip repaint only when the fill has moved by a negligible
+        // fraction of a character (the word timer fires at 60 Hz).
+        // The previous half-character threshold visibly delayed the
+        // fill on short lines: a 4-char line over 4 s showed no
+        // progress at all for its first half second.
+        if (qAbs(bounded - m_wordProgress) * qMax(1, m_text.size()) < 0.08)
             return;
         m_wordProgress = bounded;
         update();
@@ -130,7 +142,10 @@ public:
                                                     Qt::TextWordWrap, m_text).height();
         m_hfwWidth = width;
         m_hfwPixelSize = m_pixelSize;
-        m_hfwResult = textHeight + 16;
+        // Generous vertical padding: the active line renders up to 5%
+        // larger than this base size, and ascenders/descenders of
+        // wrapped lines need headroom or they clip into the line above.
+        m_hfwResult = textHeight + qMax(18, int(m_pixelSize * 0.42));
         return m_hfwResult;
     }
     QSize sizeHint() const override { return QSize(820, heightForWidth(820)); }
@@ -141,11 +156,12 @@ protected:
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
         QFont lineFont = font();
-        lineFont.setPixelSize(qMax(8, int(m_pixelSize * (1.0 + 0.06 * m_emphasis))));
+        lineFont.setPixelSize(qMax(8, int(m_pixelSize * (1.0 + 0.05 * m_emphasis))));
         painter.setFont(lineFont);
         painter.setOpacity(0.10 + 0.90 * m_entrance);
         painter.translate(0, (1.0 - m_entrance) * 14.0);
-        const QRect textRect = rect().adjusted(2 + m_xOffset, 6, -2 + m_xOffset, -6);
+        const int insetY = int(m_pixelSize * 0.21);
+        const QRect textRect = rect().adjusted(2 + m_xOffset, insetY, -2 + m_xOffset, -insetY);
         if (!m_karaoke) {
             painter.setPen(m_hover ? m_hoverColor : m_color);
             painter.drawText(textRect, Qt::TextWordWrap | m_alignment, m_text);
@@ -162,7 +178,9 @@ protected:
         const int spaceWidth = m_atomsSpaceWidth;
 
         const QColor litColor = m_hover ? m_hoverColor : m_color;
-        const int unlitAlpha = int(litColor.alpha() * 0.42);
+        // ivLyrics karaoke: unfilled glyphs sit at half strength and the
+        // fill sweeps to full active colour as the line is sung.
+        const int unlitAlpha = int(litColor.alpha() * 0.5);
         const qreal globalChar = m_wordProgress * m_atomsSimplifiedSize;
 
         int atomIndex = 0;
@@ -308,53 +326,95 @@ LyricsPage::LyricsPage(QWidget *parent, bool embedded)
     : QWidget(parent)
     , m_embedded(embedded)
 {
-    if (!m_embedded)
-        setAutoFillBackground(true);
-    else
-        m_textColor = QColor(255, 255, 255);
+    // White text in both modes: the page paints its own dark artwork
+    // backdrop (paintEvent), and the embedded instance sits on
+    // FullscreenPlayer's backdrop.
+    setAutoFillBackground(false);
     setFocusPolicy(Qt::StrongFocus);
 
     auto *root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(0);
 
-    auto *header = new QWidget(this);
-    auto *headerLayout = new QHBoxLayout(header);
-    headerLayout->setContentsMargins(32, 18, 32, 10);
+    // Slim floating header (ivLyrics-style): cover thumb + track text on
+    // the left, a translucent round close button on the right. It fades
+    // out while idle and reappears on mouse movement (see pokeChrome()).
+    m_header = new QWidget(this);
+    auto *headerLayout = new QHBoxLayout(m_header);
+    headerLayout->setContentsMargins(28, 16, 28, 6);
+    headerLayout->setSpacing(12);
+    m_coverThumb = new CoverWidget(m_header);
+    m_coverThumb->setCornerRadius(8);
+    m_coverThumb->setFixedSize(44, 44);
+    headerLayout->addWidget(m_coverThumb);
     auto *textColumn = new QVBoxLayout;
-    textColumn->setSpacing(2);
-    m_title = new QLabel(QStringLiteral("Lyrics"), header);
-    m_title->setFont(Theme::font(24, QFont::Black));
-    m_artist = new QLabel(QStringLiteral("Play a song to see lyrics"), header);
-    m_artist->setObjectName(QStringLiteral("MutedLabel"));
+    textColumn->setSpacing(1);
+    // font-size in the stylesheet (not setFont): the app-wide
+    // QWidget{font-size:13px} rule would otherwise override it.
+    m_title = new QLabel(QStringLiteral("Lyrics"), m_header);
+    m_title->setStyleSheet(QStringLiteral("color:#FFFFFF; font-size:19px; font-weight:800;"));
+    m_artist = new QLabel(QStringLiteral("Play a song to see lyrics"), m_header);
+    m_artist->setStyleSheet(QStringLiteral("color:rgba(255,255,255,185); font-size:12px;"));
     textColumn->addWidget(m_title);
     textColumn->addWidget(m_artist);
     headerLayout->addLayout(textColumn);
     headerLayout->addStretch(1);
-    auto *mic = new QLabel(header);
-    mic->setPixmap(Theme::iconPixmap(QStringLiteral("mic"), Theme::text(), 22));
-    headerLayout->addWidget(mic);
-    headerLayout->addSpacing(6);
 
-    auto *closeButton = new QToolButton(header);
-    closeButton->setObjectName(QStringLiteral("IconButton"));
-    closeButton->setIcon(Theme::icon(QStringLiteral("close"), Theme::text(), 18));
-    closeButton->setIconSize(QSize(18, 18));
+    auto *closeButton = new QToolButton(m_header);
+    closeButton->setIcon(Theme::icon(QStringLiteral("close"), Qt::white, 16));
+    closeButton->setIconSize(QSize(16, 16));
     closeButton->setToolTip(QStringLiteral("Close lyrics"));
     closeButton->setCursor(Qt::PointingHandCursor);
     closeButton->setFixedSize(36, 36);
     closeButton->setAutoRaise(true);
+    closeButton->setStyleSheet(QStringLiteral(
+        "QToolButton { border:none; border-radius:18px; background:rgba(255,255,255,28); }"
+        "QToolButton:hover { background:rgba(255,255,255,55); }"));
     headerLayout->addWidget(closeButton);
     connect(closeButton, &QToolButton::clicked, this, [this] { emit closeRequested(); });
 
-    header->setVisible(!m_embedded);
-    root->addWidget(header);
+    m_headerEffect = new QGraphicsOpacityEffect(m_header);
+    m_header->setGraphicsEffect(m_headerEffect);
+    m_chromeTimer = new QTimer(this);
+    m_chromeTimer->setSingleShot(true);
+    m_chromeTimer->setInterval(2600);
+    connect(m_chromeTimer, &QTimer::timeout, this, [this] {
+        if (!m_embedded)
+            setChromeOpacity(0.0);
+    });
+
+    m_header->setVisible(!m_embedded);
+    root->addWidget(m_header);
+
+    // Backdrop plumbing (page mode): colour-blob drift timer, artwork
+    // regeneration debounce, and the track-change crossfade.
+    m_blobTimer = new QTimer(this);
+    m_blobTimer->setInterval(50);
+    connect(m_blobTimer, &QTimer::timeout, this, [this] { update(); });
+    m_bgDebounce = new QTimer(this);
+    m_bgDebounce->setSingleShot(true);
+    m_bgDebounce->setInterval(120);
+    connect(m_bgDebounce, &QTimer::timeout, this, [this] { refreshBackground(); });
+    m_bgFadeAnim = new QVariantAnimation(this);
+    m_bgFadeAnim->setStartValue(0.0);
+    m_bgFadeAnim->setEndValue(1.0);
+    m_bgFadeAnim->setDuration(480);
+    m_bgFadeAnim->setEasingCurve(Theme::easeOutQuint());
+    connect(m_bgFadeAnim, &QVariantAnimation::valueChanged, this,
+            [this](const QVariant &value) {
+                m_bgFade = value.toReal();
+                update();
+            });
 
     m_scroll = new QScrollArea(this);
     m_scroll->setWidgetResizable(true);
     m_scroll->setFrameShape(QFrame::NoFrame);
     m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    // ivLyrics hides the scrollbar gutter entirely; auto-follow drives
+    // the position and wheel scrolling still works without a visible bar.
+    m_scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_scroll->viewport()->setAutoFillBackground(false);
+    m_scroll->viewport()->installEventFilter(this);
 
     m_container = new QWidget(m_scroll);
     m_container->setAutoFillBackground(false);
@@ -365,14 +425,12 @@ LyricsPage::LyricsPage(QWidget *parent, bool embedded)
 
 
 
-    inner->setMaximumWidth(m_embedded ? 720 : 820);
-
-
+    inner->setMaximumWidth(m_embedded ? 820 : 880);
 
     inner->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     m_layout = new QVBoxLayout(inner);
     m_layout->setContentsMargins(m_embedded ? 0 : 12, 40, 0, m_embedded ? 120 : 180);
-    m_layout->setSpacing(4);
+    m_layout->setSpacing(24);
     if (m_embedded) {
         outer->addStretch(1);
         outer->addWidget(inner, 100);
@@ -467,6 +525,17 @@ LyricsPage::LyricsPage(QWidget *parent, bool embedded)
 
 
 
+    connect(ArtworkCache::instance(), &ArtworkCache::artworkReady, this,
+            [this](const QString &key) {
+                if (!m_track.coverKey.isEmpty() && ArtworkCache::keyFor(m_track) == key) {
+                    if (m_coverThumb)
+                        m_coverThumb->setCover(m_track.coverKey, m_track.color1,
+                                                m_track.color2);
+                    if (!m_embedded)
+                        refreshBackground();
+                }
+            });
+
     m_playing = player->isPlaying();
     m_basePositionMs = player->positionMilliseconds();
     if (m_playing)
@@ -509,15 +578,13 @@ void LyricsPage::setTrack(const Track &track)
     if (m_artist)
         m_artist->setText(track.artist);
 
+    if (m_coverThumb)
+        m_coverThumb->setCover(track.coverKey, track.color1, track.color2);
     if (!m_embedded) {
-        const QColor base = track.color1.isValid() ? track.color1 : QColor("#1E3A8A");
-        const QColor background(
-            qMin(255, int(255 - (255 - base.red()) * 0.35)), qMin(255, int(255 - (255 - base.green()) * 0.35)),
-        qMin(255, int(255 - (255 - base.blue()) * 0.35)));
-        QPalette palette = this->palette();
-        palette.setColor(QPalette::Window, background);
-        setPalette(palette);
-        update();
+        // The blurred-artwork backdrop + drifting colour blobs replace
+        // the old flat pastel fill (see paintEvent/refreshBackground).
+        if (m_bgDebounce)
+            m_bgDebounce->start();
     }
 
     m_scroll->verticalScrollBar()->setValue(0);
@@ -571,7 +638,12 @@ static QString cleanedArtist(const QString &artist)
 
 int LyricsPage::lyricFontSize() const
 {
-    return m_embedded ? 52 : 44;
+    // Responsive like ivLyrics' viewport-clamped lyric size: the column
+    // is wide in fullscreen, so the embedded variant may grow larger.
+    const int vw = m_scroll ? m_scroll->viewport()->width() : 0;
+    if (vw <= 0)
+        return m_embedded ? 52 : 44;
+    return m_embedded ? qBound(32, vw / 16, 62) : qBound(30, vw / 24, 48);
 }
 
 int LyricsPage::estimatedPositionMs() const
@@ -579,6 +651,95 @@ int LyricsPage::estimatedPositionMs() const
     if (!m_playing || !m_positionClock.isValid())
         return m_basePositionMs;
     return m_basePositionMs + int(m_positionClock.elapsed());
+}
+
+// --- Word-timing helpers -------------------------------------------------
+// Providers such as SimpMusic/BetterLyrics/LrcRed return TTML with
+// per-word timings, and some LRC sources embed <mm:ss.xx> word tags.
+// Both used to be stripped to plain text, leaving the karaoke fill to
+// creep linearly toward the next line's start — visibly behind the
+// vocals. These helpers recover the per-word start times so the fill
+// can follow the actual words.
+
+static int ttmlTimeToMs(const QString &raw)
+{
+    QString v = raw.trimmed();
+    if (v.endsWith(QLatin1Char('s')))
+        v.chop(1);
+    if (v.isEmpty())
+        return -1;
+    const QStringList parts = v.split(QLatin1Char(':'));
+    if (parts.size() > 3)
+        return -1;
+    qint64 totalMs = 0;
+    for (int i = 0; i < parts.size(); ++i) {
+        const bool isLast = i == parts.size() - 1;
+        const QString &p = parts.at(i);
+        if (!isLast) {
+            bool ok = false;
+            const int n = p.toInt(&ok);
+            if (!ok || n < 0)
+                return -1;
+            const int unitMs = (parts.size() == 3 && i == 0) ? 3600000 : 60000;
+            totalMs += qint64(n) * unitMs;
+        } else {
+            const int dot = p.indexOf(QLatin1Char('.'));
+            bool ok = false;
+            const int sec = (dot >= 0 ? p.left(dot) : p).toInt(&ok);
+            if (!ok || sec < 0)
+                return -1;
+            int ms = 0;
+            if (dot >= 0) {
+                QString frac = p.mid(dot + 1);
+                bool fracOk = !frac.isEmpty();
+                for (const QChar c : frac)
+                    if (!c.isDigit())
+                        fracOk = false;
+                if (!fracOk)
+                    return -1;
+                while (frac.size() < 3)
+                    frac += QLatin1Char('0');
+                ms = frac.left(3).toInt();
+            }
+            totalMs += qint64(sec) * 1000 + ms;
+        }
+    }
+    return int(totalMs);
+}
+
+static QString decodeLyricEntities(QString s)
+{
+    s.replace(QStringLiteral("&lt;"), QStringLiteral("<"));
+    s.replace(QStringLiteral("&gt;"), QStringLiteral(">"));
+    s.replace(QStringLiteral("&quot;"), QStringLiteral("\""));
+    s.replace(QStringLiteral("&apos;"), QStringLiteral("'"));
+    s.replace(QStringLiteral("&#39;"), QStringLiteral("'"));
+    s.replace(QStringLiteral("&#x27;"), QStringLiteral("'"));
+    s.replace(QStringLiteral("&amp;"), QStringLiteral("&"));
+    return s;
+}
+
+// Appends one timed text segment to a normalized display string,
+// recording its char offset. A separating space is inserted only
+// where the source actually had whitespace (spaceHint = previous
+// chunk ended with whitespace, or this chunk starts with it): TTML
+// spans are whole words separated by spaces, while enhanced-LRC tags
+// can split mid-word and must not gain spaces.
+static void appendTimedSegment(QString &text, QVector<QPair<int, int>> &words,
+                               const QString &rawSegment, int beginMs, bool spaceHint)
+{
+    static const QRegularExpression anyTag(QStringLiteral("<[^>]+>"));
+    QString seg = rawSegment;
+    seg.remove(anyTag);
+    seg = decodeLyricEntities(seg).simplified();
+    if (seg.isEmpty())
+        return;
+    const bool leadingWs = !rawSegment.isEmpty() && rawSegment.at(0).isSpace();
+    if (!text.isEmpty() && (spaceHint || leadingWs))
+        text += QLatin1Char(' ');
+    if (beginMs >= 0)
+        words.append({beginMs, text.size()});
+    text += seg;
 }
 
 void LyricsPage::buildLyrics()
@@ -603,11 +764,15 @@ void LyricsPage::buildLyrics()
     }
     m_lines.clear();
     m_timestamps.clear();
+    m_wordTimings.clear();
+    m_lineEnds.clear();
     m_hasTiming = false;
 
     const int duration = qMax(60, m_track.durationSec);
     QStringList lines;
     QVector<int> timestamps;
+    QVector<QVector<QPair<int, int>>> allWords;
+    QVector<int> allEnds;
 
     if (m_hasFetched && !m_fetchedLyrics.trimmed().isEmpty()) {
         if (m_fetchedFormat == int(LyricsClient::Format::Lrc)) {
@@ -622,7 +787,19 @@ void LyricsPage::buildLyrics()
             }
 
 
-            QVector<QPair<int, QString>> timed;
+            struct TimedEntry {
+                int startMs;
+                QString text;
+                QVector<QPair<int, int>> words;
+            };
+            static const QRegularExpression wordTag(
+                QStringLiteral("<(\\d{1,2}):(\\d{2})(?:[.:](\\d{1,3}))?>"));
+            auto tagToMs = [&offsetMs](const QRegularExpressionMatch &m) {
+                const int fraction = (m.captured(3) + QStringLiteral("00")).left(3).toInt();
+                return qMax(0, m.captured(1).toInt() * 60000
+                                   + m.captured(2).toInt() * 1000 + fraction + offsetMs);
+            };
+            QVector<TimedEntry> timed;
             for (const QString &raw : m_fetchedLyrics.split(QLatin1Char('\n'))) {
                 QString text = raw;
                 QVector<int> stamps;
@@ -640,16 +817,143 @@ void LyricsPage::buildLyrics()
                 if (stamps.isEmpty() || text.isEmpty())
                     continue;
 
-                for (int stamp : stamps)
-                    timed.append({qMax(0, stamp + offsetMs), text});
+                // Enhanced LRC: <mm:ss.xx> word tags carry per-word
+                // timings. Rebuild the display text normalized (single
+                // spaces, tags gone) while recording each word's offset.
+                QString display = text;
+                QVector<QPair<int, int>> words;
+                if (wordTag.match(text).hasMatch()) {
+                    QString rebuilt;
+                    int pendingMs = -1;
+                    int cursor = 0;
+                    bool endedWithWs = false;
+                    auto appendRaw = [&](const QString &raw, int beginMs) {
+                        appendTimedSegment(rebuilt, words, raw, beginMs, endedWithWs);
+                        if (!raw.isEmpty())
+                            endedWithWs = raw.at(raw.size() - 1).isSpace();
+                    };
+                    auto wi = wordTag.globalMatch(text);
+                    while (wi.hasNext()) {
+                        const auto wm = wi.next();
+                        appendRaw(text.mid(cursor, wm.capturedStart() - cursor), pendingMs);
+                        pendingMs = tagToMs(wm);
+                        cursor = wm.capturedEnd();
+                    }
+                    appendRaw(text.mid(cursor), pendingMs);
+                    if (!rebuilt.isEmpty())
+                        display = rebuilt;
+                }
+
+                for (int stamp : stamps) {
+                    TimedEntry entry{qMax(0, stamp + offsetMs), display, words};
+                    if (stamp != stamps.first()) {
+                        const int delta = stamp - stamps.first();
+                        for (auto &w : entry.words)
+                            w.first += delta;
+                    }
+                    timed.append(entry);
+                }
             }
             std::stable_sort(timed.begin(), timed.end(),
-                             [](const auto &a, const auto &b) { return a.first < b.first; });
+                             [](const TimedEntry &a, const TimedEntry &b) {
+                                 return a.startMs < b.startMs;
+                             });
             for (const auto &entry : timed) {
-                lines.append(entry.second);
-                timestamps.append(entry.first);
+                lines.append(entry.text);
+                timestamps.append(entry.startMs);
+                allWords.append(entry.words);
+                allEnds.append(0);
             }
             m_hasTiming = !timed.isEmpty();
+        } else if (m_fetchedFormat == int(LyricsClient::Format::Ttml)) {
+            // TTML (SimpMusic/BetterLyrics/LrcRed): <p> lines with
+            // per-word <span> timings. Recover both instead of
+            // stripping the tags into untimed plain text.
+            struct TtmlLine {
+                QString text;
+                int startMs = -1;
+                int endMs = 0;
+                QVector<QPair<int, int>> words;
+            };
+            static const QRegularExpression pTag(
+                QStringLiteral("<p\\b([^>]*)>(.*?)</p\\s*>"),
+                QRegularExpression::DotMatchesEverythingOption);
+            static const QRegularExpression spanTag(
+                QStringLiteral("<span\\b([^>]*)>(.*?)</span\\s*>"),
+                QRegularExpression::DotMatchesEverythingOption);
+            static const QRegularExpression brTag(QStringLiteral("<br\\b[^>]*>"));
+            static const QRegularExpression beginAttr(
+                QStringLiteral("\\bbegin\\s*=\\s*\"([^\"]+)\""));
+            static const QRegularExpression endAttr(
+                QStringLiteral("\\bend\\s*=\\s*\"([^\"]+)\""));
+            auto attrMs = [](const QRegularExpression &re, const QString &attrs) {
+                const auto m = re.match(attrs);
+                return m.hasMatch() ? ttmlTimeToMs(m.captured(1)) : -1;
+            };
+
+            QVector<TtmlLine> timedLines;
+            auto pit = pTag.globalMatch(m_fetchedLyrics);
+            while (pit.hasNext()) {
+                const auto pm = pit.next();
+                const QString pAttrs = pm.captured(1);
+                TtmlLine line;
+                line.startMs = attrMs(beginAttr, pAttrs);
+                line.endMs = attrMs(endAttr, pAttrs);
+                QString body = pm.captured(2);
+                body.replace(brTag, QStringLiteral(" "));
+
+                int cursor = 0;
+                int lastEndMs = -1;
+                bool endedWithWs = false;
+                auto appendRaw = [&](const QString &raw, int beginMs) {
+                    appendTimedSegment(line.text, line.words, raw, beginMs, endedWithWs);
+                    if (!raw.isEmpty())
+                        endedWithWs = raw.at(raw.size() - 1).isSpace();
+                };
+                auto sit = spanTag.globalMatch(body);
+                while (sit.hasNext()) {
+                    const auto sm = sit.next();
+                    appendRaw(body.mid(cursor, sm.capturedStart() - cursor), -1);
+                    const int spanBegin = attrMs(beginAttr, sm.captured(1));
+                    const int spanEnd = attrMs(endAttr, sm.captured(1));
+                    // The span's own text carries the span's begin time.
+                    appendRaw(sm.captured(2), spanBegin);
+                    if (spanBegin >= 0 && line.startMs < 0)
+                        line.startMs = spanBegin;
+                    if (spanEnd >= 0)
+                        lastEndMs = spanEnd;
+                    cursor = sm.capturedEnd();
+                }
+                appendRaw(body.mid(cursor), -1);
+                if (line.endMs < 0)
+                    line.endMs = lastEndMs;
+                if (line.text.isEmpty() || line.startMs < 0)
+                    continue;
+                timedLines.append(line);
+            }
+            std::stable_sort(timedLines.begin(), timedLines.end(),
+                             [](const TtmlLine &a, const TtmlLine &b) {
+                                 return a.startMs < b.startMs;
+                             });
+            for (const auto &entry : timedLines) {
+                lines.append(entry.text);
+                timestamps.append(entry.startMs);
+                allWords.append(entry.words);
+                allEnds.append(qMax(0, entry.endMs));
+            }
+            m_hasTiming = !lines.isEmpty();
+            if (lines.isEmpty()) {
+                // Unexpected TTML shape: fall back to stripped plain text.
+                static const QRegularExpression stripTag(QStringLiteral("<[^>]+>"));
+                QString plain = m_fetchedLyrics;
+                plain.remove(stripTag);
+                plain = decodeLyricEntities(plain);
+                for (const QString &rawLine : plain.split(QLatin1Char('\n'))) {
+                    const QString text = rawLine.trimmed();
+                    if (!text.isEmpty())
+                        lines.append(text);
+                }
+            }
         } else {
 
             static const QRegularExpression tag(QStringLiteral("<[^>]+>"));
@@ -667,11 +971,13 @@ void LyricsPage::buildLyrics()
         }
     }
 
+    bool centeredPlaceholder = false;
     if (lines.isEmpty()) {
-
-
+        // ivLyrics centres its unavailable state in the viewport rather
+        // than leaving it stranded at the top of the scroll area.
         lines = {QStringLiteral("Lyrics not available for this song.")};
         m_hasTiming = false;
+        centeredPlaceholder = true;
     }
 
     if (timestamps.size() != lines.size()) {
@@ -681,20 +987,37 @@ void LyricsPage::buildLyrics()
             timestamps.append(i * stepMs);
     }
 
+    while (allWords.size() < lines.size())
+        allWords.append(QVector<QPair<int, int>>());
+    while (allEnds.size() < lines.size())
+        allEnds.append(0);
+    allWords.resize(lines.size());
+    allEnds.resize(lines.size());
+
+    // ivLyrics presentation: centred, bold lines with a breath of space
+    // between them (roughly half the font size), tight leading within
+    // wrapped lines.
+    const int fontSize = lyricFontSize();
+    m_appliedFontSize = fontSize;
+    m_layout->setSpacing(int(fontSize * 0.5));
+    if (centeredPlaceholder)
+        m_layout->addStretch(1);
     for (int i = 0; i < lines.size(); ++i) {
         const int timestampMs = timestamps.at(i);
         auto *line = new LyricLine(lines.at(i), [timestampMs] {
             PlayerController::instance()->seekTo(timestampMs / 1000);
         }, this);
-        line->setFont(Theme::font(lyricFontSize(), QFont::Bold));
-        line->setBaseFontSize(lyricFontSize());
-        line->setAlignment(m_embedded ? Qt::AlignHCenter : Qt::AlignLeft);
+        line->setFont(Theme::font(fontSize, QFont::Bold));
+        line->setBaseFontSize(fontSize);
+        line->setAlignment(Qt::AlignHCenter);
         line->setColor(withAlpha(m_textColor, 150));
         line->setHoverColor(m_textColor);
         line->setEntrance(0.0);
         m_layout->addWidget(line);
         m_lines.append(line);
         m_timestamps.append(timestampMs);
+        m_wordTimings.append(allWords.at(i));
+        m_lineEnds.append(allEnds.at(i));
     }
     m_layout->addStretch(1);
 
@@ -736,13 +1059,201 @@ void LyricsPage::showEvent(QShowEvent *event)
 {
     QWidget::showEvent(event);
     updateWordTimer();
+    updateBlobTimer();
+    pokeChrome();
 }
 
 void LyricsPage::hideEvent(QHideEvent *event)
 {
     if (m_wordTimer)
         m_wordTimer->stop();
+    if (m_blobTimer)
+        m_blobTimer->stop();
+    if (m_chromeTimer)
+        m_chromeTimer->stop();
     QWidget::hideEvent(event);
+}
+
+void LyricsPage::mouseMoveEvent(QMouseEvent *event)
+{
+    pokeChrome();
+    QWidget::mouseMoveEvent(event);
+}
+
+bool LyricsPage::eventFilter(QObject *watched, QEvent *event)
+{
+    // Mouse movement over the lyric viewport does not reach this
+    // widget's mouseMoveEvent (the scroll area sits in between), so
+    // watch the viewport directly to keep the header awake.
+    if (watched == m_scroll->viewport() && event->type() == QEvent::MouseMove)
+        pokeChrome();
+    return QWidget::eventFilter(watched, event);
+}
+
+void LyricsPage::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    const int fontSize = lyricFontSize();
+    if (fontSize != m_appliedFontSize) {
+        m_appliedFontSize = fontSize;
+        if (m_layout)
+            m_layout->setSpacing(int(fontSize * 0.5));
+        for (LyricLine *line : m_lines) {
+            line->setFont(Theme::font(fontSize, QFont::Bold));
+            line->setBaseFontSize(fontSize);
+        }
+        // Re-centre on the active line at the new size.
+        m_activeLine = -1;
+        updateActiveLine(estimatedPositionMs());
+    }
+    if (!m_embedded && m_bgDebounce)
+        m_bgDebounce->start();
+}
+
+void LyricsPage::pokeChrome()
+{
+    if (m_embedded || !isVisible())
+        return;
+    if (!m_chromeVisible)
+        setChromeOpacity(1.0);
+    if (m_chromeTimer)
+        m_chromeTimer->start();
+}
+
+void LyricsPage::setChromeOpacity(qreal opacity)
+{
+    if (!m_header)
+        return;
+    m_chromeVisible = opacity > 0.05;
+    m_header->setAttribute(Qt::WA_TransparentForMouseEvents, !m_chromeVisible);
+    if (m_chromeAnim) {
+        m_chromeAnim->stop();
+        delete m_chromeAnim;
+        m_chromeAnim = nullptr;
+    }
+    const qreal from = m_headerEffect ? m_headerEffect->opacity() : opacity;
+    if (qAbs(from - opacity) < 0.01) {
+        if (m_headerEffect)
+            m_headerEffect->setOpacity(opacity);
+        return;
+    }
+    auto *anim = new QVariantAnimation(this);
+    anim->setStartValue(from);
+    anim->setEndValue(opacity);
+    anim->setDuration(320);
+    anim->setEasingCurve(Theme::easeOutQuint());
+    connect(anim, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
+        if (m_headerEffect)
+            m_headerEffect->setOpacity(value.toReal());
+    });
+    connect(anim, &QVariantAnimation::finished, this, [this, anim] {
+        if (m_chromeAnim == anim)
+            m_chromeAnim = nullptr;
+        anim->deleteLater();
+    });
+    m_chromeAnim = anim;
+    anim->start();
+}
+
+void LyricsPage::updateBlobTimer()
+{
+    if (!m_blobTimer)
+        return;
+    const bool want = !m_embedded && isVisible();
+    if (want && !m_blobTimer->isActive()) {
+        if (!m_blobClock.isValid())
+            m_blobClock.start();
+        m_blobTimer->start();
+    } else if (!want && m_blobTimer->isActive()) {
+        m_blobTimer->stop();
+    }
+}
+
+void LyricsPage::refreshBackground()
+{
+    if (m_embedded)
+        return;
+    QSize backdropSize = size();
+    if (backdropSize.isEmpty())
+        backdropSize = QSize(640, 480);
+    if (qMax(backdropSize.width(), backdropSize.height()) > 480)
+        backdropSize.scale(480, 480, Qt::KeepAspectRatio);
+    const quint64 generation = ++m_bgGeneration;
+    const QPixmap art = Theme::coverFor(m_track, 320);
+
+    QThreadPool::globalInstance()->start([art, backdropSize, generation, this] {
+        const QImage full = Theme::artworkBackdrop(art, backdropSize);
+        const QPixmap pixmap = full.isNull() ? QPixmap() : QPixmap::fromImage(full);
+        QMetaObject::invokeMethod(
+            this,
+            [this, generation, pixmap] {
+                if (generation != m_bgGeneration)
+                    return;
+                if (pixmap.isNull()) {
+                    m_bgCurrent = QPixmap();
+                    m_bgPrevious = QPixmap();
+                    m_bgFade = 1.0;
+                } else {
+                    m_bgPrevious = m_bgCurrent;
+                    m_bgCurrent = pixmap;
+                    m_bgFade = m_bgPrevious.isNull() ? 1.0 : 0.0;
+                    if (!m_bgPrevious.isNull() && m_bgFadeAnim)
+                        m_bgFadeAnim->start();
+                }
+                update();
+            },
+            Qt::QueuedConnection);
+    });
+}
+
+void LyricsPage::paintEvent(QPaintEvent *event)
+{
+    if (m_embedded) {
+        QWidget::paintEvent(event);
+        return;
+    }
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+
+    auto drawBackdrop = [&painter, this](const QPixmap &pixmap, qreal scale, qreal opacity) {
+        if (pixmap.isNull() || opacity <= 0.0)
+            return;
+        const qreal growX = rect().width() * (scale - 1.0) / 2.0;
+        const qreal growY = rect().height() * (scale - 1.0) / 2.0;
+        const QRectF target = QRectF(rect()).adjusted(-growX, -growY, growX, growY);
+        painter.setOpacity(opacity);
+        painter.drawPixmap(target, pixmap, QRectF(QPointF(0, 0), pixmap.size()));
+        painter.setOpacity(1.0);
+    };
+
+    if (!m_bgCurrent.isNull()) {
+        if (!m_bgPrevious.isNull() && m_bgFade < 1.0) {
+            drawBackdrop(m_bgPrevious, 1.0, 1.0);
+            drawBackdrop(m_bgCurrent, 1.06 + 0.04 * m_bgFade, m_bgFade);
+        } else {
+            drawBackdrop(m_bgCurrent, 1.10, 1.0);
+        }
+    } else {
+        // No artwork yet: deepened palette colour under the same shade,
+        // so the page never flashes a light background.
+        const QColor base = m_track.color1.isValid() ? m_track.color1.darker(230)
+                                                     : QColor("#221E27");
+        painter.fillRect(rect(), base);
+        QLinearGradient shade(0, 0, 0, height());
+        shade.setColorAt(0.0, QColor(0, 0, 0, 105));
+        shade.setColorAt(0.55, QColor(0, 0, 0, 80));
+        shade.setColorAt(1.0, QColor(0, 0, 0, 165));
+        painter.fillRect(rect(), shade);
+        QRadialGradient vignette(rect().center(), qMax(width(), height()) * 0.75);
+        vignette.setColorAt(0.55, QColor(0, 0, 0, 0));
+        vignette.setColorAt(1.0, QColor(0, 0, 0, 140));
+        painter.fillRect(rect(), vignette);
+    }
+
+    if (!m_blobClock.isValid())
+        m_blobClock.start();
+    Theme::paintBackdropBlobs(painter, rect(), m_track.color1, m_track.color2,
+                              m_blobClock.elapsed() / 1000.0);
 }
 
 void LyricsPage::updateActiveLine(int positionMs)
@@ -815,16 +1326,69 @@ void LyricsPage::updateWordProgress(int positionMs)
         || m_activeLine >= m_timestamps.size())
         return;
 
+    LyricLine *line = m_lines.at(m_activeLine);
+    const int totalChars = line->textSize();
+    if (totalChars <= 0)
+        return;
+
     const int startMs = m_timestamps.at(m_activeLine);
-    int endMs = m_activeLine + 1 < m_timestamps.size()
+    // Vocal end: the source's own line end when known (TTML), else the
+    // next line's start.
+    int endMs = m_activeLine < m_lineEnds.size() ? m_lineEnds.at(m_activeLine) : 0;
+    if (endMs <= startMs)
+        endMs = m_activeLine + 1 < m_timestamps.size()
                     ? m_timestamps.at(m_activeLine + 1)
                     : m_track.durationSec * 1000;
     if (endMs <= startMs)
         endMs = startMs + 5000;
 
+    // Word-level timings (TTML / enhanced LRC): interpolate the char
+    // position between word boundaries so the fill tracks the vocals
+    // instead of the whole inter-line gap.
+    const QVector<QPair<int, int>> *words =
+        m_activeLine < m_wordTimings.size() ? &m_wordTimings.at(m_activeLine) : nullptr;
+    if (words && !words->isEmpty()) {
+        const auto &w = *words;
+        // Last word boundary at or before the playhead.
+        int idx = -1;
+        int lo = 0, hi = w.size() - 1;
+        while (lo <= hi) {
+            const int mid = (lo + hi) / 2;
+            if (w.at(mid).first <= positionMs) {
+                idx = mid;
+                lo = mid + 1;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        qreal charPos = 0.0;
+        if (idx >= 0) {
+            const int t0 = w.at(idx).first;
+            const int c0 = w.at(idx).second;
+            const int t1 = idx + 1 < w.size() ? w.at(idx + 1).first : endMs;
+            const int c1 = idx + 1 < w.size() ? w.at(idx + 1).second : totalChars;
+            charPos = t1 > t0 ? c0 + (c1 - c0) * qBound(0.0, double(positionMs - t0) / double(t1 - t0), 1.0)
+                              : c1;
+        }
+        line->setWordProgress(qBound(0.0, charPos / double(totalChars), 1.0));
+        return;
+    }
+
+    // Line-level timing only: filling toward the next line's start
+    // makes the highlight lag the vocals whenever they finish early
+    // (the common case). Estimate the vocal end from the text length,
+    // but never before two thirds of the gap, so slow lines are not
+    // rushed. Lines with a known source end keep it.
+    const bool hasKnownEnd = m_activeLine < m_lineEnds.size() && m_lineEnds.at(m_activeLine) > startMs;
+    if (!hasKnownEnd) {
+        const int gapMs = endMs - startMs;
+        const int estimatedMs = 400 + totalChars * 120;
+        endMs = startMs + qMin(gapMs, qMax(gapMs * 2 / 3, estimatedMs));
+    }
+
     const qreal progress = qBound(0.0, double(positionMs - startMs) / double(endMs - startMs),
                                   1.0);
-    m_lines.at(m_activeLine)->setWordProgress(progress);
+    line->setWordProgress(progress);
 }
 
 void LyricsPage::applyLineStyle(int index)
@@ -835,11 +1399,19 @@ void LyricsPage::applyLineStyle(int index)
 
 
 
+    // ivLyrics depth cue: full strength on the active line, then a
+    // gentle alpha falloff with distance (their blur ramp is expressed
+    // as alpha here — see LyricLine::setBlurRadius for why real blur
+    // effects are off the table).
     int alpha = 150;
     qreal blurRadius = 0.0;
     if (m_activeLine >= 0) {
         const int distance = qAbs(index - m_activeLine);
-        alpha = distance == 0 ? 255 : qMax(46, 160 - distance * 34);
+        alpha = distance == 0 ? 255
+                : distance == 1 ? 148
+                : distance == 2 ? 112
+                : distance == 3 ? 92
+                                : 78;
         // (Blur removed — see LyricLine::setBlurRadius; alpha dimming
         // above carries the distance cue.)
         blurRadius = distance == 1 ? 1.4 : distance == 2 ? 2.6 : 0.0;
@@ -874,7 +1446,7 @@ void LyricsPage::animateLine(int index)
                 const qreal t = value.toReal();
                 if (index < m_lines.size()) {
                     m_lines.at(index)->setEmphasis(t);
-                    m_lines.at(index)->setColor(withAlpha(m_textColor, int(160 + 95 * t)));
+                    m_lines.at(index)->setColor(withAlpha(m_textColor, int(148 + 107 * t)));
                 }
                 if (previous >= 0 && previous < m_lines.size() && previous != index)
                     m_lines.at(previous)->setEmphasis(1.0 - t);

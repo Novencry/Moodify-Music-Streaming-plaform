@@ -47,6 +47,8 @@ public:
     RepeatMode repeatMode() const { return m_repeat; }
 
     bool autoplayEnabled() const;
+    bool automixEnabled() const;
+    ListeningStats *listeningStats() const { return m_stats; }
     bool isLiked(const Track &track) const;
     int volume() const { return m_volume; }
     bool muted() const { return m_muted; }
@@ -71,6 +73,11 @@ public slots:
     void removeFromQueue(int index);
     void setQueue(const QVector<Track> &tracks);
     void addToPlaylist(const QString &name, const Track &track);
+    // Re-reads the Settings → Audio quality / Playback values
+    // (normalize volume + volume level, crossfade, automix) and
+    // applies them to the player. Called at startup and live from
+    // SettingsPage whenever one of those controls changes.
+    void applyAudioSettings();
 
 signals:
     void trackChanged(const Track &track);
@@ -82,6 +89,7 @@ signals:
     void queueChanged();
     void videoModeChanged(bool active);
     void playHistoryChanged(const QVector<Track> &history);
+    void listeningStatsChanged();
     void shuffleChanged(bool enabled);
     void repeatChanged(int mode);
     void volumeChanged(int volume, bool muted);
@@ -127,6 +135,7 @@ private:
 
 
     void maybeAutoplayNext();
+    void maybeStartEarlyAutomix();
     void startAutoplaySearch();
     void finishAutoplay(const QVector<Track> &tracks);
 
@@ -161,6 +170,11 @@ private:
     Player *m_player = nullptr;
     YtDlp *m_autoplaySearcher = nullptr;
     bool m_autoplayPending = false;
+    // True when the pending autoplay search was started early by
+    // Automix (mid-track): finishing it only extends the queue
+    // instead of cutting to the new track.
+    bool m_autoplayEarly = false;
+    QString m_automixSeedKey;
     Track m_autoplaySeed;
     QStringList m_autoplayQueries;
     int m_autoplayQueryIndex = -1;

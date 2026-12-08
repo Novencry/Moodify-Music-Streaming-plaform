@@ -281,6 +281,7 @@ Player::Player(QObject *parent) : QObject(parent), m_smoothBands(kBandCount, 0.0
     m_systemEq = settings.value(QStringLiteral("audio/systemEq"), false).toBool();
     m_spatialAudio = settings.value(QStringLiteral("audio/spatialAudio"), false).toBool();
     m_pitchSemitones = settings.value(QStringLiteral("audio/pitchSemitones"), 0.0).toDouble();
+    m_loudnessTarget = qBound(-40.0, settings.value(QStringLiteral("audio/loudnessTarget"), -23.0).toDouble(), -5.0);
     m_preampDb = settings.value(QStringLiteral("eq/preamp"), 0.0).toDouble();
     for (int i = 0; i < kBandCount; ++i)
         m_eqGainsDb[i] = settings.value(QStringLiteral("eq/band%1").arg(i), 0.0).toDouble();
@@ -332,6 +333,7 @@ void Player::saveAudioSettings()
     settings.setValue(QStringLiteral("audio/systemEq"), m_systemEq);
     settings.setValue(QStringLiteral("audio/spatialAudio"), m_spatialAudio);
     settings.setValue(QStringLiteral("audio/pitchSemitones"), m_pitchSemitones);
+    settings.setValue(QStringLiteral("audio/loudnessTarget"), m_loudnessTarget);
 }
 
 void Player::scheduleDspRestart()
@@ -380,6 +382,19 @@ void Player::setEqualizer(bool enabled, double preampDb,
 void Player::setCrossfade(bool enabled, int durationMs) {
     m_crossfadeEnabled = enabled;
     m_crossfadeDurationMs = qBound(200, durationMs, 30000);
+}
+
+void Player::setLoudnessTarget(double lufs) {
+    const double clamped = qBound(-40.0, lufs, -5.0);
+    if (qFuzzyCompare(m_loudnessTarget, clamped))
+        return;
+    m_loudnessTarget = clamped;
+    if (m_eqSaveTimer)
+        m_eqSaveTimer->start();
+    // The loudnorm filter is baked into the FFmpeg graph, so a live
+    // DSP pipeline needs a restart to pick the target up.
+    if (m_usingDsp && m_ebuR128 && !m_currentPath.isEmpty())
+        scheduleDspRestart();
 }
 
 void Player::setEbuR128(bool enabled) {
@@ -762,6 +777,9 @@ qint64 Player::duration() const {
 void Player::startDspPipeline(const QString &path, qint64 startMs) {
     stopDspPipeline();
     m_usingDsp = true;
+    // A fresh track (startMs == 0) fades in over the crossfade window
+    // in pumpDsp(); pipeline restarts for seek/EQ changes must not.
+    m_dspFadeInActive = m_crossfadeEnabled && startMs <= 0;
     m_dspBaseMs = startMs;
     m_dspSamplesPlayed = 0;
     m_ffmpegEof = false;
@@ -858,7 +876,7 @@ void Player::startDspPipeline(const QString &path, qint64 startMs) {
     if (m_spatialAudio)
         filters << QStringLiteral("extrastereo=m=1.5");
     if (m_ebuR128)
-        filters << QStringLiteral("loudnorm=I=-23:TP=-1.5:LRA=11");
+        filters << QStringLiteral("loudnorm=I=%1:TP=-1.5:LRA=11").arg(m_loudnessTarget, 0, 'f', 1);
     if (!filters.isEmpty())
         args << QStringLiteral("-af") << filters.join(QStringLiteral(","));
     args << QStringLiteral("-f")
@@ -961,7 +979,26 @@ void Player::pumpDsp() {
                 m_cachedPreampGainDb = m_preampDb;
                 m_preampGainValid = true;
             }
-            const double preampGain = (m_systemEq ? 1.0 : m_cachedPreampGain) * m_dspGain;
+            double preampGain = (m_systemEq ? 1.0 : m_cachedPreampGain) * m_dspGain;
+            if (m_crossfadeEnabled && m_crossfadeDurationMs > 0) {
+                // Sequential DSP crossfade: ramp the head of a fresh
+                // track in, and the tail of the outgoing track out,
+                // over the crossfade window (per chunk — smooth
+                // enough at the 12 ms pump cadence).
+                double fadeMul = 1.0;
+                const qint64 playedMs = (m_dspSamplesPlayed * 1000LL) / kDspSampleRate;
+                if (m_dspFadeInActive && playedMs < m_crossfadeDurationMs)
+                    fadeMul = qMin(fadeMul, double(playedMs) / double(m_crossfadeDurationMs));
+                const qint64 durMs = m_dspDurationMs > 0
+                    ? m_dspDurationMs
+                    : qint64(m_track.durationSec) * 1000LL;
+                if (durMs > m_crossfadeDurationMs) {
+                    const qint64 remainMs = durMs - (m_dspBaseMs + playedMs);
+                    if (remainMs >= 0 && remainMs < m_crossfadeDurationMs)
+                        fadeMul = qMin(fadeMul, double(remainMs) / double(m_crossfadeDurationMs));
+                }
+                preampGain *= fadeMul;
+            }
 
             for (int f = 0; f < frames; ++f) {
                 float l = static_cast<float>(samples[f * 2] * preampGain);

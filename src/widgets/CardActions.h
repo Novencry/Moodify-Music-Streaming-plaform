@@ -1,13 +1,26 @@
 #pragma once
 
 #include "CardFactory.h"
+#include "LocalLibrary.h"
 #include "Navigation.h"
 #include "PlayerController.h"
 #include "SampleData.h"
+#include "TrackRegistry.h"
 
 
 inline QVector<Track> cardContext(const CardData &data)
 {
+    // User-owned playlists resolve against the real local library,
+    // never the sample catalog.
+    if (data.externalKind == QLatin1String("local"))
+        return moodify::LocalLibrary::instance()->tracks(data.externalId.toInt());
+    if (data.externalKind == QLatin1String("liked"))
+        return moodify::LocalLibrary::instance()->likedTracks();
+    // Spotify playlists are fetched asynchronously by MainWindow;
+    // there is no synchronous track list to play from here.
+    if (data.externalKind == QLatin1String("spotify"))
+        return {};
+
     const SampleData &sample = SampleData::instance();
     if (data.kind == CardData::Playlist) {
         if (const PlaylistInfo *playlist = sample.playlistById(data.id))
@@ -21,6 +34,8 @@ inline QVector<Track> cardContext(const CardData &data)
             if (track.artist == data.title)
                 tracks.append(track);
         }
+        if (tracks.isEmpty())
+            tracks = TrackRegistry::instance()->tracksByArtist(data.title);
         return tracks;
     }
     if (!data.representative.title.isEmpty())
@@ -30,6 +45,10 @@ inline QVector<Track> cardContext(const CardData &data)
 
 inline void playCard(const CardData &data)
 {
+    if (data.externalKind == QLatin1String("spotify")) {
+        Navigation::instance()->openSpotifyPlaylistRequested(data.externalId);
+        return;
+    }
     const QVector<Track> context = cardContext(data);
     if (context.isEmpty())
         return;
@@ -39,6 +58,18 @@ inline void playCard(const CardData &data)
 
 inline void openCard(const CardData &data)
 {
+    if (data.externalKind == QLatin1String("local")) {
+        Navigation::instance()->openLocalPlaylistRequested(data.externalId.toInt());
+        return;
+    }
+    if (data.externalKind == QLatin1String("spotify")) {
+        Navigation::instance()->openSpotifyPlaylistRequested(data.externalId);
+        return;
+    }
+    if (data.externalKind == QLatin1String("liked")) {
+        Navigation::instance()->openLikedSongsRequested();
+        return;
+    }
     if (data.kind == CardData::Playlist)
         Navigation::instance()->openPlaylistRequested(data.id);
     else if (data.kind == CardData::Album)

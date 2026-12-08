@@ -12,6 +12,7 @@
 #include <QWheelEvent>
 #include <QFontMetrics>
 #include <QHash>
+#include <QLinearGradient>
 #include <QPainter>
 #include <QPainterPath>
 #include <QSettings>
@@ -152,14 +153,6 @@ QLabel#Badge {
     font-weight: 700;
     color: #EDEDF2;
 }
-QLabel#GreenBadge {
-    background-color: #1DB954;
-    color: #FFFFFF;
-    border-radius: 9px;
-    padding: 3px 8px;
-    font-size: 10px;
-    font-weight: 700;
-}
 QLineEdit {
     background-color: rgba(255, 255, 255, 24);
     border: 1px solid rgba(255, 255, 255, 34);
@@ -238,6 +231,9 @@ QPushButton#IconButton, QToolButton#IconButton {
 }
 QPushButton#IconButton:hover, QToolButton#IconButton:hover {
     background-color: rgba(255, 255, 255, 18);
+}
+QPushButton#IconButton:checked, QToolButton#IconButton:checked {
+    background-color: rgba(255, 255, 255, 28);
 }
 QPushButton#Segment {
     background: transparent;
@@ -359,18 +355,21 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
     width: 0;
 }
 QMenu {
-    background-color: rgba(34, 34, 44, 150);
-    border: 1px solid rgba(255, 255, 255, 32);
-    border-radius: 12px;
-    padding: 4px;
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(54, 54, 66, 244), stop:1 rgba(30, 30, 40, 244));
+    border: 1px solid rgba(255, 255, 255, 48);
+    border-radius: 16px;
+    padding: 6px;
 }
 QMenu::item {
-    padding: 8px 30px 8px 12px;
-    border-radius: 8px;
+    padding: 8px 32px 8px 12px;
+    border-radius: 10px;
     color: #F5F5F7;
 }
 QMenu::item:selected {
     background-color: rgba(255, 255, 255, 28);
+}
+QMenu::item:pressed {
+    background-color: rgba(255, 255, 255, 45);
 }
 QMenu::item:disabled {
     color: #8A8A96;
@@ -641,6 +640,19 @@ const QHash<QString, QString> &svgIcons()
             QStringLiteral("<circle cx='12' cy='12' r='10' fill='%1'/>"
                            "<path d='M7 9.2c3.8-1.1 7.4-.7 10 1M7.6 12.4c3-.8 5.8-.5 7.9.9M8.2 15.4c2.3-.6 4.4-.3 6 .8' "
                            "fill='none' stroke='#000000' stroke-width='1.6' stroke-linecap='round'/>"));
+        add(QStringLiteral("settings"),
+            QStringLiteral("<circle cx='12' cy='12' r='3' fill='none' stroke='%1' stroke-width='1.7'/>"
+                           "<path d='M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z' fill='none' stroke='%1' stroke-width='1.7' stroke-linejoin='round'/>"));
+        add(QStringLiteral("trending"),
+            QStringLiteral("<path d='M23 6l-9.5 9.5-5-5L1 18' fill='none' stroke='%1' stroke-width='1.8' "
+                           "stroke-linecap='round' stroke-linejoin='round'/>"
+                           "<path d='M17 6h6v6' fill='none' stroke='%1' stroke-width='1.8' "
+                           "stroke-linecap='round' stroke-linejoin='round'/>"));
+        add(QStringLiteral("contact"),
+            QStringLiteral("<rect x='2.5' y='5' width='19' height='14' rx='2.5' fill='none' stroke='%1' stroke-width='1.7'/>"
+                           "<circle cx='8.3' cy='10.8' r='2' fill='none' stroke='%1' stroke-width='1.6'/>"
+                           "<path d='M5.4 16.2c.9-1.7 4.9-1.7 5.8 0M14.3 9.6h4.9M14.3 13h4.9' fill='none' "
+                           "stroke='%1' stroke-width='1.6' stroke-linecap='round'/>"));
         return map;
     }();
     return icons;
@@ -1533,6 +1545,88 @@ QPixmap coverFor(const Track &track, int size)
     return cover(ArtworkCache::keyFor(track),
                  track.color1.isValid() ? track.color1 : QColor(0x28, 0x28, 0x28),
                  track.color2.isValid() ? track.color2 : QColor(0x53, 0x53, 0x53), size);
+}
+
+QImage artworkBackdrop(const QPixmap &art, const QSize &targetSize)
+{
+    if (art.isNull() || targetSize.isEmpty())
+        return QImage();
+
+    // Multi-pass smoothing: repeated halving-ish downscales blur far
+    // better than a single scaled() and stays cheap at backdrop sizes.
+    QImage small = art.toImage().scaledToWidth(96, Qt::SmoothTransformation);
+    small = small.scaledToWidth(32, Qt::SmoothTransformation);
+    small = small.scaledToWidth(12, Qt::SmoothTransformation);
+    QImage full = small.scaled(targetSize, Qt::KeepAspectRatioByExpanding,
+                               Qt::SmoothTransformation);
+
+    QPainter painter(&full);
+    QLinearGradient shade(0, 0, 0, full.height());
+    shade.setColorAt(0.0, QColor(0, 0, 0, 105));
+    shade.setColorAt(0.55, QColor(0, 0, 0, 80));
+    shade.setColorAt(1.0, QColor(0, 0, 0, 165));
+    painter.fillRect(full.rect(), shade);
+    QRadialGradient vignette(QPointF(full.width() / 2.0, full.height() / 2.0),
+                             qMax(full.width(), full.height()) * 0.75);
+    vignette.setColorAt(0.55, QColor(0, 0, 0, 0));
+    vignette.setColorAt(1.0, QColor(0, 0, 0, 140));
+    painter.fillRect(full.rect(), vignette);
+    painter.end();
+    return full;
+}
+
+void paintBackdropBlobs(QPainter &painter, const QRectF &rect, const QColor &color1,
+                        const QColor &color2, qreal t)
+{
+    const QColor c1 = color1.isValid() ? color1 : QColor(0x3c, 0x3a, 0x55);
+    const QColor c2 = color2.isValid() ? color2 : QColor(0x28, 0x32, 0x46);
+    const qreal w = rect.width();
+    const qreal h = rect.height();
+    if (w <= 0 || h <= 0)
+        return;
+
+    // Three palette glows drifting on slow, incommensurate sine paths
+    // (ivLyrics colour-gradient background). Screen blending lifts the
+    // artwork without washing the white lyric text out.
+    struct Blob {
+        QColor color;
+        int alpha;
+        QPointF center;
+        qreal radius;
+    };
+    const qreal diag = qMax(w, h);
+    const QVector<Blob> blobs = {
+        {c2, 115,
+         QPointF(rect.left() + w * (0.30 + 0.28 * qSin(t * 0.11)),
+                 rect.top() + h * (0.32 + 0.22 * qCos(t * 0.09))),
+         diag * 0.55},
+        {c1, 105,
+         QPointF(rect.left() + w * (0.72 + 0.24 * qSin(t * 0.07 + 2.1)),
+                 rect.top() + h * (0.68 + 0.20 * qCos(t * 0.13 + 1.3))),
+         diag * 0.48},
+        {c1.lighter(140), 70,
+         QPointF(rect.left() + w * (0.55 + 0.30 * qSin(t * 0.05 + 4.0)),
+                 rect.top() + h * (0.18 + 0.20 * qCos(t * 0.08 + 0.7))),
+         diag * 0.38},
+    };
+
+    painter.save();
+    painter.setCompositionMode(QPainter::CompositionMode_Screen);
+    painter.setPen(Qt::NoPen);
+    for (const Blob &blob : blobs) {
+        QRadialGradient glow(blob.center, blob.radius);
+        QColor solid = blob.color;
+        solid.setAlpha(blob.alpha);
+        QColor transparent = blob.color;
+        transparent.setAlpha(0);
+        glow.setColorAt(0.0, solid);
+        glow.setColorAt(1.0, transparent);
+        painter.setBrush(glow);
+        painter.drawEllipse(QRectF(blob.center.x() - blob.radius,
+                                   blob.center.y() - blob.radius, blob.radius * 2,
+                                   blob.radius * 2));
+    }
+    painter.restore();
 }
 
 QPixmap avatar(const QString &name, const QColor &color1, const QColor &color2, int size)

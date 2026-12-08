@@ -4,7 +4,9 @@
 #include "DiscordRichPresence.h"
 #include "UpdateChecker.h"
 #include "LyricaClient.h"
+#include "PlayerController.h"
 #include "SecureTokenStore.h"
+#include "UserProfile.h"
 #include "SpotifyClient.h"
 #include "Theme.h"
 #include "ToggleSwitch.h"
@@ -98,16 +100,28 @@ SettingsPage::SettingsPage(QWidget *parent)
     auto *accountLayout = new QHBoxLayout(accountControl);
     accountLayout->setContentsMargins(0, 0, 0, 0);
     accountLayout->setSpacing(10);
-    auto *planBadge = new QLabel(QStringLiteral("Premium Individual"), accountControl);
-    planBadge->setObjectName(QStringLiteral("GreenBadge"));
-    auto *manage = new QPushButton(QStringLiteral("Manage subscription"), accountControl);
+    auto *accountName = new QLabel(accountControl);
+    accountName->setObjectName(QStringLiteral("SmallMuted"));
+    const auto refreshAccount = [accountName] {
+        UserProfile *profile = UserProfile::instance();
+        const QString source = !profile->spotifyName().isEmpty()
+            ? QStringLiteral("Spotify profile")
+            : QStringLiteral("Local profile");
+        accountName->setText(QStringLiteral("%1 • %2")
+                                 .arg(profile->displayName(), source));
+    };
+    refreshAccount();
+    connect(UserProfile::instance(), &UserProfile::profileChanged, this, refreshAccount);
+    auto *manage = new QPushButton(QStringLiteral("Edit profile"), accountControl);
     manage->setObjectName(QStringLiteral("OutlinePill"));
     manage->setCursor(Qt::PointingHandCursor);
-    accountLayout->addWidget(planBadge);
+    connect(manage, &QPushButton::clicked, this,
+            [this] { emit openProfileRequested(); });
+    accountLayout->addWidget(accountName);
     accountLayout->addWidget(manage);
-    addRow(QStringLiteral("Account"), QStringLiteral("Manage your plan and billing details"),
-           accountControl, QStringLiteral("premium subscription plan billing"));
-
+    addRow(QStringLiteral("Account"),
+           QStringLiteral("Your Moodify profile — name, photo and bio are stored on this device"),
+           accountControl, QStringLiteral("profile account name edit local spotify"));
 
     SpotifyClient *spotify = Backend::instance()->spotify();
     auto *spotifyControl = new QWidget(columnWidget);
@@ -212,17 +226,6 @@ SettingsPage::SettingsPage(QWidget *parent)
            QStringLiteral("Sign in to use your YouTube liked videos and subscriptions"),
            youtubeControl, QStringLiteral("youtube google oauth connect account login"));
 
-    addSection(QStringLiteral("Language"));
-    auto *language = new QComboBox(columnWidget);
-    language->addItems({QStringLiteral("English"), QStringLiteral("Español"),
-                        QStringLiteral("Français"), QStringLiteral("Deutsch"),
-                        QStringLiteral("日本語"), QStringLiteral("Português")});
-    language->setFixedWidth(190);
-    bindCombo(language, QStringLiteral("moodify/settings/language"));
-    addRow(QStringLiteral("Display language"),
-           QStringLiteral("Choose the language used in the app"), language,
-           QStringLiteral("locale region"));
-
     addSection(QStringLiteral("Audio quality"));
     auto *streaming = new QComboBox(columnWidget);
     streaming->addItems({QStringLiteral("Automatic"), QStringLiteral("Low"),
@@ -235,10 +238,12 @@ SettingsPage::SettingsPage(QWidget *parent)
            QStringLiteral("Higher quality uses more data"), streaming,
            QStringLiteral("bitrate download bandwidth"));
 
-    addToggleRow(QStringLiteral("Normalize volume"),
-                 QStringLiteral("Keep every song at a similar loudness"), true,
-                 QStringLiteral("loudness level ebu r128"),
-                 QStringLiteral("moodify/settings/normalizeVolume"));
+    auto *normalizeToggle = new ToggleSwitch(columnWidget);
+    normalizeToggle->setChecked(true);
+    bindToggle(normalizeToggle, QStringLiteral("moodify/settings/normalizeVolume"));
+    addRow(QStringLiteral("Normalize volume"),
+           QStringLiteral("Keep every song at a similar loudness"), normalizeToggle,
+           QStringLiteral("loudness level ebu r128"));
 
     auto *volumeLevel = new QComboBox(columnWidget);
     volumeLevel->addItems({QStringLiteral("Quiet"), QStringLiteral("Normal"),
@@ -248,6 +253,19 @@ SettingsPage::SettingsPage(QWidget *parent)
     bindCombo(volumeLevel, QStringLiteral("moodify/settings/volumeLevel"));
     addRow(QStringLiteral("Volume level"), QStringLiteral("Adjust the target loudness"),
            volumeLevel, QStringLiteral("quiet normal loud"));
+
+    // Normalize/volume-level are live: apply to the player as soon as
+    // they change (bind* above persists first — connects run in order).
+    // The level only matters while normalization is on.
+    volumeLevel->setEnabled(normalizeToggle->isChecked());
+    const auto applyAudio = [] { PlayerController::instance()->applyAudioSettings(); };
+    connect(normalizeToggle, &ToggleSwitch::toggled, this,
+            [volumeLevel, applyAudio](bool on) {
+                volumeLevel->setEnabled(on);
+                applyAudio();
+            });
+    connect(volumeLevel, &QComboBox::currentIndexChanged, this,
+            [applyAudio](int) { applyAudio(); });
 
     auto *equalizerButton = new QPushButton(QStringLiteral("Open Equalizer"), columnWidget);
     equalizerButton->setObjectName(QStringLiteral("OutlinePill"));
@@ -283,14 +301,26 @@ SettingsPage::SettingsPage(QWidget *parent)
     });
     bindToggle(crossfadeToggle, QStringLiteral("moodify/settings/crossfade"));
     bindSlider(crossfadeSlider, QStringLiteral("moodify/settings/crossfadeSeconds"));
+    // bindSlider may have restored a persisted value the label/slider
+    // enabled-state don't know about yet — sync both explicitly.
+    crossfadeValue->setText(QStringLiteral("%1s").arg(crossfadeSlider->value()));
+    crossfadeSlider->setEnabled(crossfadeToggle->isChecked());
+    crossfadeValue->setEnabled(crossfadeToggle->isChecked());
+    connect(crossfadeToggle, &ToggleSwitch::toggled, this,
+            [](bool) { PlayerController::instance()->applyAudioSettings(); });
+    connect(crossfadeSlider, &QSlider::valueChanged, this,
+            [](int) { PlayerController::instance()->applyAudioSettings(); });
     addRow(QStringLiteral("Crossfade songs"),
            QStringLiteral("Blend the end of one song into the next"), crossfadeControl,
            QStringLiteral("fade overlap seconds"));
 
-    addToggleRow(QStringLiteral("Automix"),
-                 QStringLiteral("Let Spotify create smooth transitions between songs"), false,
-                 QStringLiteral("mix transition"),
-                 QStringLiteral("moodify/settings/automix"));
+    auto *automixToggle = addToggleRow(
+        QStringLiteral("Automix"),
+        QStringLiteral("Extend your queue with similar songs and blend transitions smoothly"),
+        false, QStringLiteral("mix transition seamless queue extend"),
+        QStringLiteral("moodify/settings/automix"));
+    connect(automixToggle, &ToggleSwitch::toggled, this,
+            [](bool) { PlayerController::instance()->applyAudioSettings(); });
     addToggleRow(QStringLiteral("Autoplay similar content"),
                  QStringLiteral("When your queue ends, keep playing more songs of the same genre as the last song"), true,
                  QStringLiteral("radio continue recommendations"),
@@ -300,11 +330,24 @@ SettingsPage::SettingsPage(QWidget *parent)
                  QStringLiteral("minimize tray taskbar background"),
                  QStringLiteral("moodify/tray/minimize"));
 
-    addSection(QStringLiteral("Lyrics (Lyrica)"));
+    addSection(QStringLiteral("Developer"));
+    auto *developerToggle = addToggleRow(
+        QStringLiteral("Developer mode"),
+        QStringLiteral("Show advanced settings such as local server URLs, API keys and client IDs"),
+        false,
+        QStringLiteral("developer mode advanced dev api key client id server url lyrica jamendo discord"),
+        QStringLiteral("moodify/settings/developerMode"));
+    m_developerMode = developerToggle->isChecked();
+    connect(developerToggle, &ToggleSwitch::toggled, this, [this](bool on) {
+        m_developerMode = on;
+        filterRows(m_search->text());
+    });
+
+    addSection(QStringLiteral("Lyrics (Lyrica)"), true);
     addToggleRow(QStringLiteral("Use Lyrica server"),
                  QStringLiteral("Synced lyrics from your local Lyrica server, with the built-in providers as fallback"), true,
                  QStringLiteral("lyrica lyrics server synced local"),
-                 QStringLiteral("moodify/lyrica/enabled"));
+                 QStringLiteral("moodify/lyrica/enabled"), true);
 
     auto *lyricaUrlEdit = new QLineEdit(columnWidget);
     lyricaUrlEdit->setFixedWidth(270);
@@ -319,7 +362,7 @@ SettingsPage::SettingsPage(QWidget *parent)
     });
     addRow(QStringLiteral("Lyrica server URL"),
            QStringLiteral("Base URL of the local Lyrica API server"), lyricaUrlEdit,
-           QStringLiteral("lyrica url server address"));
+           QStringLiteral("lyrica url server address"), true);
 
     auto *lyricaKeyEdit = new QLineEdit(columnWidget);
     lyricaKeyEdit->setFixedWidth(270);
@@ -334,9 +377,9 @@ SettingsPage::SettingsPage(QWidget *parent)
     });
     addRow(QStringLiteral("Lyrica API key"),
            QStringLiteral("Only needed if your Lyrica server requires one"), lyricaKeyEdit,
-           QStringLiteral("lyrica api key token"));
+           QStringLiteral("lyrica api key token"), true);
 
-    addSection(QStringLiteral("Jamendo (free catalog)"));
+    addSection(QStringLiteral("Jamendo (free catalog)"), true);
     auto *jamendoIdEdit = new QLineEdit(columnWidget);
     jamendoIdEdit->setFixedWidth(270);
     jamendoIdEdit->setPlaceholderText(QStringLiteral("Jamendo Client ID"));
@@ -348,7 +391,7 @@ SettingsPage::SettingsPage(QWidget *parent)
     });
     addRow(QStringLiteral("Jamendo Client ID"),
            QStringLiteral("Free developer key from jamendo.com — enables Jamendo search results"),
-           jamendoIdEdit, QStringLiteral("jamendo client id api key free catalog"));
+           jamendoIdEdit, QStringLiteral("jamendo client id api key free catalog"), true);
 
     addSection(QStringLiteral("Discord Rich Presence"));
     auto *discordToggle = new ToggleSwitch(columnWidget);
@@ -379,7 +422,7 @@ SettingsPage::SettingsPage(QWidget *parent)
     });
     addRow(QStringLiteral("Discord Application ID"),
            QStringLiteral("Create an app at discord.com/developers and paste its ID here"),
-           discordIdEdit, QStringLiteral("discord application id client"));
+           discordIdEdit, QStringLiteral("discord application id client"), true);
 
     addSection(QStringLiteral("Updates"));
     addToggleRow(QStringLiteral("Check for updates automatically"),
@@ -435,20 +478,24 @@ SettingsPage::SettingsPage(QWidget *parent)
                  QStringLiteral("Open the right-hand panel automatically"), false,
                  QStringLiteral("sidebar panel open"),
                  QStringLiteral("moodify/settings/nowPlayingOnPlay"));
-    addToggleRow(QStringLiteral("Show announcements about new releases"),
-                 QStringLiteral("Occasional messages about music and features"), true,
-                 QStringLiteral("notifications news"),
-                 QStringLiteral("moodify/settings/announcements"));
+    auto *announcementsToggle = addToggleRow(
+        QStringLiteral("Show announcements about new releases"),
+        QStringLiteral("New releases, chart hits and app updates in the bell menu"), true,
+        QStringLiteral("notifications news bell releases updates"),
+        QStringLiteral("moodify/settings/announcements"));
+    connect(announcementsToggle, &ToggleSwitch::toggled, this,
+            [this](bool) { emit settingsChanged(); });
+    addToggleRow(QStringLiteral("Show notification pop-ups"),
+                 QStringLiteral("Windows pop-up when a new release, chart hit or update arrives"),
+                 true, QStringLiteral("windows toast popup desktop notifications popups"),
+                 QStringLiteral("moodify/notifications/popups"));
+    addToggleRow(QStringLiteral("Silent notifications"),
+                 QStringLiteral("Notification pop-ups appear without a sound (no ping)"), true,
+                 QStringLiteral("sound ping silent mute notifications popups"),
+                 QStringLiteral("moodify/notifications/silent"));
 
-    addSection(QStringLiteral("Social"));
-    addToggleRow(QStringLiteral("Share my listening activity on Spotify"),
-                 QStringLiteral("Let friends see what you are playing"), true,
-                 QStringLiteral("privacy friends activity"),
-                 QStringLiteral("moodify/settings/shareActivity"));
-    addToggleRow(QStringLiteral("Show my recently played artists on my public profile"),
-                 QStringLiteral("Display your recent artists to everyone"), false,
-                 QStringLiteral("privacy profile artists"),
-                 QStringLiteral("moodify/settings/recentArtists"));
+    // Apply the initial (empty-search, persisted developer-mode) visibility.
+    filterRows(m_search->text());
 
     m_column->addStretch(1);
     outer->addWidget(columnWidget, 1);
@@ -457,17 +504,27 @@ SettingsPage::SettingsPage(QWidget *parent)
     root->addWidget(scroll);
 }
 
-void SettingsPage::addSection(const QString &title)
+void SettingsPage::addSection(const QString &title, bool developerOnly)
 {
-    m_column->addSpacing(22);
-    auto *label = new QLabel(title, m_column->parentWidget());
+    // The header and its spacing are a single widget so that a
+    // developer-only section can be hidden/shown as a whole,
+    // without leaving stray gaps in the column.
+    auto *header = new QWidget(m_column->parentWidget());
+    auto *headerLayout = new QVBoxLayout(header);
+    headerLayout->setContentsMargins(0, 22, 0, 4);
+    headerLayout->setSpacing(0);
+    auto *label = new QLabel(title, header);
     label->setFont(Theme::font(20, QFont::Bold));
-    m_column->addWidget(label);
-    m_column->addSpacing(4);
+    headerLayout->addWidget(label);
+    m_column->addWidget(header);
+    if (developerOnly) {
+        header->setVisible(m_developerMode);
+        m_developerSections.append(header);
+    }
 }
 
 void SettingsPage::addRow(const QString &title, const QString &subtitle, QWidget *control,
-                          const QString &extraKeywords)
+                          const QString &extraKeywords, bool developerOnly)
 {
     auto *row = new QFrame(m_column->parentWidget());
     row->setObjectName(QStringLiteral("SettingRow"));
@@ -494,24 +551,31 @@ void SettingsPage::addRow(const QString &title, const QString &subtitle, QWidget
     }
 
     m_column->addWidget(row);
+    if (developerOnly)
+        row->setVisible(m_developerMode);
     m_rows.append({row, (title + QLatin1Char(' ') + subtitle + QLatin1Char(' ')
-                         + extraKeywords).toLower()});
+                         + extraKeywords).toLower(), developerOnly});
 }
 
-void SettingsPage::addToggleRow(const QString &title, const QString &subtitle, bool checked,
-                                const QString &extraKeywords, const QString &settingsKey)
+ToggleSwitch *SettingsPage::addToggleRow(const QString &title, const QString &subtitle,
+                                          bool checked, const QString &extraKeywords,
+                                          const QString &settingsKey, bool developerOnly)
 {
     auto *toggle = new ToggleSwitch(m_column->parentWidget());
     toggle->setChecked(checked);
     if (!settingsKey.isEmpty())
         bindToggle(toggle, settingsKey);
-    addRow(title, subtitle, toggle, extraKeywords);
+    addRow(title, subtitle, toggle, extraKeywords, developerOnly);
+    return toggle;
 }
 
 void SettingsPage::filterRows(const QString &text)
 {
     const QString query = text.trimmed().toLower();
+    for (QWidget *section : m_developerSections)
+        section->setVisible(m_developerMode);
     for (const Row &row : m_rows) {
-        row.widget->setVisible(query.isEmpty() || row.keywords.contains(query));
+        const bool matchesSearch = query.isEmpty() || row.keywords.contains(query);
+        row.widget->setVisible(matchesSearch && (!row.developerOnly || m_developerMode));
     }
 }

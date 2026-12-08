@@ -36,6 +36,11 @@ public:
     void fetchAudio(const Track &track, bool prefetch = false);
     void fetchVideo(const Track &track);
 
+    // yt-dlp format selector for a Settings → Streaming quality index
+    // (0 Automatic, 1 Low, 2 Normal, 3 High, 4 Very High). Pure so the
+    // mapping is unit-testable.
+    static QString audioFormatForQuality(int qualityIndex);
+
     static QString cacheDir();
 
 signals:

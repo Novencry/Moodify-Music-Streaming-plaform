@@ -1,24 +1,58 @@
 #pragma once
 
+#include "Backend.h"
+
 #include <QWidget>
 
 class AvatarWidget;
 class QLabel;
+class QHBoxLayout;
+class QShowEvent;
+class QVBoxLayout;
 
+namespace moodify {
+struct LocalPlaylist;
+}
 
-
+// The signed-in/local profile page. Everything shown is real and
+// persistent: the name/avatar/bio come from UserProfile, top tracks
+// and artists are computed from ListeningStats over the last 30
+// days, and the playlist row is the user's own library (local
+// playlists + liked songs, plus Spotify playlists when connected).
+// With no listening history yet the sections say so instead of
+// showing sample content.
 class ProfilePage : public QWidget
 {
     Q_OBJECT
 public:
     explicit ProfilePage(QWidget *parent = nullptr);
 
-
+    // Kept for the Spotify profileLoaded wiring: records the
+    // account name on the persistent profile.
     void setAccountName(const QString &name);
+    void setSpotifyPlaylists(const QVector<moodify::RemotePlaylist> &playlists);
+
+    void refresh();
+
+protected:
+    void showEvent(QShowEvent *event) override;
 
 private:
+    void refreshHeader();
+    void rebuildTopTracks();
+    void rebuildTopArtists();
+    void rebuildPlaylists();
+    void editProfile();
+
     AvatarWidget *m_avatar = nullptr;
     QLabel *m_tagLabel = nullptr;
     QLabel *m_nameLabel = nullptr;
     QLabel *m_statsLabel = nullptr;
+    QLabel *m_bioLabel = nullptr;
+    QVBoxLayout *m_topTracksLayout = nullptr;
+    QWidget *m_topArtistsSection = nullptr;
+    QHBoxLayout *m_topArtistsRow = nullptr;
+    QHBoxLayout *m_playlistsRow = nullptr;
+    QLabel *m_playlistsEmptyLabel = nullptr;
+    QVector<moodify::RemotePlaylist> m_spotifyPlaylists;
 };

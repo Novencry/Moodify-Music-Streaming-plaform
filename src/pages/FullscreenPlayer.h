@@ -4,15 +4,19 @@
 
 #include <QElapsedTimer>
 #include <QPixmap>
+#include <QVector>
 #include <QWidget>
 
 class CoverWidget;
 class LyricsPage;
 class QLabel;
+class QMouseEvent;
 class QSlider;
 class QTimer;
 class QToolButton;
 class QGraphicsDropShadowEffect;
+class QGraphicsOpacityEffect;
+class QVariantAnimation;
 
 
 
@@ -35,6 +39,7 @@ protected:
     void paintEvent(QPaintEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
     void showEvent(QShowEvent *event) override;
     void hideEvent(QHideEvent *event) override;
 
@@ -51,9 +56,24 @@ private:
     void updateRepeat(int mode);
     void refreshBackground();
     void updateSmoothTimer();
+    void updateBlobTimer();
+    // ivLyrics-style idle chrome: transport/top bar fade out after a
+    // few seconds without mouse movement and return on any movement.
+    void pokeChrome();
+    void setChromeOpacity(qreal opacity);
 
     Track m_track;
     QPixmap m_backgroundFull;
+    QPixmap m_backgroundPrevious;
+    qreal m_bgFade = 1.0;
+    QVariantAnimation *m_bgFadeAnim = nullptr;
+    QVariantAnimation *m_chromeAnim = nullptr;
+    QTimer *m_chromeTimer = nullptr;
+    QTimer *m_blobTimer = nullptr;
+    QElapsedTimer m_blobClock;
+    bool m_chromeVisible = true;
+    QVector<QWidget *> m_chromeWidgets;
+    QVector<QGraphicsOpacityEffect *> m_chromeEffects;
     quint64 m_bgGeneration = 0;
     QTimer *m_bgDebounce = nullptr;
     CoverWidget *m_cover = nullptr;

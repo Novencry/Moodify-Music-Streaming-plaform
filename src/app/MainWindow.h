@@ -8,6 +8,7 @@
 #include <QPixmap>
 #include <QVector>
 
+#include "Backend.h"
 #include "Track.h"
 
 class EqualizerPage;
@@ -33,6 +34,8 @@ class TitleBar;
 namespace moodify {
 class CountryChartsManager;
 class MediaControls;
+struct NotificationItem;
+class WindowsToastNotifier;
 } // namespace moodify
 
 
@@ -42,6 +45,12 @@ class MainWindow : public QMainWindow, public QAbstractNativeEventFilter
     Q_OBJECT
 public:
     explicit MainWindow(QWidget *parent = nullptr);
+
+    // Activates a notification by id (Windows toast click, delivered
+    // as --notification-id=<id> via main.cpp). Marks it read and
+    // navigates by category, exactly like a bell-row click. Returns
+    // false when no such notification exists (yet).
+    bool activateNotificationById(const QString &id);
 
 protected:
     bool nativeEvent(const QByteArray &eventType, void *message, qintptr *result) override;
@@ -76,7 +85,6 @@ private:
     void clearPendingAlbum();
     void openArtist(const QString &artistName);
     void openLikedSongs();
-    void openLikedMusic();
     void openLocalPlaylist(int playlistId);
     void openLyrics();
     void closeLyrics();
@@ -102,6 +110,10 @@ private:
 
     bool minimizeToTrayEnabled() const;
     void restoreFromTray();
+    // Re-reads Settings → Display → announcements and syncs the
+    // bell button (and fetches fresh notifications when re-enabled).
+    void applyAnnouncementsEnabled();
+    void activateNotificationItem(const moodify::NotificationItem &item);
     void updateBackdrop();
 
 
@@ -144,6 +156,7 @@ private:
     moodify::CountryChartsManager *m_countryCharts = nullptr;
     QWidget *m_currentPage = nullptr;
     QHash<QString, QString> m_spotifyPlaylistNames;
+    QVector<moodify::RemotePlaylist> m_spotifyPlaylists;
     bool m_pendingLikedSongsOpen = false;
     QPixmap m_backdrop;
     QTimer *m_backdropTimer = nullptr;
@@ -154,6 +167,7 @@ private:
     QPropertyAnimation *m_pageFadeAnimation = nullptr;
     QSystemTrayIcon *m_tray = nullptr;
     moodify::MediaControls *m_mediaControls = nullptr;
+    moodify::WindowsToastNotifier *m_toastNotifier = nullptr;
 
 
     QPixmap m_backdropOld;

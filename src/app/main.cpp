@@ -293,6 +293,25 @@ int main(int argc, char *argv[])
     MainWindow window;
     window.show();
 
+    // Fresh launch from a Windows toast click
+    // (--notification-id=<id> in our own arguments; the running-app
+    // case arrives through the single-instance forwarder below).
+    // The referenced item may only appear with the first notification
+    // fetch (~3s in), so retry once after it.
+    for (const QString &arg : QCoreApplication::arguments()) {
+        const QString prefix = QStringLiteral("--notification-id=");
+        if (!arg.startsWith(prefix))
+            continue;
+        const QString notificationId = arg.mid(prefix.size()).trimmed();
+        QTimer::singleShot(4000, &app, [&window, notificationId] {
+            if (!window.activateNotificationById(notificationId)) {
+                QTimer::singleShot(3000, &window, [&window, notificationId] {
+                    window.activateNotificationById(notificationId);
+                });
+            }
+        });
+    }
+
     QLocalServer *instanceServer = nullptr;
     if (!allowMultipleInstances) {
         // Async single-instance probe (was a blocking waitForConnected
@@ -317,11 +336,25 @@ int main(int argc, char *argv[])
                                 return;
                             QObject::connect(socket, &QLocalSocket::readyRead, &window,
                                     [socket, &window] {
-                                        (void)socket->readAll();
+                                        const QString payload =
+                                            QString::fromUtf8(socket->readAll());
                                         window.showNormal();
                                         window.raise();
                                         window.activateWindow();
                                         qInfo() << "Single instance: received forwarded launch";
+                                        // A Windows toast click forwards
+                                        // --notification-id=<id>; open it
+                                        // exactly like a bell-row click.
+                                        for (const QString &arg :
+                                             payload.split(QLatin1Char('\n'),
+                                                           Qt::SkipEmptyParts)) {
+                                            const QString trimmed = arg.trimmed();
+                                            const QString prefix =
+                                                QStringLiteral("--notification-id=");
+                                            if (trimmed.startsWith(prefix))
+                                                window.activateNotificationById(
+                                                    trimmed.mid(prefix.size()).trimmed());
+                                        }
                                         socket->disconnectFromServer();
                                     });
                             QObject::connect(socket, &QLocalSocket::disconnected, socket,

@@ -99,6 +99,8 @@ PlayerController::PlayerController(QObject *parent)
             << "shuffle:" << m_shuffle << "repeat:" << int(m_repeat);
     loadPlayHistory();
     m_stats = new ListeningStats(this);
+    connect(m_stats, &ListeningStats::statsChanged, this,
+            [this] { emit listeningStatsChanged(); });
 
     // Moodify-local liked music (LocalLibrary) is the persistent source of
     // truth for hearts, cached in m_liked for O(1) paint-time lookups.
@@ -149,6 +151,16 @@ PlayerController::PlayerController(QObject *parent)
     connect(&m_historySaveTimer, &QTimer::timeout, this, [this] { savePlayHistory(); });
     connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this,
             [this] { savePlayHistory(); });
+    // Finalize the in-progress play at quit so its listened seconds
+    // land in the stats the top-tracks charts are built from.
+    connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this, [this] {
+        if (!m_stats || !hasTrack())
+            return;
+        const double fraction = m_currentTrack.durationSec > 0
+            ? double(m_positionMs) / (double(m_currentTrack.durationSec) * 1000.0)
+            : 0.0;
+        m_stats->finalizeCurrent(false, fraction);
+    });
 
     m_player = Backend::instance()->player();
     m_resolver = new YtDlp(this);
@@ -219,6 +231,7 @@ PlayerController::PlayerController(QObject *parent)
         }
         m_positionMs = int(ms);
         emitPositionChanged();
+        maybeStartEarlyAutomix();
     });
     connect(m_player, &Player::durationChanged, this, [this](qint64 ms) {
         if (m_simulated || ms < 1000)
@@ -296,6 +309,42 @@ PlayerController::PlayerController(QObject *parent)
         emit statusChanged(error);
     });
     m_player->setVolume(effectiveVolume());
+    applyAudioSettings();
+}
+
+bool PlayerController::automixEnabled() const
+{
+    return QSettings().value(QStringLiteral("moodify/settings/automix"), false).toBool();
+}
+
+void PlayerController::applyAudioSettings()
+{
+    if (!m_player)
+        return;
+    const QSettings settings;
+
+    // Normalize volume (EBU R128 loudnorm in the DSP pipeline) and
+    // its target loudness level: Quiet/Normal/Loud map to the usual
+    // streaming LUFS targets.
+    const bool normalize =
+        settings.value(QStringLiteral("moodify/settings/normalizeVolume"), true).toBool();
+    static const double kLevelLufs[] = {-19.0, -14.0, -11.0};
+    const int level = qBound(0, settings.value(QStringLiteral("moodify/settings/volumeLevel"), 1).toInt(), 2);
+    m_player->setLoudnessTarget(kLevelLufs[level]);
+    m_player->setEbuR128(normalize);
+
+    // Crossfade. Automix implies it (with a longer blend) so queue
+    // transitions — including its seamlessly extended ones — blend
+    // instead of cutting.
+    bool crossfadeEnabled =
+        settings.value(QStringLiteral("moodify/settings/crossfade"), false).toBool();
+    int crossfadeSecs =
+        qBound(0, settings.value(QStringLiteral("moodify/settings/crossfadeSeconds"), 4).toInt(), 12);
+    if (automixEnabled()) {
+        crossfadeEnabled = true;
+        crossfadeSecs = qMax(crossfadeSecs, 8);
+    }
+    m_player->setCrossfade(crossfadeEnabled, crossfadeSecs * 1000);
 }
 
 bool PlayerController::autoplayEnabled() const
@@ -362,6 +411,8 @@ void PlayerController::loadCurrent(bool autoplay)
         m_stats->finalizeCurrent(m_currentEndedNaturally, fraction);
     }
     m_currentEndedNaturally = false;
+    m_autoplayEarly = false;
+    m_automixSeedKey.clear();
     m_pendingSeekMs = 0;
     m_pendingSeekAttempts = 0;
 
@@ -801,6 +852,7 @@ void PlayerController::tick()
     if (m_currentTrack.durationSec <= 0)
         return;
     m_positionMs += m_timer.interval();
+    maybeStartEarlyAutomix();
 
     if (m_positionMs >= durationMs) {
         qInfo() << "Demo clock finished" << m_currentTrack.title;
@@ -852,6 +904,31 @@ void PlayerController::maybeAutoplayNext()
     startAutoplaySearch();
 }
 
+void PlayerController::maybeStartEarlyAutomix()
+{
+    // Automix: while the last queued track is still playing, search
+    // ahead (past the halfway point) and extend the queue before it
+    // ends, so the transition into the next song is seamless instead
+    // of a gap while a search runs at queue end.
+    if (!automixEnabled() || !m_playing || !hasTrack() || m_autoplayPending)
+        return;
+    if (m_repeat == RepeatOne || m_repeat == RepeatAll)
+        return;
+    if (m_playback.currentIndex() != m_playback.queue().size() - 1)
+        return;
+    if (m_currentTrack.durationSec < 60)
+        return;
+    const double fraction = double(m_positionMs) / (double(m_currentTrack.durationSec) * 1000.0);
+    if (fraction < 0.5)
+        return;
+    const QString key = trackKey(m_currentTrack);
+    if (key == m_automixSeedKey)
+        return;
+    m_automixSeedKey = key;
+    m_autoplayEarly = true;
+    startAutoplaySearch();
+}
+
 void PlayerController::startAutoplaySearch()
 {
     m_autoplaySeed = m_currentTrack;
@@ -900,6 +977,7 @@ void PlayerController::onAutoplaySearchFinished(const QVector<Track> &tracks)
 
     if (trackKey(m_currentTrack) != trackKey(m_autoplaySeed)) {
         m_autoplayPending = false;
+        m_autoplayEarly = false;
         return;
     }
 
@@ -1023,6 +1101,13 @@ void PlayerController::onAutoplaySearchFailed(const QString &error)
     }
 
     m_autoplayPending = false;
+    // An early Automix search that failed must not stop the track
+    // that is still playing — the queue simply stays unextended.
+    if (m_autoplayEarly && hasTrack() && trackKey(m_currentTrack) == trackKey(m_autoplaySeed)) {
+        m_autoplayEarly = false;
+        return;
+    }
+    m_autoplayEarly = false;
     stopAtQueueEnd();
 }
 
@@ -1031,9 +1116,25 @@ void PlayerController::finishAutoplay(const QVector<Track> &tracks)
     m_autoplayPending = false;
 
     if (tracks.isEmpty() || !hasTrack()) {
+        m_autoplayEarly = false;
         stopAtQueueEnd();
         return;
     }
+
+    // Early Automix finish: the seed track is still playing, so only
+    // extend the queue. Natural advance (EndOfMedia → next()) walks
+    // into the appended tracks with the Automix crossfade.
+    if (m_autoplayEarly && trackKey(m_currentTrack) == trackKey(m_autoplaySeed)) {
+        m_autoplayEarly = false;
+        m_playback.appendTracks(tracks);
+        TrackRegistry::instance()->remember(tracks);
+        emit queueChanged();
+        qInfo() << "Automix: extended queue with" << tracks.size() << "similar songs";
+        emit statusChanged(tr("Automix: queue extended with similar songs"));
+        schedulePrefetch();
+        return;
+    }
+    m_autoplayEarly = false;
 
     const int firstIndex = m_playback.appendTracks(tracks);
     TrackRegistry::instance()->remember(tracks);

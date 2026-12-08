@@ -62,6 +62,7 @@ private:
     int m_lastTimelinePositionMs = -1;
     int m_lastTimelineDurationMs = -1;
     QString m_thumbnailPath;
+    qint64 m_thumbnailCacheKey = 0;
     bool m_sessionReady = false;
     bool m_failed = false;
     std::unique_ptr<Impl> m_impl;

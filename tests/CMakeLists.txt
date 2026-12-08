@@ -90,5 +90,81 @@ endif()
 moodify_copy_test_runtime(tst_securetokenstore)
 add_test(NAME securetokenstore COMMAND tst_securetokenstore)
 
-set_tests_properties(playbackqueue playhistory locallibrary securetokenstore
+# NotificationService: dedup/read-state/persistence against QSettings
+# (no network: refresh() with a null network manager is a no-op).
+qt_add_executable(tst_notifications
+    tst_notifications.cpp
+    ${CMAKE_SOURCE_DIR}/src/services/NotificationService.cpp
+    ${CMAKE_SOURCE_DIR}/src/services/NotificationService.h
+    ${CMAKE_SOURCE_DIR}/src/data/SavedLibrary.cpp
+    ${CMAKE_SOURCE_DIR}/src/data/SavedLibrary.h
+    ${CMAKE_SOURCE_DIR}/src/data/Track.cpp
+    ${CMAKE_SOURCE_DIR}/src/data/Track.h
+)
+target_include_directories(tst_notifications PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/services ${CMAKE_SOURCE_DIR}/src/data)
+target_link_libraries(tst_notifications PRIVATE Qt6::Test Qt6::Core Qt6::Gui Qt6::Network)
+moodify_apply_warning_options(tst_notifications)
+moodify_copy_test_runtime(tst_notifications)
+add_test(NAME notifications COMMAND tst_notifications)
+
+# UserProfile: persistent local profile JSON + avatar PNG round-trip.
+qt_add_executable(tst_userprofile
+    tst_userprofile.cpp
+    ${CMAKE_SOURCE_DIR}/src/services/UserProfile.cpp
+    ${CMAKE_SOURCE_DIR}/src/services/UserProfile.h
+)
+target_include_directories(tst_userprofile PRIVATE ${CMAKE_SOURCE_DIR}/src/services)
+target_link_libraries(tst_userprofile PRIVATE Qt6::Test Qt6::Gui)
+moodify_apply_warning_options(tst_userprofile)
+moodify_copy_test_runtime(tst_userprofile)
+add_test(NAME userprofile COMMAND tst_userprofile)
+
+# ListeningStats: qualified-play top tracks/artists over a temp SQLite DB.
+qt_add_executable(tst_listeningstats
+    tst_listeningstats.cpp
+    ${CMAKE_SOURCE_DIR}/src/services/ListeningStats.cpp
+    ${CMAKE_SOURCE_DIR}/src/services/ListeningStats.h
+    ${CMAKE_SOURCE_DIR}/src/data/Track.cpp
+    ${CMAKE_SOURCE_DIR}/src/data/Track.h
+    ${CMAKE_SOURCE_DIR}/src/data/TrackRegistry.cpp
+    ${CMAKE_SOURCE_DIR}/src/data/TrackRegistry.h
+)
+target_include_directories(tst_listeningstats PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/services ${CMAKE_SOURCE_DIR}/src/data)
+target_link_libraries(tst_listeningstats PRIVATE Qt6::Test Qt6::Gui Qt6::Sql)
+moodify_apply_warning_options(tst_listeningstats)
+moodify_copy_test_runtime(tst_listeningstats)
+if(WIN32 AND TARGET Qt6::QSQLiteDriverPlugin)
+    add_custom_command(TARGET tst_listeningstats POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:tst_listeningstats>/sqldrivers
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                $<TARGET_FILE:Qt6::QSQLiteDriverPlugin>
+                $<TARGET_FILE_DIR:tst_listeningstats>/sqldrivers/
+        COMMENT "Deploying QSQLite driver next to tst_listeningstats")
+endif()
+add_test(NAME listeningstats COMMAND tst_listeningstats)
+
+# YtDlp quality mapping: pure format-selector strings per settings index.
+# (YtDlp.cpp needs Player.cpp for disablePowerThrottlingForProcess, as in
+# MusicPlayerSelfTest.)
+qt_add_executable(tst_ytdlpquality
+    tst_ytdlpquality.cpp
+    ${CMAKE_SOURCE_DIR}/src/player/YtDlp.cpp
+    ${CMAKE_SOURCE_DIR}/src/player/YtDlp.h
+    ${CMAKE_SOURCE_DIR}/src/player/Player.cpp
+    ${CMAKE_SOURCE_DIR}/src/player/Player.h
+    ${CMAKE_SOURCE_DIR}/src/data/Track.cpp
+    ${CMAKE_SOURCE_DIR}/src/data/Track.h
+)
+target_include_directories(tst_ytdlpquality PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/player ${CMAKE_SOURCE_DIR}/src/data)
+target_link_libraries(tst_ytdlpquality PRIVATE Qt6::Test Qt6::Gui Qt6::Multimedia Qt6::Network)
+moodify_apply_warning_options(tst_ytdlpquality)
+moodify_copy_test_runtime(tst_ytdlpquality)
+add_test(NAME ytdlpquality COMMAND tst_ytdlpquality)
+
+set_tests_properties(playbackqueue playhistory locallibrary securetokenstore notifications
+    PROPERTIES TIMEOUT 120)
+set_tests_properties(userprofile listeningstats ytdlpquality
     PROPERTIES TIMEOUT 120)

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(MusicPlayer VERSION 2.0.0 LANGUAGES CXX)
+project(MusicPlayer VERSION 2.5.0 LANGUAGES CXX)
 
 # Default to Release so a bare `cmake -S . -B build` is never an
 # unoptimized accidental build.
@@ -170,6 +170,8 @@ qt_add_executable(MusicPlayer WIN32
     src/services/LyricaClient.cpp
     src/services/UpdateChecker.cpp
     src/services/UpdateChecker.h
+    src/services/UserProfile.cpp
+    src/services/UserProfile.h
     src/services/LyricaClient.h
     src/services/ListeningStats.cpp
     src/services/ListeningStats.h
@@ -179,6 +181,10 @@ qt_add_executable(MusicPlayer WIN32
     src/services/LyricsClient.h
     src/services/MetadataClient.cpp
     src/services/MetadataClient.h
+    src/services/NotificationService.cpp
+    src/services/NotificationService.h
+    src/services/WindowsToastNotifier.cpp
+    src/services/WindowsToastNotifier.h
     src/services/SecureTokenStore.cpp
     src/services/SecureTokenStore.h
     src/services/SpotifyClient.cpp

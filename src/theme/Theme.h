@@ -4,9 +4,11 @@
 #include <QEasingCurve>
 #include <QFont>
 #include <QIcon>
+#include <QImage>
 #include <QPixmap>
 #include <QString>
 
+class QPainter;
 class QScrollArea;
 
 struct Track;
@@ -60,6 +62,20 @@ QPixmap iconPixmap(const QString &name, const QColor &color = QColor(Qt::white),
 
 QPixmap cover(const QString &key, const QColor &color1, const QColor &color2, int size);
 QPixmap coverFor(const Track &track, int size);
+
+// Immersive lyric backdrops (ivLyrics-style): the track artwork, heavily
+// blurred and shaded so white lyric text stays readable over it.
+// artworkBackdrop() returns an empty image for a null artwork pixmap;
+// callers keep their plain-colour fallback for that case. Fetch the
+// artwork with coverFor() on the UI thread (its cache is not
+// synchronized); this function only does the multi-pass smoothing, so
+// it is safe — and intended — to run off the UI thread.
+// paintBackdropBlobs() layers three large, slow-drifting radial colour
+// glows (screen-blended, from the track's palette) over a backdrop;
+// `t` is seconds. Callers repaint on a gated timer while visible.
+QImage artworkBackdrop(const QPixmap &artwork, const QSize &targetSize);
+void paintBackdropBlobs(QPainter &painter, const QRectF &rect, const QColor &color1,
+                        const QColor &color2, qreal t);
 QPixmap avatar(const QString &name, const QColor &color1, const QColor &color2, int size);
 
 QFont font(int pixelSize, QFont::Weight weight = QFont::Normal);

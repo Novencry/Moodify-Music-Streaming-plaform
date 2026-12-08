@@ -316,10 +316,16 @@ QString MediaControls::thumbnailFileFor(const Track &track)
         + QStringLiteral("/smtc");
     QDir().mkpath(dirPath);
     const QString path = dirPath + QLatin1Char('/') + hash + QStringLiteral(".png");
-    if (m_thumbnailPath != path) {
+    // Re-save when the pixmap itself changes, not only when the path
+    // does: the first save for a track is usually the generated
+    // placeholder cover, and the real artwork arriving later (same
+    // path) must replace it in the Windows media flyout.
+    const qint64 pixmapKey = pixmap.cacheKey();
+    if (m_thumbnailPath != path || m_thumbnailCacheKey != pixmapKey) {
         if (!pixmap.save(path, "PNG"))
             return {};
         m_thumbnailPath = path;
+        m_thumbnailCacheKey = pixmapKey;
     }
     // StorageFile rejects forward-slash paths (ERROR_BAD_PATHNAME).
     return QDir::toNativeSeparators(path);

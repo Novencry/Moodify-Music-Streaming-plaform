@@ -47,7 +47,6 @@ signals:
     void openArtistRequested(int artistId);
     void openAlbumRequested(int albumId);
     void openLikedSongsRequested();
-    void openLikedMusicRequested();
     void openSpotifyPlaylistRequested(const QString &playlistId);
     void openLocalPlaylistRequested(int playlistId);
     void openYouTubeLikedRequested();

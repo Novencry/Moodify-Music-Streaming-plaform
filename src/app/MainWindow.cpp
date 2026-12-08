@@ -32,6 +32,9 @@
 #include "TitleBar.h"
 #include "TrackRegistry.h"
 #include "MediaControls.h"
+#include "NotificationService.h"
+#include "WindowsToastNotifier.h"
+#include "UserProfile.h"
 #include "YouTubeClient.h"
 
 #include <QFile>
@@ -122,6 +125,9 @@ MainWindow::MainWindow(QWidget *parent)
     // keys) publish transport for the current track; the tray icon
     // itself only keeps the simple Show/Close menu (see setupTray()).
     m_mediaControls = new moodify::MediaControls(this);
+    // Windows toast pop-ups for new bell notifications (cover art +
+    // song name; silent per Settings). Gated in connectSignals().
+    m_toastNotifier = new moodify::WindowsToastNotifier(this);
     connectSignals();
 
     // Country Top 50 (free iTunes chart feed, no API key) in the global
@@ -275,8 +281,11 @@ LyricsPage *MainWindow::ensureLyricsPage()
 
 ProfilePage *MainWindow::ensureProfilePage()
 {
-    if (!m_profilePage)
+    if (!m_profilePage) {
         m_profilePage = new ProfilePage(this);
+        if (!m_spotifyPlaylists.isEmpty())
+            m_profilePage->setSpotifyPlaylists(m_spotifyPlaylists);
+    }
     return m_profilePage;
 }
 
@@ -286,6 +295,11 @@ SettingsPage *MainWindow::ensureSettingsPage()
         m_settingsPage = new SettingsPage(this);
         connect(m_settingsPage, &SettingsPage::openEqualizerRequested, this,
                 &MainWindow::openEqualizer);
+        connect(m_settingsPage, &SettingsPage::openProfileRequested, this,
+                [this] { openProfile(); });
+        connect(m_settingsPage, &SettingsPage::settingsChanged, this, [this] {
+            applyAnnouncementsEnabled();
+        });
     }
     return m_settingsPage;
 }
@@ -324,6 +338,11 @@ void MainWindow::connectSignals()
     UpdateChecker *updater = Backend::instance()->updateChecker();
     connect(updater, &UpdateChecker::updateAvailable, this,
             [this, updater](const QString &version, const QUrl &downloadUrl) {
+                // Announcements off = no modal popup; the version is
+                // still recorded as a bell notification (its own
+                // connect below) and resurfaces when re-enabled.
+                if (!QSettings().value(QStringLiteral("moodify/settings/announcements"), true).toBool())
+                    return;
                 const QString text = tr("Moodify %1 is available (you have %2). "
                                         "Download and install it now?")
                                          .arg(version, UpdateChecker::currentVersion());
@@ -382,16 +401,76 @@ void MainWindow::connectSignals()
     connect(m_titleBar->searchEdit(), &QLineEdit::editingFinished, this, [this] {
         m_searchPage->recordSearch(m_searchPage->query());
     });
-    connect(m_titleBar, &TitleBar::friendActivityToggled, this, &MainWindow::setRightPanelVisible);
     connect(m_titleBar, &TitleBar::profileActionRequested, this, [this](const QString &action) {
         if (action == QLatin1String("Profile"))
             openProfile();
         else if (action == QLatin1String("Settings") || action == QLatin1String("Account"))
             openSettings();
-        else if (action == QLatin1String("Log out"))
-            QMessageBox::information(this, QStringLiteral("Log out"),
-                                     QStringLiteral("Demo mode: you are still signed in as Alex Morgan."));
+        else if (action == QLatin1String("Log out")) {
+            SpotifyClient *spotify = Backend::instance()->spotify();
+            YouTubeClient *youtube = Backend::instance()->youtube();
+            const bool wasConnected = spotify->isAuthenticated() || youtube->isAuthenticated();
+            if (spotify->isAuthenticated())
+                spotify->disconnectSpotify();
+            if (youtube->isAuthenticated())
+                youtube->disconnectYouTube();
+            m_spotifyPlaylists.clear();
+            m_spotifyPlaylistNames.clear();
+            m_sidebar->setSpotifyLibrary({});
+            m_sidebar->setYouTubeLikedAvailable(false);
+            if (m_profilePage)
+                m_profilePage->setSpotifyPlaylists({});
+            UserProfile::instance()->clearSpotifyName();
+            QMessageBox::information(
+                this, QStringLiteral("Log out"),
+                wasConnected
+                    ? QStringLiteral("Signed out of your connected accounts. "
+                                     "Your local profile, playlists and listening history stay on this device.")
+                    : QStringLiteral("You are using a local profile — there is no account to sign out of."));
+        }
     });
+
+    // Notifications: the service (public chart/release APIs + app
+    // updates) feeds the title-bar bell; clicks navigate by category.
+    NotificationService *notifications = Backend::instance()->notifications();
+    connect(notifications, &NotificationService::notificationsChanged, this,
+            [this](const QList<NotificationItem> &items) {
+                m_titleBar->setNotifications(items);
+            });
+    m_titleBar->setNotifications(notifications->notifications());
+    applyAnnouncementsEnabled();
+
+    // Persistent profile identity → title-bar account button/popover.
+    m_titleBar->setProfileName(UserProfile::instance()->displayName());
+    connect(UserProfile::instance(), &UserProfile::profileChanged, this, [this] {
+        m_titleBar->setProfileName(UserProfile::instance()->displayName());
+    });
+    connect(m_titleBar, &TitleBar::markAllNotificationsRead, notifications,
+            &NotificationService::markAllRead);
+    connect(m_titleBar, &TitleBar::notificationsOpened, notifications,
+            &NotificationService::refresh);
+    connect(updater, &UpdateChecker::updateAvailable, this,
+            [notifications](const QString &version, const QUrl &) {
+                notifications->addUpdateNotification(version);
+            });
+    connect(m_titleBar, &TitleBar::notificationActivated, this,
+            [this](const NotificationItem &item) { activateNotificationItem(item); });
+    // Windows toast pop-up for each newly arrived notification,
+    // unless pop-ups/announcements are off in Settings or the user is
+    // already looking at this window (the bell badge covers that).
+    connect(notifications, &NotificationService::notificationAdded, this,
+            [this](const NotificationItem &item) {
+                if (!m_toastNotifier)
+                    return;
+                const QSettings settings;
+                if (!settings.value(QStringLiteral("moodify/notifications/popups"), true).toBool())
+                    return;
+                if (!settings.value(QStringLiteral("moodify/settings/announcements"), true).toBool())
+                    return;
+                if (isVisible() && isActiveWindow())
+                    return;
+                m_toastNotifier->show(item);
+            });
 
     connect(m_playerBar, &PlayerBar::nowPlayingToggled, this, [this] {
         if (m_rightPanel->isVisible()) {
@@ -414,6 +493,17 @@ void MainWindow::connectSignals()
 
     connect(PlayerController::instance(), &PlayerController::trackChanged, this,
             [this](const Track &) { updateBackdrop(); });
+    // Settings → Display → "show the now-playing panel when you click
+    // play": opening the right-hand panel on the transition into
+    // Playing covers both the play button and track changes.
+    connect(PlayerController::instance(), &PlayerController::playbackStateChanged, this,
+            [this](bool playing) {
+                if (playing
+                    && QSettings().value(QStringLiteral("moodify/settings/nowPlayingOnPlay"), false).toBool()) {
+                    m_rightPanel->show();
+                    m_rightPanel->showNowPlayingView();
+                }
+            });
     connect(ArtworkCache::instance(), &ArtworkCache::artworkReady, this,
             [this](const QString &key) {
                 PlayerController *player = PlayerController::instance();
@@ -426,8 +516,6 @@ void MainWindow::connectSignals()
     connect(m_sidebar, &LibrarySidebar::openPlaylistRequested, this, &MainWindow::openPlaylist);
     connect(m_sidebar, &LibrarySidebar::openLikedSongsRequested, this,
             &MainWindow::openLikedSongs);
-    connect(m_sidebar, &LibrarySidebar::openLikedMusicRequested, this,
-            &MainWindow::openLikedMusic);
     connect(m_sidebar, &LibrarySidebar::openArtistRequested, this, [this](int id) {
         if (const ArtistInfo *artist = SampleData::instance().artistById(id))
             openArtist(artist->name);
@@ -450,6 +538,14 @@ void MainWindow::connectSignals()
     connect(navigation, &Navigation::openProfileRequested, this, &MainWindow::openProfile);
     connect(navigation, &Navigation::openSettingsRequested, this, &MainWindow::openSettings);
     connect(navigation, &Navigation::openHomeRequested, this, &MainWindow::openHome);
+    connect(navigation, &Navigation::openLocalPlaylistRequested, this,
+            &MainWindow::openLocalPlaylist);
+    connect(navigation, &Navigation::openSpotifyPlaylistRequested, this,
+            [](const QString &playlistId) {
+                Backend::instance()->spotify()->fetchPlaylistTracks(playlistId);
+            });
+    connect(navigation, &Navigation::openLikedSongsRequested, this,
+            &MainWindow::openLikedSongs);
 
 
     SpotifyClient *spotify = Backend::instance()->spotify();
@@ -491,7 +587,10 @@ void MainWindow::connectSignals()
                                    playlist.trackCount, playlist.imageUrl});
                     m_spotifyPlaylistNames.insert(playlist.id, playlist.name);
                 }
+                m_spotifyPlaylists = remote;
                 m_sidebar->setSpotifyLibrary(remote);
+                if (m_profilePage)
+                    m_profilePage->setSpotifyPlaylists(remote);
                 qInfo() << "Spotify playlists loaded:" << remote.size();
             });
 
@@ -543,8 +642,9 @@ void MainWindow::connectSignals()
         if (!profile.valid)
             return;
         qInfo() << "Spotify profile:" << profile.name << profile.country;
-        if (m_profilePage)
-            m_profilePage->setAccountName(profile.name);
+        // Persisted on the local profile (ProfilePage and the title
+        // bar follow UserProfile::profileChanged).
+        UserProfile::instance()->setSpotifyName(profile.name);
     });
 
     connect(spotify, &SpotifyClient::recentlyPlayedLoaded, this,
@@ -720,6 +820,56 @@ void MainWindow::closeEvent(QCloseEvent *event)
         settings.setValue(QStringLiteral("moodify/splitter"), m_splitter->saveState());
     }
     QMainWindow::closeEvent(event);
+}
+
+void MainWindow::activateNotificationItem(const NotificationItem &item)
+{
+    Backend::instance()->notifications()->markRead(item.id);
+    switch (item.category) {
+    case NotificationCategory::NewRelease:
+        if (!item.target.isEmpty())
+            emit Navigation::instance()->openAlbumRequested(item.target);
+        break;
+    case NotificationCategory::TopChart: {
+        const QString query = item.artist.isEmpty()
+                                  ? item.target
+                                  : item.artist + QLatin1Char(' ') + item.target;
+        if (!query.isEmpty()) {
+            m_searchPage->recordSearch(query);
+            m_titleBar->searchEdit()->setText(query);
+            m_titleBar->searchEdit()->setFocus();
+        }
+        break;
+    }
+    case NotificationCategory::AppUpdate:
+        // Re-runs the check in connectSignals(), whose prompt offers
+        // the download/install flow.
+        Backend::instance()->updateChecker()->checkForUpdates();
+        break;
+    }
+}
+
+bool MainWindow::activateNotificationById(const QString &id)
+{
+    if (id.isEmpty())
+        return false;
+    for (const NotificationItem &item : Backend::instance()->notifications()->notifications()) {
+        if (item.id == id) {
+            activateNotificationItem(item);
+            return true;
+        }
+    }
+    return false;
+}
+
+void MainWindow::applyAnnouncementsEnabled()
+{
+    const bool enabled =
+        QSettings().value(QStringLiteral("moodify/settings/announcements"), true).toBool();
+    if (m_titleBar)
+        m_titleBar->setNotificationsEnabled(enabled);
+    if (enabled)
+        Backend::instance()->notifications()->refresh();
 }
 
 bool MainWindow::minimizeToTrayEnabled() const
@@ -1130,24 +1280,6 @@ void MainWindow::openLikedSongs()
                        ? liked.tracks.first().color2
                        : Theme::accent().darker(150);
     navigateTo(new PlaylistPage(liked, this));
-}
-
-void MainWindow::openLikedMusic()
-{
-    // Moodify's own liked collection: persistent, local, and separate from
-    // the Spotify "Liked Songs" and YouTube "Liked Videos" entries above.
-    PlaylistInfo liked;
-    liked.title = QStringLiteral("Liked Music");
-    liked.description = QStringLiteral("Every song you've liked in Moodify, in one place.");
-    liked.creator = QStringLiteral("You");
-    liked.color1 = QColor("#FA2D48");
-    liked.color2 = QColor("#7B2FF7");
-    liked.tracks = LocalLibrary::instance()->likedTracks();
-
-    auto *page = new PlaylistPage(liked, this);
-    connect(LocalLibrary::instance(), &LocalLibrary::libraryChanged, page,
-            [page] { page->setTracks(LocalLibrary::instance()->likedTracks()); });
-    navigateTo(page);
 }
 
 void MainWindow::openLyrics()

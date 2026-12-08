@@ -61,6 +61,13 @@ public:
     void setCrossfade(bool enabled, int durationMs);
     void setEbuR128(bool enabled);
     bool ebuR128Enabled() const { return m_ebuR128; }
+    // Integrated-loudness target (LUFS) for the loudnorm filter used
+    // when EBU R128 normalization is on. Settings maps its
+    // Quiet/Normal/Loud levels onto targets here.
+    void setLoudnessTarget(double lufs);
+    double loudnessTarget() const { return m_loudnessTarget; }
+    bool crossfadeEnabled() const { return m_crossfadeEnabled; }
+    int crossfadeDurationMs() const { return m_crossfadeDurationMs; }
     void setBitPerfect(bool enabled);
     bool bitPerfectEnabled() const { return m_bitPerfect; }
     void setPitch(double semitones);
@@ -179,6 +186,12 @@ private:
 
 
     bool m_crossfadeEnabled = false;
+    // DSP-mode crossfade is sequential (the native path overlaps two
+    // players): fade the tail of the outgoing track out and the head
+    // of the incoming one in, which works with the FFmpeg pipeline
+    // that normalization/EQ require. Set per pipeline start.
+    bool m_dspFadeInActive = false;
+    double m_loudnessTarget = -23.0;
     bool m_ebuR128 = false;
     bool m_bitPerfect = false;
     bool m_systemEq = false;

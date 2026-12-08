@@ -8,6 +8,7 @@
 #include "LyricsClient.h"
 #include "LyricaClient.h"
 #include "MetadataClient.h"
+#include "NotificationService.h"
 #include "Player.h"
 #include "SecureTokenStore.h"
 #include "SpotifyClient.h"
@@ -62,6 +63,7 @@ Backend::Backend(QObject *parent)
     m_deezerAlbumClient = new DeezerAlbumClient(m_network, this);
     m_jamendo = new JamendoClient(m_network, this);
     m_updateChecker = new UpdateChecker(m_network, this);
+    m_notifications = new NotificationService(m_network, this);
 }
 
 DiscordRichPresence *Backend::discord()

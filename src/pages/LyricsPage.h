@@ -3,18 +3,22 @@
 #include "Track.h"
 
 #include <QElapsedTimer>
+#include <QPixmap>
 #include <QVector>
 #include <QWidget>
 
+class CoverWidget;
 class LyricLine;
+class QGraphicsOpacityEffect;
 class QLabel;
+class QMouseEvent;
+class QPaintEvent;
 class QPropertyAnimation;
+class QResizeEvent;
 class QScrollArea;
 class QTimer;
 class QVariantAnimation;
 class QVBoxLayout;
-
-
 
 
 
@@ -33,6 +37,10 @@ protected:
     void keyPressEvent(QKeyEvent *event) override;
     void showEvent(QShowEvent *event) override;
     void hideEvent(QHideEvent *event) override;
+    void paintEvent(QPaintEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     void buildLyrics();
@@ -44,19 +52,40 @@ private:
     void animateLine(int index);
     int lyricFontSize() const;
     void updateWordTimer();
+    // ivLyrics-style immersive backdrop (page mode only; the embedded
+    // instance paints over FullscreenPlayer's identical backdrop).
+    void refreshBackground();
+    void updateBlobTimer();
+    // Floating header that fades away while idle, like ivLyrics'
+    // hover-revealed toolbar. pokeChrome() shows it and re-arms the timer.
+    void pokeChrome();
+    void setChromeOpacity(qreal opacity);
 
     Track m_track;
-    QColor m_textColor = QColor(0, 0, 0);
+    QColor m_textColor = QColor(255, 255, 255);
     QString m_queryArtist;
     QString m_queryTitle;
     bool m_hasTiming = false;
     QLabel *m_title = nullptr;
     QLabel *m_artist = nullptr;
+    CoverWidget *m_coverThumb = nullptr;
+    QWidget *m_header = nullptr;
+    QGraphicsOpacityEffect *m_headerEffect = nullptr;
+    QVariantAnimation *m_chromeAnim = nullptr;
+    QTimer *m_chromeTimer = nullptr;
+    bool m_chromeVisible = true;
     QScrollArea *m_scroll = nullptr;
     QWidget *m_container = nullptr;
     QVBoxLayout *m_layout = nullptr;
     QVector<LyricLine *> m_lines;
     QVector<int> m_timestamps;
+    // Per-line word timings as (startMs, charOffset) pairs — parallel to
+    // m_lines, empty for lines whose source only carries line timing
+    // (plain LRC). Char offsets index into the line's simplified text.
+    QVector<QVector<QPair<int, int>>> m_wordTimings;
+    // Per-line vocal end from the source (TTML <p end>); 0 = unknown,
+    // the next line's start is used instead.
+    QVector<int> m_lineEnds;
     QPropertyAnimation *m_scrollAnimation = nullptr;
     QVariantAnimation *m_lineAnimation = nullptr;
     QVariantAnimation *m_entranceAnimation = nullptr;
@@ -71,4 +100,15 @@ private:
     bool m_lyricaResolved = false;
     bool m_embedded = false;
     int m_activeLine = -1;
+    int m_appliedFontSize = 0;
+
+    // Backdrop state (unused when embedded).
+    QPixmap m_bgCurrent;
+    QPixmap m_bgPrevious;
+    qreal m_bgFade = 1.0;
+    QVariantAnimation *m_bgFadeAnim = nullptr;
+    QTimer *m_bgDebounce = nullptr;
+    QTimer *m_blobTimer = nullptr;
+    QElapsedTimer m_blobClock;
+    quint64 m_bgGeneration = 0;
 };

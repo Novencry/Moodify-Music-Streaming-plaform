@@ -68,6 +68,26 @@ void rememberResolvedVideoId(const QString &query, const QString &videoId)
 
 } // namespace
 
+QString YtDlp::audioFormatForQuality(int qualityIndex)
+{
+    // Settings → Streaming quality: 0 Automatic, 1 Low, 2 Normal,
+    // 3 High, 4 Very High. Each step caps the abr so lower settings
+    // really do download smaller/slower streams; the fallbacks keep
+    // playback working when a video has nothing in the band.
+    switch (qBound(0, qualityIndex, 4)) {
+    case 1: // Low — ~64 kbps, data-saver
+        return QStringLiteral("bestaudio[abr<=64][ext=m4a]/bestaudio[abr<=64]/bestaudio[abr<=96]/bestaudio/best");
+    case 2: // Normal — ~128 kbps
+        return QStringLiteral("bestaudio[abr<=128][ext=m4a]/bestaudio[abr<=128]/bestaudio/best");
+    case 3: // High — ~192 kbps
+        return QStringLiteral("bestaudio[abr<=192][ext=m4a]/bestaudio[abr<=192]/bestaudio[ext=m4a]/bestaudio/best");
+    case 4: // Very High — prefer a true high-bitrate m4a where offered
+        return QStringLiteral("bestaudio[ext=m4a][abr>=192]/bestaudio[ext=m4a]/bestaudio/best");
+    default: // Automatic
+        return QStringLiteral("bestaudio[ext=m4a]/bestaudio/best");
+    }
+}
+
 YtDlp::YtDlp(QObject *parent) : QObject(parent) {
     QDir().mkpath(cacheDir());
     // Prune once per process, off the UI thread: five YtDlp instances
@@ -741,7 +761,13 @@ void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video
         args << "-f" << "bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720][ext=mp4]/best[height<=720]"
              << "--merge-output-format" << "mp4";
     } else {
-        args << "-f" << "bestaudio[ext=m4a]/bestaudio/best";
+        // Live-read the Settings → Streaming quality index so a
+        // change applies to the next download without a restart.
+        // (Already-cached files are reused as-is.)
+        const int quality = QSettings()
+                                .value(QStringLiteral("moodify/settings/streamingQuality"), 4)
+                                .toInt();
+        args << "-f" << audioFormatForQuality(quality);
     }
     args << "--no-playlist"
          << "--no-warnings"

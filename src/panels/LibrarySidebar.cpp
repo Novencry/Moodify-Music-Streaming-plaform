@@ -615,8 +615,6 @@ LibrarySidebar::LibrarySidebar(QWidget *parent)
         const int id = item->data(IdRole).toInt();
         if (kind == QLatin1String("liked"))
             emit openLikedSongsRequested();
-        else if (kind == QLatin1String("liked-music"))
-            emit openLikedMusicRequested();
         else if (kind == QLatin1String("youtube-liked"))
             emit openYouTubeLikedRequested();
         else if (kind == QLatin1String("spotify"))
@@ -667,15 +665,6 @@ void LibrarySidebar::populateItems()
     m_items.append({QStringLiteral("Liked Songs"), QStringLiteral("Playlist"),
                     QStringLiteral("Liked Songs"), QColor("#1DB954"), QColor("#14532D"),
                     QStringLiteral("liked"), -1, true, false});
-    // Moodify-local liked music, separate from Spotify/YouTube likes.
-    m_items.append({QStringLiteral("Liked Music"), QStringLiteral("Moodify"),
-                    QStringLiteral("Liked Music"), QColor("#FA2D48"), QColor("#7B2FF7"),
-                    QStringLiteral("liked-music"), -1, true, false});
-
-
-
-
-
 
 }
 

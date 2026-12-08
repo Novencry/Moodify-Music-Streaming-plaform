@@ -21,6 +21,12 @@ struct CardData {
     int id = -1;
     Kind kind = Album;
     Track representative;
+    // Routing for user-owned content, which SampleData ids cannot
+    // express: "local" (id = LocalLibrary playlist id), "spotify"
+    // (externalId = Spotify playlist id), "liked" (LocalLibrary
+    // liked songs). Empty = legacy sample-data routing via id/kind.
+    QString externalKind;
+    QString externalId;
 };
 
 
