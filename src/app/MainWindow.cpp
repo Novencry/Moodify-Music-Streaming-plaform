@@ -795,11 +795,14 @@ void MainWindow::setupTray()
     QAction *nowPlaying = menu->addAction(QStringLiteral("Nothing playing"));
     nowPlaying->setEnabled(false);
     menu->addSeparator();
-    QAction *playPause = menu->addAction(Theme::icon(QStringLiteral("play"), Theme::text(), 16),
+    // The menu background is always dark (see QMenu in Theme), so its
+    // icons stay white even in the light theme (Theme::text() would be
+    // dark-on-dark there).
+    QAction *playPause = menu->addAction(Theme::icon(QStringLiteral("play"), Qt::white, 16),
                                         QStringLiteral("Play"));
-    QAction *previous = menu->addAction(Theme::icon(QStringLiteral("prev"), Theme::text(), 16),
+    QAction *previous = menu->addAction(Theme::icon(QStringLiteral("prev"), Qt::white, 16),
                                        QStringLiteral("Previous"));
-    QAction *next = menu->addAction(Theme::icon(QStringLiteral("next"), Theme::text(), 16),
+    QAction *next = menu->addAction(Theme::icon(QStringLiteral("next"), Qt::white, 16),
                                    QStringLiteral("Next"));
     menu->addSeparator();
     QAction *show = menu->addAction(QStringLiteral("Show Moodify"));
@@ -828,13 +831,24 @@ void MainWindow::setupTray()
     connect(player, &PlayerController::playbackStateChanged, this, [playPause](bool playing) {
         playPause->setText(playing ? QStringLiteral("Pause") : QStringLiteral("Play"));
         playPause->setIcon(Theme::icon(playing ? QStringLiteral("pause") : QStringLiteral("play"),
-                                      Theme::text(), 16));
+                                      Qt::white, 16));
     });
     connect(playPause, &QAction::triggered, player, &PlayerController::togglePlay);
     connect(previous, &QAction::triggered, player, &PlayerController::previous);
     connect(next, &QAction::triggered, player, &PlayerController::next);
     connect(show, &QAction::triggered, this, [this] { restoreFromTray(); });
     connect(quit, &QAction::triggered, qApp, &QApplication::quit);
+
+    // Initial menu state in case a track/playback already exists when
+    // the tray is set up (the connects above only fire on changes).
+    if (player->hasTrack()) {
+        const Track &current = player->currentTrack();
+        nowPlaying->setText(current.title + QStringLiteral(" - ") + current.artist);
+    }
+    if (player->isPlaying()) {
+        playPause->setText(QStringLiteral("Pause"));
+        playPause->setIcon(Theme::icon(QStringLiteral("pause"), Qt::white, 16));
+    }
     connect(m_tray, &QSystemTrayIcon::activated, this,
             [this](QSystemTrayIcon::ActivationReason reason) {
                 if (reason == QSystemTrayIcon::DoubleClick) {
