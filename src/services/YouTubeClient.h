@@ -45,6 +45,12 @@ public:
 
     void setCredentials(const QString &clientId, const QString &clientSecret);
     void disconnectYouTube();
+    // Forget the stored Client ID and secret as well (disconnect
+    // keeps them for reconnect convenience): the recovery path for
+    // a wrong/swapped credential pair. Tokens go with them. A
+    // YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET env var, when set,
+    // still applies at next launch.
+    void clearCredentials();
 
     void beginAuth();
 

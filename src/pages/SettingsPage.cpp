@@ -149,9 +149,13 @@ SettingsPage::SettingsPage(QWidget *parent)
     auto *spotifyButton = new QPushButton(spotifyControl);
     spotifyButton->setObjectName(QStringLiteral("OutlinePill"));
     spotifyButton->setCursor(Qt::PointingHandCursor);
+    auto *spotifyReset = new QPushButton(tr("Reset"), spotifyControl);
+    spotifyReset->setObjectName(QStringLiteral("OutlinePill"));
+    spotifyReset->setCursor(Qt::PointingHandCursor);
     spotifyLayout->addWidget(spotifyStatus);
     spotifyLayout->addWidget(spotifyButton);
-    const auto refreshSpotify = [spotify, spotifyStatus, spotifyButton] {
+    spotifyLayout->addWidget(spotifyReset);
+    const auto refreshSpotify = [spotify, spotifyStatus, spotifyButton, spotifyReset] {
         const bool connected = spotify->isAuthenticated();
         spotifyStatus->setText(connected ? tr("Connected")
                                          : spotify->hasClientId()
@@ -159,6 +163,7 @@ SettingsPage::SettingsPage(QWidget *parent)
                                                : tr("No Client ID"));
         spotifyButton->setText(connected ? tr("Disconnect")
                                          : tr("Connect"));
+        spotifyReset->setEnabled(spotify->hasClientId() || connected);
     };
     refreshSpotify();
     connect(spotifyButton, &QPushButton::clicked, this, [this, spotify, refreshSpotify] {
@@ -181,6 +186,16 @@ SettingsPage::SettingsPage(QWidget *parent)
         }
         spotify->beginAuth();
     });
+    connect(spotifyReset, &QPushButton::clicked, this, [this, spotify, refreshSpotify] {
+        if (!ModalDialog::confirm(
+                this, tr("Reset Spotify credentials"),
+                tr("Clear the saved Spotify Client ID and sign this device out? "
+                   "You will paste the Client ID again on the next Connect."),
+                tr("Reset credentials")))
+            return;
+        spotify->clearCredentials();
+        refreshSpotify();
+    });
     connect(spotify, &SpotifyClient::authenticated, this, refreshSpotify);
     connect(spotify, &SpotifyClient::authFailed, this,
             [spotifyStatus](const QString &error) { spotifyStatus->setText(error.left(80)); });
@@ -199,9 +214,13 @@ SettingsPage::SettingsPage(QWidget *parent)
     auto *youtubeButton = new QPushButton(youtubeControl);
     youtubeButton->setObjectName(QStringLiteral("OutlinePill"));
     youtubeButton->setCursor(Qt::PointingHandCursor);
+    auto *youtubeReset = new QPushButton(tr("Reset"), youtubeControl);
+    youtubeReset->setObjectName(QStringLiteral("OutlinePill"));
+    youtubeReset->setCursor(Qt::PointingHandCursor);
     youtubeLayout->addWidget(youtubeStatus);
     youtubeLayout->addWidget(youtubeButton);
-    const auto refreshYouTube = [youtube, youtubeStatus, youtubeButton] {
+    youtubeLayout->addWidget(youtubeReset);
+    const auto refreshYouTube = [youtube, youtubeStatus, youtubeButton, youtubeReset] {
         const bool connected = youtube->isAuthenticated();
         youtubeStatus->setText(connected ? tr("Connected")
                                          : youtube->hasCredentials()
@@ -209,6 +228,7 @@ SettingsPage::SettingsPage(QWidget *parent)
                                                : tr("No credentials"));
         youtubeButton->setText(connected ? tr("Disconnect")
                                          : tr("Connect"));
+        youtubeReset->setEnabled(youtube->hasCredentials() || connected);
     };
     refreshYouTube();
     connect(youtubeButton, &QPushButton::clicked, this, [this, youtube, refreshYouTube] {
@@ -234,6 +254,16 @@ SettingsPage::SettingsPage(QWidget *parent)
             youtube->setCredentials(clientId.trimmed(), secret.trimmed());
         }
         youtube->beginAuth();
+    });
+    connect(youtubeReset, &QPushButton::clicked, this, [this, youtube, refreshYouTube] {
+        if (!ModalDialog::confirm(
+                this, tr("Reset YouTube credentials"),
+                tr("Clear the saved Google Client ID and secret and sign this "
+                   "device out? You will paste them again on the next Connect."),
+                tr("Reset credentials")))
+            return;
+        youtube->clearCredentials();
+        refreshYouTube();
     });
     connect(youtube, &YouTubeClient::authenticated, this, refreshYouTube);
     connect(youtube, &YouTubeClient::authFailed, this,

@@ -123,6 +123,23 @@ void YouTubeClient::disconnectYouTube() {
     emit authStatus(tr("Disconnected from YouTube."));
 }
 
+void YouTubeClient::clearCredentials() {
+    m_clientId.clear();
+    m_clientSecret.clear();
+    m_accessToken.clear();
+    m_refreshToken.clear();
+    m_expiresAt = 0;
+
+    QSettings settings;
+    settings.remove(QStringLiteral("youtube/clientId"));
+    settings.remove(QStringLiteral("youtube/expiresAt"));
+    SecureTokenStore::removeSecret(QStringLiteral("youtube/clientSecret"));
+    SecureTokenStore::removeSecret(QStringLiteral("youtube/accessToken"));
+    SecureTokenStore::removeSecret(QStringLiteral("youtube/refreshToken"));
+
+    emit authStatus(tr("YouTube credentials cleared — paste your Client ID and secret again to reconnect."));
+}
+
 void YouTubeClient::beginAuth() {
     if (!hasCredentials()) {
         emit authFailed(tr("Set a Google Client ID and secret first."));

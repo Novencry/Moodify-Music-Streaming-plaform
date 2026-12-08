@@ -6,6 +6,17 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
+## [3.0.3] - 2026-12-07
+
+### Added
+- **Reset buttons for Spotify/YouTube credentials** (Settings →
+  Account): clears the stored Client ID/secret and tokens (with a
+  confirmation dialog) — the manual recovery path for a wrong or
+  rotated credential pair, complementing the automatic
+  invalid-format clearing in 3.0.1/3.0.2. Disabled when nothing is
+  stored. (An `SPOTIFY_CLIENT_ID` / `YOUTUBE_CLIENT_ID*` environment
+  variable, when set, still applies at next launch.)
+
 ## [3.0.2] - 2026-12-07
 
 ### Fixed

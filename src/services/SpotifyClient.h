@@ -57,6 +57,11 @@ public:
 
     void setClientId(const QString &clientId);
     void disconnectSpotify();
+    // Forget the stored Client ID as well (disconnect keeps it for
+    // reconnect convenience): the recovery path for a wrong/pasted-
+    // by-mistake ID. Tokens go with it. An SPOTIFY_CLIENT_ID env var,
+    // when set, still applies at next launch.
+    void clearCredentials();
 
     void beginAuth();
     void searchTracks(const QString &query, int limit = 20);

@@ -167,6 +167,22 @@ void SpotifyClient::disconnectSpotify() {
     emit authStatus(tr("Disconnected from Spotify."));
 }
 
+void SpotifyClient::clearCredentials() {
+    m_clientId.clear();
+    m_accessToken.clear();
+    m_refreshToken.clear();
+    m_expiresAt = 0;
+
+    QSettings settings;
+    settings.remove(QStringLiteral("spotify/clientId"));
+    settings.remove(QStringLiteral("spotify/expiresAt"));
+    SecureTokenStore::removeSecret(QStringLiteral("spotify/accessToken"));
+    SecureTokenStore::removeSecret(QStringLiteral("spotify/refreshToken"));
+
+    emit signedOut();
+    emit authStatus(tr("Spotify credentials cleared — paste your Client ID again to reconnect."));
+}
+
 void SpotifyClient::beginAuth() {
     if (m_clientId.isEmpty()) {
         emit authFailed(tr("Set a Spotify Client ID first (Spotify → Set Client ID…)."));
