@@ -18,6 +18,10 @@ public:
     void setTracks(QVector<Track> &&tracks);
     const QVector<Track> &tracks() const { return m_tracks; }
     const Track &trackAt(int row) const { return m_tracks.at(row); }
+    // Whether any track carries the value: an all-empty column is hidden
+    // instead of shown as a blank header over blank cells.
+    bool hasAlbums() const { return m_hasAlbums; }
+    bool hasDatesAdded() const { return m_hasDatesAdded; }
 
     int rowCount(const QModelIndex &parent = QModelIndex()) const override;
     int columnCount(const QModelIndex &parent = QModelIndex()) const override;
@@ -26,5 +30,9 @@ public:
                         int role = Qt::DisplayRole) const override;
 
 private:
+    void indexColumnContent();
+
     QVector<Track> m_tracks;
+    bool m_hasAlbums = false;
+    bool m_hasDatesAdded = false;
 };

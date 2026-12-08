@@ -991,6 +991,26 @@ void setDarkMode(bool dark)
         app->setStyleSheet(styleSheet());
 }
 
+void applyIdleTheme()
+{
+    bool dark = themeMode() != ThemeMode::Light;
+    if (qEnvironmentVariableIsSet("MOODIFY_FORCE_DARK"))
+        dark = true;
+    else if (qEnvironmentVariableIsSet("MOODIFY_FORCE_LIGHT"))
+        dark = false;
+    setDarkMode(dark);
+}
+
+void paintFocusRing(QPainter *painter, const QWidget *widget, const QRectF &rect, qreal radius)
+{
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing);
+    painter->setBrush(Qt::NoBrush);
+    painter->setPen(QPen(panelText(widget), 2.0));
+    painter->drawRoundedRect(rect.adjusted(1, 1, -1, -1), radius, radius);
+    painter->restore();
+}
+
 ThemeMode themeMode()
 {
     if (!s_themeModeLoaded) {

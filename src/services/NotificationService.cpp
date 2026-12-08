@@ -18,6 +18,31 @@
 #include <QUrlQuery>
 
 namespace moodify {
+
+namespace {
+constexpr QByteArray::Base64Options kIdEncoding =
+    QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals;
+}
+
+QString notificationLaunchArgument(const QString &id)
+{
+    return QLatin1String(kNotificationLaunchPrefix)
+        + QString::fromLatin1(id.toUtf8().toBase64(kIdEncoding));
+}
+
+QString notificationIdFromLaunchArgument(const QString &argument)
+{
+    const QLatin1String prefix(kNotificationLaunchPrefix);
+    if (!argument.startsWith(prefix))
+        return {};
+    const QByteArray payload = argument.mid(prefix.size()).toLatin1();
+    const QByteArray::FromBase64Result decoded = QByteArray::fromBase64Encoding(
+        payload, kIdEncoding | QByteArray::AbortOnBase64DecodingErrors);
+    if (!decoded)
+        return {};
+    return QString::fromUtf8(*decoded);
+}
+
 namespace {
 
 constexpr const char *kItemsKey = "moodify/notifications/items";

@@ -348,7 +348,10 @@ PlaylistPage::PlaylistPage(const PlaylistInfo &playlist, QWidget *parent)
     const QString coverUrl = playlist.id > 0
         ? LocalLibrary::instance()->playlistCoverUrl(playlist.id)
         : QString();
-    setup(QStringLiteral("Public Playlist"), playlist.title, playlist.description,
+    const QString badge = playlist.id > 0        ? QStringLiteral("Local Playlist")
+                          : playlist.isPublic ? QStringLiteral("Public Playlist")
+                                              : QStringLiteral("Playlist");
+    setup(badge, playlist.title, playlist.description,
           [creator](int count, const QString &duration) {
               return QStringLiteral("%1 • %2 songs, %3").arg(creator).arg(count).arg(duration);
           },
@@ -418,6 +421,15 @@ void PlaylistPage::setLibraryKey(const QString &kind, const QString &id, const Q
     m_libraryTitle = title;
     m_libraryArtist = artist;
     refreshSaveButton();
+}
+
+QString PlaylistPage::shareLink() const
+{
+    if (m_libraryKind == QLatin1String("spotify"))
+        return TrackMenus::spotifyUrl(QStringLiteral("playlist"), m_libraryId);
+    if (m_libraryKind == QLatin1String("album") && !m_tracks.isEmpty())
+        return TrackMenus::spotifyUrl(QStringLiteral("album"), m_tracks.first().albumId);
+    return {};
 }
 
 bool PlaylistPage::isSavedToLibrary() const
@@ -617,9 +629,10 @@ void PlaylistPage::setup(const QString &badge, const QString &title, const QStri
             Navigation::instance()->openAlbumRequested(m_tracks.first().album);
     });
     QAction *copyAction = menu->addAction(QStringLiteral("Copy link"));
-    connect(copyAction, &QAction::triggered, this, [title] {
-        QApplication::clipboard()->setText(QStringLiteral("spotify:playlist:%1").arg(title));
-    });
+    connect(menu, &QMenu::aboutToShow, copyAction,
+            [this, copyAction] { copyAction->setEnabled(!shareLink().isEmpty()); });
+    connect(copyAction, &QAction::triggered, this,
+            [this] { QApplication::clipboard()->setText(shareLink()); });
     moreButton->setMenu(menu);
     moreButton->setPopupMode(QToolButton::InstantPopup);
 }

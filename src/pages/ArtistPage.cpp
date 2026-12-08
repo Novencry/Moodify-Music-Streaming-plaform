@@ -14,7 +14,6 @@
 
 #include <QApplication>
 #include <QButtonGroup>
-#include <QClipboard>
 #include <QDialog>
 #include <QFontMetrics>
 #include <QFrame>
@@ -508,10 +507,9 @@ ArtistPage::ArtistPage(const ArtistInfo &artist, const QVector<Track> &extraTrac
             [this](int id) { rebuildDiscography(id); });
 
     QMenu *menu = new QMenu(moreButton);
+    // Artists carry no Spotify id here, so there is no real link to copy.
     QAction *copy = menu->addAction(QStringLiteral("Copy artist link"));
-    connect(copy, &QAction::triggered, this, [this] {
-        QApplication::clipboard()->setText(QStringLiteral("spotify:artist:%1").arg(m_artist.name));
-    });
+    copy->setEnabled(false);
     QAction *radio = menu->addAction(QStringLiteral("Go to radio"));
     connect(radio, &QAction::triggered, this, [] {
         Navigation::instance()->openHomeRequested();

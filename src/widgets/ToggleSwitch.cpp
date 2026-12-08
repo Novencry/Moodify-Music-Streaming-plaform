@@ -2,6 +2,8 @@
 
 #include "Theme.h"
 
+#include <QFocusEvent>
+#include <QKeyEvent>
 #include <QPainter>
 #include <QPropertyAnimation>
 
@@ -11,7 +13,7 @@ ToggleSwitch::ToggleSwitch(QWidget *parent)
     setCheckable(true);
     setCursor(Qt::PointingHandCursor);
     setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-    setFocusPolicy(Qt::NoFocus);
+    setFocusPolicy(Qt::StrongFocus);
 
     m_animation = new QPropertyAnimation(this, "knobPosition", this);
     m_animation->setDuration(210);
@@ -32,6 +34,30 @@ void ToggleSwitch::setKnobPosition(qreal position)
 void ToggleSwitch::nextCheckState()
 {
     QAbstractButton::nextCheckState();
+}
+
+void ToggleSwitch::keyPressEvent(QKeyEvent *event)
+{
+    // Space is handled by QAbstractButton; a switch also flips on Enter.
+    if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
+        click();
+        return;
+    }
+    QAbstractButton::keyPressEvent(event);
+}
+
+void ToggleSwitch::focusInEvent(QFocusEvent *event)
+{
+    m_keyboardFocus = Theme::isKeyboardFocusReason(event->reason());
+    QAbstractButton::focusInEvent(event);
+    update();
+}
+
+void ToggleSwitch::focusOutEvent(QFocusEvent *event)
+{
+    m_keyboardFocus = false;
+    QAbstractButton::focusOutEvent(event);
+    update();
 }
 
 void ToggleSwitch::animateTo(bool checked)
@@ -88,4 +114,7 @@ void ToggleSwitch::paintEvent(QPaintEvent *)
     const QRectF knob(3.0 + travel * position, 3.0, knobSize, knobSize);
     painter.setBrush(isEnabled() ? QColor(0xFF, 0xFF, 0xFF) : QColor(0x8A, 0x8A, 0x8A));
     painter.drawEllipse(knob);
+
+    if (hasFocus() && m_keyboardFocus)
+        Theme::paintFocusRing(&painter, this, QRectF(0, 0, w, h), radius);
 }

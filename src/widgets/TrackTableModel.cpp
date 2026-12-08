@@ -9,8 +9,7 @@ void TrackTableModel::setTracks(const QVector<Track> &tracks)
 {
     beginResetModel();
     m_tracks = tracks;
-    for (Track &track : m_tracks)
-        ensureDisplayData(track);
+    indexColumnContent();
     endResetModel();
 }
 
@@ -18,9 +17,19 @@ void TrackTableModel::setTracks(QVector<Track> &&tracks)
 {
     beginResetModel();
     m_tracks = std::move(tracks);
-    for (Track &track : m_tracks)
-        ensureDisplayData(track);
+    indexColumnContent();
     endResetModel();
+}
+
+void TrackTableModel::indexColumnContent()
+{
+    m_hasAlbums = false;
+    m_hasDatesAdded = false;
+    for (Track &track : m_tracks) {
+        ensureDisplayData(track);
+        m_hasAlbums = m_hasAlbums || !track.album.isEmpty();
+        m_hasDatesAdded = m_hasDatesAdded || !track.dateAdded.isEmpty();
+    }
 }
 
 int TrackTableModel::rowCount(const QModelIndex &parent) const

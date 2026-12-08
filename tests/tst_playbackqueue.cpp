@@ -221,21 +221,60 @@ private slots:
         const Track b = makeTrack("b", "B");
         PlaybackQueue queue = queueOf({makeTrack("a", "A"), b, makeTrack("c", "C")}, 1);
 
-        queue.setQueue({makeTrack("x", "X"), b, makeTrack("y", "Y")}, b);
+        queue.setQueue({makeTrack("x", "X"), b, makeTrack("y", "Y")}, b, false);
         QCOMPARE(queue.currentIndex(), 1);
         QCOMPARE(queue.size(), 3);
 
         // Current track missing from the new queue: it is prepended.
-        queue.setQueue({makeTrack("x", "X"), makeTrack("y", "Y")}, b);
+        queue.setQueue({makeTrack("x", "X"), makeTrack("y", "Y")}, b, false);
         QCOMPARE(queue.currentIndex(), 0);
         QCOMPARE(queue.size(), 3);
         QCOMPARE(queue.queue().first().title, QStringLiteral("b"));
 
         // Nothing loaded: plain replacement, still nothing loaded.
         PlaybackQueue idle;
-        idle.setQueue({makeTrack("x", "X")}, b);
+        idle.setQueue({makeTrack("x", "X")}, b, false);
         QCOMPARE(idle.currentIndex(), -1);
         QCOMPARE(idle.size(), 1);
+    }
+
+    void setQueueResetsHistoryAndShuffleBag()
+    {
+        const Track b = makeTrack("b", "B");
+        PlaybackQueue queue = queueOf({makeTrack("a", "A"), b, makeTrack("c", "C"),
+                                       makeTrack("d", "D")},
+                                      1);
+        queue.rebuildShuffleBag();
+        QVERIFY(queue.advanceTo(2));
+        QVERIFY(!queue.navigationHistory().isEmpty());
+        QVERIFY(!queue.shuffleBag().isEmpty());
+
+        // Shuffle off: both stale structures are emptied.
+        queue.setQueue({makeTrack("x", "X"), b, makeTrack("y", "Y")}, b, false);
+        QVERIFY(queue.navigationHistory().isEmpty());
+        QVERIFY(queue.shuffleBag().isEmpty());
+        QCOMPARE(queue.currentIndex(), 1);
+
+        // Shuffle on: the bag is rebuilt for the new queue (every index but current).
+        queue.advanceTo(0);
+        queue.setQueue({makeTrack("p", "P"), makeTrack("q", "Q"), b, makeTrack("r", "R"),
+                        makeTrack("s", "S")},
+                       b, true);
+        QVERIFY(queue.navigationHistory().isEmpty());
+        QCOMPARE(queue.currentIndex(), 2);
+        QCOMPARE(queue.shuffleBag().size(), 4);
+        QVERIFY(!queue.shuffleBag().contains(2));
+        for (const int index : queue.shuffleBag())
+            QVERIFY(index >= 0 && index < queue.size());
+
+        // Nothing loaded: still cleared (no stale bag from an earlier queue),
+        // and a shuffle rebuild with no current index must not crash.
+        PlaybackQueue idle;
+        idle.setQueue({makeTrack("x", "X"), makeTrack("y", "Y")}, b, false);
+        QVERIFY(idle.shuffleBag().isEmpty());
+        QVERIFY(idle.navigationHistory().isEmpty());
+        idle.setQueue({makeTrack("x", "X"), makeTrack("y", "X"), makeTrack("z", "Z")}, b, true);
+        QCOMPARE(idle.shuffleBag().size(), 3);
     }
 
     void upcomingIndicesLookahead()

@@ -337,6 +337,7 @@ SettingsPage::SettingsPage(QWidget *parent)
     crossfadeLayout->setContentsMargins(0, 0, 0, 0);
     crossfadeLayout->setSpacing(10);
     auto *crossfadeToggle = new ToggleSwitch(crossfadeControl);
+    crossfadeToggle->setAccessibleName(tr("Crossfade songs"));
     auto *crossfadeSlider = new QSlider(Qt::Horizontal, crossfadeControl);
     crossfadeSlider->setRange(0, 12);
     crossfadeSlider->setValue(4);
@@ -902,6 +903,8 @@ void SettingsPage::addRow(const QString &title, const QString &subtitle, QWidget
     layout->addLayout(text, 1);
     if (control) {
         control->setParent(row);
+        if (control->accessibleName().isEmpty())
+            control->setAccessibleName(title);
         layout->addWidget(control, 0, Qt::AlignVCenter);
     }
 

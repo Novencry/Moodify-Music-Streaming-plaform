@@ -216,6 +216,11 @@ void MediaCardWidget::contextMenuEvent(QContextMenuEvent *event)
                                               ? QStringLiteral("Go to playlist")
                                               : QStringLiteral("Go to album"));
         QAction *copy = menu.addAction(QStringLiteral("Copy link"));
+        const QString link = m_data.kind == CardData::Playlist
+                && m_data.externalKind == QLatin1String("spotify")
+            ? TrackMenus::spotifyUrl(QStringLiteral("playlist"), m_data.externalId)
+            : QString();
+        copy->setEnabled(!link.isEmpty());
         QAction *chosen = menu.exec(event->globalPos());
         if (chosen == open) {
             if (m_data.kind == CardData::Artist)
@@ -225,11 +230,7 @@ void MediaCardWidget::contextMenuEvent(QContextMenuEvent *event)
             else
                 Navigation::instance()->openAlbumRequested(m_data.title);
         } else if (chosen == copy) {
-            QApplication::clipboard()->setText(QStringLiteral("spotify:%1:%2")
-                                                  .arg(m_data.kind == CardData::Artist ? QStringLiteral("artist")
-                                                       : m_data.kind == CardData::Playlist ? QStringLiteral("playlist")
-                                                                                          : QStringLiteral("album"),
-                                                       m_data.title));
+            QApplication::clipboard()->setText(link);
         }
         return;
     }

@@ -145,6 +145,10 @@ private:
     void beginResolve();
     void startAudio(const QString &path);
     void stopAtQueueEnd();
+    // A load or playback error leaves nothing to play: stop the clock and
+    // the playing state, surface `message`, and make the next Play resolve
+    // the track again instead of running a silent simulated clock.
+    void abandonLoad(const QString &message);
     void storeResolvedFile(const QString &filePath);
     int effectiveVolume() const;
 
@@ -219,6 +223,10 @@ private:
     bool m_waitingForPrefetchedCurrent = false;
     // The current track is loaded but its audio has not been resolved
     // yet (paused load, or the queue ended); the next play resolves it.
+    // Skip-on-failure stops after this many broken tracks in a row, so a
+    // queue that cannot load (offline, Repeat-All) never cycles forever.
+    static constexpr int kMaxConsecutiveLoadFailures = 5;
+    int m_consecutiveLoadFailures = 0;
     bool m_resolveDeferred = false;
     quint64 m_loadGeneration = 0;
     QSet<QString> m_prefetchFailedKeys;

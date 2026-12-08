@@ -99,6 +99,10 @@ MainWindow::MainWindow(QWidget *parent)
     // Liked Songs starts empty (no demo/placeholder liked tracks); real
     // liked songs arrive via Spotify sync or in-session likes.
 
+    // Before any track exists the window paints the dark idle backdrop:
+    // pick the dark panels first so nothing builds against the light ones.
+    if (!PlayerController::instance()->hasTrack())
+        Theme::applyIdleTheme();
 
     m_backdropTimer = new QTimer(this);
     m_backdropTimer->setSingleShot(true);
@@ -341,10 +345,14 @@ void MainWindow::connectSignals()
 {
     connect(m_titleBar, &TitleBar::themeModeChanged, this, [] {
         // Cycling back to Dynamic re-derives dark/accent from the
-        // current artwork; Dark/Light were applied by setThemeMode.
-        if (Theme::themeMode() == Theme::ThemeMode::Dynamic
-            && PlayerController::instance()->hasTrack())
+        // current artwork (or the idle backdrop); Dark/Light were applied
+        // by setThemeMode.
+        if (Theme::themeMode() != Theme::ThemeMode::Dynamic)
+            return;
+        if (PlayerController::instance()->hasTrack())
             Theme::applyTrackTheme(PlayerController::instance()->currentTrack());
+        else
+            Theme::applyIdleTheme();
     });
 
     // Auto-update: check GitHub Releases shortly after startup (opt-out
@@ -658,6 +666,7 @@ void MainWindow::connectSignals()
                                                           QStringLiteral("Spotify Playlist"));
                 info.description = QStringLiteral("Loaded from your Spotify library.");
                 info.creator = QStringLiteral("Spotify");
+                info.isPublic = false;
                 info.tracks = tracks;
                 for (Track &track : info.tracks)
                     ensureDisplayData(track);
@@ -683,6 +692,7 @@ void MainWindow::connectSignals()
                 liked.title = QStringLiteral("Spotify Liked Songs");
                 liked.description = QStringLiteral("Your saved tracks from Spotify.");
                 liked.creator = QStringLiteral("Spotify");
+                liked.isPublic = false;
                 liked.tracks = tracks;
                 for (Track &track : liked.tracks)
                     ensureDisplayData(track);
@@ -728,6 +738,7 @@ void MainWindow::connectSignals()
         info.title = QStringLiteral("Liked Videos");
         info.description = QStringLiteral("Videos you liked on YouTube.");
         info.creator = QStringLiteral("YouTube");
+        info.isPublic = false;
         info.color1 = QColor("#DC2626");
         info.color2 = QColor("#7F1D1D");
         info.tracks = tracks;
@@ -841,7 +852,7 @@ void MainWindow::connectSignals()
 
     PlayerController *discordPlayer = PlayerController::instance();
     const auto publishDiscordTrack = [this, discordPlayer] {
-        if (!discordPlayer->hasTrack())
+        if (!discordPlayer->hasTrack() || !discordPlayer->isPlaying())
             return;
         const Track &track = discordPlayer->currentTrack();
         QString artworkUrl = track.artworkUrl;
@@ -1325,7 +1336,6 @@ void MainWindow::openLocalPlaylist(int playlistId)
     PlaylistInfo info;
     info.id = playlistId;
     info.title = found->name;
-    info.description = QStringLiteral("Local playlist");
     info.creator = QStringLiteral("You");
     const uint seed = uint(qHash(found->name));
     info.color1 = QColor::fromHsv(int(seed % 360), 150, 190);
@@ -1358,6 +1368,7 @@ void MainWindow::openLikedSongs()
     liked.title = QStringLiteral("Liked Songs");
     liked.description = QStringLiteral("Songs you've liked on this device.");
     liked.creator = QStringLiteral("You");
+    liked.isPublic = false;
     liked.tracks = LocalLibrary::instance()->likedTracks();
     liked.color1 = !liked.tracks.isEmpty() && liked.tracks.first().color1.isValid()
                        ? liked.tracks.first().color1
@@ -1744,9 +1755,10 @@ void MainWindow::applyTrackTheme()
         return;
     const Track &track = player->currentTrack();
     const QString key = ArtworkCache::keyFor(track);
+    // Apply the placeholder theme now and let artworkReady upgrade it: a
+    // cover that never arrives (offline, 404) must not leave the previous
+    // track's theme in place.
     const bool artworkLoaded = !ArtworkCache::instance()->artworkFor(key, 64).isNull();
-    if (!artworkLoaded && !track.artworkUrl.isEmpty())
-        return;
     const QString applied = key + (artworkLoaded ? QStringLiteral("|artwork")
                                                  : QStringLiteral("|placeholder"));
     if (applied == m_themeAppliedKey)

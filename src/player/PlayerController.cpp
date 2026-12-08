@@ -270,6 +270,8 @@ PlayerController::PlayerController(QObject *parent)
         if (m_simulated)
             return;
         m_playing = state == QMediaPlayer::PlayingState;
+        if (m_playing)
+            m_consecutiveLoadFailures = 0;
         qInfo() << "Player state" << int(state) << m_currentTrack.title;
         emit playbackStateChanged(m_playing);
         m_player->setPowerThrottlingExempt(m_playing);
@@ -340,10 +342,7 @@ PlayerController::PlayerController(QObject *parent)
             return;
         }
         qWarning() << "Player error:" << error;
-        m_simulated = true;
-        if (m_playing)
-            m_timer.start();
-        emit statusChanged(error);
+        abandonLoad(error);
     });
     m_player->setVolume(effectiveVolume());
     applyAudioSettings();
@@ -502,9 +501,12 @@ void PlayerController::loadCurrent(bool autoplay)
         return;
 
     const bool outgoingEndedNaturally = m_currentEndedNaturally;
-    const double outgoingFraction = m_currentTrack.durationSec > 0
-        ? double(m_positionMs) / (double(m_currentTrack.durationSec) * 1000.0)
-        : 0.0;
+    // A track that ended naturally was fully heard, even if the end of the
+    // queue already reset the position to 0.
+    const double outgoingFraction = outgoingEndedNaturally ? 1.0
+        : m_currentTrack.durationSec > 0
+            ? double(m_positionMs) / (double(m_currentTrack.durationSec) * 1000.0)
+            : 0.0;
     if (m_stats)
         scrobbleFinalized(outgoingEndedNaturally, outgoingFraction);
     m_currentEndedNaturally = false;
@@ -842,13 +844,31 @@ void PlayerController::onAudioFailed(const Track &track, const QString &error)
         return;
 
     qWarning() << "Audio failed:" << error.simplified();
-    m_simulated = true;
-    if (m_playing) {
-        m_timer.start();
+    abandonLoad(error.simplified());
+}
 
-        schedulePrefetch();
+void PlayerController::abandonLoad(const QString &message)
+{
+    m_simulated = true;
+    m_timer.stop();
+    ++m_consecutiveLoadFailures;
+    if (m_playing && m_repeat != RepeatOne
+        && m_consecutiveLoadFailures < kMaxConsecutiveLoadFailures
+        && !m_playback.upcomingIndices(m_shuffle, m_repeat == RepeatAll, 1).isEmpty()) {
+        // A broken track must not stop the whole playlist: report it and
+        // move on as if it had ended. Repeat-One and the end of the queue
+        // fall through to the stop below, so a broken track cannot loop.
+        emit statusChanged(message);
+        next();
+        return;
     }
-    emit statusChanged(error.simplified());
+    m_resolveDeferred = true;
+    if (m_playing) {
+        m_playing = false;
+        emit playbackStateChanged(false);
+    }
+    m_player->setPowerThrottlingExempt(false);
+    emit statusChanged(message);
 }
 
 void PlayerController::togglePlay()
@@ -1058,13 +1078,7 @@ void PlayerController::moveInQueue(int from, int to)
 
 void PlayerController::setQueue(const QVector<Track> &tracks)
 {
-    m_playback.setQueue(tracks, m_currentTrack);
-
-    m_playback.clearNavigationHistory();
-    if (m_shuffle)
-        m_playback.rebuildShuffleBag();
-    else
-        m_playback.clearShuffleBag();
+    m_playback.setQueue(tracks, m_currentTrack, m_shuffle);
     emit queueChanged();
     if (hasTrack())
         schedulePrefetch();

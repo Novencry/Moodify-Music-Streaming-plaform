@@ -87,6 +87,8 @@ void TrackDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
         painter->setPen(dark ? QColor(255, 255, 255, 30) : QColor(0, 0, 0, 24));
         painter->drawPath(path);
         painter->setPen(Qt::NoPen);
+        if (view && view->keyboardFocused() && view->currentIndex().row() == index.row())
+            Theme::paintFocusRing(painter, option.widget, QRectF(pill), 10);
     }
 
     const QRect r = option.rect.adjusted(6, 0, -6, 0);

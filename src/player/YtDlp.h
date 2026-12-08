@@ -14,6 +14,14 @@ namespace moodify {
 
 class SpotifyTrackResolver;
 
+// One YouTube search hit as far as match selection cares: its id and its
+// length in seconds (0 when yt-dlp did not report one).
+struct YtSearchCandidate {
+    QString videoId;
+    QString title;
+    double durationSec = 0;
+};
+
 
 
 
@@ -49,6 +57,16 @@ public:
     // (0 Automatic, 1 Low, 2 Normal, 3 High, 4 Very High). Pure so the
     // mapping is unit-testable.
     static QString audioFormatForQuality(int qualityIndex);
+
+    // Picks the search hit to download for a song of `expectedDurationSec`
+    // (0 = unknown). Hits are in the search engine's relevance order; the
+    // first whose length is within max(15 s, 10%) of the expected length
+    // wins, which rejects extended mixes, live sets and similar versions.
+    // A hit with no reported length is used only when no measured hit fits.
+    // Returns an index into `candidates`, or -1 when none is acceptable.
+    // Pure so the selection is unit-testable.
+    static int pickSearchMatch(const QVector<YtSearchCandidate> &candidates,
+                               int expectedDurationSec);
 
     static QString cacheDir();
 

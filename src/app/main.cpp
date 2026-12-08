@@ -2,6 +2,7 @@
 
 #include "LibrarySidebar.h"
 #include "Navigation.h"
+#include "NotificationService.h"
 #include "NowPlayingPanel.h"
 #include "PlayerBar.h"
 #include "PlayerController.h"
@@ -232,8 +233,6 @@ void scheduleDeveloperCapture(QApplication &app, MainWindow &window)
 
 namespace {
 
-constexpr const char kNotificationIdArg[] = "--notification-id=";
-
 // A toast click relaunches the exe with the toast's launch string, which
 // embeds the notification id, and ids derive from remote chart data (title
 // and artist text). Qt parses every command-line argument (-platform,
@@ -242,7 +241,8 @@ constexpr const char kNotificationIdArg[] = "--notification-id=";
 std::vector<std::string> sanitizedLaunchArguments(int argc, char *argv[])
 {
     const auto isNotificationArg = [](const char *arg) {
-        return qstrncmp(arg, kNotificationIdArg, sizeof(kNotificationIdArg) - 1) == 0;
+        return qstrncmp(arg, kNotificationLaunchPrefix, sizeof(kNotificationLaunchPrefix) - 1)
+            == 0;
     };
     bool notificationLaunch = false;
     for (int i = 1; i < argc && !notificationLaunch; ++i)
@@ -351,15 +351,14 @@ int main(int argc, char *argv[])
     window.show();
 
     // Fresh launch from a Windows toast click
-    // (--notification-id=<id> in our own arguments; the running-app
-    // case arrives through the single-instance forwarder below).
+    // (--notification-id=<base64url id> in our own arguments; the
+    // running-app case arrives through the single-instance forwarder below).
     // The referenced item may only appear with the first notification
     // fetch (~3s in), so retry once after it.
     for (const QString &arg : QCoreApplication::arguments()) {
-        const QString prefix = QStringLiteral("--notification-id=");
-        if (!arg.startsWith(prefix))
+        const QString notificationId = notificationIdFromLaunchArgument(arg);
+        if (notificationId.isEmpty())
             continue;
-        const QString notificationId = arg.mid(prefix.size()).trimmed();
         QTimer::singleShot(4000, &app, [&window, notificationId] {
             if (!window.activateNotificationById(notificationId)) {
                 QTimer::singleShot(3000, &window, [&window, notificationId] {
@@ -398,17 +397,15 @@ int main(int argc, char *argv[])
                                         window.restoreFromTray();
                                         qInfo() << "Single instance: received forwarded launch";
                                         // A Windows toast click forwards
-                                        // --notification-id=<id>; open it
+                                        // --notification-id=<base64url id>; open it
                                         // exactly like a bell-row click.
                                         for (const QString &arg :
                                              payload.split(QLatin1Char('\n'),
                                                            Qt::SkipEmptyParts)) {
-                                            const QString trimmed = arg.trimmed();
-                                            const QString prefix =
-                                                QStringLiteral("--notification-id=");
-                                            if (trimmed.startsWith(prefix))
-                                                window.activateNotificationById(
-                                                    trimmed.mid(prefix.size()).trimmed());
+                                            const QString id =
+                                                notificationIdFromLaunchArgument(arg.trimmed());
+                                            if (!id.isEmpty())
+                                                window.activateNotificationById(id);
                                         }
                                         socket->disconnectFromServer();
                                     });

@@ -10,6 +10,11 @@ SetCompressorDictSize 64
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 
+; Uninstall list: one Delete per staged file and one RMDir per staged folder,
+; generated from the same stage folder that "File /r" extracts below.
+!tempfile UNINSTALL_LIST
+!system 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${__FILEDIR__}\write-uninstall-list.ps1" -Stage "${__FILEDIR__}\..\dist\stage" -Out "${UNINSTALL_LIST}"' = 0
+
 Name "Moodify"
 OutFile "..\dist\Moodify-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\Moodify"
@@ -182,9 +187,18 @@ Section Uninstall
     Delete "$SMPROGRAMS\Moodify\Uninstall Moodify.lnk"
     RMDir "$SMPROGRAMS\Moodify"
     Delete "$DESKTOP\Moodify.lnk"
-    RMDir /r "$INSTDIR"
+    ; Remove only what this installer laid down. $INSTDIR may be a folder the
+    ; user already had, so it is never deleted recursively: the list names every
+    ; staged file, each folder is removed only when empty, and the install
+    ; folder itself goes only if nothing else is left in it.
+    !include "${UNINSTALL_LIST}"
+    Delete "$INSTDIR\Uninstall.exe"
+    RMDir "$INSTDIR"
     DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Moodify"
     DeleteRegKey HKCU "Software\Moodify"
     DeleteRegKey HKCU "Software\Classes\discord-1471077862894207160"
     DeleteRegKey HKCU "Software\Classes\moodify"
 SectionEnd
+
+; The uninstall list is only needed while compiling.
+!delfile "${UNINSTALL_LIST}"

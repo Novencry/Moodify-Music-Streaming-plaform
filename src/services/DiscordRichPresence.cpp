@@ -252,12 +252,15 @@ void DiscordRichPresence::onReadyRead() {
     while (m_receiveBuffer.size() >= 8) {
         const quint32 length = readU32(m_receiveBuffer, 4);
         // Discord RPC frames are a few KB at most; a larger declared
-        // length means a corrupt/hostile peer — drop the buffer instead
-        // of accumulating it without bound waiting for a frame that
-        // will never complete.
+        // length means a corrupt/hostile peer. The rest of that frame is
+        // still in flight, so the stream can no longer be framed: drop
+        // the connection rather than parse its tail as new headers.
         if (length > 1024 * 1024) {
-            m_receiveBuffer.clear();
-            break;
+            qWarning() << "Discord RPC: oversized frame (" << length
+                       << "bytes), reconnecting to resynchronize";
+            dropSocket();
+            scheduleReconnect(nextBackoffMs());
+            return;
         }
         if (m_receiveBuffer.size() < 8 + int(length))
             break;
@@ -320,14 +323,16 @@ void DiscordRichPresence::sendFrame(int opcode, const QJsonObject &payload) {
 void DiscordRichPresence::updateTrack(const QString &title, const QString &artist,
                                       const QString &album, qint64 startedEpochSec,
                                       const QString &artworkUrl, int durationSec) {
+    const qint64 start =
+        startedEpochSec > 0 ? startedEpochSec : QDateTime::currentSecsSinceEpoch();
     m_lastDetails = title;
     m_lastState = artist;
     m_lastAlbum = album;
     m_lastArtworkUrl = artworkUrl;
-    m_lastStartedEpochSec = startedEpochSec;
+    m_lastStartedEpochSec = start;
     m_lastDurationSec = durationSec;
     m_trackActive = true;
-    sendActivity(true, title, artist, album, startedEpochSec, artworkUrl);
+    sendActivity(true, title, artist, album, start, artworkUrl);
 }
 
 void DiscordRichPresence::clear() {
@@ -399,7 +404,7 @@ void DiscordRichPresence::sendActivityNow(bool active, const QString &title, con
             activity["assets"] = assets;
         QJsonObject timestamps;
         timestamps["start"] = double(startedEpochSec);
-        if (m_lastDurationSec > 0 && startedEpochSec > 0)
+        if (m_lastDurationSec > 0)
             timestamps["end"] = double(startedEpochSec + m_lastDurationSec);
         activity["timestamps"] = timestamps;
         args["activity"] = activity;

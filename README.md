@@ -6,8 +6,66 @@ This branch is upstream Moodify **v3.0.8** plus a full review, bug fixes, new fe
 - **Compare with upstream:** `git diff v3.0.8 azu`.
 
 **Contents**
+- [Changelog](#changelog)
 - [Code review](#code-review)
 - [What's left to do](#whats-left-to-do)
+
+---
+
+# Changelog
+Newest first. Each entry is one round of work on this branch, with its upstream base.
+
+## 2026-12-08: review fixes and to-do items
+- **Upstream base:** 3.0.8.
+- **Independent review** of the whole branch, with 2 bugs fixed:
+  - the theme stuck on the previous song when a cover failed to load;
+  - songs that ended the queue were saved as 0 seconds listened.
+- **Playback:**
+  - a failed song is skipped while playing (stopping after 5 failures in a row); while paused, Play retries instead of faking playback;
+  - replacing the queue resets shuffle and history.
+- **Spotify matching:** looks at the top 3 YouTube results and rejects ones whose length is off, such as an "Extended Mix".
+- **Discord:** no start time of 0, a reconnect after a bad message, and no update while paused.
+- **Notifications:** clicks work with ids that contain spaces or `|`.
+- **Library:**
+  - old databases from before folders existed open again;
+  - database commit errors are checked;
+  - stale album search results are ignored.
+- **UI:**
+  - dark theme while nothing is playing, so idle rows are readable;
+  - "LOCAL PLAYLIST" label;
+  - empty Album and Date added columns hidden;
+  - "Add to playlist" leaves out playlists that already have the song;
+  - real Copy link links;
+  - Tab reaches the Settings toggles and the track list.
+- **Uninstaller:** removes only the files it installed.
+- **Tests:** new unit tests for notifications, the queue, the library and Spotify matching (10 of 10 suites pass).
+
+## 2026-12-08: moved onto upstream 3.0.8 and first push of `azu`
+- **Upstream base:** 3.0.6, then 3.0.8.
+- **Port:** all work was ported onto upstream 3.0.6. Each fix was re-checked against the new code, and fixes upstream already had were dropped.
+- **Rebase:** onto 3.0.8, keeping upstream's newer update-dialog centering.
+- **Workflow:** the build workflow also runs on `azu`, and can be started manually.
+
+## 2026-12-08: visual sweep, style checks, Discord, Spotify matching
+- **Upstream base:** the original clone.
+- **Visual fixes:**
+  - see-through dialogs and menus made solid;
+  - square corners on popups, pages and the video box fixed;
+  - clipped toggle pills fixed;
+  - hardcoded green replaced with the theme accent;
+  - unreadable text on pale album covers fixed.
+- **Style checks:** `cmake/StyleLint.cmake` added, with 12 rules that fail the build.
+- **Discord status fixed:**
+  - a connection Discord ignored is retried;
+  - text is fitted to Discord's limits;
+  - the song is kept across the toggle.
+- **Spotify songs matched the Heartthrob way:** via the Spotify page and "artist - title audio", with remembered matches.
+- **Song switching:** the screen updates instantly when you change songs.
+
+## 2026-12-07: first review and Spotify import
+- **Upstream base:** the original clone, commit `7904d88` from 2026-12-06.
+- **Bug fixes:** 42 fixes across security, crashes, playback, the queue, lyrics, pages and data safety.
+- **Spotify import:** "Import from Spotify" for playlist links, with covers and a fast import.
 
 ---
 
@@ -136,6 +194,42 @@ Each rule fails the build with a message that names the fix. Each was proven to 
 
 ---
 
+## Review and fixes on 3.0.8
+An independent read-only review (Opus) went through the whole branch commit. It traced the queue index remapping, the track-switch split, the library transactions, the token refresh, the Spotify import validation, the yt-dlp arguments and the startup argument filter, and found them correct. It found 2 real bugs, both fixed:
+- **Theme stuck on the previous song.** If a cover failed to download, the theme never updated for that song (a porting regression). The placeholder theme now applies at once, and the real cover upgrades it. **Code only.**
+- **Stats recorded 0 seconds.** A song that played to the end of the queue was saved as 0 seconds listened. Songs that end naturally now count as fully played. **Code only.**
+
+Open items from the to-do list, now fixed:
+- **Notification clicks.** Ids are encoded, so spaces and `|` survive Windows splitting the launch string. **Unit tests** cover round-trips and bad input.
+- **Failed songs.**
+  - While playing, a failed song is skipped. After 5 failures in a row it stops, so an offline Repeat-All queue can't cycle forever.
+  - While paused, it no longer fakes playback; the next Play retries the load.
+  - **Code only.**
+- **Queue replace** resets history and shuffle inside the queue itself. It also fixed a hidden out-of-range read with shuffle on. **Unit test.**
+- **Discord:**
+  - the start time is never 0;
+  - an oversized message now drops and reconnects the connection;
+  - nothing is published while paused.
+  - **Code only.**
+- **Album search:** stale results can no longer report "album failed". **Code only.**
+- **Library:**
+  - liked-song saves and track removal check their database commit;
+  - an old database from before folders existed no longer fails to open, because the folder index was created before its column. Found by a new test.
+  - **Unit tests** for batch add, artwork fill, playlist covers and the cover column upgrade.
+- **Spotify matching:** looks at the top 3 YouTube results and rejects any whose length differs from Spotify's by more than 15 s or 10%, so an "Extended Mix" is no longer picked. **Unit test.**
+- **Idle contrast.** With nothing playing, the app stayed in light mode over a dark backdrop, which is upstream's own behaviour. It now uses dark glass until a song plays (subtitle contrast went from 3.0 to 7.1). **Probe.**
+- **Labels:**
+  - local playlists say "LOCAL PLAYLIST" once;
+  - empty Album and Date added columns are hidden.
+  - **Checked in app.**
+- **Track menu:** "Add to playlist" leaves out playlists that already have the song. **Checked in app.**
+- **Copy link:**
+  - copies a real `open.spotify.com/track/...` or YouTube link;
+  - it's disabled when no real id exists.
+  - **Checked in app.**
+- **Keyboard:** Tab reaches the Settings toggles and the track list. Space and Enter work, and a focus ring shows for keyboard focus. **Probe.**
+- **Uninstaller:** it removes only the files it installed, then the folder only if it's empty. **Not runnable here** (NSIS isn't installed).
+
 ## Dropped, because upstream 3.0.6 already fixed them
 - **Playback:** the EQ song length, the yt-dlp start-failure report, safe play-history saves, and the non-blocking audio stop.
 - **Services:**
@@ -179,47 +273,29 @@ Each rule fails the build with a message that names the fix. Each was proven to 
 # What's left to do
 
 ## Next up
-- **Re-check on 3.0.8 in the running app.** 3.0.7 centers and clamps the update dialog (kept instead of ours), and 3.0.8 fixes a search crash and slow cache writes. Check that playback, search and the Spotify import still behave.
-- **Don't accept the in-app update.** The app offers newer stock versions at startup. Installing it replaces this build with stock upstream and drops our changes. Click "Later" until we port.
+- **Don't accept the in-app update.** It replaces this build with stock upstream.
 
-## Bugs found, not fixed yet
-
-### Seen on screen
-- **Pale track rows when nothing is playing.** Upstream's default background makes the rows light under white text. It's readable once a song plays. Check untouched 3.0.6 to see whether this comes from upstream or from our port, then fix it with a darker default background or adaptive darkening on the idle backdrop too.
-
-### Found by reading the 3.0.6 code
-- **Notification clicks pass a broken id.** Ids contain spaces and `|` and aren't quoted in the toast launch string, so Windows splits them. Encode the id.
-- **Fake playback after a failed load.** If a song fails to load while paused, the next Play runs a silent fake clock. Retry the load, or show an error.
-- **Stale queue state.** Replacing the queue leaves shuffle and history stale; the player clears them by hand. Fix it inside `PlaybackQueue::setQueue`.
-- **Discord:**
-  - it sends a start time of 0;
-  - after an oversized message the reader stays out of step;
-  - it publishes the song on track change even while paused.
-- **Album search:** a stale result chain can still report "album failed".
-- **Library:** saving a liked song ignores database errors, and removing a track touches the playlist after committing.
-- **Tests:** there are no unit tests for the new Spotify import and library functions (`addTracks`, `setTrackArtwork`, `playlistCoverUrl`).
-
-### Carried over from the first review (re-check on 3.0.6, upstream may have fixed some)
-- **Audio cache:** it's never cleaned up, and there's no "clear cache" option (up to 15 songs are prefetched per play).
-- **Artwork:** two albums with the same name share one cover.
-- **Uninstaller:** it deletes its whole install folder, which is a problem if installed into an existing folder.
-- **Settings:** some options may still not be wired up. Check crossfade, normalize, quality and language against 3.0.6.
-- **Copy link:** it produces links that open nothing.
-- **Labels:**
-  - the Artists search row shows YouTube channel names;
-  - "PUBLIC PLAYLIST" shows on local playlists;
-  - imported songs have empty Album and Date added columns.
-- **Track menu:** "Add to playlist" offers the playlist the song is already in.
-- **Keyboard:** Tab can't reach the Settings toggles or track lists.
-- **Spotify matching:** it sometimes picks a different version, for example an "Extended Mix". Reject matches whose length differs a lot from Spotify's.
+## Not fixed yet
+- **Audio cache:** it's never cleaned up, and there's no "clear cache" option. That's a feature decision.
+- **Artwork:** two albums with the same name share one cover. The cache key ignores the artist.
+- **Settings:** some options may still not be wired up. Check crossfade, normalize, quality and language against 3.0.8.
+- **Search:** the Artists row shows YouTube channel names.
+- **Date added:** it isn't stored for local playlist tracks. Adding it needs a database column.
+- **Keyboard:** 4 of the 16 Settings toggles are still skipped by Tab.
+- **Matches saved earlier:** a wrong match already in `spotify-matches.json` stays until that entry is cleared.
 
 ## Your decisions
-- **Leading silence.** Many YouTube audio files start with 0.4 to 0.9 s of silence, which is the gap you hear after Next. Trimming it would make songs start instantly, but it shifts seek positions and song lengths. Yes or no?
-- **Musixmatch lyrics.** The trntdweb method won't be built. The option is Musixmatch's official developer API with your own key, as an extra lyrics source. Want it?
+- **Leading silence.** Many YouTube audio files start with 0.4 to 0.9 s of silence, which is the gap after Next. Trimming it makes songs start instantly, but it shifts seek positions and song lengths. Yes or no?
+- **Musixmatch lyrics.** The official developer API with your own key, as an extra lyrics source. Want it?
 
-## Not checked in the running app yet (code-reviewed, build green)
-- **Playback:** the ported playback fixes, other than basic play and sound: prefetch keys, ffmpeg failure, Jamendo, mute at startup, pause, Previous and seek.
-- **Discord on 3.0.6:** reconnect and the watchdog. Discord itself was confirmed working on the old base.
+## Not checked in the running app yet (code-reviewed, build and tests green)
+- **Playback:**
+  - prefetch keys;
+  - ffmpeg failure, now with skip-on-failure;
+  - Jamendo;
+  - mute at startup;
+  - pause, Previous and seek.
+- **Discord:** reconnect, the watchdog, and the new paused and start-time behaviour.
 - **Screens and controls:**
   - Settings search;
   - lyrics states;
@@ -227,10 +303,9 @@ Each rule fails the build with a message that names the fix. Each was proven to 
   - Home empty states;
   - fullscreen arrow keys;
   - progress bar keyboard and wheel seek.
-- **Windows:** the mini-player and the update dialog as opaque rounded windows (the update dialog was seen once).
+- **Windows and installer:** the mini-player window, and the new uninstaller (it needs an NSIS build).
 
 ## Housekeeping (on the dev machine)
-- **Worker copies:** remove them when done (`git worktree remove`): `.claude/worktrees/*`, `.claude/port/*`, `.claude/pristine`.
-- **Start-menu shortcuts:** remove "Moodify Dev" and "Moodify Original", which were only used for testing.
-- **Test copy of the program:** `build\MusicPlayer.exe` is a copy of `build\Moodify.exe`, kept only so the screen-control permission still works. Delete it when testing is done.
-- **Test runs:** `tst_notifications` shows a "no Qt platform plugin" error when run in hidden-window mode, because that plugin isn't deployed in the build folder. Run tests with `ctest` and the normal plugin, or deploy the hidden-window (offscreen) plugin.
+- **Worker copies:** `.claude/work/core` and `.claude/work/ui`. Remove them when done.
+- **Start-menu shortcuts:** remove "Moodify Dev" and "Moodify Original".
+- **Test copy of the program:** `build\MusicPlayer.exe` is a copy of `build\Moodify.exe`, kept only for screen-control testing.

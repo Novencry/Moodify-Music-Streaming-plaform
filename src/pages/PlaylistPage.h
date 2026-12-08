@@ -41,6 +41,8 @@ private:
     void refreshSaveButton();
     void toggleLibrarySave();
     bool isSavedToLibrary() const;
+    // Real open.spotify.com link for this page, or empty when it has none.
+    QString shareLink() const;
 
     TrackTableView *m_table = nullptr;
     QWidget *m_header = nullptr;

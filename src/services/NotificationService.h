@@ -36,6 +36,17 @@ struct NotificationItem {
     bool read = false;
 };
 
+// Windows toast activation relaunches the exe with a launch string that is
+// split on whitespace, but notification ids contain spaces and '|' (they
+// embed chart titles and artist names). The id therefore travels as
+// base64url, which is a single token of [A-Za-z0-9_-].
+inline constexpr char kNotificationLaunchPrefix[] = "--notification-id=";
+// The full launch argument for `id`, e.g. "--notification-id=Y2hhcnQx".
+QString notificationLaunchArgument(const QString &id);
+// The id carried by a launch argument; empty when `argument` is not a
+// notification launch argument or its payload is not valid base64url.
+QString notificationIdFromLaunchArgument(const QString &argument);
+
 // Builds the bell popover's notifications from public, keyless APIs:
 //
 //   * Top charts  — the iTunes Top Songs RSS feed for the user's

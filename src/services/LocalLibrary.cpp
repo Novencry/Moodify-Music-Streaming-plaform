@@ -107,8 +107,6 @@ bool LocalLibrary::openDatabase()
             " local_file TEXT,"
             " PRIMARY KEY (playlist_id, position))"),
         QStringLiteral(
-            "CREATE INDEX IF NOT EXISTS idx_playlists_folder ON playlists(folder_id)"),
-        QStringLiteral(
             "CREATE TABLE IF NOT EXISTS liked_tracks ("
             " external_id TEXT,"
             " title TEXT,"
@@ -153,6 +151,16 @@ bool LocalLibrary::openDatabase()
             migrate.exec(QStringLiteral(
                 "ALTER TABLE playlists ADD COLUMN cover_url TEXT NOT NULL DEFAULT ''"));
         }
+    }
+
+    // After the migrations: an old playlists table has no folder_id until
+    // the ALTER above, and indexing it earlier made the whole library
+    // unavailable for databases created before folders existed.
+    QSqlQuery index(db());
+    if (!index.exec(QStringLiteral(
+            "CREATE INDEX IF NOT EXISTS idx_playlists_folder ON playlists(folder_id)"))) {
+        qWarning() << "LocalLibrary: folder index setup failed:" << index.lastError().text();
+        return false;
     }
     return true;
 }
@@ -357,7 +365,11 @@ bool LocalLibrary::setLiked(const Track &track, bool liked)
         db().rollback();
         return false;
     }
-    db().commit();
+    if (!db().commit()) {
+        qWarning() << "LocalLibrary: like commit failed:" << db().lastError().text();
+        db().rollback();
+        return false;
+    }
     emit likedChanged(stored, true);
     emit libraryChanged();
     return true;
@@ -695,7 +707,11 @@ bool LocalLibrary::removeTrack(int playlistId, const Track &track)
         position = find.value(0).toInt();
     }
 
-    db().transaction();
+    if (!db().transaction()) {
+        qWarning() << "LocalLibrary: removeTrack could not start a transaction:"
+                   << db().lastError().text();
+        return false;
+    }
     bool ok = true;
     {
         QSqlQuery del(db());
@@ -714,14 +730,18 @@ bool LocalLibrary::removeTrack(int playlistId, const Track &track)
         shift.addBindValue(position);
         ok = shift.exec();
     }
-    if (ok) {
-        db().commit();
-        touchPlaylist(playlistId);
-        emit libraryChanged();
-    } else {
-        db().rollback();
+    if (ok)
+        ok = touchPlaylist(playlistId);
+    if (ok && !db().commit()) {
+        qWarning() << "LocalLibrary: removeTrack commit failed:" << db().lastError().text();
+        ok = false;
     }
-    return ok;
+    if (!ok) {
+        db().rollback();
+        return false;
+    }
+    emit libraryChanged();
+    return true;
 }
 
 } // namespace moodify

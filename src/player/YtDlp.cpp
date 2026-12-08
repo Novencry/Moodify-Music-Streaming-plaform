@@ -455,6 +455,25 @@ QString variantSuffixForTitle(const QString &matchedTitle, const QString &origin
 
 }
 
+int YtDlp::pickSearchMatch(const QVector<YtSearchCandidate> &candidates, int expectedDurationSec) {
+    if (expectedDurationSec <= 0)
+        return candidates.isEmpty() ? -1 : 0;
+
+    const double tolerance = qMax(15.0, expectedDurationSec * 0.10);
+    int unmeasured = -1;
+    for (int i = 0; i < candidates.size(); ++i) {
+        const double duration = candidates.at(i).durationSec;
+        if (duration <= 0) {
+            if (unmeasured < 0)
+                unmeasured = i;
+            continue;
+        }
+        if (qAbs(duration - expectedDurationSec) <= tolerance)
+            return i;
+    }
+    return unmeasured;
+}
+
 void YtDlp::fetchAudio(const Track &track, bool prefetch) {
     const QString exe = executable();
     if (exe.isEmpty()) {
@@ -534,21 +553,32 @@ void YtDlp::searchYouTube(const Track &track, const QString &query, int expected
                                                .object()
                                                .value("entries")
                                                .toArray();
-                if (entries.isEmpty()) {
+                QVector<YtSearchCandidate> candidates;
+                for (const QJsonValue &entry : entries) {
+                    const QJsonObject object = entry.toObject();
+                    const QString id = object.value("id").toString();
+                    if (id.isEmpty())
+                        continue;
+                    candidates.append({id, object.value("title").toString(),
+                                       object.value("duration").toDouble()});
+                }
+                if (candidates.isEmpty()) {
                     emit audioFailed(track, tr("No YouTube match found for \"%1\".")
                                                 .arg(track.searchQuery()));
                     return;
                 }
 
-                const QJsonObject match = entries.first().toObject();
-                const QString videoId = match.value("id").toString();
-                if (videoId.isEmpty()) {
-                    emit audioFailed(track, tr("No playable YouTube match found."));
+                const int picked = pickSearchMatch(candidates, expectedDurationSec);
+                if (picked < 0) {
+                    emit audioFailed(track, tr("No YouTube result matches the length of \"%1\".")
+                                                .arg(track.searchQuery()));
                     return;
                 }
+                const YtSearchCandidate &match = candidates.at(picked);
+                const QString videoId = match.videoId;
 
                 if (prefetch) {
-                    const double matchDuration = match.value("duration").toDouble();
+                    const double matchDuration = match.durationSec;
                     const bool muchLongerThanSong = expectedDurationSec <= 0
                         || matchDuration > expectedDurationSec * 2.0 + 120;
                     if (matchDuration > 1200 && muchLongerThanSong) {
@@ -559,14 +589,14 @@ void YtDlp::searchYouTube(const Track &track, const QString &query, int expected
                     }
                 }
 
-                const QString videoTitle = match.value("title").toString();
+                const QString videoTitle = match.title;
                 if (!rememberAs.isEmpty())
                     SpotifyTrackResolver::rememberMatch(rememberAs, {videoId, videoTitle});
                 startDownload(track, videoId, videoTitle, rememberAs);
             });
 
     process->start(executable(), {"--flat-playlist", "--dump-single-json", "--no-warnings",
-                                  QStringLiteral("ytsearch1:%1").arg(query)});
+                                  QStringLiteral("ytsearch3:%1").arg(query)});
     QTimer::singleShot(60000, process, [process] {
         if (process->state() == QProcess::Running)
             process->kill();

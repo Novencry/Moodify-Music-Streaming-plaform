@@ -64,8 +64,10 @@ public:
     // PlayerController::setQueue: replace the queue while keeping the
     // currently loaded track current. When nothing is loaded the queue is
     // simply replaced; when the current track is missing from the new
-    // queue it is prepended so playback position is preserved.
-    void setQueue(const QVector<Track> &tracks, const Track &currentTrack);
+    // queue it is prepended so playback position is preserved. Indices in
+    // the old queue are meaningless afterwards, so transport history is
+    // dropped and the shuffle bag is rebuilt (`shuffle` on) or cleared.
+    void setQueue(const QVector<Track> &tracks, const Track &currentTrack, bool shuffle);
 
     // Appends tracks (e.g. autoplay results) and returns the index of the
     // first appended track, or -1 when nothing was appended.

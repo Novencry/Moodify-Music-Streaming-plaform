@@ -6,6 +6,7 @@
 #include <QIcon>
 #include <QImage>
 #include <QPixmap>
+#include <QRectF>
 #include <QString>
 
 class QPainter;
@@ -50,6 +51,11 @@ QColor panelMuted(const QWidget *widget);
 // onSandedGlass() always returns false so custom painters flip too.
 bool darkMode();
 void setDarkMode(bool dark);
+// Theme for the state before any artwork exists: the window paints the dark
+// idle backdrop, so the panels use dark glass with light text (unless Light
+// is pinned). Without this the light sanded slabs sat on a dark backdrop and
+// came out mid-grey under low-contrast text.
+void applyIdleTheme();
 
 // User-selectable theme mode (persisted): Dynamic follows the current
 // artwork's luminance per track; Dark/Light pin the palette (the
@@ -98,6 +104,17 @@ QImage artworkBackdrop(const QPixmap &artwork, const QSize &targetSize);
 void paintBackdropBlobs(QPainter &painter, const QRectF &rect, const QColor &color1,
                         const QColor &color2, qreal t);
 QPixmap avatar(const QString &name, const QColor &color1, const QColor &color2, int size);
+
+// Keyboard focus indicator, shared by every custom-painted focusable widget.
+// The ring uses the panel text colour so it keeps contrast on both the light
+// sanded slabs and the dark glass. Show it only when the focus came from the
+// keyboard (isKeyboardFocusReason), never after a mouse click.
+void paintFocusRing(QPainter *painter, const QWidget *widget, const QRectF &rect, qreal radius);
+inline bool isKeyboardFocusReason(Qt::FocusReason reason)
+{
+    return reason == Qt::TabFocusReason || reason == Qt::BacktabFocusReason
+        || reason == Qt::ShortcutFocusReason;
+}
 
 QFont font(int pixelSize, QFont::Weight weight = QFont::Normal);
 QString initials(const QString &text);

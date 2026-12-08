@@ -22,8 +22,8 @@ namespace moodify {
 // Unpackaged-exe toasts need the app registered with the shell: a
 // Start Menu shortcut carrying our AppUserModelID (the same shortcut
 // MediaControls creates for the media flyout, upgraded in place with
-// the AUMID property). Activation passes --notification-id=<id> as
-// the launch argument; main.cpp routes it (directly, or through the
+// the AUMID property). Activation passes --notification-id=<base64url id>
+// (see notificationLaunchArgument) as the launch argument; main.cpp routes it (directly, or through the
 // single-instance forwarder) to MainWindow::activateNotificationById.
 // Best-effort throughout: any failure just logs and leaves the bell
 // badge as the only surface. No-op off Windows.

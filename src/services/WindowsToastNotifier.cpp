@@ -280,10 +280,10 @@ void WindowsToastNotifier::showNow(const NotificationItem &item, const QString &
         QSettings().value(QStringLiteral("moodify/notifications/silent"), true).toBool();
 
     QString xml = QStringLiteral(
-        "<toast launch=\"--notification-id=%1\">"
+        "<toast launch=\"%1\">"
         "<visual><binding template=\"ToastGeneric\">"
         "<text>%2</text><text>%3</text>")
-                      .arg(xmlEscape(item.id), xmlEscape(item.title),
+                      .arg(xmlEscape(notificationLaunchArgument(item.id)), xmlEscape(item.title),
                            xmlEscape(item.subtitle));
     if (!artFilePath.isEmpty()) {
         xml += QStringLiteral("<image placement=\"appLogoOverride\" src=\"%1\"/>")

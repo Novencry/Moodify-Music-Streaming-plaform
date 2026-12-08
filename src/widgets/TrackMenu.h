@@ -15,4 +15,11 @@ namespace TrackMenus {
 void show(QWidget *parent, const Track &track, const QPoint &globalPosition,
           int queueIndex = -1, int localPlaylistId = -1);
 
+// A link that opens something real, or an empty string when there is none
+// (the "Copy link" action is disabled then). Spotify links need a real
+// 22-character id; YouTube links need an 11-character video id.
+QString shareUrl(const Track &track);
+// kind is "album" or "playlist".
+QString spotifyUrl(const QString &kind, const QString &id);
+
 }

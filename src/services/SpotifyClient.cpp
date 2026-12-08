@@ -930,9 +930,15 @@ void SpotifyClient::requestAlbumTracks(const QString &albumId, const QUrl &url,
 
 void SpotifyClient::fetchAlbumTracksBySearch(const QString &albumTitle,
                                              const QString &artistHint) {
-    auto fail = [this](const QString &error) { emit albumTracksFailed(QString(), error); };
+    const quint64 generation = ++m_albumGeneration;
+    auto fail = [this, generation](const QString &error) {
+        if (generation == m_albumGeneration)
+            emit albumTracksFailed(QString(), error);
+    };
     ensureToken(
-        [this, albumTitle, artistHint, fail]() {
+        [this, albumTitle, artistHint, fail, generation]() {
+            if (generation != m_albumGeneration)
+                return;
             const QString primaryArtist =
                 artistHint.split(QLatin1Char(',')).first().trimmed();
             QStringList queries;
@@ -949,11 +955,11 @@ void SpotifyClient::fetchAlbumTracksBySearch(const QString &albumTitle,
                 std::make_shared<std::function<void(int)>>(std::function<void(int)>());
             // The lambda is stored inside runQueryHolder, so it may only hold
             // a weak reference to it (a shared one is a cycle that leaks).
-            *runQueryHolder = [this, queries, wanted, wantedArtist, fail,
+            *runQueryHolder = [this, queries, wanted, wantedArtist, fail, generation,
                                weakHolder = std::weak_ptr<std::function<void(int)>>(
                                    runQueryHolder)](int index) {
                 const auto runQueryHolder = weakHolder.lock();
-                if (!runQueryHolder)
+                if (!runQueryHolder || generation != m_albumGeneration)
                     return;
                 if (index >= queries.size()) {
                     fail(tr("Album not found on Spotify."));
@@ -968,7 +974,10 @@ void SpotifyClient::fetchAlbumTracksBySearch(const QString &albumTitle,
                 url.setQuery(params);
                 getJson(
                     url,
-                    [this, wanted, wantedArtist, index, runQueryHolder](const QJsonObject &root) {
+                    [this, wanted, wantedArtist, index, runQueryHolder,
+                     generation](const QJsonObject &root) {
+                        if (generation != m_albumGeneration)
+                            return;
                         const QJsonArray items = root.value("albums")
                                                      .toObject()
                                                      .value("items")
@@ -1023,7 +1032,9 @@ void SpotifyClient::fetchAlbumTracksBySearch(const QString &albumTitle,
                         }
                         fetchAlbumTracks(bestId);
                     },
-                    [runQueryHolder, index](const QString &error) {
+                    [this, runQueryHolder, index, generation](const QString &error) {
+                        if (generation != m_albumGeneration)
+                            return;
                         qInfo() << "Spotify album search query" << index << "failed:" << error;
                         (*runQueryHolder)(index + 1);
                     });

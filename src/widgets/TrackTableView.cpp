@@ -5,7 +5,9 @@
 #include "TrackTableModel.h"
 
 #include <QContextMenuEvent>
+#include <QFocusEvent>
 #include <QHeaderView>
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QScrollBar>
@@ -109,7 +111,9 @@ TrackTableView::TrackTableView(QWidget *parent)
     setEditTriggers(QAbstractItemView::NoEditTriggers);
     setAlternatingRowColors(false);
     setMouseTracking(true);
-    setFocusPolicy(Qt::NoFocus);
+    setFocusPolicy(Qt::StrongFocus);
+    // The table is one Tab stop: arrows move between rows, Tab leaves it.
+    setTabKeyNavigation(false);
     setWordWrap(false);
     setTextElideMode(Qt::ElideRight);
     setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
@@ -141,6 +145,7 @@ void TrackTableView::setTracks(const QVector<Track> &tracks)
 {
     m_model->setTracks(tracks);
     m_hoveredRow = -1;
+    updateColumnVisibility();
 }
 
 void TrackTableView::setCompact(bool compact)
@@ -154,8 +159,8 @@ void TrackTableView::setCompact(bool compact)
 void TrackTableView::updateColumnVisibility()
 {
     const int width = viewport()->width();
-    const bool hideAlbum = m_compact || width < 560;
-    const bool hideDate = m_compact || width < 720;
+    const bool hideAlbum = m_compact || width < 560 || !m_model->hasAlbums();
+    const bool hideDate = m_compact || width < 720 || !m_model->hasDatesAdded();
     if (isColumnHidden(TrackTableModel::AlbumColumn) != hideAlbum)
         setColumnHidden(TrackTableModel::AlbumColumn, hideAlbum);
     if (isColumnHidden(TrackTableModel::DateColumn) != hideDate)
@@ -166,6 +171,37 @@ void TrackTableView::resizeEvent(QResizeEvent *event)
 {
     QTableView::resizeEvent(event);
     updateColumnVisibility();
+}
+
+void TrackTableView::focusInEvent(QFocusEvent *event)
+{
+    m_keyboardFocus = Theme::isKeyboardFocusReason(event->reason());
+    QTableView::focusInEvent(event);
+    if (m_keyboardFocus && !currentIndex().isValid() && m_model->rowCount() > 0)
+        selectionModel()->setCurrentIndex(m_model->index(0, TrackTableModel::TitleColumn),
+                                          QItemSelectionModel::NoUpdate);
+    viewport()->update();
+}
+
+void TrackTableView::focusOutEvent(QFocusEvent *event)
+{
+    m_keyboardFocus = false;
+    QTableView::focusOutEvent(event);
+    viewport()->update();
+}
+
+void TrackTableView::keyPressEvent(QKeyEvent *event)
+{
+    const int key = event->key();
+    if (key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Space) {
+        const QModelIndex current = currentIndex();
+        if (current.isValid() && !event->isAutoRepeat())
+            emit trackActivated(m_model->trackAt(current.row()));
+        return;
+    }
+    m_keyboardFocus = true;
+    QTableView::keyPressEvent(event);
+    viewport()->update();
 }
 
 void TrackTableView::mouseMoveEvent(QMouseEvent *event)
@@ -213,6 +249,7 @@ void TrackTableView::leaveEvent(QEvent *event)
 
 void TrackTableView::mousePressEvent(QMouseEvent *event)
 {
+    m_keyboardFocus = false;
     const QModelIndex index = indexAt(event->pos());
     if (event->button() == Qt::LeftButton && index.isValid()) {
         const int row = index.row();
@@ -245,6 +282,15 @@ void TrackTableView::mouseDoubleClickEvent(QMouseEvent *event)
 
 void TrackTableView::contextMenuEvent(QContextMenuEvent *event)
 {
+    if (event->reason() == QContextMenuEvent::Keyboard) {
+        const QModelIndex current = currentIndex();
+        if (current.isValid()) {
+            const QRect cell = visualRect(current);
+            emit menuRequested(m_model->trackAt(current.row()),
+                               viewport()->mapToGlobal(QPoint(cell.left() + 60, cell.center().y())));
+            return;
+        }
+    }
     const QModelIndex index = indexAt(event->pos());
     if (index.isValid()) {
         emit menuRequested(m_model->trackAt(index.row()), event->globalPos());

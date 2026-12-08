@@ -29,19 +29,24 @@ int PlaybackQueue::locateTrack(const Track &track, const QVector<Track> &context
     return index;
 }
 
-void PlaybackQueue::setQueue(const QVector<Track> &tracks, const Track &currentTrack)
+void PlaybackQueue::setQueue(const QVector<Track> &tracks, const Track &currentTrack,
+                             bool shuffle)
 {
     const bool hadCurrent = hasCurrent();
     m_queue = tracks;
-    if (!hadCurrent)
-        return;
-
-    int index = indexOfTrack(currentTrack);
-    if (index < 0) {
-        m_queue.prepend(currentTrack);
-        index = 0;
+    m_navigationHistory.clear();
+    if (hadCurrent) {
+        int index = indexOfTrack(currentTrack);
+        if (index < 0) {
+            m_queue.prepend(currentTrack);
+            index = 0;
+        }
+        m_currentIndex = index;
     }
-    m_currentIndex = index;
+    if (shuffle)
+        rebuildShuffleBag();
+    else
+        m_shuffleBag.clear();
 }
 
 int PlaybackQueue::appendTracks(const QVector<Track> &tracks)
@@ -159,8 +164,9 @@ void PlaybackQueue::rebuildShuffleBag()
         return m_queue.at(index).artist.simplified().toLower();
     };
     for (int i = 0; i < bag.size(); ++i) {
-        const QString previous =
-            i == 0 ? artistAt(m_currentIndex) : artistAt(bag.at(i - 1));
+        const QString previous = i > 0 ? artistAt(bag.at(i - 1))
+            : m_currentIndex >= 0      ? artistAt(m_currentIndex)
+                                       : QString();
         if (previous.isEmpty() || artistAt(bag.at(i)) != previous)
             continue;
         for (int j = i + 1; j < bag.size(); ++j) {

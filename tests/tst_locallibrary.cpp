@@ -1,5 +1,6 @@
 #include "LocalLibrary.h"
 
+#include <QtSql>
 #include <QtTest>
 
 using namespace moodify;
@@ -15,6 +16,28 @@ static Track makeTrack(const QString &title, const QString &artist)
     track.durationSec = 180;
     track.artworkUrl = QStringLiteral("https://example.invalid/a.jpg");
     return track;
+}
+
+static QVector<int> positionsOf(const QString &databasePath, int playlistId)
+{
+    const QString connection = QStringLiteral("tst_locallibrary_reader");
+    QVector<int> positions;
+    {
+        QSqlDatabase database = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+        database.setDatabaseName(databasePath);
+        if (database.open()) {
+            QSqlQuery query(database);
+            query.prepare(QStringLiteral(
+                "SELECT position FROM playlist_tracks WHERE playlist_id = ? ORDER BY position"));
+            query.addBindValue(playlistId);
+            if (query.exec()) {
+                while (query.next())
+                    positions.append(query.value(0).toInt());
+            }
+        }
+    }
+    QSqlDatabase::removeDatabase(connection);
+    return positions;
 }
 
 class TestLocalLibrary : public QObject
@@ -130,6 +153,138 @@ private slots:
         QVERIFY(library.playlists().isEmpty());
         QVERIFY(library.tracks(id).isEmpty());
         QVERIFY(!library.deletePlaylist(id));
+    }
+
+    void addTracksDedupesAndAssignsPositions()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.path() + QStringLiteral("/moodify.db");
+        LocalLibrary library(path);
+        const int id = library.createPlaylist(QStringLiteral("Bulk"));
+        QSignalSpy changed(&library, &LocalLibrary::libraryChanged);
+
+        QCOMPARE(library.addTracks(id, {}), 0);
+        QCOMPARE(library.addTracks(0, {makeTrack(QStringLiteral("A"), QStringLiteral("X"))}), 0);
+        QCOMPARE(changed.size(), 0);
+
+        // Duplicate (case-insensitive title+artist) and empty-title entries are skipped.
+        const int added = library.addTracks(
+            id, {makeTrack(QStringLiteral("A"), QStringLiteral("X")),
+                 makeTrack(QStringLiteral("B"), QStringLiteral("Y")),
+                 makeTrack(QStringLiteral("a"), QStringLiteral("x")),
+                 makeTrack(QString(), QStringLiteral("Z")),
+                 makeTrack(QStringLiteral("C"), QStringLiteral("Y"))});
+        QCOMPARE(added, 3);
+        QCOMPARE(changed.size(), 1); // one signal for the whole batch
+        QCOMPARE(library.tracks(id).size(), 3);
+        QCOMPARE(library.tracks(id).at(0).title, QStringLiteral("A"));
+        QCOMPARE(library.tracks(id).at(2).title, QStringLiteral("C"));
+        QVERIFY(positionsOf(path, id) == QVector<int>({0, 1, 2}));
+
+        // A later batch continues after the last position and skips what exists.
+        QCOMPARE(library.addTracks(id, {makeTrack(QStringLiteral("B"), QStringLiteral("Y")),
+                                        makeTrack(QStringLiteral("D"), QStringLiteral("Y"))}),
+                 1);
+        QVERIFY(positionsOf(path, id) == QVector<int>({0, 1, 2, 3}));
+        QCOMPARE(library.tracks(id).last().title, QStringLiteral("D"));
+
+        // Nothing new: no rows, no signal.
+        changed.clear();
+        QCOMPARE(library.addTracks(id, {makeTrack(QStringLiteral("D"), QStringLiteral("Y"))}), 0);
+        QCOMPARE(changed.size(), 0);
+
+        // Removing from the middle keeps positions contiguous.
+        QVERIFY(library.removeTrack(id, makeTrack(QStringLiteral("B"), QStringLiteral("Y"))));
+        QVERIFY(positionsOf(path, id) == QVector<int>({0, 1, 2}));
+    }
+
+    void setTrackArtworkOnlyFillsEmpty()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        LocalLibrary library(dir.path() + QStringLiteral("/moodify.db"));
+        const int id = library.createPlaylist(QStringLiteral("Art"));
+
+        Track bare = makeTrack(QStringLiteral("Bare"), QStringLiteral("A"));
+        bare.artworkUrl.clear();
+        const Track covered = makeTrack(QStringLiteral("Covered"), QStringLiteral("A"));
+        QCOMPARE(library.addTracks(id, {bare, covered}), 2);
+
+        QCOMPARE(library.setTrackArtwork(id, {}), 0);
+        QCOMPARE(library.setTrackArtwork(0, {{bare.id, QStringLiteral("https://x/bare.jpg")}}), 0);
+
+        QSignalSpy changed(&library, &LocalLibrary::libraryChanged);
+        const int updated = library.setTrackArtwork(
+            id, {{bare.id, QStringLiteral("https://x/bare.jpg")},
+                 {covered.id, QStringLiteral("https://x/other.jpg")},
+                 {QStringLiteral("unknown"), QStringLiteral("https://x/none.jpg")}});
+        QCOMPARE(updated, 1);
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(library.tracks(id).at(0).artworkUrl, QStringLiteral("https://x/bare.jpg"));
+        QCOMPARE(library.tracks(id).at(1).artworkUrl, covered.artworkUrl);
+
+        // Already filled: a second pass changes nothing and stays quiet.
+        changed.clear();
+        QCOMPARE(library.setTrackArtwork(id, {{bare.id, QStringLiteral("https://x/new.jpg")}}), 0);
+        QCOMPARE(changed.size(), 0);
+        QCOMPARE(library.tracks(id).at(0).artworkUrl, QStringLiteral("https://x/bare.jpg"));
+    }
+
+    void playlistCoverUrlRoundTrip()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        LocalLibrary library(dir.path() + QStringLiteral("/moodify.db"));
+
+        const int withCover = library.createPlaylist(QStringLiteral("Covered"),
+                                                     QStringLiteral("https://x/cover.jpg"));
+        const int without = library.createPlaylist(QStringLiteral("Plain"));
+        QCOMPARE(library.playlistCoverUrl(withCover), QStringLiteral("https://x/cover.jpg"));
+        QVERIFY(library.playlistCoverUrl(without).isEmpty());
+        QVERIFY(library.playlistCoverUrl(withCover + 1000).isEmpty());
+        QVERIFY(library.playlistCoverUrl(0).isEmpty());
+
+        const QVector<LocalPlaylist> all = library.playlists();
+        QCOMPARE(all.size(), 2);
+        QCOMPARE(all.at(0).coverUrl, QStringLiteral("https://x/cover.jpg"));
+        QVERIFY(all.at(1).coverUrl.isEmpty());
+    }
+
+    void migratesLegacyPlaylistsWithoutCoverUrl()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.path() + QStringLiteral("/moodify.db");
+
+        // A database from before playlists had folder_id and cover_url.
+        const QString connection = QStringLiteral("tst_locallibrary_legacy");
+        {
+            QSqlDatabase legacy = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+            legacy.setDatabaseName(path);
+            QVERIFY(legacy.open());
+            QSqlQuery query(legacy);
+            QVERIFY(query.exec(QStringLiteral(
+                "CREATE TABLE playlists (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                " name TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)")));
+            QVERIFY(query.exec(QStringLiteral(
+                "INSERT INTO playlists (name, created_at, updated_at) VALUES ('Old', 1, 1)")));
+        }
+        QSqlDatabase::removeDatabase(connection);
+
+        LocalLibrary library(path);
+        QVERIFY(library.available());
+        const QVector<LocalPlaylist> all = library.playlists();
+        QCOMPARE(all.size(), 1);
+        QCOMPARE(all.first().name, QStringLiteral("Old"));
+        QCOMPARE(all.first().folderId, 0);
+        QVERIFY(all.first().coverUrl.isEmpty());
+        QVERIFY(library.playlistCoverUrl(all.first().id).isEmpty());
+
+        // The migrated column is writable through the normal API.
+        const int fresh = library.createPlaylist(QStringLiteral("New"),
+                                                 QStringLiteral("https://x/c.jpg"));
+        QCOMPARE(library.playlistCoverUrl(fresh), QStringLiteral("https://x/c.jpg"));
     }
 
     void persistsAcrossInstances()

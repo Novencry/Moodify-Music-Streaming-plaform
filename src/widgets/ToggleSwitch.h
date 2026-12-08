@@ -22,10 +22,14 @@ public:
 protected:
     void paintEvent(QPaintEvent *event) override;
     void nextCheckState() override;
+    void keyPressEvent(QKeyEvent *event) override;
+    void focusInEvent(QFocusEvent *event) override;
+    void focusOutEvent(QFocusEvent *event) override;
 
 private:
     void animateTo(bool checked);
 
     QPropertyAnimation *m_animation = nullptr;
     qreal m_knobPosition = 0.0;
+    bool m_keyboardFocus = false;
 };

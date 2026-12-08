@@ -44,6 +44,40 @@ class TestNotifications : public QObject
     Q_OBJECT
 
 private slots:
+    void launchArgumentSurvivesWindowsSplitting()
+    {
+        const QStringList ids = {
+            QStringLiteral("chart1:id:1700000000"),
+            QStringLiteral("chart1:espresso | sabrina carpenter"),
+            QStringLiteral("release:Beyoncé \"Cowboy Carter\" & Co | 2024"),
+            QStringLiteral("x"),
+            QStringLiteral("  leading and trailing  "),
+        };
+        for (const QString &id : ids) {
+            const QString argument = notificationLaunchArgument(id);
+            QVERIFY(argument.startsWith(QStringLiteral("--notification-id=")));
+            const QString payload = argument.mid(int(qstrlen(kNotificationLaunchPrefix)));
+            QVERIFY2(!payload.isEmpty(), qPrintable(id));
+            // One shell token, safe in an XML attribute: nothing Windows splits on.
+            static const QRegularExpression token(QStringLiteral("^[A-Za-z0-9_-]+$"));
+            QVERIFY2(token.match(payload).hasMatch(), qPrintable(argument));
+            QCOMPARE(notificationIdFromLaunchArgument(argument), id);
+        }
+    }
+
+    void launchArgumentRejectsMalformedInput()
+    {
+        QVERIFY(notificationIdFromLaunchArgument(QString()).isEmpty());
+        QVERIFY(notificationIdFromLaunchArgument(QStringLiteral("chart1:abc")).isEmpty());
+        QVERIFY(notificationIdFromLaunchArgument(QStringLiteral("--other=Y2hhcnQx")).isEmpty());
+        QVERIFY(notificationIdFromLaunchArgument(QStringLiteral("--notification-id=")).isEmpty());
+        // Not base64url: spaces, '|' and '=' padding are never produced by the encoder.
+        QVERIFY(notificationIdFromLaunchArgument(
+                    QStringLiteral("--notification-id=chart1: a | b")).isEmpty());
+        QVERIFY(notificationIdFromLaunchArgument(
+                    QStringLiteral("--notification-id=Y2hhcnQx!!")).isEmpty());
+    }
+
     void initTestCase()
     {
         // Default QSettings is only valid once an organization/app
