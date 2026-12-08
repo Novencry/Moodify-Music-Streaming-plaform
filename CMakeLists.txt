@@ -94,8 +94,6 @@ qt_add_executable(MusicPlayer WIN32
     src/widgets/SegmentedTrack.cpp
     src/widgets/ToggleSwitch.cpp
     src/widgets/ToggleSwitch.h
-    src/widgets/TrayMusicCard.cpp
-    src/widgets/TrayMusicCard.h
     src/widgets/TrackDelegate.cpp
     src/widgets/TrackDelegate.h
     src/widgets/TrackMenu.cpp
@@ -121,8 +119,8 @@ qt_add_executable(MusicPlayer WIN32
     # Pages & dialogs
     src/pages/ArtistPage.cpp
     src/pages/ArtistPage.h
-    src/pages/EqualizerDialog.cpp
-    src/pages/EqualizerDialog.h
+    src/pages/EqualizerPage.cpp
+    src/pages/EqualizerPage.h
     src/pages/FullscreenPlayer.cpp
     src/pages/FullscreenPlayer.h
     src/pages/HomePage.cpp
@@ -167,6 +165,8 @@ qt_add_executable(MusicPlayer WIN32
     src/services/JamendoClient.h
     src/services/LocalLibrary.cpp
     src/services/LocalLibrary.h
+    src/services/MediaControls.cpp
+    src/services/MediaControls.h
     src/services/LyricaClient.cpp
     src/services/UpdateChecker.cpp
     src/services/UpdateChecker.h
@@ -241,8 +241,11 @@ endif()
 
 if (WIN32)
     # DPAPI (CryptProtectData) for SecureTokenStore.
-    # Dwmapi: DwmEnableBlurBehindWindow for the tray card's blur background.
-    target_link_libraries(MusicPlayer PRIVATE Crypt32 Dwmapi)
+    # Dwmapi: DwmSetWindowAttribute for the rounded main-window corners.
+    # WindowsApp: WinRT activation (RoGetActivationFactory) for the
+    # SMTC media controls in MediaControls.cpp.
+    # Shell32: SetCurrentProcessExplicitAppUserModelID (shell identity).
+    target_link_libraries(MusicPlayer PRIVATE Crypt32 Dwmapi WindowsApp Shell32 Propsys)
     find_program(WINDEPLOYQT_EXE windeployqt HINTS "${QT6_INSTALL_PREFIX}/bin")
     if (WINDEPLOYQT_EXE)
         add_custom_command(TARGET MusicPlayer POST_BUILD

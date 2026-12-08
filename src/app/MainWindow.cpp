@@ -11,7 +11,7 @@
 #include "LocalLibrary.h"
 #include "DeezerAlbumClient.h"
 #include "DiscordRichPresence.h"
-#include "EqualizerDialog.h"
+#include "EqualizerPage.h"
 #include "FullscreenPlayer.h"
 #include "HomePage.h"
 #include "LibrarySidebar.h"
@@ -31,7 +31,7 @@
 #include "Theme.h"
 #include "TitleBar.h"
 #include "TrackRegistry.h"
-#include "TrayMusicCard.h"
+#include "MediaControls.h"
 #include "YouTubeClient.h"
 
 #include <QFile>
@@ -118,6 +118,10 @@ MainWindow::MainWindow(QWidget *parent)
     setupUi();
     setupPages();
     setupTray();
+    // Windows 11 media controls (SMTC flyout / lock screen / media
+    // keys) publish transport for the current track; the tray icon
+    // itself only keeps the simple Show/Close menu (see setupTray()).
+    m_mediaControls = new moodify::MediaControls(this);
     connectSignals();
 
     // Country Top 50 (free iTunes chart feed, no API key) in the global
@@ -284,6 +288,25 @@ SettingsPage *MainWindow::ensureSettingsPage()
                 &MainWindow::openEqualizer);
     }
     return m_settingsPage;
+}
+
+EqualizerPage *MainWindow::ensureEqualizerPage()
+{
+    if (!m_eqPage) {
+        m_eqPage = new EqualizerPage(this);
+        connect(m_eqPage, &EqualizerPage::equalizerChanged, this,
+                [this](bool enabled, double preampDb,
+                       const std::array<double, Player::kBandCount> &gains) {
+                    Backend::instance()->player()->setEqualizer(enabled, preampDb, gains);
+                    m_playerBar->setEqualizerActive(enabled);
+                });
+        connect(Backend::instance()->player(), &Player::audioMetrics, this,
+                [this](qreal, qreal, const QVector<qreal> &bands) {
+                    if (m_eqPage)
+                        m_eqPage->setAudioBands(bands);
+                });
+    }
+    return m_eqPage;
 }
 
 void MainWindow::connectSignals()
@@ -716,37 +739,6 @@ void MainWindow::restoreFromTray()
     raise();
 }
 
-void MainWindow::showTrayCard()
-{
-    if (!m_tray || !m_trayCard)
-        return;
-
-    const QRect iconRect = m_tray->geometry();
-    const QPoint anchor = iconRect.isValid() ? iconRect.center() : QCursor::pos();
-    QScreen *screen = QGuiApplication::screenAt(anchor);
-    if (!screen)
-        screen = QGuiApplication::primaryScreen();
-    if (!screen)
-        return;
-
-    const QRect available = screen->availableGeometry();
-    const int cardWidth = m_trayCard->width();
-    const int cardHeight = m_trayCard->height();
-
-    int x = anchor.x() - cardWidth / 2;
-    int y = iconRect.isValid() ? iconRect.top() - cardHeight - 8
-                               : anchor.y() - cardHeight - 8;
-    // Tray along the top of the screen: show the card below the icon.
-    if (iconRect.isValid() && y < available.top())
-        y = iconRect.bottom() + 8;
-    x = qBound(available.left() + 4, x, available.right() - cardWidth - 4);
-    y = qBound(available.top() + 4, y, available.bottom() - cardHeight - 4);
-
-    m_trayCard->move(x, y);
-    m_trayCard->show();
-    m_trayCard->raise();
-}
-
 void MainWindow::changeEvent(QEvent *event)
 {
     QMainWindow::changeEvent(event);
@@ -761,8 +753,7 @@ void MainWindow::changeEvent(QEvent *event)
             QSettings().setValue(QStringLiteral("moodify/tray/minimizeNotified"), true);
             m_tray->showMessage(QStringLiteral("Moodify is in the tray"),
                                 QStringLiteral("Playback continues in the background. "
-                                               "Click the tray icon for the mini player, "
-                                               "double-click to open Moodify."),
+                                               "Click the tray icon to open Moodify."),
                                 QSystemTrayIcon::Information, 4000);
         }
     }
@@ -791,94 +782,27 @@ void MainWindow::setupTray()
     m_tray = new QSystemTrayIcon(trayIcon, this);
     m_tray->setToolTip(QStringLiteral("Moodify"));
 
+    // The tray stays minimal: playback control lives in the Windows
+    // media controls (MediaControls / SMTC), so the menu only offers
+    // showing the main window and closing the app. Single- or
+    // double-clicking the tray icon also shows the main window.
     auto *menu = new QMenu(this);
-    QAction *nowPlaying = menu->addAction(QStringLiteral("Nothing playing"));
-    nowPlaying->setEnabled(false);
-    menu->addSeparator();
-    // The menu background is always dark (see QMenu in Theme), so its
-    // icons stay white even in the light theme (Theme::text() would be
-    // dark-on-dark there).
-    QAction *playPause = menu->addAction(Theme::icon(QStringLiteral("play"), Qt::white, 16),
-                                        QStringLiteral("Play"));
-    QAction *previous = menu->addAction(Theme::icon(QStringLiteral("prev"), Qt::white, 16),
-                                       QStringLiteral("Previous"));
-    QAction *next = menu->addAction(Theme::icon(QStringLiteral("next"), Qt::white, 16),
-                                   QStringLiteral("Next"));
-    menu->addSeparator();
     QAction *show = menu->addAction(QStringLiteral("Show Moodify"));
-    QAction *quit = menu->addAction(QStringLiteral("Quit"));
+    QAction *close = menu->addAction(QStringLiteral("Close"));
     m_tray->setContextMenu(menu);
-
-    // Mini-player card popped up by single-clicking the tray icon
-    // (double-click still restores the main window, right-click keeps
-    // the menu above).
-    m_trayCard = new TrayMusicCard(this);
-    m_trayCard->setWindowFlags(Qt::Popup | Qt::FramelessWindowHint);
-    connect(m_trayCard, &TrayMusicCard::openAppRequested, this, [this] {
-        m_trayCard->hideExplicit();
-        restoreFromTray();
-    });
-
-    PlayerController *player = PlayerController::instance();
-    connect(player, &PlayerController::trackChanged, this, [this, nowPlaying](const Track &track) {
-        nowPlaying->setText(track.title + QStringLiteral(" - ") + track.artist);
-        if (m_tray && m_tray->supportsMessages()) {
-            m_tray->showMessage(QStringLiteral("Now playing"),
-                                track.title + QStringLiteral("\n") + track.artist,
-                                QSystemTrayIcon::Information, 4000);
-        }
-    });
-    connect(player, &PlayerController::playbackStateChanged, this, [playPause](bool playing) {
-        playPause->setText(playing ? QStringLiteral("Pause") : QStringLiteral("Play"));
-        playPause->setIcon(Theme::icon(playing ? QStringLiteral("pause") : QStringLiteral("play"),
-                                      Qt::white, 16));
-    });
-    connect(playPause, &QAction::triggered, player, &PlayerController::togglePlay);
-    connect(previous, &QAction::triggered, player, &PlayerController::previous);
-    connect(next, &QAction::triggered, player, &PlayerController::next);
     connect(show, &QAction::triggered, this, [this] { restoreFromTray(); });
-    connect(quit, &QAction::triggered, qApp, &QApplication::quit);
+    connect(close, &QAction::triggered, qApp, &QApplication::quit);
 
-    // Initial menu state in case a track/playback already exists when
-    // the tray is set up (the connects above only fire on changes).
-    if (player->hasTrack()) {
-        const Track &current = player->currentTrack();
-        nowPlaying->setText(current.title + QStringLiteral(" - ") + current.artist);
-    }
-    if (player->isPlaying()) {
-        playPause->setText(QStringLiteral("Pause"));
-        playPause->setIcon(Theme::icon(QStringLiteral("pause"), Qt::white, 16));
-    }
     connect(m_tray, &QSystemTrayIcon::activated, this,
             [this](QSystemTrayIcon::ActivationReason reason) {
-                if (reason == QSystemTrayIcon::DoubleClick) {
-                    if (m_trayCard)
-                        m_trayCard->hideExplicit();
+                if (reason == QSystemTrayIcon::Trigger
+                    || reason == QSystemTrayIcon::DoubleClick) {
                     restoreFromTray();
-                } else if (reason == QSystemTrayIcon::Trigger) {
-                    if (m_trayCard && m_trayCard->isVisible()) {
-                        m_trayCard->hideExplicit();
-                    } else if (!m_trayCard || !m_trayCard->consumeAutoHide()) {
-                        // consumeAutoHide(): this same click may already
-                        // have auto-closed the popup (Qt::Popup closes on
-                        // activation loss when the tray icon is clicked);
-                        // that counts as the toggle-off, so stay closed.
-                        showTrayCard();
-                    }
-                } else if (reason == QSystemTrayIcon::Context) {
-                    if (m_trayCard)
-                        m_trayCard->hideExplicit();
                 }
             });
     m_tray->show();
     qInfo() << "Tray notifications available:" << m_tray->isVisible()
             << m_tray->supportsMessages();
-
-    // Screenshot/automation helper (see README): pop the tray card up
-    // shortly after launch so it can be captured without having to
-    // click the tray icon.
-    if (qEnvironmentVariableIsSet("MOODIFY_TRAY_CARD_PREVIEW"))
-        QTimer::singleShot(600, this, [this] { showTrayCard(); });
 }
 
 void MainWindow::restoreSpotifySession()
@@ -949,7 +873,7 @@ void MainWindow::pruneDynamicPages()
 
 
     const QSet<QWidget *> permanent{m_homePage, m_searchPage, m_settingsPage,
-                                    m_profilePage, m_lyricsPage};
+                                    m_profilePage, m_lyricsPage, m_eqPage};
     while (m_stack->count() > 8) {
         QWidget *victim = nullptr;
         for (int i = 0; i < m_stack->count(); ++i) {
@@ -1252,26 +1176,29 @@ void MainWindow::closeLyrics()
 
 void MainWindow::openEqualizer()
 {
-    Player *player = Backend::instance()->player();
-    if (!m_eqDialog) {
-        m_eqDialog = new EqualizerDialog(this);
-        connect(m_eqDialog, &EqualizerDialog::equalizerChanged, this,
-                [this](bool enabled, double preampDb,
-                       const std::array<double, Player::kBandCount> &gains) {
-                    Backend::instance()->player()->setEqualizer(enabled, preampDb, gains);
-                    m_playerBar->setEqualizerActive(enabled);
-                });
-        connect(player, &Player::audioMetrics, this,
-                [this](qreal, qreal, const QVector<qreal> &bands) {
-                    if (m_eqDialog)
-                        m_eqDialog->setAudioBands(bands);
-                });
+    // The equalizer is a page in the main content stack (like Lyrics):
+    // clicking its button while it's open navigates back.
+    if (m_eqPage && m_currentPage == m_eqPage) {
+        closeEqualizer();
+        return;
     }
-    m_eqDialog->setState(player->eqEnabled(), player->preampDb(), player->eqGains());
+    EqualizerPage *page = ensureEqualizerPage();
+    Player *player = Backend::instance()->player();
+    page->setState(player->eqEnabled(), player->preampDb(), player->eqGains());
+    navigateTo(page);
+    // The button's checked state means "EQ on", and a click toggles it —
+    // resync it with the player's actual EQ state.
     m_playerBar->setEqualizerActive(player->eqEnabled());
-    m_eqDialog->show();
-    m_eqDialog->raise();
-    m_eqDialog->activateWindow();
+}
+
+void MainWindow::closeEqualizer()
+{
+    if (m_currentPage != m_eqPage)
+        return;
+    if (m_historyIndex > 0)
+        goBack();
+    else
+        openHome();
 }
 
 void MainWindow::openProfile()

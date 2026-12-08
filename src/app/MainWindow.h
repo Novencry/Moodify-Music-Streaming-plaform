@@ -10,7 +10,7 @@
 
 #include "Track.h"
 
-class EqualizerDialog;
+class EqualizerPage;
 class HomePage;
 class FullscreenPlayer;
 class LibrarySidebar;
@@ -29,10 +29,10 @@ class QTimer;
 class SearchPage;
 class SettingsPage;
 class TitleBar;
-class TrayMusicCard;
 
 namespace moodify {
 class CountryChartsManager;
+class MediaControls;
 } // namespace moodify
 
 
@@ -85,7 +85,9 @@ private:
     LyricsPage *ensureLyricsPage();
     ProfilePage *ensureProfilePage();
     SettingsPage *ensureSettingsPage();
+    EqualizerPage *ensureEqualizerPage();
     void openEqualizer();
+    void closeEqualizer();
     void openProfile();
     void openSettings();
     void setRightPanelVisible(bool visible);
@@ -100,7 +102,6 @@ private:
 
     bool minimizeToTrayEnabled() const;
     void restoreFromTray();
-    void showTrayCard();
     void updateBackdrop();
 
 
@@ -122,7 +123,7 @@ private:
     QStackedWidget *m_stack = nullptr;
     NowPlayingPanel *m_rightPanel = nullptr;
     PlayerBar *m_playerBar = nullptr;
-    EqualizerDialog *m_eqDialog = nullptr;
+    EqualizerPage *m_eqPage = nullptr;
     FullscreenPlayer *m_fullscreenPlayer = nullptr;
 
     HomePage *m_homePage = nullptr;
@@ -152,7 +153,7 @@ private:
     QGraphicsOpacityEffect *m_pageFade = nullptr;
     QPropertyAnimation *m_pageFadeAnimation = nullptr;
     QSystemTrayIcon *m_tray = nullptr;
-    TrayMusicCard *m_trayCard = nullptr;
+    moodify::MediaControls *m_mediaControls = nullptr;
 
 
     QPixmap m_backdropOld;

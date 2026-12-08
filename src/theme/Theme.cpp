@@ -616,6 +616,11 @@ const QHash<QString, QString> &svgIcons()
         add(QStringLiteral("sliders"),
             QStringLiteral("<path d='M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6' "
                            "fill='none' stroke='%1' stroke-width='2' stroke-linecap='round'/>"));
+        add(QStringLiteral("power"),
+            QStringLiteral("<path d='M12 3v8' fill='none' stroke='%1' stroke-width='2' "
+                           "stroke-linecap='round'/>"
+                           "<path d='M6.2 6.6a8 8 0 1 0 11.6 0' fill='none' stroke='%1' "
+                           "stroke-width='2' stroke-linecap='round'/>"));
         add(QStringLiteral("external"),
             QStringLiteral("<path d='M14 4h6v6M20 4l-9 9' fill='none' stroke='%1' stroke-width='1.7' "
                            "stroke-linecap='round' stroke-linejoin='round'/>"
@@ -785,7 +790,7 @@ bool onSandedGlass(const QWidget *widget)
         }
         // Dark surfaces embedded in/near the light panels win when nearer.
         if (name == QLatin1String("RightPanel") || name == QLatin1String("ModalCard")
-            || name == QLatin1String("CreateMenuPopover")
+            || name == QLatin1String("CreateMenuPopover") || name == QLatin1String("EqCard")
             || name == QLatin1String("PlayerBarNowPlaying")) {
             result = false;
             break;
@@ -1190,6 +1195,47 @@ QString styleSheet()
                " border: none; border-top: 1px solid rgba(255, 255, 255, 210);"
                " border-bottom: 1px solid rgba(0, 0, 0, 28);"
                " padding: 6px 10px; font-weight: 600; font-size: 12px; }");
+
+    // Equalizer page card: a near-black glass panel (like the reference
+    // equalizer popovers) sitting inside the content card. Appended last
+    // so its light-on-dark controls win over the sanded-glass
+    // ContentCard rules above in light mode; in dark mode these are the
+    // regular card values.
+    qss += QStringLiteral(
+               "QFrame#EqCard {"
+               " background: qlineargradient(x1:0, y1:0, x2:0, y2:1,"
+               " stop:0 rgba(54, 54, 66, 244), stop:1 rgba(28, 28, 38, 248));"
+               " border: 1px solid rgba(255, 255, 255, 52);"
+               " border-radius: 20px; }"
+               "QFrame#EqCard QLabel { color: #F5F5F7; background: transparent; }"
+               "QFrame#EqCard QLabel#MutedLabel, QFrame#EqCard QLabel#SmallMuted {"
+               " color: rgba(255, 255, 255, 165); }"
+               "QFrame#EqCard QLabel#EqBandsChip {"
+               " background-color: rgba(255, 255, 255, 28);"
+               " border: 1px solid rgba(255, 255, 255, 40);"
+               " border-radius: 10px; padding: 7px 12px;"
+               " color: #F5F5F7; font-weight: 600; }"
+               "QFrame#EqCard QComboBox {"
+               " background-color: rgba(255, 255, 255, 28);"
+               " border: 1px solid rgba(255, 255, 255, 40);"
+               " border-radius: 10px; padding: 7px 12px;"
+               " color: #F5F5F7; min-height: 18px; }"
+               "QFrame#EqCard QComboBox:hover { border-color: rgba(255, 255, 255, 84); }"
+               "QFrame#EqCard QComboBox::drop-down { border: none; width: 20px; }"
+               "QFrame#EqCard QComboBox QAbstractItemView {"
+               " background-color: rgba(34, 34, 44, 250);"
+               " border: 1px solid rgba(255, 255, 255, 36);"
+               " border-radius: 10px; outline: none; color: #F5F5F7;"
+               " selection-background-color: rgba(255, 255, 255, 28);"
+               " selection-color: #FFFFFF; }"
+               "QFrame#EqCard QPushButton#OutlinePill {"
+               " background: transparent;"
+               " border: 1px solid rgba(255, 255, 255, 44);"
+               " border-radius: 16px; padding: 7px 16px; color: #F5F5F7; }"
+               "QFrame#EqCard QPushButton#OutlinePill:hover {"
+               " border-color: #FFFFFF; background: rgba(255, 255, 255, 16); }"
+               "QFrame#EqCard QToolButton#IconButton:hover {"
+               " background-color: rgba(255, 255, 255, 24); }");
     return qss;
 }
 

@@ -142,6 +142,9 @@ void applyStartPage(MainWindow &window)
     } else if (kind == QLatin1String("liked")) {
         if (auto *sidebar = window.findChild<LibrarySidebar *>())
             emit sidebar->openLikedSongsRequested();
+    } else if (kind == QLatin1String("equalizer") || kind == QLatin1String("eq")) {
+        if (auto *bar = window.findChild<PlayerBar *>())
+            emit bar->equalizerRequested();
     } else if (kind == QLatin1String("fullscreen")) {
         const Track track = SampleData::instance().tracks().value(0);
         PlayerController::instance()->playTrack(track, SampleData::instance().tracks());
@@ -240,6 +243,13 @@ int main(int argc, char *argv[])
     // without burning CPU. (AA_UseHighDpiPixmaps removed: always-on and
     // a no-op warning on Qt 6.8.)
     QCoreApplication::setAttribute(Qt::AA_CompressHighFrequencyEvents);
+
+    // No explicit AppUserModelID: for this unpackaged exe the shell
+    // resolves the Quick Settings media-card name from Start Menu
+    // shortcut registration (installer-created, or the one-time
+    // per-user shortcut MediaControls creates; see
+    // ensureStartMenuShortcut). A custom AUMID with no app
+    // registration resolves to "Unknown app" instead.
 
     QApplication app(argc, argv);
 

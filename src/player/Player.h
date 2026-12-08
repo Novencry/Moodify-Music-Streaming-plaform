@@ -86,7 +86,7 @@ public:
     const std::array<double, kBandCount> &eqGains() const { return m_eqGainsDb; }
     static QString ffmpegExecutable();
     bool usingDsp() const { return m_usingDsp; }
-    // Spectrum FFT work (audioMetrics) only runs while the EQ dialog is
+    // Spectrum FFT work (audioMetrics) only runs while the EQ page is
     // visible; it has no other consumer.
     void setSpectrumVisible(bool visible) { m_spectrumVisible = visible; }
     bool spectrumVisible() const { return m_spectrumVisible; }

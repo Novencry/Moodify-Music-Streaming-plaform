@@ -1,27 +1,27 @@
 #pragma once
 
-#include <QDialog>
+#include <QWidget>
 #include <QVector>
 
 #include <array>
 
 #include "Player.h"
 
-
 class QComboBox;
 class QLabel;
 class QPushButton;
-class QSlider;
-class ToggleSwitch;
+class QToolButton;
 
-
-
-
-class EqualizerDialog : public QDialog
+// In-window equalizer page: a normal page in the main content stack
+// (like Settings/Lyrics), not a separate dialog window. The graph is in
+// the style of the classic macOS menu-bar equalizers — a smooth curve
+// through draggable, spectrum-coloured band dots over the live spectrum,
+// with the Moodify glass theme around it.
+class EqualizerPage : public QWidget
 {
     Q_OBJECT
 public:
-    explicit EqualizerDialog(QWidget *parent = nullptr);
+    explicit EqualizerPage(QWidget *parent = nullptr);
 
     void setState(bool enabled, double preampDb,
                   const std::array<double, moodify::Player::kBandCount> &gains);
@@ -37,21 +37,20 @@ signals:
 protected:
     void showEvent(QShowEvent *event) override;
     void hideEvent(QHideEvent *event) override;
+    bool event(QEvent *event) override;
 
 private:
-    class SpectrumView;
+    class EqGraphView;
 
     void emitState();
     void applyPreset(const QString &name);
-    void updateLabels();
+    void refreshPowerIcon();
+    QString defaultStatusText() const;
 
-    ToggleSwitch *m_enableToggle = nullptr;
+    EqGraphView *m_graph = nullptr;
+    QToolButton *m_powerBtn = nullptr;
     QComboBox *m_presetCombo = nullptr;
     QPushButton *m_resetBtn = nullptr;
-    SpectrumView *m_spectrum = nullptr;
-    QSlider *m_preampSlider = nullptr;
-    QLabel *m_preampLabel = nullptr;
-    std::array<QSlider *, moodify::Player::kBandCount> m_bandSliders{};
-    std::array<QLabel *, moodify::Player::kBandCount> m_bandValueLabels{};
+    QLabel *m_statusLabel = nullptr;
     bool m_updating = false;
 };

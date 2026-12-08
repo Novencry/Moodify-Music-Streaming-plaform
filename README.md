@@ -36,13 +36,13 @@ A Windows desktop music player built with **C++20**, **Qt 6 Widgets**, **Qt Mult
 - **Artist, album & playlist pages** — discography/bio pages, full album tracklist resolution ([`AlbumClient`](src/services/AlbumClient.h), [`DeezerAlbumClient`](src/services/DeezerAlbumClient.h), [`MusicBrainzClient`](src/services/MusicBrainzClient.h)), and playlist/album views backed by `QAbstractTableModel` + custom delegates.
 - **Playback, prefetch & autoplay** — [`PlayerController`](src/player/PlayerController.h) manages queue/shuffle/repeat, resolves audio through [`YtDlp`](src/player/YtDlp.h) (disk-cached, with background prefetch of upcoming tracks), and continues with genre-matched tracks via Autoplay when the queue ends.
 - **Repeat that’s easy to read** — the loop button cycles **Off → Repeat-One → Repeat-All → Off**, announcing each mode in the player bar (“Looping this song” / “Looping queue” / “Repeat off”). Manual Next always skips, even under Repeat-One. The chosen mode is persisted across restarts.
-- **10-band equalizer & DSP** — [`EqualizerDialog`](src/pages/EqualizerDialog.h) offers presets (*Flat, Bass Boost, Pop, Rock, Electronic, Vocal, Jazz, Late Night, Powerful, Custom*), preamp, and a live spectrum, backed by `Player`’s FFmpeg PCM biquad pipeline. With the EQ off, playback uses the native Qt Multimedia path; enabling DSP features transparently switches pipelines (including on seek and restart).
+- **10-band equalizer & DSP** — [`EqualizerPage`](src/pages/EqualizerPage.h) is a page in the main content stack (not a separate window): a dark glass card with a power button, presets (*Flat, Bass Boost, Pop, Rock, Electronic, Vocal, Jazz, Late Night, Powerful, Custom*), and a draggable-dot graph over the live spectrum, with the preamp as a vertical slider on the right. Backed by `Player`’s FFmpeg PCM biquad pipeline. With the EQ off, playback uses the native Qt Multimedia path; enabling DSP features transparently switches pipelines (including on seek and restart).
 - **Synced & karaoke lyrics** — [`LyricsPage`](src/pages/LyricsPage.h) talks to a local [Lyrica](https://github.com/Wilooper/Lyrica) server, falls back to multi-provider [`LyricsClient`](src/services/LyricsClient.h) and custom `.arch` JS modules ([`ArchModuleManager`](src/services/ArchModuleManager.h)), with click-to-seek and smooth scrolling.
 - **Fullscreen player** — full-bleed blurred-artwork backdrop, cover art, transport/volume controls, and synced lyrics (`Esc` exits, `Space` toggles play/pause, `M` mutes, arrow keys seek / adjust volume).
 - **Sanded-glass iTunes-style UI with dynamic accent** — the library, content panel and player bar are light frosted slabs (white tint over the glass, 24px radii, specular top-light) standing out from a blurred-artwork backdrop that crossfades (650ms) every time a new song plays; when idle the backdrop is a deep accent-tinted crimson/violet/teal mesh so the glass reads as frosted even before anything plays, while the right panel stays dark glass. The transport is a floating pill player bar with a dark inset now-playing capsule. [`Theme`](src/theme/Theme.h) extracts the accent color from the current track’s cover art and re-skins the whole UI live.
 - **Artwork that heals itself** — covers are cached, retried after transient failures (with a short cooldown), refetched after cache eviction, and `.webp` artwork URLs are normalised to `.jpg` (no WebP image plugin is deployed).
 - **Discord Rich Presence** — shows the current track as a **Listening** activity (title, artist, artwork, elapsed time). Activity updates are coalesced to at most one per 2 seconds so rapid skipping doesn’t trip rate limits. (The former Listen Along / Join sharing was removed.)
-- **Desktop integration & persistence** — system-tray mini-player card (single-click the tray icon for the animated card adapted from [Uiverse](https://uiverse.io/Vosoone/orange-dog-20) — artwork, bouncing bars, seekable progress, previous/play-pause/next on a blurred background; double-click opens the main window, right-click keeps the tray menu), minimize-to-tray, keyboard shortcuts, and persistent settings/state (volume, shuffle, repeat, queue, play history, listening stats) in `QSettings`/local files.
+- **Desktop integration & persistence** — Windows 11 media controls (the system media flyout, lock screen, and media keys show the current track, artwork, seek bar, and transport/shuffle/repeat controls via SMTC), a minimal system-tray icon (click to open the main window; right-click menu has just Show and Close), minimize-to-tray, keyboard shortcuts, and persistent settings/state (volume, shuffle, repeat, queue, play history, listening stats) in `QSettings`/local files.
 - **Local library database** — the sidebar “Create playlist” button (or + button) opens a frosted create popover with **Playlist**, **Blend** (your recent plays mixed with trending chart tracks), and **Folder** (organize playlists into collapsible folders you can delete and move playlists into). Playlists are created with a default name and renamed inline in the playlist header; folders are renamed inline in the sidebar row. Playlists can also be deleted from the sidebar; add tracks from any track’s menu (or create-and-add in one step), remove them from the playlist page, and everything persists in a local SQLite database (`moodify.db`, via [`LocalLibrary`](src/services/LocalLibrary.h)) — no account needed. Local playlists show in *Your Library* under the Playlists filter alongside your Spotify/YouTube ones.
 
 ## Download
@@ -170,13 +170,12 @@ The log records repeat/transport events (`Repeat mode:`, `Transport next`, `Repe
 
 When set, environment variables control startup state and automated screenshots:
 
-- `SPOTIFYCLONE_START`: `home`, `search:<text>`, `playlist:<id>`, `album:<title>`, `artist:<name>`, `settings`, `profile`, `liked`, `lyrics`, `queue`, or `fullscreen`
+- `SPOTIFYCLONE_START`: `home`, `search:<text>`, `playlist:<id>`, `album:<title>`, `artist:<name>`, `settings`, `profile`, `liked`, `lyrics`, `queue`, `equalizer`, or `fullscreen`
 - `SPOTIFYCLONE_SCREENSHOT=<png>`: saves a window grab and exits
 - `SPOTIFYCLONE_CAPTURE_DELAY=<ms>`: wait before capturing
 - `SPOTIFYCLONE_VOLUME=<0-100>`: initial volume
 - `SPOTIFYCLONE_DUMP=1`: dumps widget geometry to `geometry.txt` in the app-data directory (`SPOTIFYCLONE_DUMP_PATH` overrides the file path)
 - `MOODIFY_ALLOW_MULTIPLE_INSTANCES=1`: bypass single-instance forwarding (screenshot automation already bypasses it)
-- `MOODIFY_TRAY_CARD_PREVIEW=1`: pop up the system-tray mini-player card shortly after launch (for screenshots without clicking the tray icon)
 
 ## Troubleshooting
 
@@ -212,7 +211,7 @@ src/
   data/                     Track, Navigation, SampleData, TrackRegistry, SavedLibrary
   pages/                    HomePage, SearchPage, PlaylistPage, ArtistPage,
                             LyricsPage, FullscreenPlayer, ProfilePage,
-                            SettingsPage, EqualizerDialog
+                            SettingsPage, EqualizerPage
   panels/                   TitleBar, LibrarySidebar, NowPlayingPanel, PlayerBar
   player/                   Player, PlayerController, PlaybackQueue,
                             PlayHistoryStore, YtDlp

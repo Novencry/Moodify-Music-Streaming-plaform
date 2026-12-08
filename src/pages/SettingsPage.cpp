@@ -255,7 +255,7 @@ SettingsPage::SettingsPage(QWidget *parent)
     connect(equalizerButton, &QPushButton::clicked, this,
             [this] { emit openEqualizerRequested(); });
     addRow(QStringLiteral("Equalizer"),
-           QStringLiteral("10-band equalizer with presets and a live spectrum"), equalizerButton,
+           QStringLiteral("10-band equalizer — drag the dots, with presets and a live spectrum"), equalizerButton,
            QStringLiteral("equalizer eq bass treble frequency spectrum"));
 
     addSection(QStringLiteral("Playback"));
