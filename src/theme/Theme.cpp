@@ -5,6 +5,7 @@
 
 #include <QApplication>
 #include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QWidget>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -832,6 +833,22 @@ QColor panelMuted(const QWidget *widget)
     return onSandedGlass(widget) ? QColor(0x55, 0x56, 0x5E) : s_muted;
 }
 
+// The one place the application stylesheet is (re)applied. Timing is
+// logged because toggling dark/light used to visibly stutter: the
+// build+apply split shows whether a hitch is string building, Qt's
+// synchronous reparse/repolish of every widget, or repaint after.
+static void applyStyleSheet()
+{
+    QElapsedTimer timer;
+    timer.start();
+    const QString sheet = styleSheet();
+    const qint64 buildMs = timer.elapsed();
+    if (QApplication *app = qobject_cast<QApplication *>(QCoreApplication::instance()))
+        app->setStyleSheet(sheet);
+    qInfo() << "Theme stylesheet applied: build" << buildMs << "ms,total"
+            << timer.elapsed() << "ms,dark" << s_darkMode;
+}
+
 void setAccent(const QColor &accent)
 {
     if (!accent.isValid())
@@ -845,8 +862,7 @@ void setAccent(const QColor &accent)
     s_accent = accent;
     recomputePalette(accent);
     qInfo() << "Theme accent:" << s_accent.name();
-    if (QApplication *app = qobject_cast<QApplication *>(QCoreApplication::instance()))
-        app->setStyleSheet(styleSheet());
+    applyStyleSheet();
 }
 bool darkMode() { return s_darkMode; }
 
@@ -856,8 +872,7 @@ void setDarkMode(bool dark)
         return;
     s_darkMode = dark;
     qInfo() << "Theme dark mode:" << dark;
-    if (QApplication *app = qobject_cast<QApplication *>(QCoreApplication::instance()))
-        app->setStyleSheet(styleSheet());
+    applyStyleSheet();
 }
 
 ThemeMode themeMode()
@@ -957,8 +972,7 @@ void applyTrackTheme(const Track &track)
         s_darkMode = dark;
         qInfo() << "Theme dark mode:" << dark;
     }
-    if (QApplication *app = qobject_cast<QApplication *>(QCoreApplication::instance()))
-        app->setStyleSheet(styleSheet());
+    applyStyleSheet();
 }
 
 QString styleSheet()
@@ -1141,6 +1155,7 @@ QString styleSheet()
                 " background: rgba(255, 255, 255, 205);"
                 " border: 1px solid #1DB954;"
                 " border-bottom: none;"
+                " border-bottom-width: 0px;"
                 " border-bottom-left-radius: 0px;"
                 " border-bottom-right-radius: 0px; }"
                 "QListView#SearchCompleterPopup {"
@@ -1181,6 +1196,7 @@ QString styleSheet()
                             " background: %2;"
                             " border: 1px solid #1DB954;"
                             " border-bottom: none;"
+                            " border-bottom-width: 0px;"
                             " border-bottom-left-radius: 0px;"
                             " border-bottom-right-radius: 0px; }"
                             "QListView#SearchCompleterPopup {"
@@ -1273,8 +1289,8 @@ QFont font(int pixelSize, QFont::Weight weight)
     f.setStyleHint(QFont::SansSerif);
     f.setPixelSize(pixelSize);
     f.setWeight(weight);
-    if (cache.size() > 128)
-        cache.clear();
+    while (cache.size() > 128)
+        cache.remove(cache.begin().key());
     cache.insert(cacheKey, f);
     return f;
 }
@@ -1395,15 +1411,33 @@ QPixmap iconPixmap(const QString &name, const QColor &color, int size)
     QPixmap pixmap(size, size);
     pixmap.fill(Qt::transparent);
     if (it != icons.constEnd()) {
-        QString svg = it.value();
-        svg.replace(QStringLiteral("%1"), color.name(QColor::HexRgb));
-        QSvgRenderer renderer(svg.toUtf8());
+        // Cache the parsed renderer per (icon, ink): a pixmap-cache
+        // miss used to re-parse the SVG document every time, and a
+        // theme toggle re-renders every icon with the other ink in
+        // the middle of one repaint pass.
+        static QHash<QString, QSvgRenderer *> renderers;
+        const QString rendererKey =
+            name + QLatin1Char('|') + color.name(QColor::HexRgb);
+        auto rit = renderers.constFind(rendererKey);
+        if (rit == renderers.constEnd()) {
+            while (renderers.size() > 1024) {
+                auto oldest = renderers.begin();
+                delete oldest.value();
+                renderers.remove(oldest.key());
+            }
+            QString svg = it.value();
+            svg.replace(QStringLiteral("%1"), color.name(QColor::HexRgb));
+            rit = renderers.insert(rendererKey, new QSvgRenderer(svg.toUtf8()));
+        }
         QPainter painter(&pixmap);
         painter.setRenderHint(QPainter::Antialiasing);
-        renderer.render(&painter, QRectF(0, 0, size, size));
+        rit.value()->render(&painter, QRectF(0, 0, size, size));
     }
-    if (cache.size() > 512)
-        cache.clear();
+    // Gradual trim, not clear-all: crossing 512 during a paint pass
+    // (a theme toggle repaints everything at once) used to drop
+    // every cached icon and re-render them all in that same frame.
+    while (cache.size() > 512)
+        cache.remove(cache.begin().key());
     cache.insert(cacheKey, pixmap);
     return pixmap;
 }
@@ -1541,8 +1575,10 @@ QPixmap cover(const QString &key, const QColor &color1, const QColor &color2, in
         painter.drawText(QPointF(size - textWidth - size * 0.08, size - size * 0.08), text);
     }
 
-    if (cache.size() > 256)
-        cache.clear();
+    // Gradual trim (see iconPixmap): clear-all here regenerated
+    // every placeholder gradient in the middle of a repaint burst.
+    while (cache.size() > 256)
+        cache.remove(cache.begin().key());
     cache.insert(cacheKey, pixmap);
     return pixmap;
 }
@@ -1662,8 +1698,8 @@ QPixmap avatar(const QString &name, const QColor &color1, const QColor &color2, 
     painter.setPen(QColor(255, 255, 255, 235));
     painter.drawText(QRectF(0, 0, size, size), Qt::AlignCenter, text);
 
-    if (cache.size() > 256)
-        cache.clear();
+    while (cache.size() > 256)
+        cache.remove(cache.begin().key());
     cache.insert(cacheKey, pixmap);
     return pixmap;
 }

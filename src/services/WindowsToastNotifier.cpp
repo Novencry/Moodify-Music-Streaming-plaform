@@ -279,11 +279,18 @@ void WindowsToastNotifier::showNow(const NotificationItem &item, const QString &
     const bool silent =
         QSettings().value(QStringLiteral("moodify/notifications/silent"), true).toBool();
 
+    // Percent-encode the id: chart ids can contain spaces
+    // ("chart1:artist | title"), and the launch string becomes
+    // command-line arguments — unencoded, it splits on the spaces
+    // and activation-by-id in main.cpp never matches. main.cpp
+    // percent-decodes on both the fresh-launch and forwarded paths.
+    const QString launchId = QString::fromUtf8(
+        QUrl::toPercentEncoding(item.id).constData());
     QString xml = QStringLiteral(
         "<toast launch=\"--notification-id=%1\">"
         "<visual><binding template=\"ToastGeneric\">"
         "<text>%2</text><text>%3</text>")
-                      .arg(xmlEscape(item.id), xmlEscape(item.title),
+                      .arg(xmlEscape(launchId), xmlEscape(item.title),
                            xmlEscape(item.subtitle));
     if (!artFilePath.isEmpty()) {
         xml += QStringLiteral("<image placement=\"appLogoOverride\" src=\"%1\"/>")

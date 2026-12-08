@@ -8,6 +8,7 @@
 #include "PlayerController.h"
 #include "SampleData.h"
 #include "Theme.h"
+#include "WaveLoader.h"
 
 #include <QEnterEvent>
 #include <QGraphicsOpacityEffect>
@@ -497,6 +498,9 @@ LyricsPage::LyricsPage(QWidget *parent, bool embedded)
     connect(m_wordTimer, &QTimer::timeout, this, [this] {
         if (!m_playing || !m_hasTiming || m_activeLine < 0 || !isVisible())
             return;
+        // Precise interlude starts (the position signal is coarser);
+        // intros (active < 0) are covered by that signal instead.
+        updateInterlude(estimatedPositionMs(), m_activeLine);
         updateWordProgress(estimatedPositionMs());
     });
     // Not started here: updateWordTimer() runs it only while visible,
@@ -799,6 +803,15 @@ void LyricsPage::buildLyrics()
         m_entranceAnimation = nullptr;
     }
     m_animatedLine = -1;
+    // Detach the interlude loader before the clear loop below would
+    // delete it along with the lines: it is reused across rebuilds
+    // and reinserted by updateInterlude() when a gap qualifies.
+    if (m_interludeLoader) {
+        m_layout->removeWidget(m_interludeLoader);
+        m_interludeLoader->hide();
+    }
+    m_inInterlude = false;
+    m_interludeAfter = -1;
     while (QLayoutItem *item = m_layout->takeAt(0)) {
         if (QWidget *widget = item->widget())
             delete widget;
@@ -1306,6 +1319,14 @@ void LyricsPage::updateActiveLine(int positionMs)
 
 
     if (!m_hasTiming) {
+        // Untimed lyrics have no real gaps to detect (their
+        // timestamps are fabricated evenly) — never show a loader.
+        if (m_inInterlude && m_interludeLoader) {
+            m_layout->removeWidget(m_interludeLoader);
+            m_interludeLoader->hide();
+            m_inInterlude = false;
+            m_interludeAfter = -1;
+        }
         if (m_activeLine != -1) {
             m_activeLine = -1;
             for (LyricLine *line : m_lines) {
@@ -1335,6 +1356,10 @@ void LyricsPage::updateActiveLine(int positionMs)
         else
             break;
     }
+    // Interludes begin/end *within* a line's reign (when the vocals
+    // end, when the next line starts), so evaluate the loader before
+    // the unchanged-active-line early return below.
+    updateInterlude(positionMs, active);
     if (active == m_activeLine)
         return;
     m_activeLine = active;
@@ -1347,9 +1372,15 @@ void LyricsPage::updateActiveLine(int positionMs)
     if (active < 0 || active >= m_lines.size())
         return;
 
-    LyricLine *line = m_lines.at(active);
-    const int y = line->mapTo(m_container, QPoint(0, 0)).y();
-    const int target = y - m_scroll->viewport()->height() / 2 + line->height() / 2;
+    scrollToCenter(m_lines.at(active));
+}
+
+void LyricsPage::scrollToCenter(QWidget *widget)
+{
+    if (!widget || !m_scroll || !m_container)
+        return;
+    const int y = widget->mapTo(m_container, QPoint(0, 0)).y();
+    const int target = y - m_scroll->viewport()->height() / 2 + widget->height() / 2;
     QScrollBar *bar = m_scroll->verticalScrollBar();
     const int clampedTarget = qBound(0, target, bar->maximum());
     // Glide time grows with distance: a normal one-line step settles
@@ -1360,6 +1391,84 @@ void LyricsPage::updateActiveLine(int positionMs)
     m_scrollAnimation->setStartValue(bar->value());
     m_scrollAnimation->setEndValue(clampedTarget);
     m_scrollAnimation->start();
+}
+
+int LyricsPage::vocalEndEstimate(int lineIndex, int nextStartMs) const
+{
+    const int startMs = m_timestamps.at(lineIndex);
+    if (lineIndex < m_lineEnds.size() && m_lineEnds.at(lineIndex) > startMs)
+        return m_lineEnds.at(lineIndex);
+    const int totalChars = (lineIndex < m_lines.size())
+                               ? m_lines.at(lineIndex)->textSize()
+                               : lineIndex < m_wordTimings.size()
+                                     ? m_wordTimings.at(lineIndex).size()
+                                     : 0;
+    // Word-timed lines: the vocals run a little past the last word.
+    if (lineIndex < m_wordTimings.size() && !m_wordTimings.at(lineIndex).isEmpty()) {
+        const auto &words = m_wordTimings.at(lineIndex);
+        const int remainChars = qMax(0, totalChars - words.last().second);
+        return qBound(startMs, words.last().first + qMax(300, remainChars * 120),
+                      nextStartMs);
+    }
+    // Line-timed only: same estimate updateWordProgress() fills the
+    // karaoke highlight with (never before two thirds of the gap).
+    const int gapMs = qMax(0, nextStartMs - startMs);
+    return startMs + qMin(gapMs, qMax(gapMs * 2 / 3, 400 + totalChars * 120));
+}
+
+bool LyricsPage::interludeAfterAt(int positionMs, int activeLine, int &afterIndex) const
+{
+    // Only a gap long enough to read as an instrumental break counts;
+    // ordinary between-line pauses (a second or two) stay loaderless.
+    constexpr int kMinInterludeMs = 3000;
+    afterIndex = activeLine;
+    if (!m_hasTiming || m_timestamps.isEmpty())
+        return false;
+    if (activeLine < 0)
+        return m_timestamps.first() >= kMinInterludeMs; // intro
+    const int nextStartMs = activeLine + 1 < m_timestamps.size()
+                                ? m_timestamps.at(activeLine + 1)
+                                : (m_track.durationSec > 0 ? m_track.durationSec * 1000 : 0);
+    if (nextStartMs <= m_timestamps.at(activeLine))
+        return false;
+    const int vocalEndMs = vocalEndEstimate(activeLine, nextStartMs);
+    return positionMs >= vocalEndMs && nextStartMs - vocalEndMs >= kMinInterludeMs;
+}
+
+void LyricsPage::updateInterlude(int positionMs, int activeLine)
+{
+    int afterIndex = -1;
+    const bool want = interludeAfterAt(positionMs, activeLine, afterIndex);
+    if (!want) {
+        if (m_inInterlude && m_interludeLoader) {
+            m_layout->removeWidget(m_interludeLoader);
+            m_interludeLoader->hide();
+            m_inInterlude = false;
+            m_interludeAfter = -1;
+            m_layout->activate();
+        }
+        return;
+    }
+    if (m_inInterlude && m_interludeAfter == afterIndex)
+        return; // already showing in this gap
+
+    if (!m_interludeLoader) {
+        m_interludeLoader = new WaveLoaderWidget(m_container);
+        // The CSS ink is #FFF; the lyric surfaces (page and embedded
+        // fullscreen) are dark artwork backdrops with white text.
+        m_interludeLoader->setInkColor(Qt::white);
+        m_interludeLoader->hide();
+    }
+    if (m_inInterlude && m_interludeLoader)
+        m_layout->removeWidget(m_interludeLoader);
+    // Layout index: timed lyrics have no leading stretch, so gap
+    // `afterIndex` sits right after line `afterIndex` (0 = intro).
+    m_layout->insertWidget(afterIndex + 1, m_interludeLoader, 0, Qt::AlignHCenter);
+    m_interludeLoader->setVisible(true);
+    m_inInterlude = true;
+    m_interludeAfter = afterIndex;
+    m_layout->activate();
+    scrollToCenter(m_interludeLoader);
 }
 
 void LyricsPage::updateWordProgress(int positionMs)

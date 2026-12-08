@@ -67,6 +67,11 @@ public:
     void searchTracks(const QString &query, int limit = 20);
     void searchPodcasts(const QString &query, int limit = 10);
 
+    // Abandon any in-flight track/podcast search: aborts the tracked
+    // reply and invalidates both search generations (including a
+    // parse already queued on the thread pool). Emits no signals.
+    void cancelSearch();
+
 
     void fetchPlaylists();
 

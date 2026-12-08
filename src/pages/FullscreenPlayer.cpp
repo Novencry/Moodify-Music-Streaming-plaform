@@ -32,6 +32,24 @@
 using namespace moodify;
 namespace {
 
+#ifdef Q_OS_WIN
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#undef WIN32_LEAN_AND_MEAN
+#undef NOMINMAX
+
+// While fullscreen is up, keep the display awake (inhibits the
+// Windows display/idle timeout); released on hide/destruction.
+void setThreadDisplayAwake(bool awake)
+{
+    SetThreadExecutionState(awake ? (ES_CONTINUOUS | ES_DISPLAY_REQUIRED)
+                                  : ES_CONTINUOUS);
+}
+#else
+void setThreadDisplayAwake(bool) {}
+#endif
+
 
 int sliderValueAtPosition(QSlider *slider, const QPoint &pos)
 {
@@ -412,9 +430,23 @@ void FullscreenPlayer::updateSmoothTimer()
         m_smoothTimer->stop();
 }
 
+FullscreenPlayer::~FullscreenPlayer()
+{
+    setDisplayAwake(false);
+}
+
+void FullscreenPlayer::setDisplayAwake(bool awake)
+{
+    if (m_displayAwake == awake)
+        return;
+    m_displayAwake = awake;
+    setThreadDisplayAwake(awake);
+}
+
 void FullscreenPlayer::showEvent(QShowEvent *event)
 {
     QWidget::showEvent(event);
+    setDisplayAwake(true);
     smoothTick(); // sync slider/labels to the current position
     updateSmoothTimer();
     updateBlobTimer();
@@ -424,6 +456,7 @@ void FullscreenPlayer::showEvent(QShowEvent *event)
 
 void FullscreenPlayer::hideEvent(QHideEvent *event)
 {
+    setDisplayAwake(false);
     m_smoothTimer->stop();
     if (m_blobTimer)
         m_blobTimer->stop();

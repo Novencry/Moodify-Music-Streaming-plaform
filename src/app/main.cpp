@@ -319,7 +319,10 @@ int main(int argc, char *argv[])
         const QString prefix = QStringLiteral("--notification-id=");
         if (!arg.startsWith(prefix))
             continue;
-        const QString notificationId = arg.mid(prefix.size()).trimmed();
+        // Toast launch ids are percent-encoded (they may contain
+        // spaces); decode before matching (plain ids are unaffected).
+        const QString notificationId = QString::fromUtf8(
+            QByteArray::fromPercentEncoding(arg.mid(prefix.size()).trimmed().toUtf8()));
         QTimer::singleShot(4000, &app, [&window, notificationId] {
             if (!window.activateNotificationById(notificationId)) {
                 QTimer::singleShot(3000, &window, [&window, notificationId] {
@@ -369,8 +372,11 @@ int main(int argc, char *argv[])
                                             const QString prefix =
                                                 QStringLiteral("--notification-id=");
                                             if (trimmed.startsWith(prefix))
-                                                window.activateNotificationById(
-                                                    trimmed.mid(prefix.size()).trimmed());
+                                                window.activateNotificationById(QString::fromUtf8(
+                                                    QByteArray::fromPercentEncoding(
+                                                        trimmed.mid(prefix.size())
+                                                            .trimmed()
+                                                            .toUtf8())));
                                         }
                                         socket->disconnectFromServer();
                                     });

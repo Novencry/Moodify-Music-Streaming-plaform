@@ -1,5 +1,6 @@
 #pragma once
 
+#include "MediaCardWidget.h"
 #include "Track.h"
 
 #include <QVector>
@@ -51,7 +52,19 @@ private:
     void refreshRecentSearches();
     void saveSearchHistory() const;
     void relayoutTiles();
-    void rebuildResults();
+    // Results are prepared off the GUI thread (merge/dedup/card data
+    // in prepareResultsAsync) and only widget construction happens
+    // in applyResults(). scheduleRebuild() coalesces provider
+    // finishes through the 120 ms timer before preparing.
+    struct PreparedResults {
+        QVector<Track> mergedTracks; // unique across providers, pre-filter
+        QVector<Track> displayTracks; // after "Originals only" dedup
+        QVector<CardData> artistCards;
+        QVector<CardData> albumCards;
+        QString filter;
+    };
+    void prepareResultsAsync();
+    void applyResults(const PreparedResults &prepared);
     void scheduleRebuild();
     void clearLayout(QVBoxLayout *layout);
     void fetchMoreResults();
@@ -78,10 +91,10 @@ private:
     QPushButton *m_filterPodcasts = nullptr;
     QCheckBox *m_originalOnlyCheck = nullptr;
     QScrollArea *m_resultsScroll = nullptr;
-    // The "Searching…/No results" label created by rebuildResults().
+    // The "Searching…/No results" label created by applyResults().
     // Kept so setQuery() can retarget it while typing instead of
     // rebuilding the whole results tree per keystroke. Reset whenever
-    // rebuildResults() clears the layout.
+    // applyResults() clears the layout.
     QLabel *m_statusLabel = nullptr;
     BarsLoaderWidget *m_searchLoader = nullptr;
     moodify::YtDlp *m_variantSearcher = nullptr;
@@ -110,4 +123,17 @@ private:
     QString m_remoteError;
     bool m_searching = false;
     QString m_query;
+    // Async-prepare bookkeeping: m_queryGeneration changes on every
+    // query edit (a prepared snapshot for an older query is dropped),
+    // m_prepGeneration identifies the latest started preparation,
+    // m_applyGeneration identifies the latest applied rebuild (a
+    // deferred section batch from an older apply is discarded), and
+    // m_prepDirty records "providers finished again while a prep was
+    // in flight — rerun once it lands" instead of queueing unbounded
+    // duplicate preparations.
+    quint64 m_queryGeneration = 0;
+    quint64 m_prepGeneration = 0;
+    quint64 m_applyGeneration = 0;
+    bool m_prepInFlight = false;
+    bool m_prepDirty = false;
 };

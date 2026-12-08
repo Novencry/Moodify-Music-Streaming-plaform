@@ -157,6 +157,7 @@ MainWindow::MainWindow(QWidget *parent)
                 if (m_countryCharts)
                     m_countryCharts->setSearchHistory(history);
             });
+
     connect(m_countryCharts, &moodify::CountryChartsManager::trackSelected, this,
             [this](const QString &title, const QString &artist) {
                 const QString query = artist.isEmpty()

@@ -28,6 +28,22 @@ public:
 
     void search(const QString &query, int maxResults = 15);
 
+    // Abandon any in-flight search: bumps the search generation (so a
+    // parse already queued on the thread pool is dropped on arrival)
+    // and retires the running yt-dlp process. Emits no signals. Called
+    // when the query is cleared so a stale search cannot resurrect
+    // results for text the user has already deleted.
+    void cancelSearch();
+
+    // Parse a yt-dlp `--dump-single-json` search payload into tracks.
+    // Pure (no QObject, no GUI state, no display-data enrichment):
+    // safe to call from thread-pool workers, which is exactly where
+    // search() runs it — the payload for a 60-result search is the
+    // largest JSON parse on the search path. Returns false and fills
+    // `error` (untranslated, e.g. the QJsonParseError text) on failure.
+    static bool parseSearchJson(const QByteArray &json, QVector<Track> &tracks,
+                                QString &error);
+
 
 
 
@@ -56,6 +72,30 @@ public:
     static qint64 cacheSizeBytes();
     static int clearCache();
 
+    // Download-cache cycle: the cache fills up to this hard cap, then
+    // the whole cache is cleared and refilling starts over. The same
+    // clear-and-restart happens once every cached song has been
+    // played (see notePlayed).
+    static constexpr qint64 kMaxCacheBytes = 800LL * 1024 * 1024;
+
+    // Record that the cached file for `videoId` was actually played
+    // (not merely prefetched). When every file currently in the cache
+    // has been played, the cache is cleared (best effort — the file
+    // playing right now is locked and stays) and the cycle restarts.
+    // The clear itself is deferred one event-loop turn so the file
+    // that triggered it is never deleted out from under the player
+    // that is just about to open it.
+    void notePlayed(const QString &videoId);
+
+    // Pure helpers behind the cycle (unit-testable): the cache file
+    // name for a video is "<id>.<ext>" (audio) or
+    // "<id>.video.avc.mp4" (video), and YouTube ids contain no dot,
+    // so the id is everything before the first dot. An empty file
+    // list is never "all played".
+    static QString cacheIdForFileName(const QString &fileName);
+    static bool allCacheFilesPlayed(const QStringList &fileNames,
+                                    const QStringList &playedIds);
+
 signals:
     void searchFinished(const QVector<Track> &tracks);
     void searchFailed(const QString &error);
@@ -67,14 +107,22 @@ signals:
 
 private:
     static QString findExecutable();
-    void parseSearchOutput(const QByteArray &json);
-    void downloadVideo(const Track &track, const QString &videoId, bool video = false);
+    // `forPlayback` marks requests that serve actual playback (as
+    // opposed to prefetch): a completed/served download then counts
+    // toward the cache-cycle's "played" set via notePlayed().
+    void downloadVideo(const Track &track, const QString &videoId, bool video = false,
+                       bool forPlayback = false);
     static QString findCachedFile(const QString &id);
     static QString findVideoFile(const QString &id);
     static void pruneCache();
     static void pruneCacheImpl();
 
     QProcess *m_searchProcess = nullptr;
+    // Incremented by every search()/cancelSearch(). A search's process
+    // finish captures its generation; the off-thread parse and the
+    // queued emit both re-check it, so results from a superseded
+    // search can never be emitted after a newer one has started.
+    quint64 m_searchGeneration = 0;
 };
 
 } // namespace moodify

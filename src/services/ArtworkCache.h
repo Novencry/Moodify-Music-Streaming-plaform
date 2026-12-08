@@ -59,14 +59,38 @@ signals:
 private:
     explicit ArtworkCache(QObject *parent = nullptr);
     void fetch(const QString &key, const QString &url, const QString &requestKey);
+    // Persistent disk cache (CacheLocation/artwork, one PNG per
+    // cover+URL hash): often-seen covers survive restarts instead
+    // of being refetched every launch. loadFromDisk schedules the
+    // decode on the pool and returns true when a file exists (the
+    // caller then skips the network; a corrupt file falls back to
+    // fetch()). saveToDisk writes decoded artwork back, pruning
+    // the oldest files past the size cap.
+    static QString diskCacheDir();
+    QString diskFilePath(const QString &requestKey) const;
+    bool loadFromDisk(const QString &key, const QString &url, const QString &requestKey);
+    void saveToDisk(const QString &requestKey, const QImage &image);
+    // GUI-thread insertion shared by the network and disk paths.
+    void applyDecodedArtwork(const QString &key, const QString &sourceUrl,
+                             const QString &requestKey, int httpStatus, const QImage &image,
+                             const QHash<int, QImage> &variants, bool persist);
 
     QNetworkAccessManager *m_network = nullptr;
     QHash<QString, QPixmap> m_artwork;
     QHash<QString, QPixmap> m_scaled;
+    // Worker-thread pre-scaled square QImages ("key|size") for the
+    // common paint sizes, generated during decode so artworkFor()
+    // usually converts a ready image instead of running a smooth
+    // scale on the GUI thread in the middle of a paint pass.
+    QHash<QString, QImage> m_scaledImages;
     QSet<QString> m_requested;
     QHash<QString, QString> m_urlsByKey;
     QHash<QString, qint64> m_lastFailureMs;
     QVector<QString> m_artworkOrder;
+    // Per-key access counts (paint hits + requests): eviction drops
+    // the least-accessed cover instead of the oldest-inserted, so
+    // frequently seen artwork stays resident.
+    QHash<QString, int> m_accessCounts;
     // QList (not QSet): QPointer has no qHash in Qt 6.8, and the per-key
     // lists are tiny (a handful of widgets), so linear dedup is fine.
     QHash<QString, QList<QPointer<QWidget>>> m_interested;

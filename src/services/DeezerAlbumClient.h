@@ -31,6 +31,11 @@ public:
     // Spotify tracks they resolve through yt-dlp by search query.
     void searchTracks(const QString &query, int limit = 25);
 
+    // Abandon an in-flight track search: aborts the reply and
+    // invalidates its generation (including a parse already queued
+    // on the thread pool). Emits no signals.
+    void cancelSearch();
+
 signals:
     void albumTracksLoaded(const QString &albumTitle, const QString &artist,
                            const QVector<Track> &tracks);

@@ -19,6 +19,17 @@ function(moodify_copy_test_runtime target)
                         $<TARGET_FILE:${_lib}> $<TARGET_FILE_DIR:${target}>
                 COMMENT "Deploying ${_lib} next to ${target}")
         endforeach()
+        # Widget tests run headless via QT_QPA_PLATFORM=offscreen; the
+        # plugin must sit in platforms/ next to the test exe (the app's
+        # windeployqt only ships qwindows).
+        if(TARGET Qt6::QOffscreenIntegrationPlugin)
+            add_custom_command(TARGET ${target} POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:${target}>/platforms
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                        $<TARGET_FILE:Qt6::QOffscreenIntegrationPlugin>
+                        $<TARGET_FILE_DIR:${target}>/platforms
+                COMMENT "Deploying qoffscreen platform plugin next to ${target}")
+        endif()
     endif()
 endfunction()
 
@@ -166,6 +177,25 @@ moodify_apply_warning_options(tst_ytdlpquality)
 moodify_copy_test_runtime(tst_ytdlpquality)
 add_test(NAME ytdlpquality COMMAND tst_ytdlpquality)
 
+# Search JSON parsing: the pure YtDlp::parseSearchJson behind the
+# off-thread search path — canned yt-dlp payloads, invalid input,
+# concurrent parses from pool threads, empty-search cancellation.
+qt_add_executable(tst_searchparse
+    tst_searchparse.cpp
+    ${CMAKE_SOURCE_DIR}/src/player/YtDlp.cpp
+    ${CMAKE_SOURCE_DIR}/src/player/YtDlp.h
+    ${CMAKE_SOURCE_DIR}/src/player/Player.cpp
+    ${CMAKE_SOURCE_DIR}/src/player/Player.h
+    ${CMAKE_SOURCE_DIR}/src/data/Track.cpp
+    ${CMAKE_SOURCE_DIR}/src/data/Track.h
+)
+target_include_directories(tst_searchparse PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/player ${CMAKE_SOURCE_DIR}/src/data)
+target_link_libraries(tst_searchparse PRIVATE Qt6::Test Qt6::Gui Qt6::Multimedia Qt6::Network)
+moodify_apply_warning_options(tst_searchparse)
+moodify_copy_test_runtime(tst_searchparse)
+add_test(NAME searchparse COMMAND tst_searchparse)
+
 # Lyrics precise matching: pure scoring statics on LyricsClient
 # (no network — a null network manager is fine, fetch() is not called).
 qt_add_executable(tst_lyrics
@@ -193,7 +223,50 @@ moodify_apply_warning_options(tst_localimport)
 moodify_copy_test_runtime(tst_localimport)
 add_test(NAME localimport COMMAND tst_localimport)
 
+# Search-bar history dropdown: focus/click shows it, typing lands in
+# the bar and closes it, click toggles, Escape closes. Widget-level
+# (QTest synthetic events, offscreen platform — no OS cursor needed).
+qt_add_executable(tst_dropdown
+    tst_dropdown.cpp
+    ${CMAKE_SOURCE_DIR}/src/services/CountryChartsManager.cpp
+    ${CMAKE_SOURCE_DIR}/src/services/CountryChartsManager.h
+    ${CMAKE_SOURCE_DIR}/src/theme/Theme.cpp
+    ${CMAKE_SOURCE_DIR}/src/theme/Theme.h
+    ${CMAKE_SOURCE_DIR}/src/services/ArtworkCache.cpp
+    ${CMAKE_SOURCE_DIR}/src/services/ArtworkCache.h
+    ${CMAKE_SOURCE_DIR}/src/data/Track.cpp
+    ${CMAKE_SOURCE_DIR}/src/data/Track.h
+)
+target_include_directories(tst_dropdown PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/services ${CMAKE_SOURCE_DIR}/src/theme
+    ${CMAKE_SOURCE_DIR}/src/data ${CMAKE_SOURCE_DIR}/src/widgets)
+target_link_libraries(tst_dropdown PRIVATE Qt6::Test Qt6::Widgets Qt6::Gui Qt6::Network Qt6::Svg)
+moodify_apply_warning_options(tst_dropdown)
+moodify_copy_test_runtime(tst_dropdown)
+add_test(NAME dropdown COMMAND tst_dropdown)
+set_tests_properties(dropdown PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+
+# Download-cache cycle: pure helpers behind the 800 MiB cap and the
+# clear-when-everything-played restart (YtDlp::notePlayed).
+qt_add_executable(tst_cachecycle
+    tst_cachecycle.cpp
+    ${CMAKE_SOURCE_DIR}/src/player/YtDlp.cpp
+    ${CMAKE_SOURCE_DIR}/src/player/YtDlp.h
+    ${CMAKE_SOURCE_DIR}/src/player/Player.cpp
+    ${CMAKE_SOURCE_DIR}/src/player/Player.h
+    ${CMAKE_SOURCE_DIR}/src/data/Track.cpp
+    ${CMAKE_SOURCE_DIR}/src/data/Track.h
+)
+target_include_directories(tst_cachecycle PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/player ${CMAKE_SOURCE_DIR}/src/data)
+target_link_libraries(tst_cachecycle PRIVATE Qt6::Test Qt6::Gui Qt6::Multimedia Qt6::Network)
+moodify_apply_warning_options(tst_cachecycle)
+moodify_copy_test_runtime(tst_cachecycle)
+add_test(NAME cachecycle COMMAND tst_cachecycle)
+
 set_tests_properties(playbackqueue playhistory locallibrary securetokenstore notifications
     PROPERTIES TIMEOUT 120)
-set_tests_properties(userprofile listeningstats ytdlpquality lyrics localimport
+set_tests_properties(userprofile listeningstats ytdlpquality lyrics localimport searchparse
+    cachecycle
     PROPERTIES TIMEOUT 120)

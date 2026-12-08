@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(MusicPlayer VERSION 3.0.8 LANGUAGES CXX)
+project(MusicPlayer VERSION 3.0.9 LANGUAGES CXX)
 
 # Default to Release so a bare `cmake -S . -B build` is never an
 # unoptimized accidental build.
@@ -108,6 +108,8 @@ qt_add_executable(MusicPlayer WIN32
     src/widgets/TrackTableModel.h
     src/widgets/TrackTableView.cpp
     src/widgets/TrackTableView.h
+    src/widgets/WaveLoader.cpp
+    src/widgets/WaveLoader.h
     src/widgets/WrapLabel.h
 
     # Shell panels

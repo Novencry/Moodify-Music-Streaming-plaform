@@ -49,6 +49,13 @@ private:
 
     QPixmap m_scaledCover;
     QSize m_scaledForSize;
+    // Cache for the live-artwork scale in paintEvent (keyed by the
+    // source pixmap's cacheKey + bucket size): without it every
+    // repaint — including each hover-animation frame — re-ran a
+    // SmoothTransformation scale of the full artwork.
+    QPixmap m_liveScaledCover;
+    QSize m_liveScaledForSize;
+    qint64 m_liveCacheKey = 0;
     bool m_circular = false;
     int m_radius = 8;
     bool m_hoverPlay = false;

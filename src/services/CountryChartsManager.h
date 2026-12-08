@@ -2,13 +2,14 @@
 
 #include <QList>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QStringList>
+#include <QWidget>
 
 class QEvent;
 class QListView;
 class QLineEdit;
-class QWidget;
 class QNetworkAccessManager;
 class QNetworkReply;
 class QStringListModel;
@@ -72,7 +73,7 @@ public:
     QString country() const { return m_country; }
 
     QList<ChartTrack> tracks() const { return m_tracks; }
-    QWidget *popup() const { return m_popup; }
+    QWidget *popup() const { return m_popup.data(); }
     QListView *popupList() const { return m_popupList; }
     QStringListModel *model() const { return m_model; }
 
@@ -107,6 +108,7 @@ private:
     void rebuildModel();
     void rebuildPopupEntries();
     void setDropdownOpen(bool open);
+    void movePopupSelection(int delta);
     void showPopup();
     void hidePopup();
     void activateEntry(const QString &text);
@@ -115,7 +117,10 @@ private:
 
     QNetworkAccessManager *m_network = nullptr;
     QStringListModel *m_model = nullptr;
-    QWidget *m_popup = nullptr;
+    // QPointer: the popup is parented to the search bar's window
+    // (an overlay panel, not a separate top-level window), so the
+    // window may destroy it before this manager during teardown.
+    QPointer<QWidget> m_popup;
     QListView *m_popupList = nullptr;
     QNetworkReply *m_reply = nullptr;
     QLineEdit *m_searchBar = nullptr;

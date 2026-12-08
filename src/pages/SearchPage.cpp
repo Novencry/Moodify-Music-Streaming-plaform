@@ -23,15 +23,20 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMetaObject>
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSet>
 #include <QSettings>
 #include <QShowEvent>
+#include <QThreadPool>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
+
+#include <functional>
 
 
 using namespace moodify;
@@ -91,15 +96,16 @@ SearchPage::SearchPage(QWidget *parent)
     m_historyTimer->setInterval(1500);
     connect(m_historyTimer, &QTimer::timeout, this, [this] { recordSearch(m_query); });
 
-    // Provider completions arrive in bursts; coalesce their
-    // rebuildResults() calls (full widget teardown/rebuild) into one
-    // rebuild 50 ms after the last arrival.
+    // Provider completions arrive in bursts; coalesce them into one
+    // preparation 120 ms after the last arrival. The preparation
+    // itself (merge/dedup/card data) runs on the thread pool — only
+    // widget construction stays on the GUI thread (applyResults).
     m_rebuildTimer = new QTimer(this);
     m_rebuildTimer->setSingleShot(true);
     m_rebuildTimer->setInterval(120);
     connect(m_rebuildTimer, &QTimer::timeout, this, [this] {
         if (!m_query.isEmpty())
-            rebuildResults();
+            prepareResultsAsync();
     });
 
     m_debounce = new QTimer(this);
@@ -131,7 +137,11 @@ SearchPage::SearchPage(QWidget *parent)
 
     YtDlp *ytdlp = Backend::instance()->ytdlp();
     connect(ytdlp, &YtDlp::searchFinished, this, [this](const QVector<Track> &tracks) {
-        if (m_remoteQuery != m_query)
+        // The isEmpty() check matters: with the query cleared, both
+        // stored query and current query are "" and would compare
+        // equal, resurrecting stale results (cancelSearch on clear
+        // makes this belt-and-braces).
+        if (m_query.isEmpty() || m_remoteQuery != m_query)
             return;
         qInfo() << "YouTube search results:" << tracks.size() << "for" << m_query;
         m_searching = false;
@@ -143,7 +153,7 @@ SearchPage::SearchPage(QWidget *parent)
             scheduleRebuild();
     });
     connect(ytdlp, &YtDlp::searchFailed, this, [this](const QString &error) {
-        if (m_remoteQuery != m_query)
+        if (m_query.isEmpty() || m_remoteQuery != m_query)
             return;
         qWarning() << "YouTube search failed:" << error;
         m_searching = false;
@@ -155,7 +165,7 @@ SearchPage::SearchPage(QWidget *parent)
 
     SpotifyClient *spotify = Backend::instance()->spotify();
     connect(spotify, &SpotifyClient::searchFinished, this, [this](const QVector<Track> &tracks) {
-        if (m_spotifyQuery != m_query)
+        if (m_query.isEmpty() || m_spotifyQuery != m_query)
             return;
         qInfo() << "Spotify search results:" << tracks.size() << "for" << m_query;
         m_spotifyTracks = tracks;
@@ -165,7 +175,7 @@ SearchPage::SearchPage(QWidget *parent)
             scheduleRebuild();
     });
     connect(spotify, &SpotifyClient::searchFailed, this, [this](const QString &) {
-        if (m_spotifyQuery != m_query)
+        if (m_query.isEmpty() || m_spotifyQuery != m_query)
             return;
         m_spotifyTracks.clear();
         if (!m_query.isEmpty())
@@ -175,16 +185,18 @@ SearchPage::SearchPage(QWidget *parent)
     JamendoClient *jamendo = Backend::instance()->jamendo();
     connect(jamendo, &JamendoClient::tracksLoaded, this,
             [this](const QString &query, const QVector<Track> &tracks) {
-                if (m_jamendoQuery != m_query || query != m_query)
+                if (m_query.isEmpty() || m_jamendoQuery != m_query || query != m_query)
                     return;
                 qInfo() << "Jamendo search results:" << tracks.size() << "for" << m_query;
                 m_jamendoTracks = tracks;
+                for (Track &track : m_jamendoTracks)
+                    ensureDisplayData(track);
                 if (!m_query.isEmpty())
                     scheduleRebuild();
             });
     connect(jamendo, &JamendoClient::searchFailed, this,
             [this](const QString &query, const QString &error) {
-                if (m_jamendoQuery != m_query || query != m_query)
+                if (m_query.isEmpty() || m_jamendoQuery != m_query || query != m_query)
                     return;
                 qWarning() << "Jamendo search failed:" << error;
                 m_jamendoTracks.clear();
@@ -195,7 +207,7 @@ SearchPage::SearchPage(QWidget *parent)
     DeezerAlbumClient *deezer = Backend::instance()->deezerAlbumClient();
     connect(deezer, &DeezerAlbumClient::trackSearchLoaded, this,
             [this](const QVector<Track> &tracks) {
-                if (m_deezerQuery != m_query)
+                if (m_query.isEmpty() || m_deezerQuery != m_query)
                     return;
                 qInfo() << "Deezer search results:" << tracks.size() << "for" << m_query;
                 m_deezerTracks = tracks;
@@ -206,7 +218,7 @@ SearchPage::SearchPage(QWidget *parent)
             });
     connect(deezer, &DeezerAlbumClient::trackSearchFailed, this,
             [this](const QString &error) {
-                if (m_deezerQuery != m_query)
+                if (m_query.isEmpty() || m_deezerQuery != m_query)
                     return;
                 qWarning() << "Deezer search failed:" << error;
                 m_deezerTracks.clear();
@@ -216,7 +228,7 @@ SearchPage::SearchPage(QWidget *parent)
 
     connect(spotify, &SpotifyClient::podcastSearchFinished, this,
             [this](const QVector<Track> &tracks) {
-                if (m_podcastQuery != m_query)
+                if (m_query.isEmpty() || m_podcastQuery != m_query)
                     return;
                 m_podcastTracks.clear();
                 for (const Track &track : tracks) {
@@ -233,7 +245,7 @@ SearchPage::SearchPage(QWidget *parent)
     m_variantSearcher = new YtDlp(this);
     connect(m_variantSearcher, &YtDlp::searchFinished, this,
             [this](const QVector<Track> &tracks) {
-                if (m_variantQuery != m_query)
+                if (m_query.isEmpty() || m_variantQuery != m_query)
                     return;
                 QVector<Track> &destination =
                     m_pendingVariantKind == 8 ? m_podcastTracks : m_variantTracks;
@@ -242,8 +254,10 @@ SearchPage::SearchPage(QWidget *parent)
                     ensureDisplayData(track);
                     bool duplicate = false;
                     for (const Track &existing : std::as_const(destination)) {
-                        if (existing == track)
+                        if (existing == track) {
                             duplicate = true;
+                            break;
+                        }
                     }
                     if (!duplicate)
                         destination.append(track);
@@ -389,14 +403,14 @@ void SearchPage::buildResultsView()
     chipLayout->addWidget(m_originalOnlyCheck);
     connect(m_originalOnlyCheck, &QCheckBox::toggled, this, [this](bool checked) {
         QSettings().setValue(QStringLiteral("moodify/settings/originalsOnly"), checked);
-        rebuildResults();
+        prepareResultsAsync();
     });
     layout->addWidget(chipBar);
     connect(group, &QButtonGroup::idClicked, this, [this](int id) {
         m_activeFilterId = id;
         if (id >= 5)
             fetchVariantResults(id);
-        rebuildResults();
+        prepareResultsAsync();
     });
 
     auto *scroll = new QScrollArea(m_resultsView);
@@ -432,6 +446,18 @@ void SearchPage::setQuery(const QString &query)
         && m_jamendoTracks.isEmpty() && m_deezerTracks.isEmpty() && m_variantTracks.isEmpty()
         && m_podcastTracks.isEmpty();
     if (changed) {
+        // Invalidate any preparation/deferred section batch built
+        // for the previous query, and abandon the variant search:
+        // its results are discarded by the query guard anyway, so
+        // letting yt-dlp keep running only burns a core.
+        ++m_queryGeneration;
+        ++m_prepGeneration;
+        ++m_applyGeneration;
+        m_searching = false;
+        m_fetchingMore = false;
+        m_pendingVariantKind = -1;
+        if (m_variantSearcher)
+            m_variantSearcher->cancelSearch();
         m_remoteTracks.clear();
         m_spotifyTracks.clear();
         m_jamendoTracks.clear();
@@ -455,6 +481,7 @@ void SearchPage::setQuery(const QString &query)
     m_defaultView->setVisible(!hasQuery);
     m_resultsView->setVisible(hasQuery);
     if (hasQuery) {
+        m_searching = true;
         if (showingEmptyState && m_statusLabel) {
             m_statusLabel->setText(QStringLiteral("Searching for \"%1\"…").arg(m_query));
             // Bars loader next to the retargeted status label (the
@@ -466,15 +493,33 @@ void SearchPage::setQuery(const QString &query)
                                               Qt::AlignCenter);
             }
         } else {
-            rebuildResults();
+            prepareResultsAsync();
         }
         if (m_debounce)
             m_debounce->start();
         if (m_historyTimer)
             m_historyTimer->start();
     } else {
+        // Query cleared: stop every pending timer and abandon every
+        // in-flight provider search. Previously the searches kept
+        // running (yt-dlp processes included) and their finishes
+        // could resurrect the just-cleared results — the handlers'
+        // stored-query guards compare "" == "" in this state.
         if (m_historyTimer)
             m_historyTimer->stop();
+        if (m_debounce)
+            m_debounce->stop();
+        if (m_rebuildTimer)
+            m_rebuildTimer->stop();
+        m_prepDirty = false;
+        m_searching = false;
+        m_fetchingMore = false;
+        Backend::instance()->ytdlp()->cancelSearch();
+        if (m_variantSearcher)
+            m_variantSearcher->cancelSearch();
+        Backend::instance()->spotify()->cancelSearch();
+        Backend::instance()->deezerAlbumClient()->cancelSearch();
+        Backend::instance()->jamendo()->cancelSearch();
         if (m_searchLoader) {
             m_resultsLayout->removeWidget(m_searchLoader);
             delete m_searchLoader;
@@ -652,43 +697,20 @@ void SearchPage::scheduleRebuild()
     if (m_rebuildTimer)
         m_rebuildTimer->start();
     else
-        rebuildResults();
+        prepareResultsAsync();
 }
 
-void SearchPage::rebuildResults()
+void SearchPage::prepareResultsAsync()
 {
-    if (!m_resultsLayout)
+    if (m_query.isEmpty() || !m_resultsLayout)
         return;
-    // Providers finish one by one and each finish rebuilds everything;
-    // without this the scroll position snapped back to the top under
-    // the user reading results (and on every paged fetchMore).
-    const int savedScroll = m_resultsScroll
-        ? m_resultsScroll->verticalScrollBar()->value()
-        : 0;
-    m_statusLabel = nullptr;
-    m_searchLoader = nullptr; // deleted by clearLayout below
-    clearLayout(m_resultsLayout);
-
-    QVector<Track> trackMatches;
-    auto appendUnique = [&trackMatches](const Track &track) {
-        for (const Track &existing : trackMatches) {
-            if (existing == track)
-                return;
-        }
-        trackMatches.append(track);
-    };
-    for (const Track &track : m_spotifyTracks)
-        appendUnique(track);
-    for (const Track &track : m_remoteTracks)
-        appendUnique(track);
-    for (const Track &track : m_variantTracks)
-        appendUnique(track);
-    for (const Track &track : m_jamendoTracks)
-        appendUnique(track);
-    for (const Track &track : m_deezerTracks)
-        appendUnique(track);
-
-
+    if (m_prepInFlight) {
+        // A preparation is already running on the pool: remember to
+        // rerun it with the newest provider snapshot once it lands
+        // instead of queueing one preparation per provider finish.
+        m_prepDirty = true;
+        return;
+    }
 
     const QString filter = m_filterSongs->isChecked() ? QStringLiteral("Songs")
         : m_filterArtists->isChecked()                 ? QStringLiteral("Artists")
@@ -699,73 +721,152 @@ void SearchPage::rebuildResults()
         : m_filterRemixes->isChecked()                 ? QStringLiteral("Remixes")
         : m_filterPodcasts->isChecked()                ? QStringLiteral("Podcasts")
                                                       : QStringLiteral("All");
+    const bool originalsOnly = m_originalOnlyCheck && m_originalOnlyCheck->isChecked();
+    const quint64 prepGeneration = ++m_prepGeneration;
+    const quint64 queryGeneration = m_queryGeneration;
 
+    // Snapshot the provider results (QVector copies share storage
+    // until modified, so this is cheap) and hand the pure merge /
+    // dedup / card-data work to the thread pool. Everything here is
+    // free functions over value types — no widgets, no QSettings.
+    m_prepInFlight = true;
+    QThreadPool::globalInstance()->start(
+        [this, prepGeneration, queryGeneration, filter, originalsOnly,
+         spotifyTracks = m_spotifyTracks, remoteTracks = m_remoteTracks,
+         variantTracks = m_variantTracks, jamendoTracks = m_jamendoTracks,
+         deezerTracks = m_deezerTracks] {
+            PreparedResults prepared;
+            prepared.filter = filter;
 
-    TrackRegistry::instance()->remember(trackMatches);
-    for (const Track &track : trackMatches)
-        ArtworkCache::instance()->requestArtwork(track);
-    for (const Track &track : m_variantTracks)
+            // Hash-set dedup (was a linear scan with Track::operator==
+            // per candidate, O(n^2) over the merged results). Same
+            // key and same first-wins order as before.
+            QSet<QString> seen;
+            auto appendUnique = [&prepared, &seen](const Track &track) {
+                const QString key = trackKey(track);
+                if (seen.contains(key))
+                    return;
+                seen.insert(key);
+                prepared.mergedTracks.append(track);
+            };
+            for (const Track &track : spotifyTracks)
+                appendUnique(track);
+            for (const Track &track : remoteTracks)
+                appendUnique(track);
+            for (const Track &track : variantTracks)
+                appendUnique(track);
+            for (const Track &track : jamendoTracks)
+                appendUnique(track);
+            for (const Track &track : deezerTracks)
+                appendUnique(track);
+
+            prepared.displayTracks = prepared.mergedTracks;
+            if (originalsOnly) {
+                QVector<Track> originals;
+                for (const Track &track : prepared.mergedTracks) {
+                    if (trackVariantOf(track) == TrackVariant::Original)
+                        originals.append(track);
+                }
+
+                const auto artistKey = [](const Track &track) {
+                    QString artist = track.artist.simplified().toLower();
+                    if (artist.endsWith(QStringLiteral("- topic")))
+                        artist.chop(8);
+                    else if (artist.endsWith(QStringLiteral(" topic")))
+                        artist.chop(6);
+                    if (artist.endsWith(QStringLiteral("vevo")))
+                        artist.chop(4);
+                    const int comma = artist.indexOf(QLatin1Char(','));
+                    if (comma > 0)
+                        artist = artist.left(comma);
+                    return artist.simplified();
+                };
+                QHash<QString, int> bestIndexByKey;
+                QVector<Track> deduped;
+                for (const Track &track : originals) {
+                    const QString key = artistKey(track) + QLatin1Char('|')
+                        + originalTrackTitle(track).toLower();
+                    const auto it = bestIndexByKey.constFind(key);
+                    if (it == bestIndexByKey.constEnd()) {
+                        bestIndexByKey.insert(key, deduped.size());
+                        deduped.append(track);
+                    } else if (isOfficialLabelTrack(track)
+                               && !isOfficialLabelTrack(deduped.at(it.value()))) {
+                        deduped[it.value()] = track;
+                    }
+                }
+                prepared.displayTracks = deduped;
+            }
+
+            QSet<QString> artistNames;
+            QSet<QString> albumNames;
+            for (const Track &track : prepared.displayTracks) {
+                if (!track.artist.isEmpty() && !artistNames.contains(track.artist.toLower())) {
+                    artistNames.insert(track.artist.toLower());
+                    prepared.artistCards.append(artistCardForTrack(track));
+                }
+                if (!track.album.isEmpty() && !albumNames.contains(track.album.toLower())) {
+                    albumNames.insert(track.album.toLower());
+                    prepared.albumCards.append(albumCardForTrack(track));
+                }
+            }
+
+            QMetaObject::invokeMethod(
+                this,
+                [this, prepGeneration, queryGeneration, prepared] {
+                    m_prepInFlight = false;
+                    const bool dirty = m_prepDirty;
+                    m_prepDirty = false;
+                    // Drop superseded work: the query changed (or a
+                    // newer preparation started) while this ran.
+                    if (prepGeneration == m_prepGeneration
+                        && queryGeneration == m_queryGeneration && !m_query.isEmpty())
+                        applyResults(prepared);
+                    if (dirty && !m_query.isEmpty())
+                        prepareResultsAsync();
+                },
+                Qt::QueuedConnection);
+        });
+}
+
+void SearchPage::applyResults(const PreparedResults &prepared)
+{
+    if (!m_resultsLayout)
+        return;
+    const quint64 applyGeneration = ++m_applyGeneration;
+    // Providers finish one by one and each finish rebuilds everything;
+    // without this the scroll position snapped back to the top under
+    // the user reading results (and on every paged fetchMore).
+    const int savedScroll = m_resultsScroll
+        ? m_resultsScroll->verticalScrollBar()->value()
+        : 0;
+    m_statusLabel = nullptr;
+    m_searchLoader = nullptr; // deleted by clearLayout below
+    clearLayout(m_resultsLayout);
+
+    const QString &filter = prepared.filter;
+    const QVector<Track> &displayTracks = prepared.displayTracks;
+    const QVector<CardData> &artistCards = prepared.artistCards;
+    const QVector<CardData> &albumCards = prepared.albumCards;
+
+    TrackRegistry::instance()->remember(prepared.mergedTracks);
+    for (const Track &track : prepared.mergedTracks)
         ArtworkCache::instance()->requestArtwork(track);
     for (const Track &track : m_podcastTracks)
         ArtworkCache::instance()->requestArtwork(track);
 
-    QVector<Track> displayTracks = trackMatches;
-    if (m_originalOnlyCheck && m_originalOnlyCheck->isChecked()) {
-        displayTracks.clear();
-        for (const Track &track : trackMatches) {
-            if (trackVariantOf(track) == TrackVariant::Original)
-                displayTracks.append(track);
-        }
+    // Secondary sections (carousels, Jamendo/Deezer rails) are built
+    // one event-loop turn later (see the tail of this function): the
+    // primary songs content paints first and a keystroke typed during
+    // a rebuild is processed between the two batches instead of
+    // waiting for ~100 extra widgets to be constructed.
+    QVector<std::function<void()>> deferredSections;
 
-        const auto artistKey = [](const Track &track) {
-            QString artist = track.artist.simplified().toLower();
-            if (artist.endsWith(QStringLiteral("- topic")))
-                artist.chop(8);
-            else if (artist.endsWith(QStringLiteral(" topic")))
-                artist.chop(6);
-            if (artist.endsWith(QStringLiteral("vevo")))
-                artist.chop(4);
-            const int comma = artist.indexOf(QLatin1Char(','));
-            if (comma > 0)
-                artist = artist.left(comma);
-            return artist.simplified();
-        };
-        QHash<QString, int> bestIndexByKey;
-        QVector<Track> deduped;
-        for (const Track &track : displayTracks) {
-            const QString key = artistKey(track) + QLatin1Char('|')
-                + originalTrackTitle(track).toLower();
-            const auto it = bestIndexByKey.constFind(key);
-            if (it == bestIndexByKey.constEnd()) {
-                bestIndexByKey.insert(key, deduped.size());
-                deduped.append(track);
-            } else if (isOfficialLabelTrack(track)
-                       && !isOfficialLabelTrack(deduped.at(it.value()))) {
-                deduped[it.value()] = track;
-            }
-        }
-        displayTracks = deduped;
-    }
-
-
-    QVector<CardData> artistCards;
-    QSet<QString> artistNames;
-    QVector<CardData> albumCards;
-    QSet<QString> albumNames;
-    for (const Track &track : displayTracks) {
-        if (!track.artist.isEmpty() && !artistNames.contains(track.artist.toLower())) {
-            artistNames.insert(track.artist.toLower());
-            artistCards.append(artistCardForTrack(track));
-        }
-        if (!track.album.isEmpty() && !albumNames.contains(track.album.toLower())) {
-            albumNames.insert(track.album.toLower());
-            albumCards.append(albumCardForTrack(track));
-        }
-    }
-
-    auto addCarousel = [this](const QString &title, const QVector<CardData> &cards) {
+    auto addCarousel = [this, &deferredSections](const QString &title,
+                                                  const QVector<CardData> &cards) {
         if (cards.isEmpty())
             return;
+        deferredSections.append([this, title, cards] {
         auto *section = new QWidget(m_resultsContent);
         auto *sectionLayout = new QVBoxLayout(section);
         sectionLayout->setContentsMargins(0, 0, 0, 0);
@@ -797,6 +898,7 @@ void SearchPage::rebuildResults()
         scroll->setWidget(container);
         sectionLayout->addWidget(scroll);
         m_resultsLayout->addWidget(section);
+        });
     };
 
     auto makeSongsCard = [this](const QVector<Track> &songs,
@@ -866,8 +968,9 @@ void SearchPage::rebuildResults()
             addCarousel(QStringLiteral("Artists"), artistCards);
             addCarousel(QStringLiteral("Albums"), albumCards);
 
-            const auto addTrackSection = [this](const QString &heading,
-                                                const QVector<Track> &tracks) {
+            const auto addTrackSection = [this, &deferredSections](const QString &heading,
+                                                                  const QVector<Track> &tracks) {
+                deferredSections.append([this, heading, tracks] {
                 auto *section = new QWidget(m_resultsContent);
                 auto *sectionLayout = new QVBoxLayout(section);
                 sectionLayout->setContentsMargins(0, 0, 0, 0);
@@ -912,6 +1015,7 @@ void SearchPage::rebuildResults()
                 scroll->setWidget(container);
                 sectionLayout->addWidget(scroll);
                 m_resultsLayout->addWidget(section);
+                });
             };
             if (!m_jamendoTracks.isEmpty())
                 addTrackSection(QStringLiteral("Jamendo — free catalog"), m_jamendoTracks);
@@ -988,16 +1092,35 @@ void SearchPage::rebuildResults()
         }
     }
 
-    m_resultsLayout->addStretch(1);
+    const auto restoreScroll = [this, savedScroll] {
+        if (savedScroll > 0 && m_resultsScroll) {
+            QScrollBar *bar = m_resultsScroll->verticalScrollBar();
+            bar->setValue(qMin(savedScroll, bar->maximum()));
+        }
+    };
 
-    if (savedScroll > 0 && m_resultsScroll) {
+    if (deferredSections.isEmpty()) {
+        m_resultsLayout->addStretch(1);
         // Deferred: the scrollbar maximum only settles once the new
         // layout activates.
-        QTimer::singleShot(0, this, [this, savedScroll] {
-            if (m_resultsScroll) {
-                QScrollBar *bar = m_resultsScroll->verticalScrollBar();
-                bar->setValue(qMin(savedScroll, bar->maximum()));
-            }
-        });
+        if (savedScroll > 0)
+            QTimer::singleShot(0, this, restoreScroll);
+    } else {
+        // Build the secondary sections on the next event-loop turn so
+        // the primary content (and any keystroke already queued)
+        // paints/processes first. The stretch spacer must come after
+        // them, and the batch is discarded wholesale if a newer
+        // apply (or a cleared query) superseded it meanwhile — its
+        // widgets would otherwise land in the new layout.
+        QTimer::singleShot(0, this,
+                           [this, applyGeneration, deferredSections, restoreScroll] {
+                               if (applyGeneration != m_applyGeneration || m_query.isEmpty()
+                                   || !m_resultsLayout)
+                                   return;
+                               for (const auto &buildSection : deferredSections)
+                                   buildSection();
+                               m_resultsLayout->addStretch(1);
+                               QTimer::singleShot(0, this, restoreScroll);
+                           });
     }
 }
