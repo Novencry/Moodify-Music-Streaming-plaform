@@ -1,8 +1,10 @@
 #pragma once
 
 #include <QDialog>
+#include <QPixmap>
 #include <QString>
 
+class QFrame;
 class QLabel;
 class QLineEdit;
 class QPropertyAnimation;
@@ -10,9 +12,10 @@ class QPushButton;
 
 namespace moodify {
 
-// Polished frosted-glass modal sheet (Apple/Spotify-style): centered card
-// with soft shadow, fade-in animation, ghost Cancel + accent/destructive
-// primary buttons. Replaces QInputDialog/QMessageBox for in-app prompts.
+// Modal sheet: an opaque centered card over a dimmed snapshot of the host
+// window, fade-in animation, ghost Cancel + accent primary buttons.
+// Clicking the dimmed area cancels. Replaces QInputDialog/QMessageBox for
+// in-app prompts.
 class ModalDialog : public QDialog
 {
     Q_OBJECT
@@ -43,8 +46,12 @@ public:
 
 protected:
     void showEvent(QShowEvent *event) override;
+    void paintEvent(QPaintEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
 
 private:
+    QPixmap m_backdrop;
+    QFrame *m_card = nullptr;
     QLineEdit *m_edit = nullptr;
     QPropertyAnimation *m_fadeAnim = nullptr;
 };

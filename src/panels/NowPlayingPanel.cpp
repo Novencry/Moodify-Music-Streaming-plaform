@@ -28,10 +28,72 @@
 #include <QStackedWidget>
 #include <QStyledItemDelegate>
 #include <QVBoxLayout>
+#include <QVariantAnimation>
 #include <QVideoSink>
 
 
 using namespace moodify;
+
+// Fades the previous cover (or the placeholder shown while the real artwork
+// loads) out over the new one, so a track change never snaps.
+class CoverFadeOverlay final : public QWidget
+{
+public:
+    explicit CoverFadeOverlay(QWidget *parent)
+        : QWidget(parent)
+    {
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        hide();
+        m_animation = new QVariantAnimation(this);
+        m_animation->setStartValue(1.0);
+        m_animation->setEndValue(0.0);
+        m_animation->setDuration(320);
+        m_animation->setEasingCurve(Theme::easeOutQuint());
+        connect(m_animation, &QVariantAnimation::valueChanged, this,
+                [this](const QVariant &value) {
+                    m_opacity = value.toReal();
+                    update();
+                });
+        connect(m_animation, &QVariantAnimation::finished, this, [this] {
+            hide();
+            m_snapshot = QPixmap();
+        });
+    }
+
+    void fadeOutFrom(const QPixmap &snapshot, int cornerRadius)
+    {
+        m_snapshot = snapshot;
+        m_radius = cornerRadius;
+        m_opacity = 1.0;
+        setGeometry(parentWidget()->rect());
+        raise();
+        show();
+        m_animation->stop();
+        m_animation->start();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        if (m_snapshot.isNull())
+            return;
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        QPainterPath clip;
+        clip.addRoundedRect(QRectF(rect()), m_radius, m_radius);
+        painter.setClipPath(clip);
+        painter.setOpacity(m_opacity);
+        painter.drawPixmap(rect(), m_snapshot);
+    }
+
+private:
+    QVariantAnimation *m_animation = nullptr;
+    QPixmap m_snapshot;
+    qreal m_opacity = 1.0;
+    int m_radius = 8;
+};
+
 namespace {
 
 enum QueueRole {
@@ -131,7 +193,7 @@ public:
 VideoSurfaceWidget::VideoSurfaceWidget(QWidget *parent)
     : QWidget(parent)
 {
-    setStyleSheet(QStringLiteral("background:#000000;"));
+    Theme::roundClip(this, Theme::kMediaRadius);
 }
 
 void VideoSurfaceWidget::setFrame(const QVideoFrame &frame)
@@ -213,6 +275,15 @@ NowPlayingPanel::NowPlayingPanel(QWidget *parent)
 
     PlayerController *player = PlayerController::instance();
     connect(player, &PlayerController::trackChanged, this, &NowPlayingPanel::updateTrack);
+    connect(ArtworkCache::instance(), &ArtworkCache::artworkReady, this,
+            [this](const QString &key) {
+                if (key != m_pendingArtworkKey)
+                    return;
+                m_pendingArtworkKey.clear();
+                if (m_cover->isVisible() && !m_placeholderCover.isNull())
+                    m_coverFadeOverlay->fadeOutFrom(m_placeholderCover, Theme::kMediaRadius);
+                m_cover->update();
+            });
     connect(player, &PlayerController::videoModeChanged, this, [this](bool active) {
         if (m_videoContainer)
             m_videoContainer->setVisible(active);
@@ -258,6 +329,7 @@ void NowPlayingPanel::buildNowPlayingView()
     connect(m_cover, &CoverWidget::clicked, this, [] {
         PlayerController::instance()->togglePlay();
     });
+    m_coverFadeOverlay = new CoverFadeOverlay(m_cover);
     layout->addWidget(m_cover, 0, Qt::AlignHCenter);
 
     m_title = new QLabel(content);
@@ -271,8 +343,9 @@ void NowPlayingPanel::buildNowPlayingView()
 
     m_videoTitle = new QLabel(QStringLiteral("Music Video"), content);
     m_videoTitle->setFont(Theme::font(14, QFont::Bold));
-    m_videoContainer = new QWidget(content);
-    m_videoContainer->setStyleSheet(QStringLiteral("background:#000000; border-radius:8px;"));
+    m_videoContainer = new QFrame(content);
+    m_videoContainer->setObjectName(QStringLiteral("VideoFrame"));
+    Theme::roundClip(m_videoContainer, Theme::kMediaRadius);
     auto *videoLayout = new QVBoxLayout(m_videoContainer);
     videoLayout->setContentsMargins(0, 0, 0, 0);
     videoLayout->setSpacing(0);
@@ -360,6 +433,7 @@ void NowPlayingPanel::buildQueueView()
     m_queueList->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     m_queueList->setContextMenuPolicy(Qt::CustomContextMenu);
     m_queueList->viewport()->installEventFilter(this);
+    m_queueList->installEventFilter(this);
     layout->addWidget(m_queueList, 1);
 
     connect(clear, &QPushButton::clicked, this, [this] {
@@ -368,7 +442,9 @@ void NowPlayingPanel::buildQueueView()
             player->setQueue({player->currentTrack()});
     });
     connect(m_queueList->model(), &QAbstractItemModel::rowsMoved, this,
-            [this] { onQueueReordered(); });
+            [this](const QModelIndex &, int start, int, const QModelIndex &, int row) {
+                onQueueReordered(row > start ? row - 1 : row);
+            });
     connect(m_queueList, &QListWidget::itemDoubleClicked, this, [](QListWidgetItem *item) {
         const QVariant value = item->data(QueueTrackRole);
         if (value.isValid())
@@ -463,7 +539,17 @@ void NowPlayingPanel::updateTrack(const Track &track)
 {
     m_title->setText(track.title);
     m_artist->setText(track.artist);
+    const QPixmap outgoingCover = m_cover->isVisible() ? m_cover->grab() : QPixmap();
     m_cover->setCover(track.coverKey, track.color1, track.color2);
+    if (!outgoingCover.isNull())
+        m_coverFadeOverlay->fadeOutFrom(outgoingCover, Theme::kMediaRadius);
+
+    const bool artworkPending = !track.coverKey.isEmpty()
+        && ArtworkCache::instance()->artworkFor(track.coverKey, 16).isNull();
+    m_pendingArtworkKey = artworkPending ? track.coverKey : QString();
+    m_placeholderCover = artworkPending
+        ? Theme::cover(track.coverKey, track.color1, track.color2, 240)
+        : QPixmap();
 
     const ArtistInfo *artist = SampleData::instance().artistByName(track.artist);
     m_bio->setText(artist ? artist->bio
@@ -574,19 +660,37 @@ void NowPlayingPanel::updateQueue()
     m_rebuildingQueue = false;
 }
 
-void NowPlayingPanel::onQueueReordered()
+void NowPlayingPanel::onQueueReordered(int movedRow)
 {
     if (m_rebuildingQueue || !m_queueList)
         return;
 
-    QVector<Track> tracks;
-    for (int i = 0; i < m_queueList->count(); ++i) {
-        const QVariant value = m_queueList->item(i)->data(QueueTrackRole);
-        if (value.isValid())
-            tracks.append(value.value<Track>());
-    }
+    const auto queueIndexAt = [this](int row) {
+        const QListWidgetItem *item = m_queueList->item(row);
+        return item && item->data(QueueTrackRole).isValid() ? item->data(QueueIndexRole).toInt()
+                                                            : -1;
+    };
+    const auto nearestTrackIndex = [&](int step) {
+        for (int row = movedRow + step; row >= 0 && row < m_queueList->count(); row += step) {
+            const int index = queueIndexAt(row);
+            if (index >= 0)
+                return index;
+        }
+        return -1;
+    };
+
+    const int from = queueIndexAt(movedRow);
+    const int below = nearestTrackIndex(1);
+    const int above = nearestTrackIndex(-1);
 
     m_rebuildingQueue = true;
-    PlayerController::instance()->setQueue(tracks);
+    if (from >= 0 && below >= 0)
+        PlayerController::instance()->moveInQueue(from, below > from ? below - 1 : below);
+    else if (from >= 0 && above >= 0)
+        PlayerController::instance()->moveInQueue(from, above < from ? above + 1 : above);
     m_rebuildingQueue = false;
+
+    // Rows keep their old queue indexes after the drop; rebuild once the drop
+    // has finished so Delete and the remove button address the right entry.
+    QMetaObject::invokeMethod(this, [this] { updateQueue(); }, Qt::QueuedConnection);
 }

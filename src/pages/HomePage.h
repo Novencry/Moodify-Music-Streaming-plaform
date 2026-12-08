@@ -31,6 +31,7 @@ private:
     struct Section {
         QWidget *widget = nullptr;
         QString category;
+        bool hasContent = false;
     };
 
     QWidget *makeQuickPicks();
@@ -40,8 +41,12 @@ private:
     QWidget *makeCardRow(const QString &title, const QVector<CardData> &cards,
                          const QString &category);
     void applyFilter(const QString &filter);
+    void setSectionHasContent(QWidget *widget, bool hasContent);
+    void updateSectionVisibility();
 
     QVector<Section> m_sections;
+    QString m_filter = QStringLiteral("All");
+    QLabel *m_emptyLabel = nullptr;
     QWidget *m_quickPicksSection = nullptr;
     QGridLayout *m_quickPicksGrid = nullptr;
     QVector<Track> m_recentTracks;

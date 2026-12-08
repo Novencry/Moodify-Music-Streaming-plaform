@@ -36,11 +36,15 @@ private slots:
     void onConnected();
     void onDisconnected();
     void onReadyRead();
+    void onHandshakeTimeout();
 
 private:
-    bool connectIpc(bool force = false);
+    bool connectIpc();
     void startConnectAttempt();
     void advanceConnectAttempt();
+    void dropSocket();
+    void scheduleReconnect(int delayMs);
+    int nextBackoffMs();
     void sendFrame(int opcode, const QJsonObject &payload);
     void sendHandshake();
     void sendActivity(bool active, const QString &title, const QString &artist,
@@ -60,9 +64,15 @@ private:
     QString m_lastArtworkUrl;
     qint64 m_lastStartedEpochSec = 0;
     int m_lastDurationSec = 0;
-    qint64 m_lastConnectAttemptMs = 0;
     int m_connectAttempt = 0;
     bool m_connecting = false;
+    QTimer *m_retryTimer = nullptr;
+    QTimer *m_handshakeTimer = nullptr;
+    int m_failures = 0;
+    int m_pipeIndex = 0;
+    int m_firstPipe = 0;
+    bool m_loggedNoDiscord = false;
+    bool m_trackActive = false;
     QTimer *m_activityRateTimer = nullptr;
     bool m_activityDirty = false;
     qint64 m_lastActivitySentMs = 0;

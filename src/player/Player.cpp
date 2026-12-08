@@ -44,6 +44,14 @@ constexpr double kPi = 3.14159265358979323846;
 const std::array<int, Player::kBandCount> kBandFreqs{
     31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000};
 
+QUrl sourceUrl(const QString &path)
+{
+    const bool isUrl = path.startsWith(QStringLiteral("http://"), Qt::CaseInsensitive)
+        || path.startsWith(QStringLiteral("https://"), Qt::CaseInsensitive)
+        || path.startsWith(QStringLiteral("file://"), Qt::CaseInsensitive);
+    return isUrl ? QUrl(path) : QUrl::fromLocalFile(path);
+}
+
 #ifdef Q_OS_WIN
 // Windows 11 applies EcoQoS power throttling (execution-speed caps) to
 // background processes: no visible/foreground window (tray-minimized, or
@@ -375,7 +383,7 @@ void Player::setEqualizer(bool enabled, double preampDb,
         } else {
             stopDspPipeline();
             m_usingDsp = false;
-            m_player->setSource(QUrl::fromLocalFile(m_currentPath));
+            m_player->setSource(sourceUrl(m_currentPath));
             m_player->setPosition(posMs);
             if (paused)
                 m_player->pause();
@@ -425,7 +433,7 @@ void Player::setEbuR128(bool enabled) {
         } else {
             stopDspPipeline();
             m_usingDsp = false;
-            m_player->setSource(QUrl::fromLocalFile(m_currentPath));
+            m_player->setSource(sourceUrl(m_currentPath));
             m_player->setPosition(posMs);
             if (paused) m_player->pause(); else m_player->play();
         }
@@ -475,12 +483,7 @@ void Player::playFile(const QString &path) {
     }
 
     m_usingDsp = false;
-    const QUrl url = (path.startsWith(QStringLiteral("http://"), Qt::CaseInsensitive) ||
-                      path.startsWith(QStringLiteral("https://"), Qt::CaseInsensitive) ||
-                      path.startsWith(QStringLiteral("file://"), Qt::CaseInsensitive))
-                         ? QUrl(path)
-                         : QUrl::fromLocalFile(path);
-    m_player->setSource(url);
+    m_player->setSource(sourceUrl(path));
     m_player->play();
 }
 
@@ -500,7 +503,7 @@ void Player::crossfadeTo(const QString &path) {
     }
     m_fadePlayer->setAudioOutput(m_fadeAudio);
     m_fadeAudio->setVolume(0.0f);
-    m_fadePlayer->setSource(QUrl::fromLocalFile(path));
+    m_fadePlayer->setSource(sourceUrl(path));
     m_fadePlayer->setPosition(0);
     m_fadePlayer->setPlaybackRate(m_player->playbackRate());
     m_fadePlayer->play();
@@ -523,7 +526,7 @@ void Player::finishCrossfade() {
     const float base = m_volumePercent / 100.0f;
 
     m_player->stop();
-    m_player->setSource(QUrl::fromLocalFile(m_fadePath));
+    m_player->setSource(sourceUrl(m_fadePath));
     m_player->setPosition(0);
     if (m_audio) m_audio->setVolume(base);
     m_player->play();
@@ -601,7 +604,7 @@ void Player::setBitPerfect(bool enabled) {
             m_player->stop(); startDspPipeline(m_currentPath, posMs);
             if (paused && m_audioSink) { m_audioSink->suspend(); m_dspState=QMediaPlayer::PausedState; emit stateChanged(m_dspState); }
         } else {
-            stopDspPipeline(); m_usingDsp=false; m_player->setSource(QUrl::fromLocalFile(m_currentPath)); m_player->setPosition(posMs);
+            stopDspPipeline(); m_usingDsp=false; m_player->setSource(sourceUrl(m_currentPath)); m_player->setPosition(posMs);
             if (paused) m_player->pause(); else m_player->play();
         }
     }
@@ -620,7 +623,7 @@ void Player::setPitch(double semitones) {
     if (!m_currentPath.isEmpty() && state() != QMediaPlayer::StoppedState && wasDsp != wantDsp) {
         const qint64 posMs = position(); const bool paused = (state()==QMediaPlayer::PausedState);
         if (wantDsp) { m_player->stop(); startDspPipeline(m_currentPath, posMs); if (paused && m_audioSink) { m_audioSink->suspend(); m_dspState=QMediaPlayer::PausedState; emit stateChanged(m_dspState);} }
-        else { stopDspPipeline(); m_usingDsp=false; m_player->setSource(QUrl::fromLocalFile(m_currentPath)); m_player->setPosition(posMs); if(paused)m_player->pause(); else m_player->play(); }
+        else { stopDspPipeline(); m_usingDsp=false; m_player->setSource(sourceUrl(m_currentPath)); m_player->setPosition(posMs); if(paused)m_player->pause(); else m_player->play(); }
     } else if (m_usingDsp && !m_currentPath.isEmpty()) {
         scheduleDspRestart(); // coalesce rapid slider steps
     }
@@ -636,7 +639,7 @@ void Player::setSystemEq(bool enabled) {
     if (!m_currentPath.isEmpty() && state()!=QMediaPlayer::StoppedState && wasDsp!=wantDsp) {
         const qint64 posMs=position(); const bool paused=(state()==QMediaPlayer::PausedState);
         if (wantDsp) { m_player->stop(); startDspPipeline(m_currentPath,posMs); if(paused&&m_audioSink){m_audioSink->suspend();m_dspState=QMediaPlayer::PausedState;} }
-        else { stopDspPipeline(); m_usingDsp=false; m_player->setSource(QUrl::fromLocalFile(m_currentPath)); m_player->setPosition(posMs); if(paused)m_player->pause(); else m_player->play(); }
+        else { stopDspPipeline(); m_usingDsp=false; m_player->setSource(sourceUrl(m_currentPath)); m_player->setPosition(posMs); if(paused)m_player->pause(); else m_player->play(); }
     }
 }
 
@@ -651,7 +654,7 @@ void Player::setSpatialAudio(bool enabled) {
     if (!m_currentPath.isEmpty() && state()!=QMediaPlayer::StoppedState && wasDsp!=wantDsp) {
         const qint64 posMs=position(); const bool paused=(state()==QMediaPlayer::PausedState);
         if (wantDsp) { m_player->stop(); startDspPipeline(m_currentPath,posMs); if(paused&&m_audioSink){m_audioSink->suspend();m_dspState=QMediaPlayer::PausedState;} }
-        else { stopDspPipeline(); m_usingDsp=false; m_player->setSource(QUrl::fromLocalFile(m_currentPath)); m_player->setPosition(posMs); if(paused)m_player->pause(); else m_player->play(); }
+        else { stopDspPipeline(); m_usingDsp=false; m_player->setSource(sourceUrl(m_currentPath)); m_player->setPosition(posMs); if(paused)m_player->pause(); else m_player->play(); }
     } else if (m_usingDsp && !m_currentPath.isEmpty()) {
         scheduleDspRestart(); // coalesce rapid toggle/slider steps
     }
@@ -789,6 +792,8 @@ void Player::startDspPipeline(const QString &path, qint64 startMs) {
     m_dspBaseMs = startMs;
     m_dspSamplesPlayed = 0;
     m_ffmpegEof = false;
+    m_ffmpegError.clear();
+    m_ffmpegStderr.clear();
     // Reset per track: without this the first track's duration stuck
     // for every later DSP track (progress/bar and remaining time all
     // reported e.g. 173s regardless of the actual song length).
@@ -847,9 +852,12 @@ void Player::startDspPipeline(const QString &path, qint64 startMs) {
         // The probed file duration is authoritative and overrides the
         // metadata estimate seeded above (which may describe a
         // different release of the song).
-        if (!m_ffmpeg || m_dspDurationProbed)
+        if (!m_ffmpeg)
             return;
         const QString err = QString::fromUtf8(m_ffmpeg->readAllStandardError());
+        m_ffmpegStderr = (m_ffmpegStderr + err).right(400);
+        if (m_dspDurationProbed)
+            return;
         static const QRegularExpression durRe(
             QStringLiteral(R"(Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?))"));
         const QRegularExpressionMatch m = durRe.match(err);
@@ -862,12 +870,26 @@ void Player::startDspPipeline(const QString &path, qint64 startMs) {
             emit durationChanged(m_dspDurationMs);
         }
     });
-    connect(m_ffmpeg, &QProcess::finished, this, [this](int, QProcess::ExitStatus) {
+    connect(m_ffmpeg, &QProcess::readyReadStandardOutput, this, &Player::pumpDsp);
+    connect(m_ffmpeg, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
         m_ffmpegEof = true;
+        if (status == QProcess::NormalExit && code == 0)
+            return;
+        const QString detail =
+            (m_ffmpegStderr + QString::fromUtf8(m_ffmpeg->readAllStandardError())).trimmed().right(300);
+        m_ffmpegError = tr("Playback failed: %1")
+                            .arg(detail.isEmpty() ? tr("ffmpeg exited with code %1").arg(code)
+                                                  : detail);
+    });
+    connect(m_ffmpeg, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart)
+            return;
+        m_ffmpegEof = true;
+        m_ffmpegError = tr("Could not start ffmpeg: %1").arg(m_ffmpeg->errorString());
     });
 
     QStringList args;
-    args << QStringLiteral("-hide_banner") << QStringLiteral("-loglevel") << QStringLiteral("info");
+    args << QStringLiteral("-nostdin") << QStringLiteral("-hide_banner") << QStringLiteral("-loglevel") << QStringLiteral("info");
     if (startMs > 0)
         args << QStringLiteral("-ss") << QString::number(startMs / 1000.0, 'f', 3);
     args << QStringLiteral("-i") << path << QStringLiteral("-vn");
@@ -905,18 +927,22 @@ void Player::stopDspPipeline() {
         m_pumpTimer->stop();
 
     if (m_ffmpeg) {
-        m_ffmpeg->disconnect(this);
-        if (m_ffmpeg->state() != QProcess::NotRunning) {
-            // No waitForFinished: this runs on the UI thread on every DSP
-            // seek/track change, and blocking here froze scrubbing for up
-            // to 400 ms. kill() (TerminateProcess) ends the child
-            // promptly; deleteLater reaps the QProcess object off the
-            // caller's stack, and startDspPipeline always creates a
-            // fresh QProcess, so a still-exiting child is unreachable.
-            m_ffmpeg->kill();
-        }
-        m_ffmpeg->deleteLater();
+        // No waitForFinished: this runs on the UI thread on every DSP
+        // seek/track change, and blocking here froze scrubbing for up
+        // to 400 ms. kill() (TerminateProcess) ends the child
+        // promptly. A still-exiting QProcess must not be deleted while
+        // Running (its destructor would block in waitForFinished), so
+        // deletion waits for finished(); startDspPipeline always
+        // creates a fresh QProcess, so the dying one is unreachable.
+        QProcess *dying = m_ffmpeg;
         m_ffmpeg = nullptr;
+        dying->disconnect(this);
+        if (dying->state() == QProcess::NotRunning) {
+            dying->deleteLater();
+        } else {
+            connect(dying, &QProcess::finished, dying, &QObject::deleteLater);
+            dying->kill();
+        }
     }
 
     if (m_audioSink) {
@@ -1040,9 +1066,13 @@ void Player::pumpDsp() {
 
     if (m_ffmpegEof && m_pcmRemainder.isEmpty() && (!m_ffmpeg || m_ffmpeg->bytesAvailable() == 0)) {
         if (m_audioSink->bytesFree() >= m_audioSink->bufferSize() - kBytesPerFrame * 8) {
+            const QString error = m_ffmpegError;
             stopDspPipeline();
             m_usingDsp = false;
-            emit mediaStatusChanged(QMediaPlayer::EndOfMedia);
+            if (error.isEmpty())
+                emit mediaStatusChanged(QMediaPlayer::EndOfMedia);
+            else
+                emit errorOccurred(error);
         }
     }
 }
@@ -1158,12 +1188,7 @@ void Player::restartPlaybackAt(qint64 posMs)
     else if (!m_videoMode)
         m_player->setVideoOutput(static_cast<QVideoSink *>(nullptr));
 
-    const QUrl url = (path.startsWith(QStringLiteral("http://"), Qt::CaseInsensitive) ||
-                      path.startsWith(QStringLiteral("https://"), Qt::CaseInsensitive) ||
-                      path.startsWith(QStringLiteral("file://"), Qt::CaseInsensitive))
-                         ? QUrl(path)
-                         : QUrl::fromLocalFile(path);
-    m_player->setSource(url);
+    m_player->setSource(sourceUrl(path));
     m_player->setPosition(qMax<qint64>(0, posMs));
     m_player->play();
 }

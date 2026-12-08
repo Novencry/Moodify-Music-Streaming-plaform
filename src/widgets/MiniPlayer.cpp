@@ -19,8 +19,9 @@
 namespace moodify {
 namespace {
 
-constexpr int kWidth = 372;
-constexpr int kHeight = 92;
+constexpr int kWidth = 362;
+constexpr int kHeight = 80;
+constexpr int kRadius = 24;
 
 } // namespace
 
@@ -28,12 +29,12 @@ MiniPlayer::MiniPlayer(QWidget *parent)
     : QWidget(parent)
 {
     setWindowFlags(Qt::Window | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
-    setAttribute(Qt::WA_TranslucentBackground);
+    Theme::roundPopup(this, kRadius);
     setFixedSize(kWidth, kHeight);
     setWindowTitle(QStringLiteral("Moodify"));
 
     auto *root = new QHBoxLayout(this);
-    root->setContentsMargins(14, 12, 10, 12);
+    root->setContentsMargins(8, 6, 4, 6);
     root->setSpacing(10);
 
     m_cover = new CoverWidget(this);
@@ -60,7 +61,7 @@ MiniPlayer::MiniPlayer(QWidget *parent)
 
     m_playPause = new QPushButton(this);
     m_playPause->setObjectName(QStringLiteral("PlayButton"));
-    m_playPause->setFixedSize(38, 38);
+    m_playPause->setFixedSize(40, 40);
     m_playPause->setCursor(Qt::PointingHandCursor);
     m_playPause->setIcon(Theme::icon(QStringLiteral("play"), Qt::white, 20));
     m_playPause->setIconSize(QSize(20, 20));
@@ -136,7 +137,7 @@ void MiniPlayer::placeDefault()
 {
     if (QScreen *screen = QGuiApplication::primaryScreen()) {
         const QRect area = screen->availableGeometry();
-        move(area.right() - kWidth - 16, area.bottom() - kHeight - 16);
+        move(area.right() - kWidth - 22, area.bottom() - kHeight - 22);
     } else {
         move(24, 24);
     }
@@ -165,20 +166,14 @@ void MiniPlayer::paintEvent(QPaintEvent *event)
 {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
-    // Soft shadow: a few expanding translucent rounded rects under the
-    // card (an effects-based shadow renders black outside the shape).
-    const QRectF card(6, 6, kWidth - 12, kHeight - 12);
-    for (int i = 5; i >= 1; --i) {
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(QColor(0, 0, 0, 10 + (5 - i) * 8));
-        painter.drawRoundedRect(card.adjusted(-i, -i, i, i), 24 + i, 24 + i);
-    }
+    // The window is the card: opaque, with its corners masked by roundPopup.
+    const QRectF card = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
     QLinearGradient fill(card.topLeft(), card.bottomRight());
-    fill.setColorAt(0.0, QColor(38, 38, 46, 242));
-    fill.setColorAt(1.0, QColor(22, 22, 28, 242));
+    fill.setColorAt(0.0, QColor(38, 38, 46));
+    fill.setColorAt(1.0, QColor(22, 22, 28));
     painter.setBrush(fill);
     painter.setPen(QPen(QColor(255, 255, 255, 38), 1.0));
-    painter.drawRoundedRect(card, 24, 24);
+    painter.drawRoundedRect(card, kRadius, kRadius);
     QWidget::paintEvent(event);
 }
 

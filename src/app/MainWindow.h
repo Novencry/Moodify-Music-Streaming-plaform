@@ -54,6 +54,10 @@ public:
     // false when no such notification exists (yet).
     bool activateNotificationById(const QString &id);
 
+    // Shows the window again from the tray or a minimized state, keeping
+    // its maximized state (a second launch should use this, not showNormal).
+    void restoreFromTray();
+
 protected:
     bool nativeEvent(const QByteArray &eventType, void *message, qintptr *result) override;
     bool nativeEventFilter(const QByteArray &eventType, void *message, qintptr *result) override;
@@ -113,7 +117,9 @@ private:
 
 
     bool minimizeToTrayEnabled() const;
-    void restoreFromTray();
+    void openSpotifyPlaylist(const QString &playlistId);
+    void openYouTubeLiked();
+    void cancelPendingNavigation();
     // Re-reads Settings → Display → announcements and syncs the
     // bell button (and fetches fresh notifications when re-enabled).
     void applyAnnouncementsEnabled();
@@ -123,6 +129,7 @@ private:
 
 
     void regenerateBackdrop();
+    void applyTrackTheme();
 
 
 
@@ -163,6 +170,8 @@ private:
     QHash<QString, QString> m_spotifyPlaylistNames;
     QVector<moodify::RemotePlaylist> m_spotifyPlaylists;
     bool m_pendingLikedSongsOpen = false;
+    bool m_pendingYouTubeLikedOpen = false;
+    QString m_pendingSpotifyPlaylistId;
     QPixmap m_backdrop;
     QTimer *m_backdropTimer = nullptr;
     quint64 m_backdropGeneration = 0;
@@ -177,6 +186,7 @@ private:
 
     QPixmap m_backdropOld;
     QString m_backdropAppliedKey;
+    QString m_themeAppliedKey;
     QVariantAnimation *m_backdropFade = nullptr;
     qreal m_backdropFadeProgress = 1.0;
     bool m_minimizedToTray = false;

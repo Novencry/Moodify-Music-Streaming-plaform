@@ -3,8 +3,16 @@
 #include "ArtworkCache.h"
 #include "Track.h"
 
+#include <QAbstractButton>
 #include <QApplication>
+#include <QComboBox>
 #include <QCoreApplication>
+#include <QMenu>
+#include <QProxyStyle>
+#include <QRegion>
+#include <QRegularExpression>
+#include <QStyleFactory>
+#include <QStyledItemDelegate>
 #include <QWidget>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -27,6 +35,100 @@
 using namespace moodify;
 namespace {
 
+constexpr const char *kPopupRadiusProperty = "moodifyPopupRadius";
+constexpr const char *kPopupRoundTopProperty = "moodifyPopupRoundTop";
+constexpr const char *kClipRadiusProperty = "moodifyClipRadius";
+
+// Menus and combo popups are opaque top-level windows whose QSS border-radius
+// only rounds the painted frame, so their square window corners show. The
+// style masks the window to the same radius, which the stylesheet reads from
+// these constants.
+constexpr int kMenuRadius = 16;
+constexpr int kComboPopupRadius = 10;
+
+// Single owner of rounded popup windows. Popups stay opaque top-level windows
+// (a per-pixel translucent window repaints unreliably on Windows); a rounded
+// window mask clips the square corners instead. A widget opts in with
+// Theme::roundPopup(); menus and combo popups are rounded by default.
+class MoodifyStyle final : public QProxyStyle
+{
+public:
+    using QProxyStyle::QProxyStyle;
+
+    void polish(QWidget *widget) override
+    {
+        QProxyStyle::polish(widget);
+        // QSS ::item rules only reach combo popups drawn by a styled delegate.
+        if (auto *combo = qobject_cast<QComboBox *>(widget)) {
+            if (!qobject_cast<QStyledItemDelegate *>(combo->itemDelegate()))
+                combo->setItemDelegate(new QStyledItemDelegate(combo));
+        }
+        // Qt drops a QSS border-radius whose diameter exceeds the box, leaving
+        // a square highlight, so fixed-size icon buttons under 30px take the
+        // smaller radius (natural-size ones are 31px).
+        if (auto *button = qobject_cast<QAbstractButton *>(widget);
+            button && button->objectName() == QLatin1String("IconButton")
+            && button->minimumSize() == button->maximumSize()
+            && qMin(button->minimumWidth(), button->minimumHeight()) < 30)
+            button->setProperty("compactIcon", true);
+        if (popupRadius(widget) > 0) {
+            widget->setWindowFlags(widget->windowFlags() | Qt::NoDropShadowWindowHint);
+            widget->installEventFilter(this);
+            applyMask(widget);
+        } else if (clipRadius(widget) > 0) {
+            widget->installEventFilter(this);
+            applyMask(widget);
+        }
+    }
+
+    void unpolish(QWidget *widget) override
+    {
+        widget->removeEventFilter(this);
+        QProxyStyle::unpolish(widget);
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (event->type() == QEvent::Resize)
+            applyMask(static_cast<QWidget *>(watched));
+        return QProxyStyle::eventFilter(watched, event);
+    }
+
+private:
+    static int clipRadius(const QWidget *widget)
+    {
+        return widget->property(kClipRadiusProperty).toInt();
+    }
+
+    static int popupRadius(const QWidget *widget)
+    {
+        const int radius = widget->property(kPopupRadiusProperty).toInt();
+        if (radius > 0)
+            return radius;
+        if (qobject_cast<const QMenu *>(widget))
+            return kMenuRadius;
+        if (widget->inherits("QComboBoxPrivateContainer"))
+            return kComboPopupRadius;
+        return 0;
+    }
+
+    static void applyMask(QWidget *widget)
+    {
+        const int radius = qMax(popupRadius(widget), clipRadius(widget));
+        const QRectF rect(widget->rect());
+        QPainterPath path;
+        path.addRoundedRect(rect, radius, radius);
+        const QVariant roundTop = widget->property(kPopupRoundTopProperty);
+        if (roundTop.isValid() && !roundTop.toBool()) {
+            QPainterPath top;
+            top.addRect(QRectF(rect.left(), rect.top(), rect.width(), radius));
+            path = path.united(top);
+        }
+        widget->setMask(QRegion(path.toFillPolygon().toPolygon()));
+    }
+};
+
 const char *kStyleSheet = R"QSS(
 QWidget {
     color: #F5F5F7;
@@ -48,8 +150,6 @@ QFrame#RightPanel {
 }
 QFrame#ContentCard {
     background-color: rgba(22, 22, 30, 102);
-    border-radius: 24px;
-    border: 1px solid rgba(255, 255, 255, 84);
 }
 QFrame#PlayerBar {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255, 255, 255, 89), stop:0.45 rgba(255, 255, 255, 79), stop:1 rgba(255, 255, 255, 70));
@@ -134,11 +234,7 @@ QLabel#SectionTitle {
     font-weight: 700;
     color: #FFFFFF;
 }
-QLabel#PageTitle {
-    font-size: 30px;
-    font-weight: 800;
-}
-QLabel#Muted, QLabel#MutedLabel {
+QLabel#MutedLabel {
     color: #A7A7B3;
 }
 QLabel#SmallMuted {
@@ -226,8 +322,11 @@ QPushButton#OutlinePill:hover {
 }
 QPushButton#IconButton, QToolButton#IconButton {
     background: transparent;
-    border-radius: 16px;
+    border-radius: 15px;
     padding: 6px;
+}
+QPushButton#IconButton[compactIcon="true"], QToolButton#IconButton[compactIcon="true"] {
+    border-radius: 14px;
 }
 QPushButton#IconButton:hover, QToolButton#IconButton:hover {
     background-color: rgba(255, 255, 255, 18);
@@ -259,7 +358,7 @@ QPushButton#Segment:checked {
 QToolButton {
     background: transparent;
     border: none;
-    border-radius: 16px;
+    border-radius: 14px;
     padding: 6px;
 }
 QToolButton:hover {
@@ -283,13 +382,25 @@ QComboBox::drop-down {
     border: none;
     width: 20px;
 }
-QComboBox QAbstractItemView {
-    background-color: rgba(34, 34, 44, 150);
+QComboBoxPrivateContainer {
+    background-color: #22222C;
     border: 1px solid rgba(255, 255, 255, 32);
-    border-radius: 10px;
-    selection-background-color: rgba(255, 255, 255, 28);
+}
+QComboBox QAbstractItemView {
+    background: transparent;
+    border: none;
     padding: 4px;
     outline: none;
+    color: #F5F5F7;
+}
+QComboBox QAbstractItemView::item {
+    min-height: 28px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 5px;
+}
+QComboBox QAbstractItemView::item:hover, QComboBox QAbstractItemView::item:selected {
+    background-color: rgba(255, 255, 255, 28);
     color: #F5F5F7;
 }
 QSlider::groove:horizontal {
@@ -330,7 +441,7 @@ QScrollBar:vertical {
 QScrollBar::handle:vertical {
     background: rgba(255, 255, 255, 70);
     min-height: 30px;
-    border-radius: 5px;
+    border-radius: 4px;
 }
 QScrollBar::handle:vertical:hover {
     background: rgba(255, 255, 255, 150);
@@ -349,15 +460,14 @@ QScrollBar:horizontal {
 QScrollBar::handle:horizontal {
     background: rgba(255, 255, 255, 70);
     min-width: 30px;
-    border-radius: 5px;
+    border-radius: 4px;
 }
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
     width: 0;
 }
 QMenu {
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(54, 54, 66, 244), stop:1 rgba(30, 30, 40, 244));
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #363642, stop:1 #1E1E28);
     border: 1px solid rgba(255, 255, 255, 48);
-    border-radius: 16px;
     padding: 6px;
 }
 QMenu::item {
@@ -426,9 +536,8 @@ QFrame#CreateMenuDivider {
     margin: 6px 12px;
 }
 QFrame#ModalCard {
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(54, 54, 66, 244), stop:1 rgba(30, 30, 40, 244));
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #363642, stop:1 #1E1E28);
     border: 1px solid rgba(255, 255, 255, 48);
-    border-radius: 24px;
 }
 QPushButton#ModalPrimary {
     background-color: #1DB954;
@@ -469,6 +578,27 @@ QDialog {
 }
 QMessageBox {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #262633, stop:1 #1B1B24);
+}
+QHeaderView {
+    background: transparent;
+    border: none;
+}
+QTableCornerButton::section {
+    background: transparent;
+    border: none;
+}
+QPushButton#HeroPlay {
+    background-color: #1DB954;
+    border: none;
+    border-radius: 28px;
+    padding: 0;
+}
+QPushButton#HeroPlay:hover, QFrame#ContentCard QPushButton#HeroPlay:hover {
+    background-color: #1ED760;
+}
+QLabel#AccentLink {
+    color: #1DB954;
+    font-weight: 600;
 }
 QCheckBox {
     color: #F5F5F7;
@@ -776,6 +906,7 @@ namespace Theme {
 
 QColor green() { return s_accent; }
 QColor accent() { return s_accent; }
+QColor accentBright() { return s_accent.lighter(118); }
 QColor background() { return QColor(0x12, 0x12, 0x1A); }
 QColor surface() { return s_surface; }
 QColor card() { return s_card; }
@@ -961,12 +1092,36 @@ void applyTrackTheme(const Track &track)
         app->setStyleSheet(styleSheet());
 }
 
+void roundClip(QWidget *widget, int radius)
+{
+    widget->setProperty(kClipRadiusProperty, radius);
+}
+
+void roundPopup(QWidget *popup, int radius, bool roundTop)
+{
+    popup->setProperty(kPopupRadiusProperty, radius);
+    popup->setProperty(kPopupRoundTopProperty, roundTop);
+}
+
+QStyle *createStyle()
+{
+    return new MoodifyStyle(QStyleFactory::create(QStringLiteral("Fusion")));
+}
+
 QString styleSheet()
 {
     QString qss = QString::fromLatin1(kStyleSheet);
     qss.replace(QLatin1String("#1DB954"), s_accent.name());
-    qss.replace(QLatin1String("#1ED760"), s_accent.lighter(118).name());
-
+    qss.replace(QLatin1String("#1ED760"), accentBright().name());
+    qss += QStringLiteral(
+               "QMenu { border-radius: %1px; }"
+               "QComboBoxPrivateContainer { border-radius: %2px; }"
+               "QFrame#ModalCard { border-radius: %3px; }"
+               "QFrame#ContentCard { border: %4px solid rgba(255, 255, 255, 84);"
+               " border-radius: %5px; }"
+               "QFrame#VideoFrame { background-color: #000000; border-radius: %6px; }")
+               .arg(kMenuRadius).arg(kComboPopupRadius).arg(kModalCardRadius)
+               .arg(kContentCardBorder).arg(kContentCardRadius).arg(kMediaRadius);
 
     // Liquid-glass panels: vertical gradient (lighter specular top edge
     // fading down) over the translucent accent-tinted base colors.
@@ -1013,15 +1168,14 @@ QString styleSheet()
     qss += QStringLiteral(
                "QFrame#Sidebar QLabel, QFrame#ContentCard QLabel,"
                " QFrame#PlayerBar QLabel { color: #1E1E24; }"
-               "QFrame#Sidebar QLabel#Muted, QFrame#Sidebar QLabel#MutedLabel,"
+               "QFrame#Sidebar QLabel#MutedLabel,"
                " QFrame#Sidebar QLabel#SmallMuted,"
-               " QFrame#ContentCard QLabel#Muted, QFrame#ContentCard QLabel#MutedLabel,"
+               " QFrame#ContentCard QLabel#MutedLabel,"
                " QFrame#ContentCard QLabel#SmallMuted,"
-               " QFrame#PlayerBar QLabel#Muted, QFrame#PlayerBar QLabel#MutedLabel,"
+               " QFrame#PlayerBar QLabel#MutedLabel,"
                " QFrame#PlayerBar QLabel#SmallMuted {"
                " color: rgba(30, 30, 36, 168); }"
-               "QFrame#ContentCard QLabel#SectionTitle,"
-               " QFrame#ContentCard QLabel#PageTitle { color: #14141A; }"
+               "QFrame#ContentCard QLabel#SectionTitle { color: #14141A; }"
                "QFrame#ContentCard QLabel#Badge {"
                " background-color: rgba(0, 0, 0, 16); color: #26262E; }"
                "QFrame#Sidebar QPushButton, QFrame#ContentCard QPushButton,"
@@ -1241,12 +1395,6 @@ QString styleSheet()
                " color: #F5F5F7; min-height: 18px; }"
                "QFrame#EqCard QComboBox:hover { border-color: rgba(255, 255, 255, 84); }"
                "QFrame#EqCard QComboBox::drop-down { border: none; width: 20px; }"
-               "QFrame#EqCard QComboBox QAbstractItemView {"
-               " background-color: rgba(34, 34, 44, 250);"
-               " border: 1px solid rgba(255, 255, 255, 36);"
-               " border-radius: 10px; outline: none; color: #F5F5F7;"
-               " selection-background-color: rgba(255, 255, 255, 28);"
-               " selection-color: #FFFFFF; }"
                "QFrame#EqCard QPushButton#OutlinePill {"
                " background: transparent;"
                " border: 1px solid rgba(255, 255, 255, 44);"
@@ -1255,6 +1403,9 @@ QString styleSheet()
                " border-color: #FFFFFF; background: rgba(255, 255, 255, 16); }"
                "QFrame#EqCard QToolButton#IconButton:hover {"
                " background-color: rgba(255, 255, 255, 24); }");
+    // Qt drops a whole gradient whose stops are comma separated, with no warning.
+    Q_ASSERT_X(!qss.contains(QRegularExpression(QStringLiteral("stop:\\s*[0-9.]+\\s*,"))),
+               "Theme::styleSheet", "write gradient stops as \"stop:0 color\", without a comma");
     return qss;
 }
 

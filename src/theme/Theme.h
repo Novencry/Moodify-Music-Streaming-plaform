@@ -10,12 +10,21 @@
 
 class QPainter;
 class QScrollArea;
+class QStyle;
+class QWidget;
 
 struct Track;
 
 
 
 namespace Theme {
+
+// The content card's frame, shared by the stylesheet and by roundClip()
+// callers so a clipped page stays concentric with the card.
+constexpr int kContentCardRadius = 24;
+constexpr int kContentCardBorder = 1;
+constexpr int kMediaRadius = 8;
+constexpr int kModalCardRadius = 24;
 
 QColor green();
 QColor background();
@@ -54,8 +63,20 @@ ThemeMode cycleThemeMode();
 void applyTrackTheme(const Track &track);
 void setAccent(const QColor &accent);
 QColor accent();
+// The accent lightened for fills that sit on dark glass; the stylesheet maps
+// #1ED760 to this, so C++ painting never hardcodes that green.
+QColor accentBright();
 
 QString styleSheet();
+// App style: Fusion, plus rounded popup windows (see roundPopup).
+QStyle *createStyle();
+// Opt a Qt::Popup top-level widget into rounded corners. Call before it is
+// first shown; never set Qt::WA_TranslucentBackground on a popup instead.
+// roundTop = false keeps the top corners square (attached dropdowns).
+void roundPopup(QWidget *popup, int radius, bool roundTop = true);
+// Clip an in-window widget (a full-bleed page or video) to a rounded rect so
+// it stays concentric with a rounded parent: pass parent radius - border.
+void roundClip(QWidget *widget, int radius);
 
 QIcon icon(const QString &name, const QColor &color = QColor(Qt::white), int size = 20);
 QPixmap iconPixmap(const QString &name, const QColor &color = QColor(Qt::white), int size = 20);

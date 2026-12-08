@@ -2,10 +2,11 @@
 
 #include "Theme.h"
 
-#include <QGraphicsDropShadowEffect>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMouseEvent>
+#include <QPainter>
 #include <QPropertyAnimation>
 #include <QPushButton>
 #include <QShowEvent>
@@ -14,15 +15,14 @@
 namespace moodify {
 namespace {
 
+constexpr int kCardWidth = 400;
+
 QFrame *makeCard(QWidget *parent)
 {
     auto *card = new QFrame(parent);
     card->setObjectName(QStringLiteral("ModalCard"));
-    auto *shadow = new QGraphicsDropShadowEffect(card);
-    shadow->setBlurRadius(28);
-    shadow->setOffset(0, 10);
-    shadow->setColor(QColor(0, 0, 0, 150));
-    card->setGraphicsEffect(shadow);
+    card->setAttribute(Qt::WA_StyledBackground);
+    card->setFixedWidth(kCardWidth);
     return card;
 }
 
@@ -40,18 +40,18 @@ QPushButton *makeButton(const QString &text, const QString &objectName, QWidget 
 
 ModalDialog::ModalDialog(const QString &title, const QString &message, Mode mode,
                          const QString &confirmText, QWidget *parent, bool password)
-    : QDialog(parent)
+    : QDialog(parent ? parent->window() : nullptr)
 {
     setWindowTitle(title);
     setModal(true);
-    setAttribute(Qt::WA_TranslucentBackground);
     setWindowFlag(Qt::FramelessWindowHint);
     setWindowFlag(Qt::WindowStaysOnTopHint, false);
 
     auto *root = new QVBoxLayout(this);
-    root->setContentsMargins(28, 28, 28, 28);
+    root->setContentsMargins(24, 24, 24, 24);
 
     QFrame *card = makeCard(this);
+    m_card = card;
     auto *layout = new QVBoxLayout(card);
     layout->setContentsMargins(22, 20, 22, 20);
     layout->setSpacing(12);
@@ -95,17 +95,19 @@ ModalDialog::ModalDialog(const QString &title, const QString &message, Mode mode
     connect(confirm, &QPushButton::clicked, this, &QDialog::accept);
     layout->addLayout(buttons);
 
-    root->addWidget(card);
+    root->addWidget(card, 0, Qt::AlignCenter);
 
-    setFixedSize(420, sizeHint().height() + 56);
-    if (parentWidget()) {
-        // Center on the parent *window's screen geometry*. (The old
-        // parentWidget()->rect().center() is in parent-widget
-        // coordinates, but move() takes screen coordinates — dialogs
-        // landed offset toward the top-left whenever the parent
-        // widget wasn't at the screen origin, e.g. Settings pages.)
-        const QRect windowRect = parentWidget()->window()->frameGeometry();
-        move(windowRect.center() - rect().center());
+    // An opaque window showing a dimmed snapshot of the host behind the
+    // card. A per-pixel translucent window let parts of the app show
+    // through the card after partial repaints. The window covers the host
+    // in screen coordinates (move() takes screen coordinates, not the
+    // parent-widget coordinates rect().center() is in), so the card is
+    // centered on the host window wherever that sits on screen.
+    if (QWidget *host = parentWidget()) {
+        m_backdrop = host->grab();
+        setGeometry(QRect(host->mapToGlobal(QPoint(0, 0)), host->size()));
+    } else {
+        adjustSize();
     }
 
     // Fade-in via window opacity (compositor/GPU friendly, living in the
@@ -127,6 +129,26 @@ void ModalDialog::showEvent(QShowEvent *event)
         m_edit->setFocus();
         m_edit->selectAll();
     }
+}
+
+void ModalDialog::paintEvent(QPaintEvent *)
+{
+    QPainter painter(this);
+    if (m_backdrop.isNull()) {
+        painter.fillRect(rect(), QColor(28, 28, 38));
+        return;
+    }
+    painter.drawPixmap(rect(), m_backdrop);
+    painter.fillRect(rect(), QColor(0, 0, 0, 150));
+}
+
+void ModalDialog::mousePressEvent(QMouseEvent *event)
+{
+    if (m_card && !m_card->geometry().contains(event->position().toPoint())) {
+        reject();
+        return;
+    }
+    QDialog::mousePressEvent(event);
 }
 
 QString ModalDialog::text() const

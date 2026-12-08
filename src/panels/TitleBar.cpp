@@ -223,16 +223,15 @@ private:
 // under a theme-aware glass gradient, 16px rounded corners), with a
 // fade + settle entrance. Qt::Popup dismisses on outside click/Esc
 // like a system menu.
+constexpr int kGlassMenuRadius = 16;
+
 class GlassMenuPopup : public QWidget
 {
 public:
     explicit GlassMenuPopup(QWidget *parent = nullptr) : QWidget(parent)
     {
-        // NoDropShadowWindowHint: the native DWM shadow paints black
-        // into the transparent corners outside the rounded shape.
         setWindowFlags(Qt::Popup | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
-        setAttribute(Qt::WA_TranslucentBackground);
-        setAttribute(Qt::WA_NoSystemBackground);
+        Theme::roundPopup(this, kGlassMenuRadius);
         setAttribute(Qt::WA_DeleteOnClose);
 
         m_layout = new QVBoxLayout(this);
@@ -246,9 +245,8 @@ public:
 
     void setFrostedBackdrop(const QPixmap &pixmap) { m_backdrop = pixmap; }
 
-    // Open animation: fade + slide in from the anchor edge. Uses
-    // windowOpacity (not a QGraphicsOpacityEffect — an effect on a
-    // translucent popup renders black outside the painted shape).
+    // Open animation: fade + slide in from the anchor edge, through
+    // windowOpacity.
     void animateOpen(const QPoint &finalPos, bool upward)
     {
         for (QParallelAnimationGroup *group : findChildren<QParallelAnimationGroup *>())
@@ -283,20 +281,18 @@ protected:
         if (!painter.isActive())
             return;
         painter.setRenderHint(QPainter::Antialiasing);
-        // Clear outside the rounded shape first (DestinationOut erases to
-        // fully transparent) so corners show the window behind, not black.
-        painter.setCompositionMode(QPainter::CompositionMode_DestinationOut);
-        painter.fillRect(rect(), QColor(0, 0, 0, 255));
-        painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
         QPainterPath path;
-        path.addRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 16, 16);
+        path.addRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), kGlassMenuRadius,
+                            kGlassMenuRadius);
+        // Opaque window: Theme::roundPopup masks the corners, so the whole
+        // rect is painted, starting from the blurred capture or a solid base.
         const bool hasBackdrop = !m_backdrop.isNull();
         if (hasBackdrop) {
-            painter.save();
-            painter.setClipPath(path);
-            painter.drawPixmap(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), m_backdrop,
+            painter.drawPixmap(QRectF(rect()), m_backdrop,
                                QRectF(0, 0, m_backdrop.width(), m_backdrop.height()));
-            painter.restore();
+        } else {
+            painter.fillRect(rect(), Theme::darkMode() ? Theme::card().darker(112)
+                                                       : QColor(246, 246, 248));
         }
         // Surface follows the app theme (same gradient stops as the
         // sidebar create popover): sanded white glass in light mode,

@@ -4,6 +4,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
+#include <QSet>
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
@@ -87,7 +88,8 @@ bool LocalLibrary::openDatabase()
             " name TEXT NOT NULL,"
             " created_at INTEGER NOT NULL,"
             " updated_at INTEGER NOT NULL,"
-            " folder_id INTEGER NOT NULL DEFAULT 0)"),
+            " folder_id INTEGER NOT NULL DEFAULT 0,"
+            " cover_url TEXT NOT NULL DEFAULT '')"),
         QStringLiteral(
             "CREATE TABLE IF NOT EXISTS playlist_tracks ("
             " playlist_id INTEGER NOT NULL,"
@@ -133,20 +135,23 @@ bool LocalLibrary::openDatabase()
         }
     }
 
-    // Migration for databases created before folders existed.
+    // Migrations for databases created before these playlist columns existed.
     {
-        bool hasFolderId = false;
+        QSet<QString> columnNames;
         QSqlQuery columns(db());
         if (columns.exec(QStringLiteral("PRAGMA table_info(playlists)"))) {
-            while (columns.next()) {
-                if (columns.value(1).toString() == QStringLiteral("folder_id"))
-                    hasFolderId = true;
-            }
+            while (columns.next())
+                columnNames.insert(columns.value(1).toString());
         }
-        if (!hasFolderId) {
+        if (!columnNames.contains(QStringLiteral("folder_id"))) {
             QSqlQuery migrate(db());
             migrate.exec(QStringLiteral(
                 "ALTER TABLE playlists ADD COLUMN folder_id INTEGER NOT NULL DEFAULT 0"));
+        }
+        if (!columnNames.contains(QStringLiteral("cover_url"))) {
+            QSqlQuery migrate(db());
+            migrate.exec(QStringLiteral(
+                "ALTER TABLE playlists ADD COLUMN cover_url TEXT NOT NULL DEFAULT ''"));
         }
     }
     return true;
@@ -172,7 +177,7 @@ QVector<LocalPlaylist> LocalLibrary::playlists() const
     // extra query per playlist).
     QSqlQuery query(db());
     if (!query.exec(QStringLiteral(
-            "SELECT p.id, p.name, p.updated_at, p.folder_id,"
+            "SELECT p.id, p.name, p.updated_at, p.folder_id, p.cover_url,"
             " COUNT(t.playlist_id), fa.artwork_url, fa.cover_key"
             " FROM playlists p"
             " LEFT JOIN playlist_tracks t ON t.playlist_id = p.id"
@@ -192,12 +197,25 @@ QVector<LocalPlaylist> LocalLibrary::playlists() const
         playlist.name = query.value(1).toString();
         playlist.updatedAt = query.value(2).toLongLong();
         playlist.folderId = query.value(3).toInt();
-        playlist.trackCount = query.value(4).toInt();
-        playlist.firstArtworkUrl = query.value(5).toString();
-        playlist.firstCoverKey = query.value(6).toString();
+        playlist.coverUrl = query.value(4).toString();
+        playlist.trackCount = query.value(5).toInt();
+        playlist.firstArtworkUrl = query.value(6).toString();
+        playlist.firstCoverKey = query.value(7).toString();
         result.append(playlist);
     }
     return result;
+}
+
+QString LocalLibrary::playlistCoverUrl(int playlistId) const
+{
+    if (!m_available)
+        return {};
+    QSqlQuery query(db());
+    query.prepare(QStringLiteral("SELECT cover_url FROM playlists WHERE id = ?"));
+    query.addBindValue(playlistId);
+    if (query.exec() && query.next())
+        return query.value(0).toString();
+    return {};
 }
 
 QVector<Track> LocalLibrary::tracks(int playlistId) const
@@ -345,7 +363,7 @@ bool LocalLibrary::setLiked(const Track &track, bool liked)
     return true;
 }
 
-int LocalLibrary::createPlaylist(const QString &name)
+int LocalLibrary::createPlaylist(const QString &name, const QString &coverUrl)
 {
     if (!m_available)
         return -1;
@@ -356,10 +374,12 @@ int LocalLibrary::createPlaylist(const QString &name)
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     QSqlQuery query(db());
     query.prepare(QStringLiteral(
-        "INSERT INTO playlists (name, created_at, updated_at) VALUES (?, ?, ?)"));
+        "INSERT INTO playlists (name, created_at, updated_at, cover_url)"
+        " VALUES (?, ?, ?, ?)"));
     query.addBindValue(trimmed);
     query.addBindValue(now);
     query.addBindValue(now);
+    query.addBindValue(coverUrl.isNull() ? QStringLiteral("") : coverUrl);
     if (!query.exec()) {
         qWarning() << "LocalLibrary: createPlaylist failed:"
                    << query.lastError().text();
@@ -514,61 +534,145 @@ bool LocalLibrary::deleteFolder(int folderId)
     return ok;
 }
 
+namespace {
+
+QString dedupeKey(const QString &title, const QString &artist)
+{
+    return title.toLower() + QLatin1Char('\x1f') + artist.toLower();
+}
+
+bool bindAndInsertTrack(QSqlQuery &insert, int playlistId, int position, const Track &track)
+{
+    Track stored = track;
+    ensureDisplayData(stored);
+    insert.addBindValue(playlistId);
+    insert.addBindValue(position);
+    insert.addBindValue(stored.id);
+    insert.addBindValue(stored.title);
+    insert.addBindValue(stored.artist);
+    insert.addBindValue(stored.album);
+    insert.addBindValue(stored.artworkUrl);
+    insert.addBindValue(stored.coverKey);
+    insert.addBindValue(stored.color1.isValid() ? stored.color1.name() : QString());
+    insert.addBindValue(stored.color2.isValid() ? stored.color2.name() : QString());
+    insert.addBindValue(stored.durationSec);
+    insert.addBindValue(int(stored.source));
+    insert.addBindValue(stored.localFile);
+    return insert.exec();
+}
+
+const QString kInsertTrackSql = QStringLiteral(
+    "INSERT INTO playlist_tracks (playlist_id, position, external_id, title,"
+    " artist, album, artwork_url, cover_key, color1, color2, duration_sec,"
+    " source, local_file) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+
+} // namespace
+
 bool LocalLibrary::addTrack(int playlistId, const Track &track)
 {
-    if (!m_available || playlistId <= 0 || track.title.trimmed().isEmpty())
-        return false;
+    return addTracks(playlistId, {track}) > 0;
+}
 
+int LocalLibrary::addTracks(int playlistId, const QVector<Track> &tracks)
+{
+    if (!m_available || playlistId <= 0 || tracks.isEmpty())
+        return 0;
+
+    QSet<QString> seen;
+    int position = 0;
     {
         QSqlQuery existing(db());
         existing.prepare(QStringLiteral(
-            "SELECT COUNT(*) FROM playlist_tracks WHERE playlist_id = ?"
-            " AND title = ? COLLATE NOCASE AND artist = ? COLLATE NOCASE"));
+            "SELECT title, artist, position FROM playlist_tracks WHERE playlist_id = ?"));
         existing.addBindValue(playlistId);
-        existing.addBindValue(track.title);
-        existing.addBindValue(track.artist);
-        if (existing.exec() && existing.next() && existing.value(0).toInt() > 0)
-            return false; // already in the playlist
+        if (!existing.exec()) {
+            qWarning() << "LocalLibrary: addTracks lookup failed:"
+                       << existing.lastError().text();
+            return 0;
+        }
+        while (existing.next()) {
+            seen.insert(dedupeKey(existing.value(0).toString(), existing.value(1).toString()));
+            position = qMax(position, existing.value(2).toInt() + 1);
+        }
     }
 
-    int position = 0;
+    if (!db().transaction()) {
+        qWarning() << "LocalLibrary: addTracks could not start a transaction:"
+                   << db().lastError().text();
+        return 0;
+    }
+
+    int added = 0;
+    bool ok = true;
     {
-        QSqlQuery count(db());
-        count.prepare(QStringLiteral(
-            "SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_tracks"
-            " WHERE playlist_id = ?"));
-        count.addBindValue(playlistId);
-        if (count.exec() && count.next())
-            position = count.value(0).toInt();
+        QSqlQuery insert(db());
+        insert.prepare(kInsertTrackSql);
+        for (const Track &track : tracks) {
+            if (track.title.trimmed().isEmpty())
+                continue;
+            const QString key = dedupeKey(track.title, track.artist);
+            if (seen.contains(key))
+                continue;
+            seen.insert(key);
+            if (!bindAndInsertTrack(insert, playlistId, position, track)) {
+                qWarning() << "LocalLibrary: addTracks failed:" << insert.lastError().text();
+                ok = false;
+                break;
+            }
+            ++position;
+            ++added;
+        }
     }
+    if (ok && added > 0)
+        ok = touchPlaylist(playlistId);
+    if (!ok) {
+        db().rollback();
+        return 0;
+    }
+    if (!db().commit()) {
+        qWarning() << "LocalLibrary: addTracks commit failed:" << db().lastError().text();
+        db().rollback();
+        return 0;
+    }
+    if (added > 0)
+        emit libraryChanged();
+    return added;
+}
 
-    QSqlQuery query(db());
-    query.prepare(QStringLiteral(
-        "INSERT INTO playlist_tracks (playlist_id, position, external_id, title,"
-        " artist, album, artwork_url, cover_key, color1, color2, duration_sec,"
-        " source, local_file) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"));
-    Track stored = track;
-    ensureDisplayData(stored);
-    query.addBindValue(playlistId);
-    query.addBindValue(position);
-    query.addBindValue(stored.id);
-    query.addBindValue(stored.title);
-    query.addBindValue(stored.artist);
-    query.addBindValue(stored.album);
-    query.addBindValue(stored.artworkUrl);
-    query.addBindValue(stored.coverKey);
-    query.addBindValue(stored.color1.isValid() ? stored.color1.name() : QString());
-    query.addBindValue(stored.color2.isValid() ? stored.color2.name() : QString());
-    query.addBindValue(stored.durationSec);
-    query.addBindValue(int(stored.source));
-    query.addBindValue(stored.localFile);
-    if (!query.exec()) {
-        qWarning() << "LocalLibrary: addTrack failed:" << query.lastError().text();
-        return false;
+int LocalLibrary::setTrackArtwork(int playlistId, const QHash<QString, QString> &urlByExternalId)
+{
+    if (!m_available || playlistId <= 0 || urlByExternalId.isEmpty())
+        return 0;
+    if (!db().transaction())
+        return 0;
+
+    int updated = 0;
+    bool ok = true;
+    {
+        QSqlQuery update(db());
+        update.prepare(QStringLiteral(
+            "UPDATE playlist_tracks SET artwork_url = ?"
+            " WHERE playlist_id = ? AND external_id = ? AND COALESCE(artwork_url, '') = ''"));
+        for (auto it = urlByExternalId.constBegin(); it != urlByExternalId.constEnd(); ++it) {
+            update.addBindValue(it.value());
+            update.addBindValue(playlistId);
+            update.addBindValue(it.key());
+            if (!update.exec()) {
+                qWarning() << "LocalLibrary: setTrackArtwork failed:"
+                           << update.lastError().text();
+                ok = false;
+                break;
+            }
+            updated += update.numRowsAffected();
+        }
     }
-    touchPlaylist(playlistId);
-    emit libraryChanged();
-    return true;
+    if (!ok || !db().commit()) {
+        db().rollback();
+        return 0;
+    }
+    if (updated > 0)
+        emit libraryChanged();
+    return updated;
 }
 
 bool LocalLibrary::removeTrack(int playlistId, const Track &track)

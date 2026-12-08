@@ -75,6 +75,7 @@
 #include <QImage>
 #include <QMetaObject>
 #include <QThreadPool>
+#include <algorithm>
 #include <QTimer>
 
 #ifdef Q_OS_WIN
@@ -118,7 +119,7 @@ MainWindow::MainWindow(QWidget *parent)
 
 
     m_backdropFade = new QVariantAnimation(this);
-    m_backdropFade->setDuration(650);
+    m_backdropFade->setDuration(420);
     m_backdropFade->setEasingCurve(Theme::easeOutQuint());
     connect(m_backdropFade, &QVariantAnimation::valueChanged, this,
             [this](const QVariant &value) {
@@ -225,6 +226,7 @@ void MainWindow::setupUi()
     auto *centerLayout = new QVBoxLayout(centerCard);
     centerLayout->setContentsMargins(0, 0, 0, 0);
     m_stack = new QStackedWidget(centerCard);
+    Theme::roundClip(m_stack, Theme::kContentCardRadius - Theme::kContentCardBorder);
     centerLayout->addWidget(m_stack);
 
 
@@ -540,7 +542,9 @@ void MainWindow::connectSignals()
 
 
     connect(PlayerController::instance(), &PlayerController::trackChanged, this,
-            [this](const Track &) { updateBackdrop(); });
+            [this](const Track &) { regenerateBackdrop(); });
+    connect(PlayerController::instance(), &PlayerController::trackSettled, this,
+            [this](const Track &) { applyTrackTheme(); });
     // Settings → Display → "show the now-playing panel when you click
     // play": opening the right-hand panel on the transition into
     // Playing covers both the play button and track changes.
@@ -556,8 +560,8 @@ void MainWindow::connectSignals()
             [this](const QString &key) {
                 PlayerController *player = PlayerController::instance();
                 if (player->hasTrack() && ArtworkCache::keyFor(player->currentTrack()) == key) {
-                    Theme::applyTrackTheme(player->currentTrack());
-                    updateBackdrop();
+                    regenerateBackdrop();
+                    applyTrackTheme();
                 }
             });
 
@@ -591,9 +595,7 @@ void MainWindow::connectSignals()
     connect(navigation, &Navigation::openLocalPlaylistRequested, this,
             &MainWindow::openLocalPlaylist);
     connect(navigation, &Navigation::openSpotifyPlaylistRequested, this,
-            [](const QString &playlistId) {
-                Backend::instance()->spotify()->fetchPlaylistTracks(playlistId);
-            });
+            &MainWindow::openSpotifyPlaylist);
     connect(navigation, &Navigation::openLikedSongsRequested, this,
             &MainWindow::openLikedSongs);
     connect(navigation, &Navigation::openSpotifyLikedSongsRequested, this,
@@ -602,7 +604,7 @@ void MainWindow::connectSignals()
 
     SpotifyClient *spotify = Backend::instance()->spotify();
     connect(m_sidebar, &LibrarySidebar::openSpotifyPlaylistRequested, this,
-            [spotify](const QString &playlistId) { spotify->fetchPlaylistTracks(playlistId); });
+            &MainWindow::openSpotifyPlaylist);
 
     connect(SavedLibrary::instance(), &SavedLibrary::libraryChanged, this, [this] {
         m_sidebar->setSavedAlbums(SavedLibrary::instance()->albums());
@@ -616,10 +618,10 @@ void MainWindow::connectSignals()
     connect(m_sidebar, &LibrarySidebar::openSavedPlaylistRequested, this,
             [this](const QString &kind, const QString &id, const QString &title) {
                 if (kind == QLatin1String("spotify")) {
-                    Backend::instance()->spotify()->fetchPlaylistTracks(id);
+                    openSpotifyPlaylist(id);
                 } else if (kind == QLatin1String("youtube")) {
                     if (id == QLatin1String("liked"))
-                        Backend::instance()->youtube()->fetchLikedVideos(50);
+                        openYouTubeLiked();
                 } else {
                     // Unknown kinds (the placeholder sample playlists were
                     // removed) have nothing to open.
@@ -648,6 +650,9 @@ void MainWindow::connectSignals()
 
     connect(spotify, &SpotifyClient::playlistTracksLoaded, this,
             [this](const QString &playlistId, const QVector<Track> &tracks) {
+                if (playlistId != m_pendingSpotifyPlaylistId)
+                    return;
+                m_pendingSpotifyPlaylistId.clear();
                 PlaylistInfo info;
                 info.title = m_spotifyPlaylistNames.value(playlistId,
                                                           QStringLiteral("Spotify Playlist"));
@@ -714,8 +719,11 @@ void MainWindow::connectSignals()
 
     YouTubeClient *youtube = Backend::instance()->youtube();
     connect(m_sidebar, &LibrarySidebar::openYouTubeLikedRequested, this,
-            [youtube] { youtube->fetchLikedVideos(50); });
+            &MainWindow::openYouTubeLiked);
     connect(youtube, &YouTubeClient::likedVideosLoaded, this, [this](const QVector<Track> &tracks) {
+        if (!m_pendingYouTubeLikedOpen)
+            return;
+        m_pendingYouTubeLikedOpen = false;
         PlaylistInfo info;
         info.title = QStringLiteral("Liked Videos");
         info.description = QStringLiteral("Videos you liked on YouTube.");
@@ -850,8 +858,6 @@ void MainWindow::connectSignals()
     connect(discordPlayer, &PlayerController::playbackStateChanged, this,
             [this, publishDiscordTrack](bool playing) {
                 DiscordRichPresence *discord = Backend::instance()->discord();
-                if (!discord->isEnabled())
-                    return;
                 if (!playing)
                     discord->clear();
                 else
@@ -877,7 +883,8 @@ void MainWindow::closeEvent(QCloseEvent *event)
     Backend::instance()->discord()->clear();
     {
         QSettings settings;
-        settings.setValue(QStringLiteral("moodify/geometry"), saveGeometry());
+        if (!isFullScreen())
+            settings.setValue(QStringLiteral("moodify/geometry"), saveGeometry());
         settings.setValue(QStringLiteral("moodify/splitter"), m_splitter->saveState());
     }
     QMainWindow::closeEvent(event);
@@ -943,9 +950,8 @@ void MainWindow::restoreFromTray()
 {
     m_minimizedToTray = false;
     if (isMinimized())
-        showNormal();
-    else
-        show();
+        setWindowState(windowState() & ~Qt::WindowMinimized);
+    show();
     activateWindow();
     raise();
 }
@@ -1054,9 +1060,32 @@ void MainWindow::refreshRecentlyPlayed()
     m_homePage->setRecentTracks(merged);
 }
 
+void MainWindow::openSpotifyPlaylist(const QString &playlistId)
+{
+    m_pendingSpotifyPlaylistId = playlistId;
+    Backend::instance()->spotify()->fetchPlaylistTracks(playlistId);
+}
+
+void MainWindow::openYouTubeLiked()
+{
+    m_pendingYouTubeLikedOpen = true;
+    Backend::instance()->youtube()->fetchLikedVideos(50);
+}
+
+void MainWindow::cancelPendingNavigation()
+{
+    m_pendingAlbumNavigate = false;
+    m_pendingLikedSongsOpen = false;
+    m_pendingYouTubeLikedOpen = false;
+    m_pendingSpotifyPlaylistId.clear();
+}
+
 void MainWindow::navigateTo(QWidget *page)
 {
-    if (!page || page == m_currentPage)
+    if (!page)
+        return;
+    cancelPendingNavigation();
+    if (page == m_currentPage)
         return;
 
     while (m_history.size() > m_historyIndex + 1)
@@ -1193,7 +1222,7 @@ void MainWindow::openAlbum(const QString &albumTitle)
         AlbumInfo album;
         album.title = albumTitle;
         album.artist = tracks.first().artist;
-        album.year = tracks.first().year > 0 ? tracks.first().year : 2025;
+        album.year = tracks.first().year > 0 ? tracks.first().year : 0;
         album.color1 = tracks.first().color1.isValid() ? tracks.first().color1 : QColor("#1DB954");
         album.color2 = tracks.first().color2.isValid() ? tracks.first().color2 : QColor("#14532D");
         album.tracks = tracks;
@@ -1236,7 +1265,7 @@ void MainWindow::applyFetchedAlbumTracks(const QString &title, const QString &ar
         AlbumInfo album;
         album.title = title;
         album.artist = artist;
-        album.year = tracks.first().year > 0 ? tracks.first().year : 2025;
+        album.year = tracks.first().year > 0 ? tracks.first().year : 0;
         album.color1 = tracks.first().color1.isValid() ? tracks.first().color1
                                                        : QColor("#1DB954");
         album.color2 = tracks.first().color2.isValid() ? tracks.first().color2
@@ -1581,30 +1610,28 @@ void MainWindow::regenerateBackdrop()
     PlayerController *player = PlayerController::instance();
     QString sourceKey;
     QImage source;
-    if (player->hasTrack())
-        sourceKey = ArtworkCache::keyFor(player->currentTrack());
-
-
-
+    if (player->hasTrack()) {
+        const Track &track = player->currentTrack();
+        const QString artworkKey = ArtworkCache::keyFor(track);
+        source = ArtworkCache::instance()->artworkImageFor(artworkKey);
+        sourceKey = artworkKey + (source.isNull() ? QStringLiteral("|placeholder")
+                                                  : QStringLiteral("|artwork"));
+        if (source.isNull())
+            source = Theme::coverFor(track, 256).toImage();
+    }
 
     QSize target = size();
     const int kMaxBackdropDim = 480;
     if (qMax(target.width(), target.height()) > kMaxBackdropDim)
         target.scale(kMaxBackdropDim, kMaxBackdropDim, Qt::KeepAspectRatio);
-    if (sourceKey == m_backdropSourceKey && target == m_backdropForSize
+    const qreal dpr = devicePixelRatioF();
+    const QSize paintSize = size() * dpr;
+    if (sourceKey == m_backdropSourceKey && paintSize == m_backdropForSize
         && !m_backdrop.isNull())
         return;
     m_backdropSourceKey = sourceKey;
-    m_backdropForSize = target;
+    m_backdropForSize = paintSize;
     const quint64 generation = ++m_backdropGeneration;
-
-    // Source fetch happens only after the unchanged-check above (the
-    // pixmap->image copy used to run on every debounced resize settle).
-    if (player->hasTrack()) {
-        source = ArtworkCache::instance()->artworkImageFor(sourceKey);
-        if (source.isNull())
-            source = Theme::coverFor(player->currentTrack(), 256).toImage();
-    }
 
     if (source.isNull()) {
         // Idle backdrop: saturated accent-tinted mesh (crimson -> violet ->
@@ -1622,12 +1649,10 @@ void MainWindow::regenerateBackdrop()
         painter.end();
     }
 
-
-
-
     // Backdrop generation on the global thread pool (was QtConcurrent,
     // the only reason Qt6::Concurrent was linked).
-    QThreadPool::globalInstance()->start([source, target, generation, sourceKey, this]() {
+    QThreadPool::globalInstance()->start([source, target, paintSize, dpr, generation, sourceKey,
+                                          this]() {
         const QImage tiny = source.scaled(24, 24, Qt::KeepAspectRatioByExpanding,
                                           Qt::SmoothTransformation);
         const QImage full = tiny.scaled(target, Qt::IgnoreAspectRatio,
@@ -1635,6 +1660,27 @@ void MainWindow::regenerateBackdrop()
         QImage backdrop(target, QImage::Format_RGB32);
         QPainter painter(&backdrop);
         painter.drawImage(0, 0, full);
+        // Pale artwork would otherwise turn the translucent panels light
+        // under white text: darken until the brighter areas sit at a
+        // readable luminance.
+        QVector<double> luminances;
+        luminances.reserve(tiny.width() * tiny.height());
+        for (int y = 0; y < tiny.height(); ++y) {
+            for (int x = 0; x < tiny.width(); ++x) {
+                const QColor c = tiny.pixelColor(x, y);
+                luminances.append(0.2126 * c.redF() + 0.7152 * c.greenF() + 0.0722 * c.blueF());
+            }
+        }
+        if (!luminances.isEmpty()) {
+            std::sort(luminances.begin(), luminances.end());
+            const double bright = luminances.at(luminances.size() * 8 / 10);
+            constexpr double kTarget = 0.24;
+            constexpr double kWash = 0.04;
+            if (bright > kTarget) {
+                const double alpha = qMin(0.85, (bright - kTarget) / (bright - kWash));
+                painter.fillRect(backdrop.rect(), QColor(10, 10, 16, qRound(alpha * 255)));
+            }
+        }
         // Dark-mode wash: deepen the blurred artwork just enough for the
         // dark glass panels to stay readable while the artwork color
         // shows through (reference-style full-window backdrop). The
@@ -1645,16 +1691,34 @@ void MainWindow::regenerateBackdrop()
         wash.setColorAt(1.0, QColor(10, 10, 16, 8));
         painter.fillRect(backdrop.rect(), wash);
         painter.end();
+        // Scale to the window here, off the UI thread, so each crossfade
+        // frame is a 1:1 blit instead of two smooth full-window upscales.
+        QImage scaled = backdrop.scaled(paintSize, Qt::IgnoreAspectRatio,
+                                        Qt::SmoothTransformation);
+        scaled.setDevicePixelRatio(dpr);
 
         QMetaObject::invokeMethod(
             this,
-            [this, generation, sourceKey, backdrop]() {
+            [this, generation, sourceKey, scaled]() {
                 if (generation != m_backdropGeneration)
                     return;
                 const bool artworkChanged = sourceKey != m_backdropAppliedKey;
                 if (artworkChanged && !m_backdrop.isNull() && m_backdropFade) {
-                    m_backdropOld = m_backdrop;
-                    m_backdrop = QPixmap::fromImage(backdrop);
+                    // A new cover mid-fade blends the half-faded frame in as
+                    // the outgoing layer instead of snapping.
+                    if (m_backdropFade->state() == QAbstractAnimation::Running
+                        && !m_backdropOld.isNull()) {
+                        QPixmap blended = m_backdropOld;
+                        {
+                            QPainter blend(&blended);
+                            blend.setOpacity(qBound<qreal>(0.0, m_backdropFadeProgress, 1.0));
+                            blend.drawPixmap(0, 0, m_backdrop);
+                        }
+                        m_backdropOld = blended;
+                    } else {
+                        m_backdropOld = m_backdrop;
+                    }
+                    m_backdrop = QPixmap::fromImage(scaled);
                     m_backdropAppliedKey = sourceKey;
                     m_backdropFade->stop();
                     m_backdropFade->setStartValue(0.0);
@@ -1662,7 +1726,7 @@ void MainWindow::regenerateBackdrop()
                     m_backdropFadeProgress = 0.0;
                     m_backdropFade->start();
                 } else {
-                    m_backdrop = QPixmap::fromImage(backdrop);
+                    m_backdrop = QPixmap::fromImage(scaled);
                     m_backdropAppliedKey = sourceKey;
                     m_backdropFadeProgress = 1.0;
                     m_backdropOld = QPixmap();
@@ -1671,6 +1735,24 @@ void MainWindow::regenerateBackdrop()
             },
             Qt::QueuedConnection);
     });
+}
+
+void MainWindow::applyTrackTheme()
+{
+    PlayerController *player = PlayerController::instance();
+    if (!player->hasTrack())
+        return;
+    const Track &track = player->currentTrack();
+    const QString key = ArtworkCache::keyFor(track);
+    const bool artworkLoaded = !ArtworkCache::instance()->artworkFor(key, 64).isNull();
+    if (!artworkLoaded && !track.artworkUrl.isEmpty())
+        return;
+    const QString applied = key + (artworkLoaded ? QStringLiteral("|artwork")
+                                                 : QStringLiteral("|placeholder"));
+    if (applied == m_themeAppliedKey)
+        return;
+    m_themeAppliedKey = applied;
+    Theme::applyTrackTheme(track);
 }
 
 namespace {

@@ -16,8 +16,10 @@ namespace moodify {
 //
 // The on-disk format is a JSON array of track objects. Parsing skips
 // entries with an empty title and caps the result at `maxItems` (the most
-// recent plays are stored first). Serialization omits localFile paths —
-// resolved cache locations are a playback detail, not history.
+// recent plays are stored first). Serialization omits local file paths
+// (resolved cache locations are a playback detail, not history) but keeps
+// http(s) stream URLs: for sources like Jamendo the URL is the only way
+// to play the track again.
 QString defaultPlayHistoryPath();
 
 QVector<Track> parsePlayHistoryJson(const QByteArray &json, int maxItems = 60);

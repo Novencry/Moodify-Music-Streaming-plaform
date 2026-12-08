@@ -2,6 +2,7 @@
 
 #include "Track.h"
 
+#include <QHash>
 #include <QObject>
 #include <QString>
 #include <QUuid>
@@ -18,6 +19,7 @@ struct LocalPlaylist
     int trackCount = 0;
     qint64 updatedAt = 0;
     int folderId = 0; // 0 = unfiled
+    QString coverUrl;
     QString firstArtworkUrl;
     QString firstCoverKey;
 };
@@ -55,9 +57,10 @@ public:
 
     QVector<LocalPlaylist> playlists() const;
     QVector<Track> tracks(int playlistId) const;
+    QString playlistCoverUrl(int playlistId) const;
 
     // Returns the new playlist id, or -1 on failure/empty name.
-    int createPlaylist(const QString &name);
+    int createPlaylist(const QString &name, const QString &coverUrl = QString());
     bool renamePlaylist(int playlistId, const QString &name);
     bool deletePlaylist(int playlistId);
     bool setPlaylistFolder(int playlistId, int folderId); // 0 = unfiled
@@ -70,6 +73,12 @@ public:
     // Appends unless an entry with the same title+artist already exists.
     // Returns false when skipped/failed.
     bool addTrack(int playlistId, const Track &track);
+    // Appends all tracks that are not already present in one transaction and
+    // emits libraryChanged() once. Returns the number of tracks added.
+    int addTracks(int playlistId, const QVector<Track> &tracks);
+    // Fills in artwork for tracks that have none, keyed by track external id,
+    // in one transaction. Returns the number of rows updated.
+    int setTrackArtwork(int playlistId, const QHash<QString, QString> &urlByExternalId);
     // Removes the first entry matching the track's title+artist.
     bool removeTrack(int playlistId, const Track &track);
 

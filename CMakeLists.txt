@@ -151,6 +151,8 @@ qt_add_executable(MusicPlayer WIN32
     src/player/PlayHistoryStore.h
     src/player/PlaybackSessionStore.cpp
     src/player/PlaybackSessionStore.h
+    src/player/SpotifyTrackResolver.cpp
+    src/player/SpotifyTrackResolver.h
     src/player/YtDlp.cpp
     src/player/YtDlp.h
 
@@ -261,6 +263,8 @@ if(CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_BUILD_TYPE STREQUAL "RelWithDebI
 endif()
 
 moodify_apply_warning_options(MusicPlayer)
+include(cmake/StyleLint.cmake)
+add_dependencies(MusicPlayer StyleLint)
 if (MSVC)
     target_compile_options(MusicPlayer PRIVATE
         $<$<CONFIG:Release>:/Gy>)
@@ -293,6 +297,8 @@ qt_add_executable(MusicPlayerSelfTest
     src/data/Track.h
     src/player/Player.cpp
     src/player/Player.h
+    src/player/SpotifyTrackResolver.cpp
+    src/player/SpotifyTrackResolver.h
     src/player/YtDlp.cpp
     src/player/YtDlp.h
 )

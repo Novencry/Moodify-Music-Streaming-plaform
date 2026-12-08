@@ -25,6 +25,16 @@
 using namespace moodify;
 namespace {
 
+// The bar's height is the sum of its parts (QSS border, margins, play button,
+// gap, progress row), so the fixed height can never be smaller than its content.
+constexpr int kFrameBorder = 1;
+constexpr int kBarMargin = 7;
+constexpr int kPlayButtonSize = 40;
+constexpr int kProgressRowHeight = 18;
+constexpr int kCenterSpacing = 2;
+constexpr int kCenterHeight = kPlayButtonSize + kCenterSpacing + kProgressRowHeight;
+constexpr int kBarHeight = kCenterHeight + 2 * (kBarMargin + kFrameBorder);
+
 
 int sliderValueAtPosition(QSlider *slider, const QPoint &pos)
 {
@@ -74,7 +84,7 @@ PlayerBar::PlayerBar(QWidget *parent)
 
 
 
-    setFixedHeight(72);
+    setFixedHeight(kBarHeight);
 
 
     auto *shadow = new QGraphicsDropShadowEffect(this);
@@ -85,7 +95,7 @@ PlayerBar::PlayerBar(QWidget *parent)
     m_shadowEffect = shadow;
 
     auto *root = new QHBoxLayout(this);
-    root->setContentsMargins(12, 8, 12, 8);
+    root->setContentsMargins(12, kBarMargin, 12, kBarMargin);
     root->setSpacing(14);
 
 
@@ -134,7 +144,7 @@ PlayerBar::PlayerBar(QWidget *parent)
     auto *center = new QWidget(this);
     auto *centerLayout = new QVBoxLayout(center);
     centerLayout->setContentsMargins(0, 0, 0, 0);
-    centerLayout->setSpacing(2);
+    centerLayout->setSpacing(kCenterSpacing);
 
     auto *controls = new QHBoxLayout;
     controls->setContentsMargins(0, 0, 0, 0);
@@ -152,7 +162,7 @@ PlayerBar::PlayerBar(QWidget *parent)
 
     m_playPause = new QPushButton(center);
     m_playPause->setObjectName(QStringLiteral("PlayButton"));
-    m_playPause->setFixedSize(40, 40);
+    m_playPause->setFixedSize(kPlayButtonSize, kPlayButtonSize);
     m_playPause->setCursor(Qt::PointingHandCursor);
     m_playPause->setIcon(Theme::icon(QStringLiteral("play"), Qt::white, 22));
     m_playPause->setIconSize(QSize(22, 22));
@@ -177,7 +187,7 @@ PlayerBar::PlayerBar(QWidget *parent)
     m_elapsed->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     m_progress = new QSlider(Qt::Horizontal, center);
     m_progress->setRange(0, 0);
-    m_progress->setFixedHeight(18);
+    m_progress->setFixedHeight(kProgressRowHeight);
     m_progress->setCursor(Qt::PointingHandCursor);
 
 
@@ -304,6 +314,15 @@ PlayerBar::PlayerBar(QWidget *parent)
         hideScrubBubble();
         PlayerController::instance()->seekTo(m_progress->value() / 1000);
         m_targetPositionMs = m_progress->value();
+        m_positionClock.restart();
+    });
+    connect(m_progress, &QAbstractSlider::actionTriggered, this, [this](int action) {
+        if (m_seeking || action == QAbstractSlider::SliderNoAction
+            || action == QAbstractSlider::SliderMove)
+            return;
+        const int positionMs = m_progress->sliderPosition();
+        PlayerController::instance()->seekTo(positionMs / 1000);
+        m_targetPositionMs = positionMs;
         m_positionClock.restart();
     });
     connect(m_progress, &QSlider::valueChanged, this, [this](int value) {

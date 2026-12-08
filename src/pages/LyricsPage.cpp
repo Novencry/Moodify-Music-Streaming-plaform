@@ -58,7 +58,8 @@ public:
         , m_text(text)
         , m_onClick(std::move(onClick))
     {
-        setCursor(Qt::PointingHandCursor);
+        if (m_onClick)
+            setCursor(Qt::PointingHandCursor);
         setAttribute(Qt::WA_Hover);
         QSizePolicy policy(QSizePolicy::Preferred, QSizePolicy::Minimum);
         policy.setHeightForWidth(true);
@@ -544,6 +545,22 @@ LyricsPage::LyricsPage(QWidget *parent, bool embedded)
 
 
 
+    const auto onFetchFailed = [this](const QString &artist, const QString &title,
+                                      const QString &) {
+        if (artist.compare(m_queryArtist, Qt::CaseInsensitive) != 0
+            || title.compare(m_queryTitle, Qt::CaseInsensitive) != 0)
+            return;
+        if (m_pendingFetches > 0)
+            --m_pendingFetches;
+        if (m_pendingFetches > 0 || m_hasFetched)
+            return;
+        buildLyrics();
+        m_activeLine = -1;
+        updateActiveLine(PlayerController::instance()->positionMilliseconds());
+    };
+    connect(lyrics, &LyricsClient::lyricsFailed, this, onFetchFailed);
+    connect(Backend::instance()->lyrica(), &LyricaClient::lyricsFailed, this, onFetchFailed);
+
     connect(Backend::instance()->lyrica(), &LyricaClient::lyricsReady, this,
             [this](const QString &artist, const QString &title, const QString &text,
                    bool synced, const QString &provider) {
@@ -633,6 +650,9 @@ void LyricsPage::setTrack(const Track &track)
     m_hasFetched = false;
     m_lyricaResolved = false;
     m_fetchedLyrics.clear();
+    const bool lyricaEnabled =
+        QSettings().value(QStringLiteral("moodify/lyrica/enabled"), true).toBool();
+    m_pendingFetches = lyricaEnabled ? 2 : 1;
     buildLyrics();
     m_activeLine = -1;
     m_basePositionMs = PlayerController::instance()->positionMilliseconds();
@@ -647,7 +667,7 @@ void LyricsPage::setTrack(const Track &track)
     Backend::instance()->lyrics()->fetch(m_queryArtist, m_queryTitle, track.album,
                                          track.durationSec, track.id);
 
-    if (QSettings().value(QStringLiteral("moodify/lyrica/enabled"), true).toBool()) {
+    if (lyricaEnabled) {
         Backend::instance()->lyrica()->fetch(m_queryArtist, m_queryTitle, track.album,
                                              track.durationSec, track.id);
     }
@@ -839,7 +859,7 @@ void LyricsPage::buildLyrics()
             auto tagToMs = [&offsetMs](const QRegularExpressionMatch &m) {
                 const int fraction = (m.captured(3) + QStringLiteral("00")).left(3).toInt();
                 return qMax(0, m.captured(1).toInt() * 60000
-                                   + m.captured(2).toInt() * 1000 + fraction + offsetMs);
+                                   + m.captured(2).toInt() * 1000 + fraction - offsetMs);
             };
             QVector<TimedEntry> timed;
             for (const QString &raw : m_fetchedLyrics.split(QLatin1Char('\n'))) {
@@ -887,7 +907,7 @@ void LyricsPage::buildLyrics()
                 }
 
                 for (int stamp : stamps) {
-                    TimedEntry entry{qMax(0, stamp + offsetMs), display, words};
+                    TimedEntry entry{qMax(0, stamp - offsetMs), display, words};
                     if (stamp != stamps.first()) {
                         const int delta = stamp - stamps.first();
                         for (auto &w : entry.words)
@@ -1017,7 +1037,9 @@ void LyricsPage::buildLyrics()
     if (lines.isEmpty()) {
         // ivLyrics centres its unavailable state in the viewport rather
         // than leaving it stranded at the top of the scroll area.
-        lines = {QStringLiteral("Lyrics not available for this song.")};
+        lines = {m_hasFetched || m_pendingFetches == 0
+                     ? QStringLiteral("Lyrics not available for this song.")
+                     : QStringLiteral("Loading lyrics…")};
         m_hasTiming = false;
         centeredPlaceholder = true;
     }
@@ -1046,9 +1068,13 @@ void LyricsPage::buildLyrics()
         m_layout->addStretch(1);
     for (int i = 0; i < lines.size(); ++i) {
         const int timestampMs = timestamps.at(i);
-        auto *line = new LyricLine(lines.at(i), [timestampMs] {
-            PlayerController::instance()->seekTo(timestampMs / 1000);
-        }, this);
+        std::function<void()> onClick;
+        if (m_hasTiming) {
+            onClick = [timestampMs] {
+                PlayerController::instance()->seekTo(timestampMs / 1000);
+            };
+        }
+        auto *line = new LyricLine(lines.at(i), std::move(onClick), this);
         line->setFont(Theme::font(fontSize, QFont::Bold));
         line->setBaseFontSize(fontSize);
         line->setAlignment(Qt::AlignHCenter);

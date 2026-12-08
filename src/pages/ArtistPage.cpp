@@ -77,6 +77,8 @@ public:
         fetchBannerImage();
     }
 
+    const QPixmap &bannerPixmap() const { return m_banner; }
+
 private:
 
 
@@ -253,16 +255,19 @@ protected:
         painter.drawText(QRect(left, nameY, width() - 48, 64), Qt::AlignLeft | Qt::AlignVCenter,
                          m_nameCache);
 
-        const int badgeCenterY = verifiedY + 12;
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(QColor("#3D91F4"));
-        painter.drawEllipse(QPointF(left + 10, badgeCenterY), 10, 10);
-        const QPixmap check = Theme::iconPixmap(QStringLiteral("check"), Qt::white, 11);
-        painter.drawPixmap(left + 10 - check.width() / 2, badgeCenterY - check.height() / 2, check);
-        painter.setFont(Theme::font(13, QFont::DemiBold));
-        painter.setPen(Theme::text());
-        painter.drawText(QRect(left + 26, verifiedY, width() - 50, 24),
-                         Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("Verified Artist"));
+        if (m_artist.verified) {
+            const int badgeCenterY = verifiedY + 12;
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(QColor("#3D91F4"));
+            painter.drawEllipse(QPointF(left + 10, badgeCenterY), 10, 10);
+            const QPixmap check = Theme::iconPixmap(QStringLiteral("check"), Qt::white, 11);
+            painter.drawPixmap(left + 10 - check.width() / 2, badgeCenterY - check.height() / 2,
+                               check);
+            painter.setFont(Theme::font(13, QFont::DemiBold));
+            painter.setPen(Theme::text());
+            painter.drawText(QRect(left + 26, verifiedY, width() - 50, 24),
+                             Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("Verified Artist"));
+        }
 
         painter.setFont(Theme::font(13));
         painter.setPen(Theme::muted());
@@ -347,11 +352,12 @@ ArtistPage::ArtistPage(const ArtistInfo &artist, const QVector<Track> &extraTrac
     contentLayout->setContentsMargins(0, 0, 0, 0);
     contentLayout->setSpacing(0);
 
-    contentLayout->addWidget(new ArtistBanner(
+    auto *banner = new ArtistBanner(
         m_artist, content, [this](const QPixmap &pixmap) {
             if (m_aboutAvatar)
                 m_aboutAvatar->setCover(pixmap);
-        }));
+        });
+    contentLayout->addWidget(banner);
 
     auto *actions = new QWidget(content);
     auto *actionLayout = new QHBoxLayout(actions);
@@ -363,9 +369,7 @@ ArtistPage::ArtistPage(const ArtistInfo &artist, const QVector<Track> &extraTrac
     playButton->setCursor(Qt::PointingHandCursor);
     playButton->setIcon(Theme::icon(QStringLiteral("play"), Qt::black, 24));
     playButton->setIconSize(QSize(24, 24));
-    playButton->setStyleSheet(QStringLiteral(
-        "QPushButton { background:#1DB954; border-radius:28px; padding:0; }"
-        "QPushButton:hover { background:#1ED760; }"));
+    playButton->setObjectName(QStringLiteral("HeroPlay"));
 
     auto *followButton = new QPushButton(QStringLiteral("Follow"), actions);
     followButton->setObjectName(QStringLiteral("OutlinePill"));
@@ -456,6 +460,8 @@ ArtistPage::ArtistPage(const ArtistInfo &artist, const QVector<Track> &extraTrac
     m_aboutAvatar->setCircular(true);
     m_aboutAvatar->setCover(m_artist.name, m_artist.color1, m_artist.color2);
     aboutLayout->addWidget(m_aboutAvatar);
+    if (!banner->bannerPixmap().isNull())
+        m_aboutAvatar->setCover(banner->bannerPixmap());
     auto *aboutText = new QVBoxLayout;
     aboutText->setSpacing(4);
     auto *aboutTitle = new QLabel(QStringLiteral("About"), about);
@@ -465,7 +471,7 @@ ArtistPage::ArtistPage(const ArtistInfo &artist, const QVector<Track> &extraTrac
     bio->setWordWrap(true);
     bio->setMaximumWidth(720);
     auto *readMore = new QLabel(QStringLiteral("Read more"), about);
-    readMore->setStyleSheet(QStringLiteral("color:#1DB954; font-weight:600;"));
+    readMore->setObjectName(QStringLiteral("AccentLink"));
     aboutText->addWidget(aboutTitle);
     aboutText->addWidget(bio);
     aboutText->addWidget(readMore);
@@ -538,7 +544,7 @@ void ArtistPage::rebuildDiscography(int filter)
             AlbumInfo album;
             album.title = track.album;
             album.artist = track.artist;
-            album.year = track.year > 0 ? track.year : 2025;
+            album.year = track.year > 0 ? track.year : 0;
             album.color1 = track.color1;
             album.color2 = track.color2;
             albums.append(album);
@@ -550,11 +556,11 @@ void ArtistPage::rebuildDiscography(int filter)
     QVector<CardData> cards;
     for (const AlbumInfo &album : albums) {
         CardData card = albumCard(album);
-        if (filter == 2 && !album.tracks.isEmpty()) {
-            card.title = album.tracks.first().title;
-            card.subtitle = QStringLiteral("Single • %1").arg(album.year);
-            card.representative = album.tracks.first();
-        }
+        if (filter == 2 && !album.tracks.isEmpty())
+            card.subtitle = album.year > 0 ? QStringLiteral("Single • %1").arg(album.year)
+                                           : QStringLiteral("Single");
+        else if (album.year <= 0)
+            card.subtitle = album.artist;
         cards.append(card);
     }
 
@@ -567,10 +573,14 @@ void ArtistPage::rebuildDiscography(int filter)
 
     for (int i = 0; i < cards.size(); ++i) {
         const CardData data = cards.at(i);
+        const QVector<Track> releaseTracks = albums.at(i).tracks;
         auto *card = new MediaCardWidget(m_gridContainer);
         card->setData(data);
         connect(card, &MediaCardWidget::activated, this, [data] { openCard(data); });
-        connect(card, &MediaCardWidget::playRequested, this, [data] { playCard(data); });
+        connect(card, &MediaCardWidget::playRequested, this, [releaseTracks] {
+            if (!releaseTracks.isEmpty())
+                PlayerController::instance()->playTrack(releaseTracks.first(), releaseTracks);
+        });
         m_grid->addWidget(card, i / 4, i % 4);
     }
     for (int column = 0; column < 4; ++column)
@@ -588,11 +598,16 @@ void ArtistPage::showBioDialog()
 
     auto *title = new QLabel(m_artist.name, &dialog);
     title->setFont(Theme::font(28, QFont::Black));
-    auto *subtitle = new QLabel(
-        QStringLiteral("Verified Artist • %1 monthly listeners")
-            .arg(QLocale(QLocale::English).toString(m_artist.monthlyListeners)),
-        &dialog);
+    QStringList subtitleParts;
+    if (m_artist.verified)
+        subtitleParts.append(QStringLiteral("Verified Artist"));
+    if (m_artist.monthlyListeners > 0)
+        subtitleParts.append(
+            QStringLiteral("%1 monthly listeners")
+                .arg(QLocale(QLocale::English).toString(m_artist.monthlyListeners)));
+    auto *subtitle = new QLabel(subtitleParts.join(QStringLiteral(" • ")), &dialog);
     subtitle->setObjectName(QStringLiteral("MutedLabel"));
+    subtitle->setVisible(!subtitleParts.isEmpty());
     auto *bio = new QLabel(m_artist.bio, &dialog);
     bio->setWordWrap(true);
     bio->setFont(Theme::font(14));

@@ -18,6 +18,40 @@ void append32(QByteArray &out, quint32 value) {
         out.append(char((value >> (i * 8)) & 0xff));
 }
 
+// Discord rejects an activity (error 4000) when details, state or
+// large_text is shorter than 2 or longer than 128 characters, and rejects
+// large_image URLs over 256 characters (error 1000). One rejected field
+// drops the whole update, so every free-text field goes through here.
+constexpr int kMinFieldChars = 2;
+constexpr int kMaxFieldChars = 128;
+constexpr int kMaxImageUrlChars = 256;
+constexpr int kHandshakeTimeoutMs = 5000;
+constexpr int kNoDiscordPollMs = 10000;
+constexpr int kMaxBackoffMs = 60000;
+constexpr int kPipeCount = 10;
+#ifdef Q_OS_WIN
+constexpr int kNamesPerPipe = 2;
+#else
+constexpr int kNamesPerPipe = 1;
+#endif
+
+QString fitField(const QString &raw, const QString &fallback = QString()) {
+    QString text = raw.simplified();
+    if (text.isEmpty())
+        text = fallback;
+    if (text.isEmpty())
+        return text;
+    if (text.size() > kMaxFieldChars) {
+        int keep = kMaxFieldChars - 1;
+        if (text.at(keep - 1).isHighSurrogate())
+            --keep;
+        text = text.left(keep) + QChar(0x2026);
+    }
+    if (text.size() < kMinFieldChars)
+        text += QLatin1Char(' ');
+    return text;
+}
+
 }
 
 DiscordRichPresence::DiscordRichPresence(QObject *parent) : QObject(parent) {
@@ -30,39 +64,69 @@ DiscordRichPresence::DiscordRichPresence(QObject *parent) : QObject(parent) {
         // Route back through sendActivity() so the 2-second window is
         // re-checked: if an immediate send happened in the meantime, this
         // reschedules instead of emitting a duplicate inside the window.
-        sendActivity(true, m_lastDetails, m_lastState, m_lastAlbum,
-                     m_lastStartedEpochSec, m_lastArtworkUrl);
+        if (m_trackActive)
+            sendActivity(true, m_lastDetails, m_lastState, m_lastAlbum,
+                         m_lastStartedEpochSec, m_lastArtworkUrl);
     });
+
+    m_retryTimer = new QTimer(this);
+    m_retryTimer->setSingleShot(true);
+    connect(m_retryTimer, &QTimer::timeout, this, [this] { connectIpc(); });
+
+    m_handshakeTimer = new QTimer(this);
+    m_handshakeTimer->setSingleShot(true);
+    m_handshakeTimer->setInterval(kHandshakeTimeoutMs);
+    connect(m_handshakeTimer, &QTimer::timeout, this, &DiscordRichPresence::onHandshakeTimeout);
 }
 
 DiscordRichPresence::~DiscordRichPresence() {
+    dropSocket();
+}
+
+void DiscordRichPresence::dropSocket() {
+    m_ready = false;
+    m_connecting = false;
+    m_receiveBuffer.clear();
+    if (m_handshakeTimer)
+        m_handshakeTimer->stop();
     if (m_socket) {
         m_socket->disconnect(this);
         m_socket->abort();
+        m_socket->deleteLater();
+        m_socket = nullptr;
     }
+}
+
+int DiscordRichPresence::nextBackoffMs() {
+    const int delay = qMin(kMaxBackoffMs, 5000 << qMin(m_failures, 4));
+    ++m_failures;
+    return delay;
+}
+
+void DiscordRichPresence::scheduleReconnect(int delayMs) {
+    if (m_enabled && !m_applicationId.isEmpty())
+        m_retryTimer->start(delayMs);
 }
 
 void DiscordRichPresence::setEnabled(bool enabled) {
     if (m_enabled == enabled) {
-        if (m_enabled && !m_applicationId.isEmpty() &&
-            (!m_socket || m_socket->state() != QLocalSocket::ConnectedState))
-            connectIpc(true);
+        if (m_enabled && !m_socket && !m_connecting && !m_retryTimer->isActive())
+            connectIpc();
         return;
     }
-    m_enabled = enabled;
-    if (!m_enabled) {
-        clear();
-        m_connecting = false;
-        if (m_socket) {
-            m_socket->disconnect(this);
-            m_socket->abort();
-            m_socket->deleteLater();
-            m_socket = nullptr;
-        }
+    if (!enabled) {
+        // Clear the shown activity while still enabled (sendActivityNow
+        // ignores calls once disabled); the last track is kept so turning
+        // the setting back on republishes it.
+        sendActivity(false, QString(), QString(), QString(), 0);
+        m_enabled = false;
+        m_retryTimer->stop();
+        dropSocket();
         return;
     }
-    if (!m_applicationId.isEmpty())
-        connectIpc(true);
+    m_enabled = true;
+    m_failures = 0;
+    connectIpc();
 }
 
 void DiscordRichPresence::setApplicationId(const QString &applicationId) {
@@ -74,36 +138,20 @@ void DiscordRichPresence::setApplicationId(const QString &applicationId) {
     if (m_applicationId == effective)
         return;
     m_applicationId = effective;
-    m_connecting = false;
-    if (m_socket) {
-        m_socket->disconnect(this);
-        m_socket->abort();
-        m_socket->deleteLater();
-        m_socket = nullptr;
-    }
-    m_ready = false;
+    dropSocket();
+    m_failures = 0;
     if (m_enabled)
-        connectIpc(true);
+        connectIpc();
 }
 
-bool DiscordRichPresence::connectIpc(bool force) {
-    if (m_applicationId.isEmpty())
+bool DiscordRichPresence::connectIpc() {
+    if (!m_enabled || m_applicationId.isEmpty())
         return false;
     if (m_connecting)
         return true; // an async attempt sequence is already running
 
-    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
-    if (!force && m_lastConnectAttemptMs > 0 && nowMs - m_lastConnectAttemptMs < 30000)
-        return false;
-    m_lastConnectAttemptMs = nowMs;
-    m_ready = false;
-    m_receiveBuffer.clear();
-    if (m_socket) {
-        m_socket->disconnect(this);
-        m_socket->abort();
-        m_socket->deleteLater();
-        m_socket = nullptr;
-    }
+    m_retryTimer->stop();
+    dropSocket();
 
     // Async connect: probe the pipes one at a time via connected/error
     // signals instead of waitForConnected() loops, which blocked the UI
@@ -116,19 +164,19 @@ bool DiscordRichPresence::connectIpc(bool force) {
 
 void DiscordRichPresence::startConnectAttempt()
 {
-    QStringList names;
-    for (int i = 0; i < 10; ++i) {
-        const QString base = QStringLiteral("discord-ipc-%1").arg(i);
-#ifdef Q_OS_WIN
-        names << QStringLiteral("\\\\.\\pipe\\%1").arg(base);
-#endif
-        names << base;
-    }
-    if (m_connectAttempt >= names.size()) {
+    if (m_connectAttempt >= kPipeCount * kNamesPerPipe) {
         m_connecting = false;
-        qInfo() << "Discord RPC: no Discord IPC pipe available (is Discord running?)";
+        if (!m_loggedNoDiscord)
+            qInfo() << "Discord RPC: no Discord IPC pipe available (is Discord running?), retrying";
+        m_loggedNoDiscord = true;
+        scheduleReconnect(kNoDiscordPollMs);
         return;
     }
+
+    m_pipeIndex = (m_firstPipe + m_connectAttempt / kNamesPerPipe) % kPipeCount;
+    const QString base = QStringLiteral("discord-ipc-%1").arg(m_pipeIndex);
+    const bool fullPath = kNamesPerPipe == 2 && m_connectAttempt % 2 == 0;
+    const QString name = fullPath ? QStringLiteral("\\\\.\\pipe\\%1").arg(base) : base;
 
     auto *socket = new QLocalSocket(this);
     m_socket = socket;
@@ -138,7 +186,7 @@ void DiscordRichPresence::startConnectAttempt()
     connect(socket, &QLocalSocket::errorOccurred, this,
             [this](QLocalSocket::LocalSocketError) { advanceConnectAttempt(); });
 
-    socket->connectToServer(names.at(m_connectAttempt));
+    socket->connectToServer(name);
 
     const QPointer<QLocalSocket> guard(socket);
     QTimer::singleShot(150, this, [this, guard] {
@@ -164,21 +212,29 @@ void DiscordRichPresence::advanceConnectAttempt()
     startConnectAttempt();
 }
 
+void DiscordRichPresence::onHandshakeTimeout() {
+    qWarning() << "Discord RPC: no READY from pipe" << m_pipeIndex << "within"
+               << kHandshakeTimeoutMs << "ms, trying the next pipe";
+    m_firstPipe = (m_pipeIndex + 1) % kPipeCount;
+    dropSocket();
+    scheduleReconnect(nextBackoffMs());
+}
+
 void DiscordRichPresence::onConnected() {
     m_connecting = false;
     m_connectAttempt = 0;
-    qInfo() << "Discord RPC connected";
+    m_loggedNoDiscord = false;
+    qInfo() << "Discord RPC connected on pipe" << m_pipeIndex;
     sendHandshake();
+    m_handshakeTimer->start();
 }
 
 void DiscordRichPresence::onDisconnected() {
     if (m_connecting)
         return; // failed attempts are advanced by error/timeout instead
-    m_ready = false;
-    m_receiveBuffer.clear();
-    if (auto *socket = qobject_cast<QLocalSocket *>(sender()))
-        socket->deleteLater();
-    m_socket = nullptr;
+    qInfo() << "Discord RPC disconnected (Discord closed or restarted)";
+    dropSocket();
+    scheduleReconnect(nextBackoffMs());
 }
 
 void DiscordRichPresence::onReadyRead() {
@@ -212,6 +268,9 @@ void DiscordRichPresence::onReadyRead() {
         if (frame.value(QStringLiteral("cmd")).toString() == QStringLiteral("DISPATCH")
             && frame.value(QStringLiteral("evt")).toString() == QStringLiteral("READY")) {
             m_ready = true;
+            m_failures = 0;
+            m_firstPipe = m_pipeIndex;
+            m_handshakeTimer->stop();
             const QString user = frame.value(QStringLiteral("data"))
                                      .toObject()
                                      .value(QStringLiteral("user"))
@@ -220,7 +279,7 @@ void DiscordRichPresence::onReadyRead() {
                                      .toString();
             qInfo() << "Discord RPC ready" << user;
 
-            if (!m_lastDetails.isEmpty())
+            if (m_trackActive)
                 sendActivity(true, m_lastDetails, m_lastState, m_lastAlbum,
                              m_lastStartedEpochSec, m_lastArtworkUrl);
         } else if (frame.value(QStringLiteral("cmd")) == QStringLiteral("SET_ACTIVITY")
@@ -261,26 +320,18 @@ void DiscordRichPresence::sendFrame(int opcode, const QJsonObject &payload) {
 void DiscordRichPresence::updateTrack(const QString &title, const QString &artist,
                                       const QString &album, qint64 startedEpochSec,
                                       const QString &artworkUrl, int durationSec) {
-    if (!m_enabled || m_applicationId.isEmpty())
-        return;
     m_lastDetails = title;
     m_lastState = artist;
     m_lastAlbum = album;
     m_lastArtworkUrl = artworkUrl;
     m_lastStartedEpochSec = startedEpochSec;
     m_lastDurationSec = durationSec;
-    if (!m_socket || m_socket->state() != QLocalSocket::ConnectedState)
-        connectIpc();
+    m_trackActive = true;
     sendActivity(true, title, artist, album, startedEpochSec, artworkUrl);
 }
 
 void DiscordRichPresence::clear() {
-    m_lastDetails.clear();
-    m_lastState.clear();
-    m_lastAlbum.clear();
-    m_lastArtworkUrl.clear();
-    m_lastStartedEpochSec = 0;
-    m_lastDurationSec = 0;
+    m_trackActive = false;
     sendActivity(false, QString(), QString(), QString(), 0);
 }
 
@@ -312,13 +363,8 @@ void DiscordRichPresence::sendActivity(bool active, const QString &title, const 
 void DiscordRichPresence::sendActivityNow(bool active, const QString &title, const QString &artist,
                                           const QString &album, qint64 startedEpochSec,
                                           const QString &artworkUrl) {
-    if (!m_enabled || m_applicationId.isEmpty())
-        return;
-    if (!m_socket || m_socket->state() != QLocalSocket::ConnectedState)
-        return;
-
-
-    if (!m_ready)
+    if (!m_enabled || m_applicationId.isEmpty() || !m_ready || !m_socket
+        || m_socket->state() != QLocalSocket::ConnectedState)
         return;
 
     m_lastActivitySentMs = QDateTime::currentMSecsSinceEpoch();
@@ -338,15 +384,17 @@ void DiscordRichPresence::sendActivityNow(bool active, const QString &title, con
         QJsonObject activity;
         activity["type"] = 2; // ActivityTypes::Listening
         activity["name"] = QStringLiteral("Moodify");
-        activity["details"] = title.isEmpty() ? QStringLiteral("Unknown title") : title;
-        activity["state"] = artist.isEmpty() ? QStringLiteral("Unknown artist")
-                                             : QStringLiteral("by %1").arg(artist);
+        activity["details"] = fitField(title, QStringLiteral("Unknown title"));
+        activity["state"] = fitField(artist.simplified().isEmpty()
+                                         ? QStringLiteral("Unknown artist")
+                                         : QStringLiteral("by %1").arg(artist));
         QJsonObject assets;
-        if (artworkUrl.startsWith(QStringLiteral("http://"))
-            || artworkUrl.startsWith(QStringLiteral("https://")))
+        if ((artworkUrl.startsWith(QStringLiteral("http://"))
+             || artworkUrl.startsWith(QStringLiteral("https://")))
+            && artworkUrl.size() <= kMaxImageUrlChars)
             assets["large_image"] = artworkUrl;
-        if (!album.isEmpty())
-            assets["large_text"] = QStringLiteral("on %1").arg(album);
+        if (!album.simplified().isEmpty())
+            assets["large_text"] = fitField(QStringLiteral("on %1").arg(album));
         if (!assets.isEmpty())
             activity["assets"] = assets;
         QJsonObject timestamps;

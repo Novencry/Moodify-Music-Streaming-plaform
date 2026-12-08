@@ -4,6 +4,7 @@
 #include <QVector>
 #include <QWidget>
 
+class QLabel;
 class QLineEdit;
 class QVBoxLayout;
 class ToggleSwitch;
@@ -25,10 +26,16 @@ signals:
     void settingsChanged();
 
 private:
+    struct Section {
+        QWidget *header = nullptr;
+        QString title;
+        bool developerOnly = false;
+    };
     struct Row {
         QWidget *widget = nullptr;
         QString keywords;
         bool developerOnly = false;
+        int section = -1;
     };
 
     void addSection(const QString &title, bool developerOnly = false);
@@ -42,6 +49,7 @@ private:
     QVBoxLayout *m_column = nullptr;
     QLineEdit *m_search = nullptr;
     QVector<Row> m_rows;
-    QVector<QWidget *> m_developerSections;
+    QVector<Section> m_sections;
+    QLabel *m_noResults = nullptr;
     bool m_developerMode = false;
 };

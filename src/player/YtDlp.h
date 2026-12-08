@@ -12,6 +12,8 @@
 class QProcess;
 namespace moodify {
 
+class SpotifyTrackResolver;
+
 
 
 
@@ -68,13 +70,21 @@ signals:
 private:
     static QString findExecutable();
     void parseSearchOutput(const QByteArray &json);
-    void downloadVideo(const Track &track, const QString &videoId, bool video = false);
+    void resolveSpotifyAudio(const Track &track, bool prefetch);
+    void searchYouTube(const Track &track, const QString &query, int expectedDurationSec,
+                       bool prefetch, const QString &rememberAs);
+    void startDownload(const Track &track, const QString &videoId, const QString &videoTitle,
+                       const QString &spotifyId);
+    void downloadVideo(const Track &track, const QString &videoId, bool video = false,
+                       const QString &spotifyId = QString());
     static QString findCachedFile(const QString &id);
     static QString findVideoFile(const QString &id);
     static void pruneCache();
     static void pruneCacheImpl();
 
     QProcess *m_searchProcess = nullptr;
+    SpotifyTrackResolver *m_spotify = nullptr;
+    quint64 m_spotifyGeneration = 0;
 };
 
 } // namespace moodify

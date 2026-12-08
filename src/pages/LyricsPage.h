@@ -99,6 +99,7 @@ private:
     QString m_fetchedLyrics;
     int m_fetchedFormat = 0;
     bool m_hasFetched = false;
+    int m_pendingFetches = 0;
     bool m_lyricaResolved = false;
     bool m_embedded = false;
     int m_activeLine = -1;

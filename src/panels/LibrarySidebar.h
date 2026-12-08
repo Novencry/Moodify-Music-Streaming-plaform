@@ -77,6 +77,8 @@ private:
     void reloadLocalPlaylists();
     void createLocalPlaylist();
     void createBlendPlaylist();
+    void importSpotifyPlaylist();
+    void finishSpotifyImport();
     void createFolder();
     void importM3uPlaylist();
     void exportM3uPlaylist(int playlistId);
@@ -114,6 +116,7 @@ protected:
     QVector<moodify::SavedPlaylist> m_savedPlaylists;
     QList<moodify::ChartTrack> m_chartTracks;
     QSet<int> m_expandedFolders;
+    bool m_importingSpotify = false;
     QPointer<QLineEdit> m_folderEditor;
     // Create-menu dropdown state (toggle behavior, see showCreateMenu()).
     QPointer<QWidget> m_createPopover;

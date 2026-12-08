@@ -79,7 +79,8 @@ signals:
 private:
     void handleAuthCallback();
     void exchangeCode(const QString &code);
-    void refreshAccessToken(std::function<void()> onDone = {});
+    void refreshAccessToken(std::function<void(bool refreshed)> onDone = {});
+    QString refreshFailureMessage() const;
     void getJson(const QUrl &url, std::function<void(const QJsonObject &)> onOk,
                  std::function<void(const QString &)> onError, bool retried = false);
     void ensureToken(std::function<void()> onReady, std::function<void(const QString &)> onError);
@@ -96,7 +97,7 @@ private:
     QString m_clientSecret;
     QString m_accessToken;
     bool m_refreshInFlight = false;
-    QList<std::function<void()>> m_refreshWaiters;
+    QList<std::function<void(bool)>> m_refreshWaiters;
     QString m_refreshToken;
     qint64 m_expiresAt = 0;
     quint64 m_searchGeneration = 0;

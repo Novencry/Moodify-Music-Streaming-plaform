@@ -163,6 +163,8 @@ private:
     QMediaPlayer::PlaybackState m_dspState = QMediaPlayer::StoppedState;
     bool m_usingDsp = false;
     bool m_ffmpegEof = false;
+    QString m_ffmpegError;
+    QString m_ffmpegStderr;
     bool m_dspDurationProbed = false;
     QTimer *m_watchdogTimer = nullptr;
     bool m_powerExemptPlaying = false;

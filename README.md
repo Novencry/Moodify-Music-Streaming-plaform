@@ -1,238 +1,236 @@
-# Moodify
+# Moodify: `azu` branch
 
-![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-blue)
-![Language](https://img.shields.io/badge/C%2B%2B20-00599C)
-![Framework](https://img.shields.io/badge/Qt-6.8%20Widgets-41CD52)
-![License](https://img.shields.io/badge/license-GPL--3.0-blue)
+This branch is upstream Moodify **v3.0.8** plus a full review, bug fixes, new features and build-time style checks. The fixes were re-checked one by one against 3.0.6; the small 3.0.7 and 3.0.8 changes were merged in on top.
+- **Upstream README:** [README.upstream.md](README.upstream.md).
+- **Upstream code:** branch `main`, which this branch never pushes to.
+- **Compare with upstream:** `git diff v3.0.8 azu`.
 
-A Windows desktop music player built with **C++20**, **Qt 6 Widgets**, **Qt Multimedia**, and **CMake** — combining a frosted-glass, Spicetify-Bloom-inspired UI with YouTube audio playback (`yt-dlp`), Spotify & YouTube metadata/library integration, multi-provider synced lyrics, Discord Rich Presence with Listen Along, and a 10-band hardware-accelerated DSP equalizer.
+**Contents**
+- [Code review](#code-review)
+- [What's left to do](#whats-left-to-do)
 
-## ⚠️ Disclaimer
+---
 
-> **Moodify is a personal learning project. It is not affiliated with, endorsed by, or connected to Spotify, YouTube, Google, Discord, or any artist or label.**
+# Code review
 
-- **YouTube access is via `yt-dlp`, which is not sanctioned by YouTube's Terms of Service.** Spotify's Web API does not stream audio either — it is used here for search, library, and metadata only. Any audio you hear in Moodify is resolved and cached locally on your own machine via `yt-dlp`.
-- **Do not distribute or monetize this project**, and do not use it in ways that infringe copyright. All trademarks, artwork, lyrics, and recordings belong to their respective owners. Lyrics are fetched from third-party providers (or your own local Lyrica server) and are shown for personal, private listening only.
-- The installer bundles third-party binaries (Qt runtime, FFmpeg, `yt-dlp`, VC++ runtime) under their own licenses; see the License section below.
-- Software is provided **“as is”, without warranty of any kind**, express or implied. The authors are not liable for any damages arising from its use. Streaming availability, artwork, and lyrics depend on external services and may change or break at any time.
-- If you enjoy the music, please support the artists through official channels.
+## Current state
+- **Base:** upstream tag `v3.0.8` (from `Sica777/Moodify-Music-Streaming-plaform`). The fixes were ported and re-checked on 3.0.6, then rebased onto 3.0.8.
+- **Our work:** this branch (`azu`), one commit on top of `v3.0.8`.
+- **Build checks:**
+  - the full build passes;
+  - the style lint (12 rules) passes;
+  - all 10 upstream unit tests pass.
+- **Checked in the running app:**
+  - the app starts on 3.0.6 with our changes;
+  - the update dialog and Create popover are solid with rounded corners;
+  - "Import from Spotify" is in the Create popover;
+  - the imported playlist shows its Spotify cover;
+  - songs play with real sound (Windows audio meter peak 0.27).
+- **Heads up:** don't accept the in-app update; it would replace this build with stock upstream.
+
+## Version history
+- **v1-on-7904d88:** the first round of work, on the original clone (before upstream 2.0.0). Its changelog covers every fix in detail, with how each was proven on the original code.
+- **v2-on-v3.0.6:** that work ported onto 3.0.6. Each fix was checked against the new code; fixes upstream had already made were dropped.
+- These patches are kept locally in `local-versions/` and are not part of this branch.
+
+## How fixes were checked
+- **Checked in app:** seen working in the running app (on the old base or on 3.0.6, as noted).
+- **Probe:** proven with a small standalone test program.
+- **Code only:** reviewed, build green, not run.
 
 ---
 
 ## Features
 
-- **Shell & navigation** — frameless window with custom [`TitleBar`](src/panels/TitleBar.h) (back/forward history, home, global search pill, profile, window controls), collapsible [`LibrarySidebar`](src/panels/LibrarySidebar.h), collapsible [`NowPlayingPanel`](src/panels/NowPlayingPanel.h) (reorderable queue, artist bio, credits), and a compact floating [`PlayerBar`](src/panels/PlayerBar.h) with seek scrubbing, volume, shuffle, and repeat.
-- **Single-instance app** — launching Moodify again forwards to the already-running window and raises it, instead of opening a rival player with competing playback/Discord state. Set `MOODIFY_ALLOW_MULTIPLE_INSTANCES=1` to opt out.
-- **Home & discovery** — `All / Music / Podcasts` filters, **Quick Picks** (recently played + chart tracks in random order), *Recently played* (local play history merged with Spotify history when connected), and a **Top 50** album-card rail for your country from the free iTunes chart feed.
-- **Search that shows everything** — live search across YouTube (`yt-dlp`) and Spotify (when signed in) with `Songs / Artists / Playlists / Albums / Music Videos / Covers / Remixes / Podcasts` tabs. The specialised tabs show full scrollable lists with durations and variant badges (Live, Karaoke, slowed + reverb, …); the `All` view keeps the hero-card layout. Focusing the empty search bar opens a dropdown — flush-mounted to the bar with matched corners, a green accent outline, and a fade-in animation, like one continuous surface — holding your **persistent search history** (kept across restarts, most recent first). The country’s **Top 50** itself lives on the home page as an album rail, from the same free iTunes chart feed ([`CountryChartsManager`](src/services/CountryChartsManager.h), country configurable via `moodify/lastfm/country`, default Philippines).
-- **Artist, album & playlist pages** — discography/bio pages, full album tracklist resolution ([`AlbumClient`](src/services/AlbumClient.h), [`DeezerAlbumClient`](src/services/DeezerAlbumClient.h), [`MusicBrainzClient`](src/services/MusicBrainzClient.h)), and playlist/album views backed by `QAbstractTableModel` + custom delegates.
-- **Playback, prefetch & autoplay** — [`PlayerController`](src/player/PlayerController.h) manages queue/shuffle/repeat, resolves audio through [`YtDlp`](src/player/YtDlp.h) (disk-cached, with background prefetch of upcoming tracks), and continues with genre-matched tracks via Autoplay when the queue ends.
-- **Repeat that’s easy to read** — the loop button cycles **Off → Repeat-One → Repeat-All → Off**, announcing each mode in the player bar (“Looping this song” / “Looping queue” / “Repeat off”). Manual Next always skips, even under Repeat-One. The chosen mode is persisted across restarts.
-- **10-band equalizer & DSP** — [`EqualizerPage`](src/pages/EqualizerPage.h) is a page in the main content stack (not a separate window): a dark glass card with a power button, presets (*Flat, Bass Boost, Pop, Rock, Electronic, Vocal, Jazz, Late Night, Powerful, Custom*), and a draggable-dot graph over the live spectrum, with the preamp as a vertical slider on the right. Backed by `Player`’s FFmpeg PCM biquad pipeline. With the EQ off, playback uses the native Qt Multimedia path; enabling DSP features transparently switches pipelines (including on seek and restart).
-- **Synced & karaoke lyrics** — [`LyricsPage`](src/pages/LyricsPage.h) talks to a local [Lyrica](https://github.com/Wilooper/Lyrica) server, falls back to multi-provider [`LyricsClient`](src/services/LyricsClient.h) and custom `.arch` JS modules ([`ArchModuleManager`](src/services/ArchModuleManager.h)), with click-to-seek and smooth scrolling.
-- **Fullscreen player** — full-bleed blurred-artwork backdrop, cover art, transport/volume controls, and synced lyrics (`Esc` exits, `Space` toggles play/pause, `M` mutes, arrow keys seek / adjust volume).
-- **Sanded-glass iTunes-style UI with dynamic accent** — the library, content panel and player bar are light frosted slabs (white tint over the glass, 24px radii, specular top-light) standing out from a blurred-artwork backdrop that crossfades (650ms) every time a new song plays; when idle the backdrop is a deep accent-tinted crimson/violet/teal mesh so the glass reads as frosted even before anything plays, while the right panel stays dark glass. The transport is a floating pill player bar with a dark inset now-playing capsule. [`Theme`](src/theme/Theme.h) extracts the accent color from the current track’s cover art and re-skins the whole UI live.
-- **Artwork that heals itself** — covers are cached, retried after transient failures (with a short cooldown), refetched after cache eviction, and `.webp` artwork URLs are normalised to `.jpg` (no WebP image plugin is deployed).
-- **Discord Rich Presence** — shows the current track as a **Listening** activity (title, artist, artwork, elapsed time). Activity updates are coalesced to at most one per 2 seconds so rapid skipping doesn’t trip rate limits. (The former Listen Along / Join sharing was removed.)
-- **Desktop integration & persistence** — Windows 11 media controls (the system media flyout, lock screen, and media keys show the current track, artwork, seek bar, and transport/shuffle/repeat controls via SMTC), a minimal system-tray icon (click to open the main window; right-click menu has just Show and Close), minimize-to-tray, keyboard shortcuts, and persistent settings/state (volume, shuffle, repeat, queue, play history, listening stats) in `QSettings`/local files.
-- **Languages** — Settings → Display → Language ships full **Filipino** and **Spanish** translations for Settings/dialogs (Indonesian/Japanese/Korean shells fall back to English source text), numbers/dates follow the system locale, and lyrics can be **translated or romanized** via your Lyrica server (Settings → Developer → Lyrics, or the Translate pill on the lyrics page) with timing intact.
-- **Deezer search fallback** — keyless Deezer track search merges into Search results (with its own carousel) when Spotify isn't connected; tracks resolve through yt-dlp like Spotify ones.
-- **Local files & playlists that move** — import a music folder into the "Local Files" playlist (Settings → Playback), import/export playlists as `.m3u` (sidebar create menu / playlist context menu), a **sleep timer**, a **download-cache manager** (size + clear), and one-click **diagnostics export** for bug reports.
-- **Mini-player** — the pip button in the player bar opens a floating always-on-top pill with cover art and transport controls; drag it around, double-click or hit restore to return to the main window.
-- **Scrobbling** — fully-played songs (>= 30 s) can be reported to your **ListenBrainz** account (Developer settings; token stored with DPAPI like your other keys), and the heart button now mirrors likes to **Spotify Liked Songs** for Spotify tracks.
-- **Caches that survive restarts** — lyrics and metadata provider results are persisted to disk (`lyrics-cache.json`, `metadata-cache.json`) instead of being re-fetched on every launch.
-- **In-app updates with a confirmation dialog** — Moodify checks GitHub Releases for a newer build (configurable repo via `moodify/updateRepo`, opt-out in Settings) and walks you through it in a themed [`UpdateDialog`](src/widgets/UpdateDialog.h): what's new and how big the installer is → download progress (with Cancel) → a restart confirmation that warns playback will stop. Confirming the install first stops playback, the FFmpeg DSP pipeline and any yt-dlp downloads, so setup never collides with a locked `ffmpeg.exe`; and if you run the installer manually while Moodify is open (including in the tray), setup itself now asks, closes Moodify gracefully, and only then extracts.
-- **Local library database** — the sidebar “Create playlist” button (or + button) opens a frosted create popover with **Playlist**, **Blend** (your recent plays mixed with trending chart tracks), and **Folder** (organize playlists into collapsible folders you can delete and move playlists into). Playlists are created with a default name and renamed inline in the playlist header; folders are renamed inline in the sidebar row. Playlists can also be deleted from the sidebar; add tracks from any track’s menu (or create-and-add in one step), remove them from the playlist page, and everything persists in a local SQLite database (`moodify.db`, via [`LocalLibrary`](src/services/LocalLibrary.h)) — no account needed. Local playlists show in *Your Library* under the Playlists filter alongside your Spotify/YouTube ones. Liked songs are likewise split by source: the pinned **Liked Songs** always shows your on-device likes (heart button), while **Spotify Liked Songs** — shown only while a Spotify account is connected — shows your Spotify saved tracks, so connecting Spotify never makes your local likes “disappear”.
+### Import from Spotify
+- **Where:** Create popover, "Import from Spotify", then paste a playlist link.
+- **Links:** playlist links with `?si=` or `/intl-xx/`, and `spotify:playlist:`. Album links get a clear message.
+- **Without login:** reads Spotify's public page, at most 100 songs. The success message says so.
+- **With login:** the official Spotify API gets every song.
+- **Covers:** the playlist gets its Spotify cover. Every song gets its album art in the background.
+- **Speed:** saving the songs takes one database write instead of 100 (from 1.4 s to 7 ms).
+- **Checked in app** on both versions.
 
-## Download
+### Spotify songs matched the Heartthrob way
+- **How:** the app reads each imported song's Spotify page for the exact title, artist and length, then has yt-dlp search YouTube for "artist - title audio".
+- **Remembered matches:** stored in `spotify-matches.json`, so replays skip the search. A match that fails to download is searched again.
+- **Everything else:** non-Spotify songs use yt-dlp as before.
+- **Checked in app** on the old base, on a song that hadn't been downloaded yet.
 
-Grab **`Moodify-Setup.exe`** from the [GitHub Releases](https://github.com/Novencry/Moodify-Music-Streaming-plaform/releases) page (latest: **v3.0.8**, see [`CHANGELOG.md`](CHANGELOG.md)). Binaries are not committed to this repository (they are built and attached by the `release` workflow on version tags); a normal clone is source-only. The installer bundles the Qt runtime, FFmpeg (for the DSP equalizer), `yt-dlp` (for YouTube search/playback), and the VC++ runtime. Upgrading over a running Moodify is safe: setup asks first, closes the app (and any leftover bundled `ffmpeg.exe`/`yt-dlp.exe` helpers in the install folder), then installs.
+### Discord status
+- **What you see:** "Listening to Moodify" with the song, artist, cover and progress bar. **Checked by you** on the old base.
+- **Fixes on 3.0.6:**
+  - a 5 s connection watchdog, retry with backoff, and reconnect;
+  - text fitted to Discord's limits (titles of 1 character or over 128 were rejected);
+  - the song is kept when the setting is turned off and on.
+- **Probe:** checked against your running Discord.
 
-To build the installer locally, drop `yt-dlp.exe` (and optionally `ffmpeg.exe`) into `assets\tools\` first — both are gitignored — then run `make-setup.ps1`, which writes `dist\Moodify-Setup.exe`.
-
-## How it works
-
-```mermaid
-flowchart LR
-    subgraph UI["Qt Widgets UI"]
-        MR["MainWindow / TitleBar / Sidebar"]
-        HP["Home · Search · Playlist · Artist"]
-        PB["PlayerBar · NowPlaying · Fullscreen"]
-        LY["Lyrics · Equalizer"]
-    end
-    PC["PlayerController<br/>queue · shuffle · repeat · autoplay"]
-    PL["Player<br/>native QMediaPlayer ⇄ FFmpeg DSP pipeline"]
-    YT["YtDlp resolver<br/>disk cache + prefetch"]
-    SVC["Services<br/>Spotify · YouTube · Lyrics/Lyrica · Charts · Albums"]
-    RPC["DiscordRichPresence<br/>Listening activity · 2s coalescing"]
-    MR --- HP
-    MR --- PB
-    MR --- LY
-    HP --> PC
-    PB --> PC
-    PC --> PL
-    PC --> YT
-    HP --> SVC
-    PC -. track changes .-> RPC
-```
-
-Playback of a YouTube-sourced track resolves (or reuses from cache) an audio file via `yt-dlp`; music/lyric videos resolve a `.video.mp4`. Spotify is metadata-only. When DSP features (EQ above flat, preamp, EBU R128, pitch, spatial) are active, `Player` decodes with FFmpeg and runs 10 biquad bands in-process; otherwise it hands the file to Qt Multimedia untouched.
+### Build checks (`cmake/StyleLint.cmake`, runs on every build)
+Each rule fails the build with a message that names the fix. Each was proven to fail on a deliberate mistake.
+- **Comma gradients:** `stop:0,` in a gradient (Qt silently drops it).
+- **See-through windows:** `Qt::WA_TranslucentBackground` outside the theme code (use `Theme::roundPopup`).
+- **Hand-built toggles:** toggles must use upstream's own toggle widgets.
+- **Oversized radius:** a corner radius above half the box height, with padding and border counted.
+- **CSS-only properties** Qt ignores (opacity, box-shadow, gap, transition, cursor).
+- **Colours with the wrong number of values.**
+- **Missing or wrong units** on `font-size` and `font-weight`.
+- **Unused selectors** and **unused `[property=]` rules.**
+- **Radius too big for a fixed size.**
+- **Hardcoded green accent** in C++.
 
 ---
 
-## Requirements
+## Fixes in the current version
 
-| Tool | Purpose |
-|------|---------|
-| Windows 10/11 | OS |
-| Visual Studio 2022 Build Tools (C++ workload) | MSVC C++20 compiler |
-| CMake ≥ 3.21 + Ninja | Configure & build |
-| Qt 6.5+ (`Widgets`, `Multimedia`, `Network`, `Svg`, `Concurrent`, `Qml`) | UI + audio + JS module runtime |
-| `yt-dlp` on `PATH` (or `assets/tools/yt-dlp.exe`) | YouTube search & audio cache |
-| FFmpeg (`ffmpeg.exe`) | Decoding / yt-dlp muxing / 10-band EQ DSP |
-| NSIS 3.x *(optional)* | Building `dist/Moodify-Setup.exe` via `make-setup.ps1` |
+### Security and crashes
+- **Startup arguments:** cleaned before Qt reads them. Adapted to 3.0.6's notification launches, which could carry text from chart data. **Code only** on 3.0.6; the original attack was proven on the old base.
+- **Crash on exit** while the charts were loading. **Probe** on the old base.
+- **Logins:** they survive an offline token refresh; only a real "invalid" answer logs you out. **Code only.**
+- **Saved library:** written safely, a corrupt file is kept as a backup, and same-name playlists are kept apart. **Probe** (30 of 30 checks).
+- **Memory leak** in Spotify album search. **Code only.**
 
-> The prebuilt installer already bundles Qt, FFmpeg, `yt-dlp`, and the VC++ runtime — you only need the toolchain above to *build from source*.
+### Playback and queue
+- **Prefetch:** a similar title no longer plays the wrong file. **Code only.**
+- **Queue:**
+  - drag reorder keeps history and shuffle (a new "move", where upstream replaced the whole queue);
+  - removing a song no longer removes its neighbour. Upstream's test expected the bug and was corrected; the test passes.
+  - Delete works in the queue; its key handler was dead in 3.0.6. **Code only** on 3.0.6, **checked in app** on the old base.
+- **Playback failures:** reported instead of being treated as the end of the song. **Code only.**
+- **Jamendo:** works after turning the EQ off, and replays from history. **Code only.**
+- **Pause actions:** Previous while paused, seek while paused, and Play after the queue ends all give sound. **Checked in app** on the old base.
+- **Your pick:** a failed autoplay search no longer stops it. **Code only.**
+- **Cache lookup:** ignores leftover partial files. **Code only.**
+- **Mute:** applied to the audio at startup. **Code only.**
+- **Song switching:** the title, cover and theme change at once, with the heavy work done after. **Checked in app** on the old base (under 0.3 s).
 
-## 1. Install the toolchain (once)
+### Visual
+- **Dialogs:** solid instead of see-through, with a dimmed backdrop and click-outside to cancel. Upstream's password field is kept. **Checked in app.**
+- **Popups:** menus, dropdowns, the Create popover, the glass menu and search history are opaque and rounded through one owner. There are no see-through windows left. **Checked in app** for the Create popover.
+- **Upstream windows converted:** the update dialog and mini-player are now opaque rounded windows. **Checked in app** for the update dialog.
+- **Page corners:** no longer leak past the rounded content card.
+- **Backdrop:** theme and backdrop follow the track as it settles, with a faster crossfade and darkening for pale covers.
+- **Corner radii:** icon buttons, scrollbars and the table header are fixed.
+- **Accent colour:** the hero play button, links and the popover badge follow the theme accent instead of a fixed green.
+- **Video box:** rounded corners.
+- **Player bar:** its height is worked out from its parts (3.0.6's content overflowed its bar).
 
-```powershell
-cd D:\MusicPlayer
-powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
-```
+### Pages and window
+- **Artist page:**
+  - the Verified badge only shows for verified artists;
+  - Singles cards find and play the right release;
+  - the cached photo shows on revisit.
+- **Home:** Podcasts and empty sections show a message instead of a blank page.
+- **Settings search:** hides empty sections and shows "No settings match your search."
+- **Lyrics:**
+  - the offset sign is correct;
+  - unsynced lines can't be clicked to seek;
+  - a "Loading lyrics" state.
+- **Fullscreen arrow keys:** keep working after clicking a slider.
+- **Progress bar:** keyboard and wheel seek.
+- **Navigation:** a slow page load no longer moves you away from where you are.
+- **Window state:**
+  - the window isn't saved as fullscreen;
+  - tray restore keeps it maximized;
+  - a second launch restores the window properly.
+- **Unknown album year:** no longer shows "2025".
 
-Installs Python, Git, CMake, Ninja, FFmpeg, `yt-dlp`, VS 2022 Build Tools, and Qt 6.8 MSVC 64-bit into `C:\Qt\6.8.x\msvc2022_64`. Logs go to `%TEMP%\musicplayer-setup.log`.
+---
 
-## 2. Build, run, and package
+## Dropped, because upstream 3.0.6 already fixed them
+- **Playback:** the EQ song length, the yt-dlp start-failure report, safe play-history saves, and the non-blocking audio stop.
+- **Services:**
+  - stale Spotify search results;
+  - network timeouts (12 s in upstream);
+  - the Discord huge-message freeze;
+  - the "Listening" display;
+  - Discord defaulting to on;
+  - the Discord join-code limit (Listen Along was removed).
+- **Theme:** the accent early-out, the gradient comma syntax, and the toggle geometry.
+- **Pages:**
+  - the lyrics header colours;
+  - the EQ divider;
+  - the EQ opening wipe;
+  - "0 monthly listeners" in the banner;
+  - same-name saved playlists;
+  - the player bar cover size;
+  - Prompted Playlist (removed upstream).
 
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\build.ps1
-powershell -ExecutionPolicy Bypass -File scripts\run.ps1
-```
+## Not added
+- **Musixmatch lyrics from trntdweb.** That method pulls a hidden signing key out of Musixmatch's website code to get past their anti-scraping protection, so it won't be built. Musixmatch's official API with your own key is the option.
 
-Manual CMake build (from an x64 Native Tools Command Prompt for VS 2022):
+---
 
-```bat
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=C:/Qt/6.8.0/msvc2022_64
-cmake --build build
-build\Moodify.exe
-```
+## Where songs and data live (all on your PC)
+- **Audio:**
+  - YouTube songs are downloaded in full by yt-dlp to `%LOCALAPPDATA%\MusicPlayer\MusicPlayer\cache\audio`, then played from there;
+  - Jamendo streams;
+  - Spotify only supplies song details;
+  - up to 15 upcoming songs are downloaded ahead, and nothing deletes the cache.
+- **Your data:**
+  - playlists in SQLite (`moodify.db`);
+  - play history and the saved library as JSON files;
+  - listening stats in SQLite;
+  - settings and tokens in the registry and the upstream secure token store;
+  - Spotify matches in `spotify-matches.json`.
+- **No cloud:** the app has no server of its own and uploads nothing. It only reads from Spotify, YouTube, iTunes, Deezer, MusicBrainz, the lyrics sites and Jamendo, and talks to Discord on your PC.
 
-`windeployqt` runs automatically post-build to copy the Qt runtime next to `build\Moodify.exe`.
+---
 
-To rebuild the installer (`dist/Moodify-Setup.exe`, ~175 MB with bundled FFmpeg/`yt-dlp`) — NSIS is looked up in `$env:MAKENSIS`, `PATH`, then `C:\Users\denze\tools\nsis\makensis.exe`:
+# What's left to do
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\make-setup.ps1            # build + package
-powershell -ExecutionPolicy Bypass -File .\make-setup.ps1 -SkipBuild  # package the existing build only
-```
+## Next up
+- **Re-check on 3.0.8 in the running app.** 3.0.7 centers and clamps the update dialog (kept instead of ours), and 3.0.8 fixes a search crash and slow cache writes. Check that playback, search and the Spotify import still behave.
+- **Don't accept the in-app update.** The app offers newer stock versions at startup. Installing it replaces this build with stock upstream and drops our changes. Click "Later" until we port.
 
-### Diagnostic self-test
+## Bugs found, not fixed yet
 
-To test `yt-dlp` download and `Player` playback outside the UI:
+### Seen on screen
+- **Pale track rows when nothing is playing.** Upstream's default background makes the rows light under white text. It's readable once a song plays. Check untouched 3.0.6 to see whether this comes from upstream or from our port, then fix it with a darker default background or adaptive darkening on the idle backdrop too.
 
-```powershell
-build\MusicPlayerSelfTest.exe 5NV6Rdv1a3I 6
-```
+### Found by reading the 3.0.6 code
+- **Notification clicks pass a broken id.** Ids contain spaces and `|` and aren't quoted in the toast launch string, so Windows splits them. Encode the id.
+- **Fake playback after a failed load.** If a song fails to load while paused, the next Play runs a silent fake clock. Retry the load, or show an error.
+- **Stale queue state.** Replacing the queue leaves shuffle and history stale; the player clears them by hand. Fix it inside `PlaybackQueue::setQueue`.
+- **Discord:**
+  - it sends a start time of 0;
+  - after an oversized message the reader stays out of step;
+  - it publishes the song on track change even while paused.
+- **Album search:** a stale result chain can still report "album failed".
+- **Library:** saving a liked song ignores database errors, and removing a track touches the playlist after committing.
+- **Tests:** there are no unit tests for the new Spotify import and library functions (`addTracks`, `setTrackArtwork`, `playlistCoverUrl`).
 
-Downloads/reuses the cached audio for that YouTube video ID, plays for 6 seconds, prints position/state, and exits with `0` (`OK`) or `1` (`FAILED`).
+### Carried over from the first review (re-check on 3.0.6, upstream may have fixed some)
+- **Audio cache:** it's never cleaned up, and there's no "clear cache" option (up to 15 songs are prefetched per play).
+- **Artwork:** two albums with the same name share one cover.
+- **Uninstaller:** it deletes its whole install folder, which is a problem if installed into an existing folder.
+- **Settings:** some options may still not be wired up. Check crossfade, normalize, quality and language against 3.0.6.
+- **Copy link:** it produces links that open nothing.
+- **Labels:**
+  - the Artists search row shows YouTube channel names;
+  - "PUBLIC PLAYLIST" shows on local playlists;
+  - imported songs have empty Album and Date added columns.
+- **Track menu:** "Add to playlist" offers the playlist the song is already in.
+- **Keyboard:** Tab can't reach the Settings toggles or track lists.
+- **Spotify matching:** it sometimes picks a different version, for example an "Extended Mix". Reject matches whose length differs a lot from Spotify's.
 
-### Unit tests
+## Your decisions
+- **Leading silence.** Many YouTube audio files start with 0.4 to 0.9 s of silence, which is the gap you hear after Next. Trimming it would make songs start instantly, but it shifts seek positions and song lengths. Yes or no?
+- **Musixmatch lyrics.** The trntdweb method won't be built. The option is Musixmatch's official developer API with your own key, as an extra lyrics source. Want it?
 
-QtTest suites in [`tests/`](tests/) cover the extracted pure logic — shuffle/repeat/queue index arithmetic, play-history JSON, the SQLite local library, and DPAPI token storage:
+## Not checked in the running app yet (code-reviewed, build green)
+- **Playback:** the ported playback fixes, other than basic play and sound: prefetch keys, ffmpeg failure, Jamendo, mute at startup, pause, Previous and seek.
+- **Discord on 3.0.6:** reconnect and the watchdog. Discord itself was confirmed working on the old base.
+- **Screens and controls:**
+  - Settings search;
+  - lyrics states;
+  - the artist page fixes;
+  - Home empty states;
+  - fullscreen arrow keys;
+  - progress bar keyboard and wheel seek.
+- **Windows:** the mini-player and the update dialog as opaque rounded windows (the update dialog was seen once).
 
-```powershell
-cmake --build build
-ctest --test-dir build --output-on-failure
-```
-
-CI builds with warnings-as-errors (`/WX` on MSVC) and runs the suites on every push and pull request; see [`.github/workflows/build.yml`](.github/workflows/build.yml). Design notes (singletons, test seams) live in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
-
-## 3. Account & service setup (optional)
-
-Everything works without accounts; connecting them adds library/metadata features. Stored OAuth tokens, the YouTube client secret, and the Lyrica API key are protected at rest with Windows DPAPI (see `SecureTokenStore`) rather than sitting in `QSettings` as plaintext:
-
-- **Spotify**: create an app at <https://developer.spotify.com/dashboard> with Redirect URI `http://127.0.0.1:8888/callback`, paste your Client ID under **Settings → Spotify account**, and sign in via PKCE OAuth to load your profile, playlists, liked songs, and search enrichment.
-- **YouTube**: enable **YouTube Data API v3** in Google Cloud Console with a Desktop OAuth client (`http://127.0.0.1:8889/callback`) and connect under **Settings → YouTube account** to load your YouTube liked videos.
-- **Lyrica**: point **Settings** at your local Lyrica server (default `http://127.0.0.1:9999`) for synced lyrics; Moodify falls back to built-in providers when it isn’t running.
-- **Discord Rich Presence**: Rich Presence is on by default once you paste a Discord Application ID under **Settings → Discord Application ID** (create the app at <https://discord.com/developers>). The activity is published as *Listening* with the track title/artist and artwork; no Join/listen-along sharing is sent.
-
-Diagnostics are written to:
-
-```
-%APPDATA%\MusicPlayer\MusicPlayer\MusicPlayer.log
-```
-
-The log records repeat/transport events (`Repeat mode:`, `Transport next`, `RepeatOne: restarting`), Discord RPC errors, single-instance forwarding, and artwork failures with HTTP status and URL — send that slice when reporting a bug.
-
-### Developer helpers
-
-When set, environment variables control startup state and automated screenshots:
-
-- `SPOTIFYCLONE_START`: `home`, `search:<text>`, `playlist:<id>`, `album:<title>`, `artist:<name>`, `settings`, `profile`, `liked`, `lyrics`, `queue`, `equalizer`, or `fullscreen`
-- `SPOTIFYCLONE_SCREENSHOT=<png>`: saves a window grab and exits
-- `SPOTIFYCLONE_CAPTURE_DELAY=<ms>`: wait before capturing
-- `SPOTIFYCLONE_VOLUME=<0-100>`: initial volume
-- `SPOTIFYCLONE_DUMP=1`: dumps widget geometry to `geometry.txt` in the app-data directory (`SPOTIFYCLONE_DUMP_PATH` overrides the file path)
-- `MOODIFY_ALLOW_MULTIPLE_INSTANCES=1`: bypass single-instance forwarding (screenshot automation already bypasses it)
-
-## Troubleshooting
-
-- **A cover stays a gradient:** it usually means the fetch failed once (the new log lines show the HTTP status/URL). Covers now retry automatically; if one URL is permanently broken it will keep falling back to the generated gradient/initials tile by design.
-- **Discord presence not updating:** make sure Rich Presence is enabled and a track is *playing* (the activity clears on pause).
-- **Nothing happens on a second launch:** that’s single-instance forwarding — the running window is raised instead. Quit Moodify from the tray first if you truly need a fresh process, or set `MOODIFY_ALLOW_MULTIPLE_INSTANCES=1`.
-- **Setup says “Error opening file for writing: …\ffmpeg.exe”:** an older installer was extracting over files held open by a running Moodify (its bundled `ffmpeg.exe`/`yt-dlp.exe` helpers count too). Current installers detect this, ask, and close Moodify for you. On an old installer, quit Moodify completely first — including from the system tray — and check Task Manager for leftover `ffmpeg.exe`/`yt-dlp.exe` processes from the Moodify folder.
-
-## Project layout
-
-```
-CMakeLists.txt
-resources.qrc
-make-setup.ps1              installer packaging (stage -> NSIS)
-assets/
-  icons/                    app icon (.ico / .rc)
-  tools/                    optional bundled yt-dlp.exe for packaging
-scripts/
-  setup.ps1                 installs toolchain & Qt
-  build.ps1                 MSVC + CMake + Ninja build + windeployqt
-  run.ps1                   builds & launches build\Moodify.exe
-setup/
-  Moodify.nsi               NSIS installer script -> dist\Moodify-Setup.exe
-  kill-moodify-helpers.ps1  stops leftover bundled helpers in $INSTDIR (used by the installer)
-dist/
-  Moodify-Setup.exe         installer output of make-setup.ps1 (gitignored;
-                            published via GitHub Releases, not committed)
-tests/                      QtTest unit suites (queue, JSON, LocalLibrary,
-                            SecureTokenStore) — run via ctest
-tools/
-  selftest.cpp              console playback self-test executable
-src/
-  app/                      main (single-instance + protocol registration), MainWindow, Backend
-  data/                     Track, Navigation, SampleData, TrackRegistry, SavedLibrary
-  pages/                    HomePage, SearchPage, PlaylistPage, ArtistPage,
-                            LyricsPage, FullscreenPlayer, ProfilePage,
-                            SettingsPage, EqualizerPage
-  panels/                   TitleBar, LibrarySidebar, NowPlayingPanel, PlayerBar
-  player/                   Player, PlayerController, PlaybackQueue,
-                            PlayHistoryStore, YtDlp
-  services/                 SpotifyClient, YouTubeClient, LyricsClient, UpdateChecker,
-                            LyricaClient, ArchModuleManager, MetadataClient,
-                            AlbumClient, DeezerAlbumClient, MusicBrainzClient,
-                            CountryChartClient, CountryChartsManager, JamendoClient, LocalLibrary, SecureTokenStore, ArtworkCache,
-                            DiscordRichPresence, ListeningStats
-  theme/                    Theme (QSS, palette extraction, SVG icons, covers)
-  widgets/                  AvatarWidget, BrowseTile, CardActions, CardFactory,
-                            CoverWidget, MediaCardWidget, ModalDialog, QuickPickCard,
-                            UpdateDialog,
-                            ToggleSwitch, TrackDelegate, TrackMenu,
-                            TrackRowWidget, TrackTableModel, TrackTableView,
-                            WrapLabel
-```
-
-*(Note: `Qt6::Qml` is only linked when `MOODIFY_ARCH_MODULES=ON` (for `QJSEngine` in `ArchModuleManager`, currently never instantiated); the entire UI is pure Qt Widgets with no QML or Qt Quick.)*
-
-## License
-
-This project is licensed under the **GNU General Public License v3.0** — see [`LICENSE`](LICENSE).
-
-Bundled or referenced third-party components keep their own licenses, including Qt (LGPL/GPL), FFmpeg (LGPL/GPL depending on build), `yt-dlp` (Unlicense/MIT-style), and the Microsoft VC++ runtime. Spotify, YouTube, Discord, and all artist/label names and artwork are trademarks/content of their respective owners; Moodify is not affiliated with them. See the [Disclaimer](#-disclaimer) above.
+## Housekeeping (on the dev machine)
+- **Worker copies:** remove them when done (`git worktree remove`): `.claude/worktrees/*`, `.claude/port/*`, `.claude/pristine`.
+- **Start-menu shortcuts:** remove "Moodify Dev" and "Moodify Original", which were only used for testing.
+- **Test copy of the program:** `build\MusicPlayer.exe` is a copy of `build\Moodify.exe`, kept only so the screen-control permission still works. Delete it when testing is done.
+- **Test runs:** `tst_notifications` shows a "no Qt platform plugin" error when run in hidden-window mode, because that plugin isn't deployed in the build folder. Run tests with `ctest` and the normal plugin, or deploy the hidden-window (offscreen) plugin.

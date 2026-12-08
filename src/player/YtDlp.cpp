@@ -1,6 +1,7 @@
 #include "YtDlp.h"
 
 #include "Player.h"
+#include "SpotifyTrackResolver.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -135,6 +136,7 @@ void YtDlp::stopAllProcesses() {
         retireProcess(process);
     }
     m_searchProcess = nullptr;
+    ++m_spotifyGeneration;
 }
 
 QString YtDlp::cacheDir() {
@@ -300,12 +302,18 @@ QString YtDlp::findCachedFile(const QString &id) {
     }
     QDir dir(cacheDir());
     const QFileInfoList entries = dir.entryInfoList({id + ".*"}, QDir::Files, QDir::Time);
+    // Skip partial downloads and the per-format/video leftovers yt-dlp
+    // leaves next to the merged file (id.f251.webm, id.video.avc.mp4).
+    static const QRegularExpression leftover(QStringLiteral(R"(^(video|f\d+(-\w+)?)\.)"));
     for (const QFileInfo &fi : entries) {
-
-        if (fi.suffix().compare("part", Qt::CaseInsensitive) == 0)
+        if (fi.suffix().compare("part", Qt::CaseInsensitive) == 0
+            || fi.suffix().compare("ytdl", Qt::CaseInsensitive) == 0)
             continue;
-        if (fi.fileName().startsWith(id + "."))
-            return fi.absoluteFilePath();
+        if (!fi.fileName().startsWith(id + "."))
+            continue;
+        if (leftover.match(fi.fileName().mid(id.size() + 1)).hasMatch())
+            continue;
+        return fi.absoluteFilePath();
     }
     return {};
 }
@@ -455,105 +463,129 @@ void YtDlp::fetchAudio(const Track &track, bool prefetch) {
     }
 
     if (track.source == TrackSource::Spotify) {
-
-        // Replay/prefetch of a track resolved earlier in this session:
-        // go straight to the download (which itself hits the file cache
-        // when present) instead of paying for a second yt-dlp search.
-        if (const QString cachedId = resolvedVideoIds().value(track.searchQuery());
-            !cachedId.isEmpty()) {
-            Track resolved = track;
-            resolved.id = cachedId;
-            resolved.source = TrackSource::YouTube;
-            if (resolved.artworkUrl.isEmpty())
-                resolved.artworkUrl = QStringLiteral("https://i.ytimg.com/vi/%1/mqdefault.jpg").arg(cachedId);
-            emit audioProgress(tr("Downloading \"%1\"…").arg(resolved.title));
-            downloadVideo(resolved, cachedId);
-            return;
-        }
-
-        emit audioProgress(tr("Finding a YouTube match for \"%1\"…").arg(track.searchQuery()));
-        auto *process = new QProcess(this);
-        auto settled = std::make_shared<bool>(false);
-        connect(process, &QProcess::errorOccurred, this,
-                [this, process, track, settled](QProcess::ProcessError error) {
-                    if (error == QProcess::FailedToStart && !*settled) {
-                        *settled = true;
-                        process->deleteLater();
-                        emit audioFailed(track, tr("Could not start yt-dlp: %1")
-                                                    .arg(process->errorString()));
-                    }
-                });
-        connect(process, &QProcess::finished, this,
-                [this, process, track, prefetch, settled](int code, QProcess::ExitStatus status) mutable {
-                    if (*settled)
-                        return;
-                    *settled = true;
-                    const QByteArray out = process->readAllStandardOutput();
-                    const QByteArray err = process->readAllStandardError();
-                    process->deleteLater();
-
-                    if (status != QProcess::NormalExit || code != 0) {
-                        emit audioFailed(track, tr("YouTube match failed: %1")
-                                                    .arg(QString::fromUtf8(err).trimmed().right(300)));
-                        return;
-                    }
-
-                    const QJsonArray entries = QJsonDocument::fromJson(out)
-                                                   .object()
-                                                   .value("entries")
-                                                   .toArray();
-                    if (entries.isEmpty()) {
-                        emit audioFailed(track, tr("No YouTube match found for \"%1\".")
-                                                    .arg(track.searchQuery()));
-                        return;
-                    }
-
-                    const QJsonObject match = entries.first().toObject();
-                    const QString videoId = match.value("id").toString();
-                    if (videoId.isEmpty()) {
-                        emit audioFailed(track, tr("No playable YouTube match found."));
-                        return;
-                    }
-
-                    if (prefetch) {
-                        const double matchDuration = match.value("duration").toDouble();
-                        const bool muchLongerThanSong = track.durationSec <= 0
-                            || matchDuration > track.durationSec * 2.0 + 120;
-                        if (matchDuration > 1200 && muchLongerThanSong) {
-                            emit audioFailed(track, tr("Prefetch skipped \"%1\": matched video "
-                                                       "is much longer than the song.")
-                                                  .arg(track.searchQuery()));
-                            return;
-                        }
-                    }
-
-                    rememberResolvedVideoId(track.searchQuery(), videoId);
-
-                    Track resolved = track;
-                    resolved.id = videoId;
-                    resolved.source = TrackSource::YouTube;
-
-
-                    resolved.title = track.title
-                        + variantSuffixForTitle(match.value("title").toString(), track.title);
-                    if (resolved.artworkUrl.isEmpty())
-                        resolved.artworkUrl = QStringLiteral("https://i.ytimg.com/vi/%1/mqdefault.jpg").arg(videoId);
-
-                    emit audioProgress(tr("Downloading \"%1\"…").arg(resolved.title));
-                    downloadVideo(resolved, videoId);
-                });
-
-        process->start(exe, {"--flat-playlist", "--dump-single-json", "--no-warnings",
-                             QStringLiteral("ytsearch1:%1").arg(track.searchQuery())});
-        QTimer::singleShot(60000, process, [process] {
-            if (process->state() == QProcess::Running)
-                process->kill();
-        });
-        disablePowerThrottlingForProcess(process->processId());
+        resolveSpotifyAudio(track, prefetch);
         return;
     }
 
     downloadVideo(track, track.id);
+}
+
+void YtDlp::resolveSpotifyAudio(const Track &track, bool prefetch) {
+    const QString spotifyId = track.id;
+    if (!SpotifyTrackResolver::isTrackId(spotifyId)) {
+        searchYouTube(track, track.searchQuery(), track.durationSec, prefetch, {});
+        return;
+    }
+
+    const SpotifyTrackResolver::Match cached = SpotifyTrackResolver::cachedMatch(spotifyId);
+    if (!cached.videoId.isEmpty()) {
+        startDownload(track, cached.videoId, cached.videoTitle, spotifyId);
+        return;
+    }
+
+    if (!m_spotify)
+        m_spotify = new SpotifyTrackResolver(this);
+    emit audioProgress(tr("Reading the Spotify page for \"%1\"…").arg(track.searchQuery()));
+    const quint64 generation = m_spotifyGeneration;
+    m_spotify->fetchMeta(spotifyId, this,
+                         [this, track, prefetch, spotifyId, generation](const SpotifyTrackMeta &meta) {
+        if (generation != m_spotifyGeneration)
+            return;
+        if (!meta.isValid()) {
+            searchYouTube(track, track.searchQuery(), track.durationSec, prefetch, {});
+            return;
+        }
+        const int expected = track.durationSec > 0 ? track.durationSec : meta.durationSec;
+        searchYouTube(track, SpotifyTrackResolver::searchQuery(meta), expected, prefetch, spotifyId);
+    });
+}
+
+void YtDlp::searchYouTube(const Track &track, const QString &query, int expectedDurationSec,
+                          bool prefetch, const QString &rememberAs) {
+    emit audioProgress(tr("Finding a YouTube match for \"%1\"…").arg(track.searchQuery()));
+    auto *process = new QProcess(this);
+    auto settled = std::make_shared<bool>(false);
+    connect(process, &QProcess::errorOccurred, this,
+            [this, process, track, settled](QProcess::ProcessError error) {
+                if (error == QProcess::FailedToStart && !*settled) {
+                    *settled = true;
+                    process->deleteLater();
+                    emit audioFailed(track, tr("Could not start yt-dlp: %1")
+                                                .arg(process->errorString()));
+                }
+            });
+    connect(process, &QProcess::finished, this,
+            [this, process, track, prefetch, expectedDurationSec, rememberAs, settled](
+                int code, QProcess::ExitStatus status) {
+                if (*settled)
+                    return;
+                *settled = true;
+                const QByteArray out = process->readAllStandardOutput();
+                const QByteArray err = process->readAllStandardError();
+                process->deleteLater();
+
+                if (status != QProcess::NormalExit || code != 0) {
+                    emit audioFailed(track, tr("YouTube match failed: %1")
+                                                .arg(QString::fromUtf8(err).trimmed().right(300)));
+                    return;
+                }
+
+                const QJsonArray entries = QJsonDocument::fromJson(out)
+                                               .object()
+                                               .value("entries")
+                                               .toArray();
+                if (entries.isEmpty()) {
+                    emit audioFailed(track, tr("No YouTube match found for \"%1\".")
+                                                .arg(track.searchQuery()));
+                    return;
+                }
+
+                const QJsonObject match = entries.first().toObject();
+                const QString videoId = match.value("id").toString();
+                if (videoId.isEmpty()) {
+                    emit audioFailed(track, tr("No playable YouTube match found."));
+                    return;
+                }
+
+                if (prefetch) {
+                    const double matchDuration = match.value("duration").toDouble();
+                    const bool muchLongerThanSong = expectedDurationSec <= 0
+                        || matchDuration > expectedDurationSec * 2.0 + 120;
+                    if (matchDuration > 1200 && muchLongerThanSong) {
+                        emit audioFailed(track, tr("Prefetch skipped \"%1\": matched video "
+                                                   "is much longer than the song.")
+                                                  .arg(track.searchQuery()));
+                        return;
+                    }
+                }
+
+                const QString videoTitle = match.value("title").toString();
+                if (!rememberAs.isEmpty())
+                    SpotifyTrackResolver::rememberMatch(rememberAs, {videoId, videoTitle});
+                startDownload(track, videoId, videoTitle, rememberAs);
+            });
+
+    process->start(executable(), {"--flat-playlist", "--dump-single-json", "--no-warnings",
+                                  QStringLiteral("ytsearch1:%1").arg(query)});
+    QTimer::singleShot(60000, process, [process] {
+        if (process->state() == QProcess::Running)
+            process->kill();
+    });
+    disablePowerThrottlingForProcess(process->processId());
+}
+
+void YtDlp::startDownload(const Track &track, const QString &videoId, const QString &videoTitle,
+                          const QString &spotifyId) {
+    Track resolved = track;
+    resolved.id = videoId;
+    resolved.source = TrackSource::YouTube;
+
+    resolved.title = track.title + variantSuffixForTitle(videoTitle, track.title);
+    if (resolved.artworkUrl.isEmpty())
+        resolved.artworkUrl = QStringLiteral("https://i.ytimg.com/vi/%1/mqdefault.jpg").arg(videoId);
+
+    emit audioProgress(tr("Downloading \"%1\"…").arg(resolved.title));
+    downloadVideo(resolved, videoId, false, spotifyId);
 }
 
 void YtDlp::fetchVideo(const Track &track) {
@@ -647,7 +679,8 @@ void YtDlp::fetchVideo(const Track &track) {
     downloadVideo(track, track.id, true);
 }
 
-void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video) {
+void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video,
+                          const QString &spotifyId) {
     const QString cached = video ? findVideoFile(videoId) : findCachedFile(videoId);
     if (!cached.isEmpty()) {
         Track ready = track;
@@ -754,7 +787,7 @@ void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video
             });
 
     connect(process, &QProcess::finished, this,
-            [this, process, buffer, track, videoId, video, settled, key](int code, QProcess::ExitStatus status) {
+            [this, process, buffer, track, videoId, video, settled, key, spotifyId](int code, QProcess::ExitStatus status) {
                 if (*settled)
                     return;
                 *settled = true;
@@ -782,6 +815,8 @@ void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video
                 };
 
                 if (status != QProcess::NormalExit || code != 0) {
+                    if (!spotifyId.isEmpty())
+                        SpotifyTrackResolver::forgetMatch(spotifyId);
                     fail(tr("Download failed: %1")
                              .arg(QString::fromUtf8(err).trimmed().right(400)));
                     return;

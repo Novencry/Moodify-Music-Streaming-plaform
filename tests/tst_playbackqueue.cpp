@@ -190,12 +190,14 @@ private slots:
         QCOMPARE(queue.currentIndex(), 2);
         QVERIFY(queue.currentTrack() != nullptr);
         QCOMPARE(queue.currentTrack()->title, QStringLiteral("current"));
-        // History [3,1] -> decremented [2,0] -> removed-index filtered [2].
-        QVERIFY(queue.navigationHistory() == QVector<int>({2}));
-        // Bag was a permutation of {0,1,2,4}; after remap it holds {1,3}.
+        // History [3,1]: index 0 was never in it, so only the shift applies:
+        // [2,0]. The entry 1 ("second") must not be dropped as a neighbour.
+        QVERIFY(queue.navigationHistory() == QVector<int>({2, 0}));
+        // Bag was a permutation of {0,1,2,4}; removing 0 drops that entry and
+        // shifts the rest down: {0,1,3}.
         QVector<int> sortedBag = queue.shuffleBag();
         std::sort(sortedBag.begin(), sortedBag.end());
-        QVERIFY(sortedBag == QVector<int>({1, 3}));
+        QVERIFY(sortedBag == QVector<int>({0, 1, 3}));
     }
 
     void locateTrackAdoptsContextAndAppends()

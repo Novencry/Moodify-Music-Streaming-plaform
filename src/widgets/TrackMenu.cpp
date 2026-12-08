@@ -9,6 +9,7 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QMenu>
+#include <QPointer>
 
 
 using namespace moodify;
@@ -69,10 +70,10 @@ void show(QWidget *parent, const Track &track, const QPoint &globalPosition, int
     playlists->addSeparator();
     QAction *newPlaylistAction = playlists->addAction(QStringLiteral("New playlist…"));
     QObject::connect(newPlaylistAction, &QAction::triggered, menu,
-                     [parent, track] {
+                     [guarded = QPointer<QWidget>(parent), track] {
                          bool ok = false;
                          const QString name = ModalDialog::getText(
-                             parent, QStringLiteral("New playlist"),
+                             guarded.data(), QStringLiteral("New playlist"),
                              QStringLiteral("Playlist name"), QStringLiteral("My Playlist"),
                              QStringLiteral("Create"), &ok)
                                                 .trimmed();

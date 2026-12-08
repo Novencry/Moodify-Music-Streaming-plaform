@@ -10,7 +10,6 @@
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QPainterPath>
 #include <QPropertyAnimation>
 #include <QResizeEvent>
 #include <QSettings>
@@ -20,7 +19,6 @@
 IntroSplash::IntroSplash(QWidget *parent)
     : QWidget(parent)
 {
-    setAttribute(Qt::WA_TranslucentBackground);
     setFocusPolicy(Qt::StrongFocus);
 
     auto *layout = new QVBoxLayout(this);
@@ -131,22 +129,15 @@ void IntroSplash::keyPressEvent(QKeyEvent *event)
 void IntroSplash::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
-    painter.setRenderHint(QPainter::Antialiasing);
-    painter.setCompositionMode(QPainter::CompositionMode_DestinationOut);
-    painter.fillRect(rect(), QColor(0, 0, 0, 255));
-    painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
 
     // Same accent mesh as the idle main-window backdrop, so the
     // intro reads as part of the app rather than a separate card.
-    QPainterPath path;
-    path.addRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 24, 24);
+    // The splash is an opaque child of the window, which already
+    // clips its own corners, so the whole rect is painted.
     QLinearGradient mesh(QPointF(0, 0), QPointF(width(), height()));
     mesh.setColorAt(0.0, Theme::accent().darker(215));
     mesh.setColorAt(0.45, QColor("#2E1B40"));
     mesh.setColorAt(0.75, QColor("#16293A"));
     mesh.setColorAt(1.0, QColor("#10262B"));
-    painter.fillPath(path, mesh);
-
-    painter.setPen(QColor(255, 255, 255, 46));
-    painter.drawPath(path);
+    painter.fillRect(rect(), mesh);
 }

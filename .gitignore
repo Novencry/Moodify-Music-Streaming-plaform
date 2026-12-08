@@ -12,3 +12,14 @@ dist/*.exe
 *.user
 *.log
 CMakeUserPresets.json
+
+# Local agent/editor state (worktrees, handoff notes, verification harness)
+.claude/
+.vscode/
+.idea/
+CMakeSettings.json
+compile_commands.json
+
+# Any CMake build tree (build-*, cmake-build-*)
+build*/
+cmake-build-*/

@@ -2,7 +2,6 @@
 
 #include "Theme.h"
 
-#include <QGraphicsDropShadowEffect>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -33,22 +32,20 @@ UpdateDialog::UpdateDialog(QWidget *parent)
 {
     setWindowTitle(tr("Moodify update"));
     setModal(true);
-    setAttribute(Qt::WA_TranslucentBackground);
     setWindowFlag(Qt::FramelessWindowHint);
+    // The card is the whole window: an opaque window masked to the card's
+    // rounded corners (a translucent window repaints unreliably).
+    Theme::roundPopup(this, Theme::kModalCardRadius);
     // Width is fixed (the card); height follows the content of the
     // current state via present()/adjustSize().
-    setFixedWidth(476);
+    setFixedWidth(420);
 
     auto *root = new QVBoxLayout(this);
-    root->setContentsMargins(28, 28, 28, 28);
+    root->setContentsMargins(0, 0, 0, 0);
 
     auto *card = new QFrame(this);
     card->setObjectName(QStringLiteral("ModalCard"));
-    auto *shadow = new QGraphicsDropShadowEffect(card);
-    shadow->setBlurRadius(28);
-    shadow->setOffset(0, 10);
-    shadow->setColor(QColor(0, 0, 0, 150));
-    card->setGraphicsEffect(shadow);
+    card->setAttribute(Qt::WA_StyledBackground);
 
     auto *layout = new QVBoxLayout(card);
     layout->setContentsMargins(22, 20, 22, 20);
@@ -60,7 +57,7 @@ UpdateDialog::UpdateDialog(QWidget *parent)
 
     m_message = new QLabel(card);
     m_message->setWordWrap(true);
-    // Fixed width (dialog 476 - root margins 56 - card margins 44) so the
+    // Fixed width (dialog 420 - card margins 44) so the
     // wrapped label's height hint is correct at adjustSize() time in
     // every state; without it the text was clipped by the card bottom.
     m_message->setFixedWidth(376);

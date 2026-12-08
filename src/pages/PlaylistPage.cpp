@@ -66,10 +66,6 @@ public:
         // Artwork-gradient header: labels stay white (see the PageHeader
         // counter-rules in Theme::styleSheet()).
         setObjectName(QStringLiteral("PageHeader"));
-        // The bottom fade erases to transparent (DestinationOut); without
-        // this the erased area composites as black instead of showing
-        // the card beneath.
-        setAttribute(Qt::WA_TranslucentBackground);
         setFixedHeight(286);
 
 
@@ -349,11 +345,15 @@ PlaylistPage::PlaylistPage(const PlaylistInfo &playlist, QWidget *parent)
     m_libraryId = QString::number(playlist.id);
     m_libraryTitle = playlist.title;
     const QString creator = playlist.creator;
+    const QString coverUrl = playlist.id > 0
+        ? LocalLibrary::instance()->playlistCoverUrl(playlist.id)
+        : QString();
     setup(QStringLiteral("Public Playlist"), playlist.title, playlist.description,
           [creator](int count, const QString &duration) {
               return QStringLiteral("%1 • %2 songs, %3").arg(creator).arg(count).arg(duration);
           },
-          playlist.color1, playlist.color2, playlist.title, playlist.tracks);
+          playlist.color1, playlist.color2, coverUrl.isEmpty() ? playlist.title : coverUrl,
+          playlist.tracks, coverUrl);
 }
 
 PlaylistPage::PlaylistPage(const AlbumInfo &album, QWidget *parent)
@@ -367,6 +367,8 @@ PlaylistPage::PlaylistPage(const AlbumInfo &album, QWidget *parent)
     setup(QStringLiteral("Album"), album.title,
           QStringLiteral("Listen to %1 by %2.").arg(album.title, album.artist),
           [artist, year](int count, const QString &duration) {
+              if (year <= 0)
+                  return QStringLiteral("%1 • %2 songs, %3").arg(artist).arg(count).arg(duration);
               return QStringLiteral("%1 • %2 • %3 songs, %4")
                   .arg(artist)
                   .arg(year)
@@ -464,13 +466,16 @@ void PlaylistPage::toggleLibrarySave()
 void PlaylistPage::setup(const QString &badge, const QString &title, const QString &description,
                          const std::function<QString(int, const QString &)> &metaFormatter,
                          const QColor &color1, const QColor &color2,
-                         const QString &coverKey, const QVector<Track> &tracks)
+                         const QString &coverKey, const QVector<Track> &tracks,
+                         const QString &coverUrl)
 {
     m_metaFormatter = metaFormatter;
     m_tracks = tracks;
     for (const Track &track : tracks)
         ArtworkCache::instance()->requestArtwork(track);
-    if (!tracks.isEmpty())
+    if (!coverUrl.isEmpty())
+        ArtworkCache::instance()->requestArtwork(coverKey, coverUrl);
+    else if (!tracks.isEmpty())
         ArtworkCache::instance()->requestArtwork(coverKey, tracks.first().artworkUrl);
 
     auto *root = new QVBoxLayout(this);
@@ -594,8 +599,11 @@ void PlaylistPage::setup(const QString &badge, const QString &title, const QStri
     });
     QAction *likeAction = menu->addAction(QStringLiteral("Save to Liked Songs"));
     connect(likeAction, &QAction::triggered, this, [this] {
-        if (!m_tracks.isEmpty())
-            PlayerController::instance()->toggleLike(m_tracks.first());
+        PlayerController *controller = PlayerController::instance();
+        for (const Track &track : std::as_const(m_tracks)) {
+            if (!controller->isLiked(track))
+                controller->toggleLike(track);
+        }
     });
     menu->addSeparator();
     QAction *artistAction = menu->addAction(QStringLiteral("Go to artist"));

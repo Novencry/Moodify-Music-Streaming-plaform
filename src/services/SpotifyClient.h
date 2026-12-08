@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QByteArray>
+#include <QHash>
 #include <QList>
 #include <QObject>
 #include <QString>
@@ -97,6 +98,20 @@ public:
     // like already landed and stays the source of truth.
     void setTracksSaved(const QStringList &trackIds, bool saved);
 
+    // Loads a playlist's title and tracks for a local import. Uses the Web
+    // API when connected, otherwise (or when the API refuses the playlist)
+    // the public embed page, which lists at most kEmbedTrackCap tracks.
+    // A newer call supersedes an in-flight one; the older result is dropped.
+    static constexpr int kEmbedTrackCap = 100;
+    static constexpr int kArtworkConcurrency = 6;
+    void importPlaylist(const QString &playlistId);
+
+    // Looks up album art for tracks that came without any (the embed page has
+    // none) through Spotify's public oEmbed endpoint, a few requests at a
+    // time. Calls onDone once with trackId -> image URL for those found.
+    void resolveTrackArtwork(const QStringList &trackIds,
+                             std::function<void(const QHash<QString, QString> &)> onDone);
+
 signals:
     void authStatus(const QString &message);
     void authenticated();
@@ -123,11 +138,15 @@ signals:
     void followedArtistsLoaded(const QStringList &artistIds, const QStringList &names);
     void artistTracksLoaded(const QString &artistId, const QVector<Track> &tracks);
     void feedFailed(const QString &error);
+    void playlistImported(const QString &title, const QString &coverUrl,
+                          const QVector<Track> &tracks, bool capped);
+    void playlistImportFailed(const QString &error);
 
 private:
     void handleAuthCallback();
     void exchangeCode(const QString &code);
-    void refreshAccessToken(std::function<void()> onDone = {});
+    void refreshAccessToken(std::function<void(bool refreshed)> onDone = {});
+    QString refreshFailureMessage() const;
     void searchRequest(const QString &query, int limit, bool retried, quint64 generation);
     void requestPlaylists(const QUrl &url, bool retried,
                           std::shared_ptr<QVector<SpotifyPlaylist>> playlists,
@@ -137,6 +156,12 @@ private:
     void requestAlbumTracks(const QString &albumId, const QUrl &url,
                             std::shared_ptr<QVector<Track>> tracks, const QString &albumName,
                             const QString &artworkUrl, int year, quint64 generation);
+    void importViaApi(const QString &playlistId, quint64 generation);
+    void importApiPage(const QString &playlistId, quint64 generation, const QString &title,
+                       const QString &coverUrl, const QUrl &url, QVector<Track> tracks);
+    void importViaEmbed(const QString &playlistId, quint64 generation);
+    struct ArtworkJob;
+    void pumpArtworkJob(const std::shared_ptr<ArtworkJob> &job);
     void getJson(const QUrl &url, std::function<void(const QJsonObject &)> onOk,
                  std::function<void(const QString &)> onError, bool retried = false);
     void ensureToken(std::function<void()> onReady, std::function<void(const QString &)> onError);
@@ -149,7 +174,7 @@ private:
     QString m_clientId;
     QString m_accessToken;
     bool m_refreshInFlight = false;
-    QList<std::function<void()>> m_refreshWaiters;
+    QList<std::function<void(bool)>> m_refreshWaiters;
     QString m_refreshToken;
     QString m_market;
     qint64 m_expiresAt = 0;
@@ -163,6 +188,8 @@ private:
     QNetworkReply *m_searchReply = nullptr;
     QNetworkReply *m_playlistsReply = nullptr;
     QNetworkReply *m_playlistTracksReply = nullptr;
+    QNetworkReply *m_importReply = nullptr;
+    quint64 m_importGeneration = 0;
 };
 
 } // namespace moodify

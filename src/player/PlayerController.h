@@ -74,6 +74,7 @@ public slots:
     void toggleLikeCurrent();
     void addToQueue(const Track &track);
     void removeFromQueue(int index);
+    void moveInQueue(int from, int to);
     void setQueue(const QVector<Track> &tracks);
     void addToPlaylist(const QString &name, const Track &track);
     void setSleepTimerMinutes(int minutes);
@@ -85,6 +86,9 @@ public slots:
 
 signals:
     void trackChanged(const Track &track);
+    // Emitted once per load after the UI has had its paint pass: the
+    // heavy follow-up (theme, history, stats, metadata) runs behind it.
+    void trackSettled(const Track &track);
     void playbackStateChanged(bool playing);
     void positionChanged(int position, int duration);
 
@@ -115,6 +119,8 @@ private:
     explicit PlayerController(QObject *parent = nullptr);
 
     void loadCurrent(bool autoplay);
+    void finishLoad(quint64 generation, const Track &track, bool autoplay,
+                    bool outgoingEndedNaturally, double outgoingFraction);
     // Reopen state: queue + current track + position from
     // playback-session.json (restored paused; first play resumes at
     // the saved position via m_pendingSeekMs).
@@ -156,7 +162,7 @@ private:
 
     void schedulePrefetch();
     void startNextPrefetch();
-    void cachePrefetchedTrack(const Track &track, const QString &filePath);
+    void cachePrefetchedTrack(const Track &request, const Track &track, const QString &filePath);
 
     Track m_currentTrack;
     // Queue order/current index/shuffle bag/transport history. The pure
@@ -211,6 +217,10 @@ private:
     Track m_prefetchCurrent;
     bool m_prefetchActive = false;
     bool m_waitingForPrefetchedCurrent = false;
+    // The current track is loaded but its audio has not been resolved
+    // yet (paused load, or the queue ended); the next play resolves it.
+    bool m_resolveDeferred = false;
+    quint64 m_loadGeneration = 0;
     QSet<QString> m_prefetchFailedKeys;
 };
 

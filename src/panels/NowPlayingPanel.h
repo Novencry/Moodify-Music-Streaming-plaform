@@ -4,8 +4,10 @@
 
 #include <QFrame>
 #include <QImage>
+#include <QPixmap>
 #include <QVideoFrame>
 
+class CoverFadeOverlay;
 class CoverWidget;
 class QLabel;
 class QListWidget;
@@ -47,7 +49,7 @@ private slots:
     void updateTrack(const Track &track);
     void updateQueue();
     void updateNextUp();
-    void onQueueReordered();
+    void onQueueReordered(int movedRow);
 
 private:
     void buildNowPlayingView();
@@ -62,6 +64,9 @@ private:
     QStackedWidget *m_stack = nullptr;
 
     CoverWidget *m_cover = nullptr;
+    CoverFadeOverlay *m_coverFadeOverlay = nullptr;
+    QString m_pendingArtworkKey;
+    QPixmap m_placeholderCover;
     QLabel *m_title = nullptr;
     QLabel *m_artist = nullptr;
     QLabel *m_bio = nullptr;

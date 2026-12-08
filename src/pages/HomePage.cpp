@@ -75,9 +75,16 @@ HomePage::HomePage(QWidget *parent)
     contentLayout->addWidget(makeLiveRecentRow());
     contentLayout->addWidget(makeCountryTopRow());
 
+    m_emptyLabel = new QLabel(content);
+    m_emptyLabel->setObjectName(QStringLiteral("SmallMuted"));
+    m_emptyLabel->setAlignment(Qt::AlignCenter);
+    m_emptyLabel->setContentsMargins(0, 48, 0, 0);
+    contentLayout->addWidget(m_emptyLabel);
+
     contentLayout->addStretch(1);
     scroll->setWidget(content);
     root->addWidget(scroll, 1);
+    updateSectionVisibility();
 }
 
 QWidget *HomePage::makeQuickPicks()
@@ -178,7 +185,7 @@ void HomePage::refreshQuickPicks()
     for (int column = 0; column < 4; ++column)
         m_quickPicksGrid->setColumnStretch(column, 1);
 
-    m_quickPicksSection->setVisible(shown > 0);
+    setSectionHasContent(m_quickPicksSection, shown > 0);
 }
 
 QWidget *HomePage::makeLiveRecentRow()
@@ -250,7 +257,7 @@ void HomePage::setRecentTracks(const QVector<Track> &tracks)
         ++shown;
     }
     m_liveRecentRow->addStretch(1);
-    m_liveRecentSection->setVisible(shown > 0);
+    setSectionHasContent(m_liveRecentSection, shown > 0);
     refreshQuickPicks();
 }
 
@@ -349,7 +356,7 @@ void HomePage::setChartTracks(const QList<moodify::ChartTrack> &tracks,
         m_countryRow->addWidget(cardWidget);
     }
     m_countryRow->addStretch(1);
-    m_countrySection->setVisible(!m_chartPlayList.isEmpty());
+    setSectionHasContent(m_countrySection, !m_chartPlayList.isEmpty());
     refreshQuickPicks();
 }
 
@@ -388,18 +395,42 @@ QWidget *HomePage::makeCardRow(const QString &titleText, const QVector<CardData>
     scroll->setWidget(container);
     layout->addWidget(scroll);
 
-    m_sections.append({section, category});
+    m_sections.append({section, category, true});
     return section;
 }
 
 void HomePage::applyFilter(const QString &filter)
 {
-    for (const Section &section : m_sections) {
-        bool visible = true;
-        if (filter == QLatin1String("Music"))
-            visible = section.category != QLatin1String("podcast");
-        else if (filter == QLatin1String("Podcasts"))
-            visible = section.category == QLatin1String("podcast");
+    m_filter = filter;
+    updateSectionVisibility();
+}
+
+void HomePage::setSectionHasContent(QWidget *widget, bool hasContent)
+{
+    for (Section &section : m_sections) {
+        if (section.widget == widget)
+            section.hasContent = hasContent;
+    }
+    updateSectionVisibility();
+}
+
+void HomePage::updateSectionVisibility()
+{
+    bool anyVisible = false;
+    for (const Section &section : std::as_const(m_sections)) {
+        bool matchesFilter = true;
+        if (m_filter == QLatin1String("Music"))
+            matchesFilter = section.category != QLatin1String("podcast");
+        else if (m_filter == QLatin1String("Podcasts"))
+            matchesFilter = section.category == QLatin1String("podcast");
+        const bool visible = matchesFilter && section.hasContent;
         section.widget->setVisible(visible);
+        anyVisible = anyVisible || visible;
+    }
+    if (m_emptyLabel) {
+        m_emptyLabel->setText(m_filter == QLatin1String("Podcasts")
+                                  ? QStringLiteral("No podcasts yet")
+                                  : QStringLiteral("Nothing here yet"));
+        m_emptyLabel->setVisible(!anyVisible);
     }
 }

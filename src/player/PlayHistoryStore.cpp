@@ -10,6 +10,15 @@
 #include <QStandardPaths>
 
 namespace moodify {
+namespace {
+
+bool isStreamUrl(const QString &value)
+{
+    return value.startsWith(QStringLiteral("http://"), Qt::CaseInsensitive)
+        || value.startsWith(QStringLiteral("https://"), Qt::CaseInsensitive);
+}
+
+} // namespace
 
 QString defaultPlayHistoryPath()
 {
@@ -36,6 +45,9 @@ QVector<Track> parsePlayHistoryJson(const QByteArray &json, int maxItems)
         track.artworkUrl = object.value(QStringLiteral("artworkUrl")).toString();
         track.coverKey = object.value(QStringLiteral("coverKey")).toString();
         track.explicitFlag = object.value(QStringLiteral("explicit")).toBool();
+        const QString stream = object.value(QStringLiteral("localFile")).toString();
+        if (isStreamUrl(stream))
+            track.localFile = stream;
         if (track.title.trimmed().isEmpty())
             continue;
         ensureDisplayData(track);
@@ -63,6 +75,8 @@ QByteArray serializePlayHistoryJson(const QVector<Track> &history)
         object.insert(QStringLiteral("artworkUrl"), track.artworkUrl);
         object.insert(QStringLiteral("coverKey"), track.coverKey);
         object.insert(QStringLiteral("explicit"), track.explicitFlag);
+        if (isStreamUrl(track.localFile))
+            object.insert(QStringLiteral("localFile"), track.localFile);
         items.append(object);
     }
     return QJsonDocument(items).toJson();

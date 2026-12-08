@@ -87,9 +87,10 @@ void QuickPickCard::paintEvent(QPaintEvent *)
     QLinearGradient glass(rect().topLeft(), rect().bottomLeft());
     glass.setColorAt(0.0, topColor);
     glass.setColorAt(1.0, baseColor);
+    QPainterPath cardShape;
+    cardShape.addRoundedRect(QRectF(rect()).adjusted(0, 0, -1, -1), 12, 12);
     painter.setPen(Qt::NoPen);
-    painter.setBrush(glass);
-    painter.drawRoundedRect(QRectF(rect()).adjusted(0, 0, -1, -1), 12, 12);
+    painter.fillPath(cardShape, glass);
     painter.setPen(QColor(255, 255, 255, 26));
     painter.drawLine(rect().left() + 10, rect().top() + 1, rect().right() - 10,
                      rect().top() + 1);
@@ -97,7 +98,8 @@ void QuickPickCard::paintEvent(QPaintEvent *)
 
     const QRect cover(0, 0, height(), height());
     QPainterPath clip;
-    clip.addRoundedRect(QRectF(cover), 10, 10);
+    clip.addRect(QRectF(cover));
+    clip = clip.intersected(cardShape);
     painter.save();
     painter.setClipPath(clip);
     const int requestedSize = qMax(64, cover.width());

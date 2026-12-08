@@ -35,7 +35,8 @@ private:
     void setup(const QString &badge, const QString &title, const QString &description,
                const std::function<QString(int, const QString &)> &metaFormatter,
                const QColor &color1, const QColor &color2,
-               const QString &coverKey, const QVector<Track> &tracks);
+               const QString &coverKey, const QVector<Track> &tracks,
+               const QString &coverUrl = {});
 
     void refreshSaveButton();
     void toggleLibrarySave();

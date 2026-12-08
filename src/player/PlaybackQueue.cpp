@@ -65,14 +65,37 @@ bool PlaybackQueue::removeAt(int index, Track *removed)
         --m_currentIndex;
 
     const auto remap = [index](QVector<int> &indices) {
+        indices.removeAll(index);
         for (int &entry : indices) {
             if (entry > index)
                 --entry;
         }
-        indices.removeAll(index);
     };
     remap(m_shuffleBag);
     remap(m_navigationHistory);
+    return true;
+}
+
+bool PlaybackQueue::moveItem(int from, int to)
+{
+    if (from < 0 || from >= m_queue.size() || to < 0 || to >= m_queue.size() || from == to)
+        return false;
+
+    m_queue.move(from, to);
+    const auto remap = [from, to](int index) {
+        if (index == from)
+            return to;
+        if (from < to && index > from && index <= to)
+            return index - 1;
+        if (from > to && index >= to && index < from)
+            return index + 1;
+        return index;
+    };
+    m_currentIndex = remap(m_currentIndex);
+    for (int &entry : m_shuffleBag)
+        entry = remap(entry);
+    for (int &entry : m_navigationHistory)
+        entry = remap(entry);
     return true;
 }
 

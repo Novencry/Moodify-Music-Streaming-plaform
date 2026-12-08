@@ -78,6 +78,11 @@ public:
     // under the player.
     bool removeAt(int index, Track *removed = nullptr);
 
+    // Moves the track at `from` to position `to`, remapping the current
+    // index, shuffle bag and navigation history so they keep pointing at
+    // the same tracks. Returns false for invalid or identical indices.
+    bool moveItem(int from, int to);
+
     // Records the current index in transport history (previous() walks
     // it), capped at the most recent 200 entries. Used when advancing to
     // a new track and when autoplay appends a continuation.

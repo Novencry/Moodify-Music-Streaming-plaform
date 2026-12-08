@@ -308,10 +308,10 @@ void YouTubeClient::exchangeCode(const QString &code) {
     });
 }
 
-void YouTubeClient::refreshAccessToken(std::function<void()> onDone) {
+void YouTubeClient::refreshAccessToken(std::function<void(bool refreshed)> onDone) {
     if (m_refreshToken.isEmpty() || !hasCredentials()) {
         if (onDone)
-            onDone();
+            onDone(false);
         return;
     }
     // Single-flight (see SpotifyClient): queue behind the in-flight
@@ -338,12 +338,16 @@ void YouTubeClient::refreshAccessToken(std::function<void()> onDone) {
     connect(reply, &QNetworkReply::finished, this, [this, reply, onDone]() {
         reply->deleteLater();
         const QByteArray data = reply->readAll();
-        QList<std::function<void()>> callbacks = m_refreshWaiters;
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        QList<std::function<void(bool)>> callbacks = m_refreshWaiters;
         m_refreshWaiters.clear();
         m_refreshInFlight = false;
-        if (reply->error() == QNetworkReply::NoError) {
+        const bool refreshed = reply->error() == QNetworkReply::NoError;
+        if (refreshed) {
             saveTokens(data);
-        } else {
+        } else if (status == 400 || status == 401) {
+            // Only a refusal from Google (revoked or invalid grant) ends the
+            // login. A timeout or offline error keeps the tokens for later.
             m_accessToken.clear();
             m_refreshToken.clear();
             m_expiresAt = 0;
@@ -353,10 +357,16 @@ void YouTubeClient::refreshAccessToken(std::function<void()> onDone) {
             settings.remove("youtube/expiresAt");
         }
         if (onDone)
-            onDone();
+            onDone(refreshed);
         for (auto &callback : callbacks)
-            callback();
+            callback(refreshed);
     });
+}
+
+QString YouTubeClient::refreshFailureMessage() const {
+    if (m_refreshToken.isEmpty() || !hasCredentials())
+        return tr("YouTube session expired. Connect again.");
+    return tr("Could not reach YouTube to refresh the session. Check your connection and try again.");
 }
 
 void YouTubeClient::saveTokens(const QByteArray &json) {
@@ -388,10 +398,10 @@ void YouTubeClient::ensureToken(std::function<void()> onReady,
 
     const bool expired = m_expiresAt > 0 && QDateTime::currentSecsSinceEpoch() >= m_expiresAt;
     if ((expired || m_accessToken.isEmpty()) && !m_refreshToken.isEmpty()) {
-        refreshAccessToken([this, onReady, onError]() {
-            if (m_accessToken.isEmpty()) {
+        refreshAccessToken([this, onReady, onError](bool refreshed) {
+            if (!refreshed) {
                 if (onError)
-                    onError(tr("YouTube session expired. Connect again."));
+                    onError(refreshFailureMessage());
                 return;
             }
             if (onReady)
@@ -429,7 +439,12 @@ void YouTubeClient::getJson(const QUrl &url, std::function<void(const QJsonObjec
                     reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
 
                 if (status == 401 && !retried && !m_refreshToken.isEmpty()) {
-                    refreshAccessToken([this, url, onOk, onError]() {
+                    refreshAccessToken([this, url, onOk, onError](bool refreshed) {
+                        if (!refreshed) {
+                            if (onError)
+                                onError(refreshFailureMessage());
+                            return;
+                        }
                         getJson(url, onOk, onError, true);
                     });
                     return;

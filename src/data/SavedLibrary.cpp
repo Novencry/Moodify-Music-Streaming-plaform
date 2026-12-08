@@ -1,12 +1,16 @@
 #include "SavedLibrary.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
+#include <QDebug>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonParseError>
+#include <QSaveFile>
 #include <QStandardPaths>
 
 namespace moodify {
@@ -22,6 +26,16 @@ QString savedLibraryFilePath()
 bool sameText(const QString &a, const QString &b)
 {
     return a.simplified().compare(b.simplified(), Qt::CaseInsensitive) == 0;
+}
+
+bool samePlaylist(const SavedPlaylist &playlist, const QString &kind, const QString &id,
+                  const QString &title)
+{
+    if (!sameText(playlist.kind, kind))
+        return false;
+    if (!id.isEmpty() && !playlist.id.isEmpty())
+        return sameText(playlist.id, id);
+    return sameText(playlist.title, title);
 }
 
 } // namespace
@@ -47,7 +61,17 @@ void SavedLibrary::load()
     QFile file(savedLibraryFilePath());
     if (!file.open(QIODevice::ReadOnly))
         return;
-    const QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
+    QJsonParseError parseError;
+    const QJsonDocument document = QJsonDocument::fromJson(file.readAll(), &parseError);
+    if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
+        file.close();
+        const QString backup = file.fileName() + QStringLiteral(".corrupt-")
+            + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
+        qWarning() << "Saved library is unreadable, keeping a copy at" << backup;
+        QFile::rename(file.fileName(), backup);
+        return;
+    }
+    const QJsonObject root = document.object();
 
     for (const QJsonValue &value : root.value(QStringLiteral("albums")).toArray()) {
         const QJsonObject object = value.toObject();
@@ -101,9 +125,11 @@ void SavedLibrary::save() const
 
     const QString path = savedLibraryFilePath();
     QDir().mkpath(QFileInfo(path).absolutePath());
-    QFile file(path);
-    if (file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+    QSaveFile file(path);
+    if (file.open(QIODevice::WriteOnly)) {
         file.write(QJsonDocument(root).toJson());
+        file.commit();
+    }
 }
 
 bool SavedLibrary::isAlbumSaved(const QString &title, const QString &artist) const
@@ -178,9 +204,7 @@ bool SavedLibrary::isPlaylistSaved(const QString &kind, const QString &id,
                                    const QString &title) const
 {
     for (const SavedPlaylist &playlist : std::as_const(m_playlists)) {
-        if (!sameText(playlist.kind, kind))
-            continue;
-        if (sameText(playlist.id, id) || sameText(playlist.title, title))
+        if (samePlaylist(playlist, kind, id, title))
             return true;
     }
     return false;
@@ -197,8 +221,7 @@ void SavedLibrary::setPlaylistSaved(const QString &kind, const QString &id,
     bool changed = false;
     for (int i = m_playlists.size() - 1; i >= 0; --i) {
         const SavedPlaylist &playlist = m_playlists.at(i);
-        if (sameText(playlist.kind, cleanKind)
-            && (sameText(playlist.id, cleanId) || sameText(playlist.title, cleanTitle))) {
+        if (samePlaylist(playlist, cleanKind, cleanId, cleanTitle)) {
             if (!saved) {
                 m_playlists.removeAt(i);
                 changed = true;

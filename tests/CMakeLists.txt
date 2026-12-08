@@ -156,6 +156,8 @@ qt_add_executable(tst_ytdlpquality
     ${CMAKE_SOURCE_DIR}/src/player/YtDlp.h
     ${CMAKE_SOURCE_DIR}/src/player/Player.cpp
     ${CMAKE_SOURCE_DIR}/src/player/Player.h
+    ${CMAKE_SOURCE_DIR}/src/player/SpotifyTrackResolver.cpp
+    ${CMAKE_SOURCE_DIR}/src/player/SpotifyTrackResolver.h
     ${CMAKE_SOURCE_DIR}/src/data/Track.cpp
     ${CMAKE_SOURCE_DIR}/src/data/Track.h
 )

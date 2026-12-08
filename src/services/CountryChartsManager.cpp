@@ -157,17 +157,16 @@ public:
 // showed its background: painting the frost in the list's own
 // paintEvent and then calling QListView::paintEvent left the popup
 // fully transparent with rows floating over the page.
+constexpr int kSearchPopupRadius = 16;
+
 class SearchHistoryPopup final : public QWidget
 {
 public:
     explicit SearchHistoryPopup()
     {
-        // NoDropShadowWindowHint: the native DWM shadow paints black
-        // into the transparent corners outside the rounded shape.
         setWindowFlags(Qt::Popup | Qt::FramelessWindowHint
                        | Qt::NoDropShadowWindowHint);
-        setAttribute(Qt::WA_TranslucentBackground);
-        setAttribute(Qt::WA_NoSystemBackground);
+        Theme::roundPopup(this, kSearchPopupRadius, false);
         setAutoFillBackground(false);
         // Exact height is set per-show; don't let the contents' implied
         // minimum size (all rows) stretch the popup past it.
@@ -179,7 +178,6 @@ public:
 
         m_list = new QListView(this);
         m_list->setObjectName(QStringLiteral("SearchCompleterPopup"));
-        m_list->setAttribute(Qt::WA_TranslucentBackground);
         m_list->setAutoFillBackground(false);
         m_list->viewport()->setAutoFillBackground(false);
         m_list->viewport()->setAttribute(Qt::WA_NoSystemBackground);
@@ -218,15 +216,9 @@ protected:
             QPainter painter(this);
             if (painter.isActive()) {
                 painter.setRenderHint(QPainter::Antialiasing);
-                // Clear outside the rounded shape first (DestinationOut
-                // erases to fully transparent) so the corners show the
-                // window behind, not black.
-                painter.setCompositionMode(QPainter::CompositionMode_DestinationOut);
-                painter.fillRect(rect(), QColor(0, 0, 0, 255));
-                painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
 
                 const QRectF rr = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-                const qreal radius = 16;
+                const qreal radius = kSearchPopupRadius;
                 QPainterPath path;
                 path.moveTo(rr.left(), rr.top());
                 path.lineTo(rr.right(), rr.top());
@@ -260,13 +252,16 @@ protected:
                     bottomTint = QColor(255, 255, 255, 188);
                 }
 
+                // Opaque window: Theme::roundPopup masks the corners, so
+                // the whole rect is painted, starting from the blurred
+                // capture or a solid base.
                 if (!m_backdrop.isNull()) {
-                    painter.save();
-                    painter.setClipPath(path);
                     painter.drawPixmap(
                         QRectF(rect()), m_backdrop,
                         QRectF(0, 0, m_backdrop.width(), m_backdrop.height()));
-                    painter.restore();
+                } else {
+                    painter.fillRect(rect(), Theme::darkMode() ? Theme::surface()
+                                                               : QColor(246, 246, 248));
                 }
                 QLinearGradient tint(QPointF(0, 0), QPointF(0, height()));
                 tint.setColorAt(0.0, topTint);
@@ -308,8 +303,10 @@ CountryChartsManager::CountryChartsManager(QObject *parent)
 CountryChartsManager::~CountryChartsManager()
 {
     if (m_reply) {
+        m_reply->disconnect(this);
         m_reply->abort();
         m_reply->deleteLater();
+        m_reply = nullptr;
     }
     delete m_popup;
 }

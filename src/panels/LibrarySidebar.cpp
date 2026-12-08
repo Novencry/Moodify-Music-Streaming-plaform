@@ -5,6 +5,7 @@
 #include "LocalLibrary.h"
 #include "ModalDialog.h"
 #include "PlayerController.h"
+#include "SpotifyClient.h"
 #include "YtDlp.h"
 
 #include "Theme.h"
@@ -30,6 +31,7 @@
 #include <QPainterPath>
 #include <QPointer>
 #include <QPropertyAnimation>
+#include <QRegularExpression>
 #include <QScreen>
 #include <QScrollBar>
 #include <QPushButton>
@@ -288,17 +290,16 @@ QPixmap frostedGlassCapture(const QPixmap &src)
 // Spotify-style "Create" popover: frosted dark card with header
 // (✕ Create ⤢) and option rows,.fade-in on show, Popup flag so it
 // dismisses on outside click/Esc like a system menu.
+constexpr int kCreateMenuRadius = 20;
+
 class CreateMenuPopover : public QWidget
 {
 public:
     explicit CreateMenuPopover(QWidget *parent = nullptr) : QWidget(parent)
     {
-        // NoDropShadowWindowHint: the native DWM shadow was painting black
-        // into the transparent corners outside the rounded shape.
         setWindowFlags(Qt::Popup | Qt::FramelessWindowHint
                        | Qt::NoDropShadowWindowHint);
-        setAttribute(Qt::WA_TranslucentBackground);
-        setAttribute(Qt::WA_NoSystemBackground);
+        Theme::roundPopup(this, kCreateMenuRadius);
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName(QStringLiteral("CreateMenuPopover"));
 
@@ -339,9 +340,8 @@ public:
         m_layout->addWidget(header);
     }
 
-    // Open animation: fade + slide in from the anchor edge. Uses
-    // windowOpacity (not a QGraphicsOpacityEffect — an effect on a
-    // translucent popup renders black outside the painted shape).
+    // Open animation: fade + slide in from the anchor edge, through
+    // windowOpacity.
     void animateOpen(const QPoint &finalPos, bool upward)
     {
         setWindowOpacity(0.0);
@@ -395,24 +395,20 @@ protected:
         if (!painter.isActive())
             return;
         painter.setRenderHint(QPainter::Antialiasing);
-        // Clear outside the rounded shape first (DestinationOut erases to
-        // fully transparent) so corners show the backdrop, not black.
-        painter.setCompositionMode(QPainter::CompositionMode_DestinationOut);
-        painter.fillRect(rect(), QColor(0, 0, 0, 255));
-        painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
         QPainterPath path;
-        path.addRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 20, 20);
+        path.addRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), kCreateMenuRadius,
+                            kCreateMenuRadius);
         // Frosted glass: blurred capture of what's behind, under a
-        // translucent white tint. Falls back to the tint alone when the
+        // translucent tint. Opaque window: Theme::roundPopup masks the
+        // corners, so the whole rect is painted, from a solid base when the
         // capture failed (e.g. offscreen platform).
         const bool hasBackdrop = !m_backdrop.isNull();
         if (hasBackdrop) {
-            painter.save();
-            painter.setClipPath(path);
-            painter.drawPixmap(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5),
-                               m_backdrop,
+            painter.drawPixmap(QRectF(rect()), m_backdrop,
                                QRectF(0, 0, m_backdrop.width(), m_backdrop.height()));
-            painter.restore();
+        } else {
+            painter.fillRect(rect(), Theme::darkMode() ? Theme::card().darker(112)
+                                                       : QColor(246, 246, 248));
         }
         // Surface follows the app theme: sanded white glass in light
         // mode, accent-tinted dark glass in dark mode (previously the
@@ -448,6 +444,33 @@ private:
     QVBoxLayout *m_layout = nullptr;
     QPixmap m_backdrop;
 };
+
+enum class SpotifyLinkKind { Invalid, Playlist, Album };
+
+// Accepts open.spotify.com[/intl-xx]/playlist/<id>[?si=...] and
+// spotify:playlist:<id>; the id is 22 base62 characters.
+SpotifyLinkKind parseSpotifyLink(const QString &text, QString *id)
+{
+    static const QRegularExpression urlPattern(
+        QStringLiteral(R"(^(?:https?://)?open\.spotify\.com/(?:embed/)?(?:intl-[A-Za-z-]+/)?)"
+                       R"((playlist|album)/([0-9A-Za-z]{22})(?:[/?#].*)?$)"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression uriPattern(
+        QStringLiteral(R"(^spotify:(playlist|album):([0-9A-Za-z]{22})$)"),
+        QRegularExpression::CaseInsensitiveOption);
+
+    const QString trimmed = text.trimmed();
+    QRegularExpressionMatch match = urlPattern.match(trimmed);
+    if (!match.hasMatch())
+        match = uriPattern.match(trimmed);
+    if (!match.hasMatch())
+        return SpotifyLinkKind::Invalid;
+    if (id)
+        *id = match.captured(2);
+    return match.captured(1).compare(QLatin1String("playlist"), Qt::CaseInsensitive) == 0
+        ? SpotifyLinkKind::Playlist
+        : SpotifyLinkKind::Album;
+}
 
 }
 
@@ -658,6 +681,62 @@ LibrarySidebar::LibrarySidebar(QWidget *parent)
     connect(LocalLibrary::instance(), &LocalLibrary::libraryChanged, this,
             &LibrarySidebar::reloadLocalPlaylists);
 
+    SpotifyClient *spotify = Backend::instance()->spotify();
+    connect(spotify, &SpotifyClient::playlistImported, this,
+            [this](const QString &title, const QString &coverUrl, const QVector<Track> &tracks,
+                   bool capped) {
+                if (!m_importingSpotify)
+                    return;
+                finishSpotifyImport();
+
+                QString name = title.trimmed();
+                if (name.isEmpty())
+                    name = QStringLiteral("Spotify playlist");
+                const int playlistId = LocalLibrary::instance()->createPlaylist(name, coverUrl);
+                if (playlistId <= 0) {
+                    ModalDialog::inform(this, QStringLiteral("Import from Spotify"),
+                                        QStringLiteral("Could not create the playlist "
+                                                       "(local database unavailable)."));
+                    return;
+                }
+
+                const int added = LocalLibrary::instance()->addTracks(playlistId, tracks);
+                if (added == 0) {
+                    LocalLibrary::instance()->deletePlaylist(playlistId);
+                    ModalDialog::inform(this, QStringLiteral("Import from Spotify"),
+                                        QStringLiteral("No songs could be added to the playlist."));
+                    return;
+                }
+                emit openLocalPlaylistRequested(playlistId);
+
+                QStringList withoutArtwork;
+                for (const Track &track : tracks) {
+                    if (track.artworkUrl.isEmpty())
+                        withoutArtwork << track.id;
+                }
+                Backend::instance()->spotify()->resolveTrackArtwork(
+                    withoutArtwork, [playlistId](const QHash<QString, QString> &found) {
+                        LocalLibrary::instance()->setTrackArtwork(playlistId, found);
+                    });
+
+                QString message = QStringLiteral("Imported %1 tracks into \"%2\".")
+                                      .arg(added)
+                                      .arg(name);
+                if (capped)
+                    message += QStringLiteral(
+                        "\n\nSpotify's public page shows at most %1 songs, so a longer "
+                        "playlist may be incomplete. Connect Spotify in Settings to import "
+                        "every song.")
+                                   .arg(SpotifyClient::kEmbedTrackCap);
+                ModalDialog::inform(this, QStringLiteral("Import from Spotify"), message);
+            });
+    connect(spotify, &SpotifyClient::playlistImportFailed, this,
+            [this](const QString &error) {
+                if (!m_importingSpotify)
+                    return;
+                finishSpotifyImport();
+                ModalDialog::inform(this, QStringLiteral("Import from Spotify"), error);
+            });
 }
 
 void LibrarySidebar::populateItems()
@@ -713,17 +792,19 @@ void LibrarySidebar::reloadLocalPlaylists()
         item.subtitle = playlist.trackCount > 0
             ? QStringLiteral("Playlist • %1 songs").arg(playlist.trackCount)
             : QStringLiteral("Playlist");
-        item.coverKey = playlist.firstCoverKey.isEmpty() ? playlist.name
-                                                         : playlist.firstCoverKey;
+        item.coverKey = !playlist.coverUrl.isEmpty()
+            ? playlist.coverUrl
+            : playlist.firstCoverKey.isEmpty() ? playlist.name : playlist.firstCoverKey;
         item.color1 = QColor::fromHsv(int(seed % 360), 150, 190);
         item.color2 = QColor::fromHsv(int((seed / 7) % 360), 170, 110);
         item.kind = QStringLiteral("local-playlist");
         item.remoteId = QString::number(playlist.id);
         item.folderId = playlist.folderId;
         m_items.append(item);
-        if (!playlist.firstArtworkUrl.isEmpty())
-            ArtworkCache::instance()->requestArtwork(item.coverKey,
-                                                     playlist.firstArtworkUrl);
+        const QString artworkUrl = !playlist.coverUrl.isEmpty() ? playlist.coverUrl
+                                                                : playlist.firstArtworkUrl;
+        if (!artworkUrl.isEmpty())
+            ArtworkCache::instance()->requestArtwork(item.coverKey, artworkUrl);
     };
 
     // Folders first (each followed by its playlists), then unfiled ones.
@@ -773,6 +854,50 @@ void LibrarySidebar::createLocalPlaylist()
                             QStringLiteral("Could not create the playlist "
                                            "(local database unavailable)."));
     }
+}
+
+void LibrarySidebar::finishSpotifyImport()
+{
+    m_importingSpotify = false;
+    unsetCursor();
+}
+
+void LibrarySidebar::importSpotifyPlaylist()
+{
+    if (m_importingSpotify) {
+        ModalDialog::inform(this, QStringLiteral("Import from Spotify"),
+                            QStringLiteral("A playlist is already being imported."));
+        return;
+    }
+
+    bool ok = false;
+    const QString link = ModalDialog::getText(
+                             this, QStringLiteral("Import from Spotify"),
+                             QStringLiteral("Paste a Spotify playlist link"), QString(),
+                             QStringLiteral("Import"), &ok)
+                             .trimmed();
+    if (!ok || link.isEmpty())
+        return;
+
+    QString playlistId;
+    switch (parseSpotifyLink(link, &playlistId)) {
+    case SpotifyLinkKind::Playlist:
+        break;
+    case SpotifyLinkKind::Album:
+        ModalDialog::inform(this, QStringLiteral("Import from Spotify"),
+                            QStringLiteral("Albums can't be imported yet. Paste a playlist link."));
+        return;
+    case SpotifyLinkKind::Invalid:
+        ModalDialog::inform(this, QStringLiteral("Import from Spotify"),
+                            QStringLiteral("That doesn't look like a Spotify playlist link. Use a "
+                                           "link like https://open.spotify.com/playlist/... or "
+                                           "spotify:playlist:..."));
+        return;
+    }
+
+    m_importingSpotify = true;
+    setCursor(Qt::BusyCursor);
+    Backend::instance()->spotify()->importPlaylist(playlistId);
 }
 
 void LibrarySidebar::setChartTracks(const QList<moodify::ChartTrack> &tracks)
@@ -1037,6 +1162,9 @@ void LibrarySidebar::showCreateMenu(QWidget *anchor)
     addRow(QStringLiteral("friends"), QColor(0x1D, 0x1D, 0x1F), QStringLiteral("Blend"),
            QStringLiteral("Your top tracks, mixed with trending"), QString(),
            [this] { createBlendPlaylist(); });
+    addRow(QStringLiteral("spotify"), Theme::green(),
+           QStringLiteral("Import from Spotify"), QStringLiteral("Paste a Spotify playlist link"),
+           QString(), [this] { importSpotifyPlaylist(); });
     popover->addDivider();
     addRow(QStringLiteral("folder"), QColor(0x1D, 0x1D, 0x1F), QStringLiteral("Folder"),
            QStringLiteral("Organize your playlists"), QString(),
@@ -1210,22 +1338,54 @@ void LibrarySidebar::rebuildList()
         filtered.append(item);
     }
 
+    // Folder children stay directly after their folder: only top-level
+    // entries (including children whose folder is filtered out) are sorted.
+    QSet<int> shownFolders;
+    for (const ItemData &item : filtered) {
+        if (item.kind == QLatin1String("local-folder"))
+            shownFolders.insert(item.folderId);
+    }
+    QVector<ItemData> topLevel;
+    QHash<int, QVector<ItemData>> folderChildren;
+    for (const ItemData &item : filtered) {
+        if (item.kind == QLatin1String("local-playlist") && shownFolders.contains(item.folderId))
+            folderChildren[item.folderId].append(item);
+        else
+            topLevel.append(item);
+    }
+
     const int sortIndex = m_sort ? m_sort->currentIndex() : 0;
-    std::stable_sort(filtered.begin(), filtered.end(), [sortIndex](const ItemData &a,
-                                                                   const ItemData &b) {
+    const auto byTitle = [](const ItemData &a, const ItemData &b) {
+        return a.title.localeAwareCompare(b.title) < 0;
+    };
+    std::stable_sort(topLevel.begin(), topLevel.end(),
+                     [sortIndex, &byTitle](const ItemData &a, const ItemData &b) {
         if (a.pinned != b.pinned)
             return a.pinned;
         if (sortIndex == 2)
-            return a.title.localeAwareCompare(b.title) < 0;
+            return byTitle(a, b);
         return false;
     });
     if (sortIndex == 1) {
         QVector<ItemData> pinned;
         QVector<ItemData> rest;
-        for (const ItemData &item : filtered)
+        for (const ItemData &item : topLevel)
             (item.pinned ? pinned : rest).append(item);
         std::reverse(rest.begin(), rest.end());
-        filtered = pinned + rest;
+        topLevel = pinned + rest;
+    }
+
+    filtered.clear();
+    for (const ItemData &item : topLevel) {
+        filtered.append(item);
+        if (item.kind != QLatin1String("local-folder"))
+            continue;
+        QVector<ItemData> children = folderChildren.value(item.folderId);
+        if (sortIndex == 2)
+            std::stable_sort(children.begin(), children.end(), byTitle);
+        else if (sortIndex == 1)
+            std::reverse(children.begin(), children.end());
+        filtered += children;
     }
 
     m_list->clear();

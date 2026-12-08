@@ -23,7 +23,6 @@
 #include <QTranslator>
 #include <QRegularExpression>
 #include <QStandardPaths>
-#include <QStyleFactory>
 #include <QSettings>
 #include <QTimer>
 
@@ -38,6 +37,8 @@
 #include <cstdlib>
 #include <functional>
 #include <memory>
+#include <string>
+#include <vector>
 
 
 using namespace moodify;
@@ -229,6 +230,36 @@ void scheduleDeveloperCapture(QApplication &app, MainWindow &window)
 
 }
 
+namespace {
+
+constexpr const char kNotificationIdArg[] = "--notification-id=";
+
+// A toast click relaunches the exe with the toast's launch string, which
+// embeds the notification id, and ids derive from remote chart data (title
+// and artist text). Qt parses every command-line argument (-platform,
+// -platformpluginpath, ...), so a hostile id could inject Qt options. When a
+// launch carries a notification id, hand Qt only those arguments.
+std::vector<std::string> sanitizedLaunchArguments(int argc, char *argv[])
+{
+    const auto isNotificationArg = [](const char *arg) {
+        return qstrncmp(arg, kNotificationIdArg, sizeof(kNotificationIdArg) - 1) == 0;
+    };
+    bool notificationLaunch = false;
+    for (int i = 1; i < argc && !notificationLaunch; ++i)
+        notificationLaunch = isNotificationArg(argv[i]);
+    if (!notificationLaunch)
+        return {};
+
+    std::vector<std::string> kept{argv[0]};
+    for (int i = 1; i < argc; ++i) {
+        if (isNotificationArg(argv[i]))
+            kept.emplace_back(argv[i]);
+    }
+    return kept;
+}
+
+}
+
 QString singleInstanceServerName()
 {
     QString user = qEnvironmentVariable("USERNAME");
@@ -252,6 +283,16 @@ int main(int argc, char *argv[])
     // per-user shortcut MediaControls creates; see
     // ensureStartMenuShortcut). A custom AUMID with no app
     // registration resolves to "Unknown app" instead.
+
+    std::vector<std::string> sanitizedStorage = sanitizedLaunchArguments(argc, argv);
+    std::vector<char *> sanitizedArgv;
+    if (!sanitizedStorage.empty()) {
+        for (std::string &arg : sanitizedStorage)
+            sanitizedArgv.push_back(arg.data());
+        sanitizedArgv.push_back(nullptr);
+        argc = int(sanitizedStorage.size());
+        argv = sanitizedArgv.data();
+    }
 
     QApplication app(argc, argv);
 
@@ -280,8 +321,7 @@ int main(int argc, char *argv[])
 
     qRegisterMetaType<Track>("Track");
 
-    if (QStyle *fusion = QStyleFactory::create(QStringLiteral("Fusion")))
-        app.setStyle(fusion);
+    app.setStyle(Theme::createStyle());
     app.setFont(Theme::font(13));
     app.setStyleSheet(Theme::styleSheet());
     // Developer override for screenshot automation (see Theme); else
@@ -355,9 +395,7 @@ int main(int argc, char *argv[])
                                     [socket, &window] {
                                         const QString payload =
                                             QString::fromUtf8(socket->readAll());
-                                        window.showNormal();
-                                        window.raise();
-                                        window.activateWindow();
+                                        window.restoreFromTray();
                                         qInfo() << "Single instance: received forwarded launch";
                                         // A Windows toast click forwards
                                         // --notification-id=<id>; open it

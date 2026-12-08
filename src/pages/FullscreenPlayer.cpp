@@ -6,6 +6,7 @@
 #include "PlayerController.h"
 #include "Theme.h"
 
+#include <QAbstractScrollArea>
 #include <QGraphicsDropShadowEffect>
 #include <QGraphicsOpacityEffect>
 #include <QHBoxLayout>
@@ -221,6 +222,15 @@ FullscreenPlayer::FullscreenPlayer(QWidget *parent)
     content->addWidget(m_lyrics, 1);
 
     root->addLayout(content, 1);
+
+    // Keep keyboard focus on the player itself: a clicked slider or the
+    // lyrics list would otherwise swallow the arrow keys meant for seeking
+    // and volume (see keyPressEvent).
+    for (QWidget *widget : {static_cast<QWidget *>(m_progress), static_cast<QWidget *>(m_volume),
+                            static_cast<QWidget *>(m_lyrics)})
+        widget->setFocusPolicy(Qt::NoFocus);
+    for (QAbstractScrollArea *area : m_lyrics->findChildren<QAbstractScrollArea *>())
+        area->setFocusPolicy(Qt::NoFocus);
 
     // Idle chrome: every transport/top-bar widget fades together after
     // a few seconds without mouse movement (ivLyrics fullscreen does

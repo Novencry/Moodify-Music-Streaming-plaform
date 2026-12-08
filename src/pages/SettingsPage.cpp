@@ -113,6 +113,13 @@ SettingsPage::SettingsPage(QWidget *parent)
     m_column->addWidget(m_search);
     connect(m_search, &QLineEdit::textChanged, this, &SettingsPage::filterRows);
 
+    m_noResults = new QLabel(tr("No settings match your search."), columnWidget);
+    m_noResults->setObjectName(QStringLiteral("MutedLabel"));
+    m_noResults->setFont(Theme::font(13));
+    m_noResults->hide();
+    m_column->addSpacing(8);
+    m_column->addWidget(m_noResults);
+
     addSection(tr("Account"));
     auto *accountControl = new QWidget(columnWidget);
     auto *accountLayout = new QHBoxLayout(accountControl);
@@ -866,10 +873,9 @@ void SettingsPage::addSection(const QString &title, bool developerOnly)
     label->setFont(Theme::font(20, QFont::Bold));
     headerLayout->addWidget(label);
     m_column->addWidget(header);
-    if (developerOnly) {
+    if (developerOnly)
         header->setVisible(m_developerMode);
-        m_developerSections.append(header);
-    }
+    m_sections.append({header, title, developerOnly});
 }
 
 void SettingsPage::addRow(const QString &title, const QString &subtitle, QWidget *control,
@@ -903,7 +909,8 @@ void SettingsPage::addRow(const QString &title, const QString &subtitle, QWidget
     if (developerOnly)
         row->setVisible(m_developerMode);
     m_rows.append({row, (title + QLatin1Char(' ') + subtitle + QLatin1Char(' ')
-                         + extraKeywords).toLower(), developerOnly});
+                         + extraKeywords).toLower(), developerOnly,
+                   int(m_sections.size()) - 1});
 }
 
 ToggleSwitch *SettingsPage::addToggleRow(const QString &title, const QString &subtitle,
@@ -921,10 +928,25 @@ ToggleSwitch *SettingsPage::addToggleRow(const QString &title, const QString &su
 void SettingsPage::filterRows(const QString &text)
 {
     const QString query = text.trimmed().toLower();
-    for (QWidget *section : m_developerSections)
-        section->setVisible(m_developerMode);
-    for (const Row &row : m_rows) {
-        const bool matchesSearch = query.isEmpty() || row.keywords.contains(query);
-        row.widget->setVisible(matchesSearch && (!row.developerOnly || m_developerMode));
+    QVector<bool> sectionHasRow(m_sections.size(), false);
+    bool anyRow = false;
+    for (const Row &row : std::as_const(m_rows)) {
+        const bool sectionMatches = !query.isEmpty() && row.section >= 0
+            && m_sections.at(row.section).title.toLower().contains(query);
+        const bool matchesSearch = query.isEmpty() || sectionMatches
+            || row.keywords.contains(query);
+        const bool visible = matchesSearch && (!row.developerOnly || m_developerMode);
+        row.widget->setVisible(visible);
+        if (visible) {
+            anyRow = true;
+            if (row.section >= 0)
+                sectionHasRow[row.section] = true;
+        }
     }
+    for (int i = 0; i < m_sections.size(); ++i) {
+        const Section &section = m_sections.at(i);
+        section.header->setVisible((!section.developerOnly || m_developerMode)
+                                   && (query.isEmpty() || sectionHasRow.at(i)));
+    }
+    m_noResults->setVisible(!query.isEmpty() && !anyRow);
 }
