@@ -117,9 +117,18 @@ void CoverWidget::paintEvent(QPaintEvent *)
         const QPixmap live = moodify::ArtworkCache::instance()->artworkFor(
             m_coverKey, qMax(width(), height()));
         if (!live.isNull()) {
+            // Center-crop like the snapshot path below; drawing straight
+            // into rect() would stretch landscape thumbnails into the
+            // square widget.
+            const auto bucket = [](int value) { return qMax(16, qCeil(value / 16) * 16); };
+            const QSize bucketSize(bucket(width()), bucket(height()));
+            const QPixmap scaled = live.scaled(bucketSize, Qt::KeepAspectRatioByExpanding,
+                                               Qt::SmoothTransformation);
             painter.save();
             painter.setOpacity(m_coverFade);
-            painter.drawPixmap(rect(), live);
+            painter.drawPixmap(rect().center() - QPoint(scaled.width() / 2,
+                                                        scaled.height() / 2),
+                               scaled);
             painter.restore();
             drewLiveArtwork = true;
         } else {

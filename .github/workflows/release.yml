@@ -1,6 +1,6 @@
 name: release
 
-# Tag a version (e.g. `git tag v1.1.0 && git push origin v1.1.0`) to
+# Tag a version (e.g. `git tag v2.0.0 && git push origin v2.0.0`) to
 # build, test, package the NSIS installer, and publish it as a GitHub
 # Release asset. Binaries are no longer committed to git.
 

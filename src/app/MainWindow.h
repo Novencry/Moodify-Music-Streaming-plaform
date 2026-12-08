@@ -29,6 +29,7 @@ class QTimer;
 class SearchPage;
 class SettingsPage;
 class TitleBar;
+class TrayMusicCard;
 
 namespace moodify {
 class CountryChartsManager;
@@ -99,6 +100,7 @@ private:
 
     bool minimizeToTrayEnabled() const;
     void restoreFromTray();
+    void showTrayCard();
     void updateBackdrop();
 
 
@@ -150,6 +152,7 @@ private:
     QGraphicsOpacityEffect *m_pageFade = nullptr;
     QPropertyAnimation *m_pageFadeAnimation = nullptr;
     QSystemTrayIcon *m_tray = nullptr;
+    TrayMusicCard *m_trayCard = nullptr;
 
 
     QPixmap m_backdropOld;

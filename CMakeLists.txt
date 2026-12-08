@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(MusicPlayer VERSION 1.1.0 LANGUAGES CXX)
+project(MusicPlayer VERSION 2.0.0 LANGUAGES CXX)
 
 # Default to Release so a bare `cmake -S . -B build` is never an
 # unoptimized accidental build.
@@ -94,6 +94,8 @@ qt_add_executable(MusicPlayer WIN32
     src/widgets/SegmentedTrack.cpp
     src/widgets/ToggleSwitch.cpp
     src/widgets/ToggleSwitch.h
+    src/widgets/TrayMusicCard.cpp
+    src/widgets/TrayMusicCard.h
     src/widgets/TrackDelegate.cpp
     src/widgets/TrackDelegate.h
     src/widgets/TrackMenu.cpp
@@ -220,6 +222,10 @@ target_precompile_headers(MusicPlayer PRIVATE <QtWidgets>)
 # in sync with the NSIS version numbers in setup/Moodify.nsi).
 target_compile_definitions(MusicPlayer PRIVATE MOODIFY_VERSION="${PROJECT_VERSION}")
 
+# Ship the executable as Moodify.exe. The target/internal app name stays
+# MusicPlayer so existing QSettings/data locations are preserved on upgrade.
+set_target_properties(MusicPlayer PROPERTIES OUTPUT_NAME Moodify)
+
 if(CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo"
    OR CMAKE_BUILD_TYPE STREQUAL "MinSizeRel")
     set_target_properties(MusicPlayer PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
@@ -235,7 +241,8 @@ endif()
 
 if (WIN32)
     # DPAPI (CryptProtectData) for SecureTokenStore.
-    target_link_libraries(MusicPlayer PRIVATE Crypt32)
+    # Dwmapi: DwmEnableBlurBehindWindow for the tray card's blur background.
+    target_link_libraries(MusicPlayer PRIVATE Crypt32 Dwmapi)
     find_program(WINDEPLOYQT_EXE windeployqt HINTS "${QT6_INSTALL_PREFIX}/bin")
     if (WINDEPLOYQT_EXE)
         add_custom_command(TARGET MusicPlayer POST_BUILD
@@ -243,7 +250,7 @@ if (WIN32)
                     --no-system-d3d-compiler --no-system-dxc-compiler
                     --no-quick-import
                     --dir "$<TARGET_FILE_DIR:MusicPlayer>" "$<TARGET_FILE:MusicPlayer>"
-            COMMENT "Deploying Qt runtime next to MusicPlayer.exe")
+            COMMENT "Deploying Qt runtime next to Moodify.exe")
     endif()
 endif()
 

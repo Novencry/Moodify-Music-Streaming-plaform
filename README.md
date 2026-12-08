@@ -42,7 +42,7 @@ A Windows desktop music player built with **C++20**, **Qt 6 Widgets**, **Qt Mult
 - **Sanded-glass iTunes-style UI with dynamic accent** — the library, content panel and player bar are light frosted slabs (white tint over the glass, 24px radii, specular top-light) standing out from a blurred-artwork backdrop that crossfades (650ms) every time a new song plays; when idle the backdrop is a deep accent-tinted crimson/violet/teal mesh so the glass reads as frosted even before anything plays, while the right panel stays dark glass. The transport is a floating pill player bar with a dark inset now-playing capsule. [`Theme`](src/theme/Theme.h) extracts the accent color from the current track’s cover art and re-skins the whole UI live.
 - **Artwork that heals itself** — covers are cached, retried after transient failures (with a short cooldown), refetched after cache eviction, and `.webp` artwork URLs are normalised to `.jpg` (no WebP image plugin is deployed).
 - **Discord Rich Presence** — shows the current track as a **Listening** activity (title, artist, artwork, elapsed time). Activity updates are coalesced to at most one per 2 seconds so rapid skipping doesn’t trip rate limits. (The former Listen Along / Join sharing was removed.)
-- **Desktop integration & persistence** — system-tray minimize/menu/notifications, keyboard shortcuts, and persistent settings/state (volume, shuffle, repeat, queue, play history, listening stats) in `QSettings`/local files.
+- **Desktop integration & persistence** — system-tray mini-player card (single-click the tray icon for the animated card adapted from [Uiverse](https://uiverse.io/Vosoone/orange-dog-20) — artwork, bouncing bars, seekable progress, previous/play-pause/next on a blurred background; double-click opens the main window, right-click keeps the tray menu), minimize-to-tray, keyboard shortcuts, and persistent settings/state (volume, shuffle, repeat, queue, play history, listening stats) in `QSettings`/local files.
 - **Local library database** — the sidebar “Create playlist” button (or + button) opens a frosted create popover with **Playlist**, **Blend** (your recent plays mixed with trending chart tracks), and **Folder** (organize playlists into collapsible folders you can delete and move playlists into). Playlists are created with a default name and renamed inline in the playlist header; folders are renamed inline in the sidebar row. Playlists can also be deleted from the sidebar; add tracks from any track’s menu (or create-and-add in one step), remove them from the playlist page, and everything persists in a local SQLite database (`moodify.db`, via [`LocalLibrary`](src/services/LocalLibrary.h)) — no account needed. Local playlists show in *Your Library* under the Playlists filter alongside your Spotify/YouTube ones.
 
 ## Download
@@ -116,10 +116,10 @@ Manual CMake build (from an x64 Native Tools Command Prompt for VS 2022):
 ```bat
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=C:/Qt/6.8.0/msvc2022_64
 cmake --build build
-build\MusicPlayer.exe
+build\Moodify.exe
 ```
 
-`windeployqt` runs automatically post-build to copy the Qt runtime next to `build\MusicPlayer.exe`.
+`windeployqt` runs automatically post-build to copy the Qt runtime next to `build\Moodify.exe`.
 
 To rebuild the installer (`dist/Moodify-Setup.exe`, ~175 MB with bundled FFmpeg/`yt-dlp`) — NSIS is looked up in `$env:MAKENSIS`, `PATH`, then `C:\Users\denze\tools\nsis\makensis.exe`:
 
@@ -176,6 +176,7 @@ When set, environment variables control startup state and automated screenshots:
 - `SPOTIFYCLONE_VOLUME=<0-100>`: initial volume
 - `SPOTIFYCLONE_DUMP=1`: dumps widget geometry to `geometry.txt` in the app-data directory (`SPOTIFYCLONE_DUMP_PATH` overrides the file path)
 - `MOODIFY_ALLOW_MULTIPLE_INSTANCES=1`: bypass single-instance forwarding (screenshot automation already bypasses it)
+- `MOODIFY_TRAY_CARD_PREVIEW=1`: pop up the system-tray mini-player card shortly after launch (for screenshots without clicking the tray icon)
 
 ## Troubleshooting
 
@@ -196,7 +197,7 @@ docs/screenshots/           README screenshots
 scripts/
   setup.ps1                 installs toolchain & Qt
   build.ps1                 MSVC + CMake + Ninja build + windeployqt
-  run.ps1                   builds & launches build\MusicPlayer.exe
+  run.ps1                   builds & launches build\Moodify.exe
 setup/
   Moodify.nsi               NSIS installer script -> dist\Moodify-Setup.exe
 dist/

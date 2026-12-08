@@ -64,7 +64,7 @@ else {
     Write-Host "Skipping build (-SkipBuild)" -ForegroundColor Yellow
 }
 
-$exe = Join-Path $buildDir "MusicPlayer.exe"
+$exe = Join-Path $buildDir "Moodify.exe"
 if (-not (Test-Path $exe)) { throw "Built executable not found: $exe" }
 
 Write-Host "Staging files into $stageDir ..." -ForegroundColor Cyan

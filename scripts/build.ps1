@@ -65,4 +65,4 @@ if ($code -ne 0) {
 }
 
 Write-Host ""
-Write-Host "Built: $buildDir\MusicPlayer.exe"
+Write-Host "Built: $buildDir\Moodify.exe"

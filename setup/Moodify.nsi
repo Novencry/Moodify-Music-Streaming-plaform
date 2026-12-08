@@ -19,16 +19,16 @@ Icon "..\assets\icons\m.ico"
 UninstallIcon "..\assets\icons\m.ico"
 
 ; Keep in sync with CMakeLists.txt project VERSION (MOODIFY_VERSION).
-VIProductVersion "1.1.0.0"
+VIProductVersion "2.0.0.0"
 VIAddVersionKey "ProductName" "Moodify"
 VIAddVersionKey "FileDescription" "Moodify Setup"
 VIAddVersionKey "CompanyName" "Moodify"
-VIAddVersionKey "FileVersion" "1.1.0.0"
+VIAddVersionKey "FileVersion" "2.0.0.0"
 VIAddVersionKey "LegalCopyright" "Moodify"
 
 !define MUI_ICON "..\assets\icons\m.ico"
 !define MUI_UNICON "..\assets\icons\m.ico"
-!define MUI_FINISHPAGE_RUN "$INSTDIR\MusicPlayer.exe"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\Moodify.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Launch Moodify"
 
 !insertmacro MUI_PAGE_WELCOME
@@ -54,15 +54,15 @@ Section "Moodify" SecMain
     WriteUninstaller "$INSTDIR\Uninstall.exe"
 
     CreateDirectory "$SMPROGRAMS\Moodify"
-    CreateShortCut "$SMPROGRAMS\Moodify\Moodify.lnk" "$INSTDIR\MusicPlayer.exe" "" "$INSTDIR\MusicPlayer.exe" 0
+    CreateShortCut "$SMPROGRAMS\Moodify\Moodify.lnk" "$INSTDIR\Moodify.exe" "" "$INSTDIR\Moodify.exe" 0
     CreateShortCut "$SMPROGRAMS\Moodify\Uninstall Moodify.lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\Uninstall.exe" 0
-    CreateShortCut "$DESKTOP\Moodify.lnk" "$INSTDIR\MusicPlayer.exe" "" "$INSTDIR\MusicPlayer.exe" 0
+    CreateShortCut "$DESKTOP\Moodify.lnk" "$INSTDIR\Moodify.exe" "" "$INSTDIR\Moodify.exe" 0
 
     WriteRegStr HKCU "Software\Moodify" "InstallLocation" "$INSTDIR"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Moodify" "DisplayName" "Moodify"
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Moodify" "DisplayVersion" "1.1.0"
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Moodify" "DisplayVersion" "2.0.0"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Moodify" "Publisher" "Moodify"
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Moodify" "DisplayIcon" "$INSTDIR\MusicPlayer.exe"
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Moodify" "DisplayIcon" "$INSTDIR\Moodify.exe"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Moodify" "UninstallString" '"$INSTDIR\Uninstall.exe"'
     WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Moodify" "NoModify" 1
     WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Moodify" "NoRepair" 1

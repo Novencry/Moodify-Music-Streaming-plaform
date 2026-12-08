@@ -546,6 +546,8 @@ const QHash<QString, QString> &svgIcons()
             QStringLiteral("<path fill='%1' d='M8 5v14l11-7z'/>"));
         add(QStringLiteral("pause"),
             QStringLiteral("<path fill='%1' d='M6.5 5h4v14h-4zM13.5 5h4v14h-4z'/>"));
+        add(QStringLiteral("radar"),
+            QStringLiteral("<g transform='translate(4 4) scale(1.5)'><path fill='%1' d='M6.634 1.135A7 7 0 0 1 15 8a.5.5 0 0 1-1 0 6 6 0 1 0-6.5 5.98v-1.005A5 5 0 1 1 13 8a.5.5 0 0 1-1 0 4 4 0 1 0-4.5 3.969v-1.011A2.999 2.999 0 1 1 11 8a.5.5 0 0 1-1 0 2 2 0 1 0-2.5 1.936v-1.07a1 1 0 1 1 1 0V15.5a.5.5 0 0 1-1 0v-.518a7 7 0 0 1-.866-13.847'/></g>"));
         add(QStringLiteral("repeat"),
             QStringLiteral("<path d='M17 4l3 3-3 3M20 7H8a4 4 0 0 0-4 4M7 20l-3-3 3-3M4 17h12a4 4 0 0 0 4-4' "
                            "fill='none' stroke='%1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/>"));

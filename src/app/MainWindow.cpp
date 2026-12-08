@@ -31,6 +31,7 @@
 #include "Theme.h"
 #include "TitleBar.h"
 #include "TrackRegistry.h"
+#include "TrayMusicCard.h"
 #include "YouTubeClient.h"
 
 #include <QFile>
@@ -39,8 +40,10 @@
 #include <QDateTime>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QCursor>
 #include <QFrame>
 #include <QGraphicsOpacityEffect>
+#include <QGuiApplication>
 #include <QLineEdit>
 #include <QPropertyAnimation>
 #include <QLinearGradient>
@@ -54,6 +57,7 @@
 #include <QRegion>
 #include <QWindow>
 #include <QResizeEvent>
+#include <QScreen>
 #include <QSet>
 #include <QSettings>
 #include <QSplitter>
@@ -712,6 +716,37 @@ void MainWindow::restoreFromTray()
     raise();
 }
 
+void MainWindow::showTrayCard()
+{
+    if (!m_tray || !m_trayCard)
+        return;
+
+    const QRect iconRect = m_tray->geometry();
+    const QPoint anchor = iconRect.isValid() ? iconRect.center() : QCursor::pos();
+    QScreen *screen = QGuiApplication::screenAt(anchor);
+    if (!screen)
+        screen = QGuiApplication::primaryScreen();
+    if (!screen)
+        return;
+
+    const QRect available = screen->availableGeometry();
+    const int cardWidth = m_trayCard->width();
+    const int cardHeight = m_trayCard->height();
+
+    int x = anchor.x() - cardWidth / 2;
+    int y = iconRect.isValid() ? iconRect.top() - cardHeight - 8
+                               : anchor.y() - cardHeight - 8;
+    // Tray along the top of the screen: show the card below the icon.
+    if (iconRect.isValid() && y < available.top())
+        y = iconRect.bottom() + 8;
+    x = qBound(available.left() + 4, x, available.right() - cardWidth - 4);
+    y = qBound(available.top() + 4, y, available.bottom() - cardHeight - 4);
+
+    m_trayCard->move(x, y);
+    m_trayCard->show();
+    m_trayCard->raise();
+}
+
 void MainWindow::changeEvent(QEvent *event)
 {
     QMainWindow::changeEvent(event);
@@ -726,7 +761,8 @@ void MainWindow::changeEvent(QEvent *event)
             QSettings().setValue(QStringLiteral("moodify/tray/minimizeNotified"), true);
             m_tray->showMessage(QStringLiteral("Moodify is in the tray"),
                                 QStringLiteral("Playback continues in the background. "
-                                               "Click the tray icon to bring Moodify back."),
+                                               "Click the tray icon for the mini player, "
+                                               "double-click to open Moodify."),
                                 QSystemTrayIcon::Information, 4000);
         }
     }
@@ -770,6 +806,16 @@ void MainWindow::setupTray()
     QAction *quit = menu->addAction(QStringLiteral("Quit"));
     m_tray->setContextMenu(menu);
 
+    // Mini-player card popped up by single-clicking the tray icon
+    // (double-click still restores the main window, right-click keeps
+    // the menu above).
+    m_trayCard = new TrayMusicCard(this);
+    m_trayCard->setWindowFlags(Qt::Popup | Qt::FramelessWindowHint);
+    connect(m_trayCard, &TrayMusicCard::openAppRequested, this, [this] {
+        m_trayCard->hideExplicit();
+        restoreFromTray();
+    });
+
     PlayerController *player = PlayerController::instance();
     connect(player, &PlayerController::trackChanged, this, [this, nowPlaying](const Track &track) {
         nowPlaying->setText(track.title + QStringLiteral(" - ") + track.artist);
@@ -791,13 +837,34 @@ void MainWindow::setupTray()
     connect(quit, &QAction::triggered, qApp, &QApplication::quit);
     connect(m_tray, &QSystemTrayIcon::activated, this,
             [this](QSystemTrayIcon::ActivationReason reason) {
-                if (reason == QSystemTrayIcon::Trigger
-                    || reason == QSystemTrayIcon::DoubleClick)
+                if (reason == QSystemTrayIcon::DoubleClick) {
+                    if (m_trayCard)
+                        m_trayCard->hideExplicit();
                     restoreFromTray();
+                } else if (reason == QSystemTrayIcon::Trigger) {
+                    if (m_trayCard && m_trayCard->isVisible()) {
+                        m_trayCard->hideExplicit();
+                    } else if (!m_trayCard || !m_trayCard->consumeAutoHide()) {
+                        // consumeAutoHide(): this same click may already
+                        // have auto-closed the popup (Qt::Popup closes on
+                        // activation loss when the tray icon is clicked);
+                        // that counts as the toggle-off, so stay closed.
+                        showTrayCard();
+                    }
+                } else if (reason == QSystemTrayIcon::Context) {
+                    if (m_trayCard)
+                        m_trayCard->hideExplicit();
+                }
             });
     m_tray->show();
     qInfo() << "Tray notifications available:" << m_tray->isVisible()
             << m_tray->supportsMessages();
+
+    // Screenshot/automation helper (see README): pop the tray card up
+    // shortly after launch so it can be captured without having to
+    // click the tray icon.
+    if (qEnvironmentVariableIsSet("MOODIFY_TRAY_CARD_PREVIEW"))
+        QTimer::singleShot(600, this, [this] { showTrayCard(); });
 }
 
 void MainWindow::restoreSpotifySession()
