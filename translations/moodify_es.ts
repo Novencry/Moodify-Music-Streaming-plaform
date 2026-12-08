@@ -3,730 +3,737 @@
 <context>
     <name>SettingsPage</name>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="101" />
+        <location filename="../src/pages/SettingsPage.cpp" line="100" />
         <source>Settings</source>
         <translation>Configuración</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="107" />
+        <location filename="../src/pages/SettingsPage.cpp" line="106" />
         <source>Search settings</source>
         <translation>Buscar configuración</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="114" />
-        <location filename="../src/pages/SettingsPage.cpp" line="138" />
+        <location filename="../src/pages/SettingsPage.cpp" line="113" />
+        <location filename="../src/pages/SettingsPage.cpp" line="137" />
         <source>Account</source>
         <translation>Cuenta</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="124" />
+        <location filename="../src/pages/SettingsPage.cpp" line="123" />
         <source>Spotify profile</source>
         <translation>Perfil de Spotify</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="125" />
+        <location filename="../src/pages/SettingsPage.cpp" line="124" />
         <source>Local profile</source>
         <translation>Perfil local</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="131" />
+        <location filename="../src/pages/SettingsPage.cpp" line="130" />
         <source>Edit profile</source>
         <translation>Editar perfil</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="139" />
+        <location filename="../src/pages/SettingsPage.cpp" line="138" />
         <source>Your Moodify profile — name, photo and bio are stored on this device</source>
         <translation>Tu perfil de Moodify: el nombre, la foto y la bio se guardan en este dispositivo</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="152" />
-        <location filename="../src/pages/SettingsPage.cpp" line="217" />
+        <location filename="../src/pages/SettingsPage.cpp" line="151" />
+        <location filename="../src/pages/SettingsPage.cpp" line="216" />
         <source>Reset</source>
         <translation>Restablecer</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="160" />
-        <location filename="../src/pages/SettingsPage.cpp" line="225" />
+        <location filename="../src/pages/SettingsPage.cpp" line="159" />
+        <location filename="../src/pages/SettingsPage.cpp" line="224" />
         <source>Connected</source>
         <translation>Conectado</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="162" />
-        <location filename="../src/pages/SettingsPage.cpp" line="227" />
+        <location filename="../src/pages/SettingsPage.cpp" line="161" />
+        <location filename="../src/pages/SettingsPage.cpp" line="226" />
         <source>Not connected</source>
         <translation>Sin conexión</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="163" />
+        <location filename="../src/pages/SettingsPage.cpp" line="162" />
         <source>No Client ID</source>
         <translation>Sin Client ID</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="164" />
-        <location filename="../src/pages/SettingsPage.cpp" line="229" />
+        <location filename="../src/pages/SettingsPage.cpp" line="163" />
+        <location filename="../src/pages/SettingsPage.cpp" line="228" />
         <source>Disconnect</source>
         <translation>Desconectar</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="165" />
-        <location filename="../src/pages/SettingsPage.cpp" line="230" />
+        <location filename="../src/pages/SettingsPage.cpp" line="164" />
+        <location filename="../src/pages/SettingsPage.cpp" line="181" />
+        <location filename="../src/pages/SettingsPage.cpp" line="229" />
+        <location filename="../src/pages/SettingsPage.cpp" line="249" />
         <source>Connect</source>
         <translation>Conectar</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="179" />
+        <location filename="../src/pages/SettingsPage.cpp" line="178" />
         <source>Spotify Client ID</source>
         <translation>Spotify Client ID</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="180" />
+        <location filename="../src/pages/SettingsPage.cpp" line="179" />
         <source>Paste your Spotify app Client ID.
 Redirect URI: http://127.0.0.1:8888/callback</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="191" />
+        <location filename="../src/pages/SettingsPage.cpp" line="190" />
         <source>Reset Spotify credentials</source>
         <translation>Restablecer credenciales de Spotify</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="192" />
+        <location filename="../src/pages/SettingsPage.cpp" line="191" />
         <source>Clear the saved Spotify Client ID and sign this device out? You will paste the Client ID again on the next Connect.</source>
         <translation>¿Borrar el Client ID de Spotify guardado y cerrar sesión en este dispositivo? Lo pegarás de nuevo en la próxima conexión.</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="194" />
-        <location filename="../src/pages/SettingsPage.cpp" line="263" />
+        <location filename="../src/pages/SettingsPage.cpp" line="193" />
+        <location filename="../src/pages/SettingsPage.cpp" line="262" />
         <source>Reset credentials</source>
         <translation>Restablecer credenciales</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="202" />
+        <location filename="../src/pages/SettingsPage.cpp" line="201" />
         <source>Spotify account</source>
         <translation>Cuenta de Spotify</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="203" />
+        <location filename="../src/pages/SettingsPage.cpp" line="202" />
         <source>Sign in to load your playlists, liked songs and search results</source>
         <translation>Inicia sesión para cargar tus listas, canciones guardadas y resultados de búsqueda</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="228" />
+        <location filename="../src/pages/SettingsPage.cpp" line="227" />
         <source>No credentials</source>
         <translation>Sin credenciales</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="243" />
-        <location filename="../src/pages/SettingsPage.cpp" line="249" />
+        <location filename="../src/pages/SettingsPage.cpp" line="242" />
+        <location filename="../src/pages/SettingsPage.cpp" line="248" />
         <source>Google OAuth</source>
         <translation>Google OAuth</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="244" />
+        <location filename="../src/pages/SettingsPage.cpp" line="243" />
         <source>Paste your Google OAuth Desktop app Client ID:</source>
         <translation>Pega el Client ID de tu app de escritorio de Google OAuth:</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="250" />
+        <location filename="../src/pages/SettingsPage.cpp" line="244" />
+        <source>Continue</source>
+        <translation>Continuar</translation>
+    </message>
+    <message>
+        <location filename="../src/pages/SettingsPage.cpp" line="249" />
         <source>Paste the Client Secret:</source>
         <translation>Pega el Client Secret:</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="260" />
+        <location filename="../src/pages/SettingsPage.cpp" line="259" />
         <source>Reset YouTube credentials</source>
         <translation>Restablecer credenciales de YouTube</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="261" />
+        <location filename="../src/pages/SettingsPage.cpp" line="260" />
         <source>Clear the saved Google Client ID and secret and sign this device out? You will paste them again on the next Connect.</source>
         <translation>¿Borrar el Client ID y el secreto de Google guardados y cerrar sesión en este dispositivo? Los pegarás de nuevo en la próxima conexión.</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="271" />
+        <location filename="../src/pages/SettingsPage.cpp" line="270" />
         <source>YouTube account</source>
         <translation>Cuenta de YouTube</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="272" />
+        <location filename="../src/pages/SettingsPage.cpp" line="271" />
         <source>Sign in to use your YouTube liked videos and subscriptions</source>
         <translation>Inicia sesión para usar tus videos guardados y suscripciones de YouTube</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="275" />
+        <location filename="../src/pages/SettingsPage.cpp" line="274" />
         <source>Audio quality</source>
         <translation>Calidad de audio</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="277" />
+        <location filename="../src/pages/SettingsPage.cpp" line="276" />
         <source>Automatic</source>
         <translation>Automático</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="277" />
+        <location filename="../src/pages/SettingsPage.cpp" line="276" />
         <source>Low</source>
         <translation>Bajo</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="278" />
-        <location filename="../src/pages/SettingsPage.cpp" line="295" />
+        <location filename="../src/pages/SettingsPage.cpp" line="277" />
+        <location filename="../src/pages/SettingsPage.cpp" line="294" />
         <source>Normal</source>
         <translation>Normal</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="278" />
+        <location filename="../src/pages/SettingsPage.cpp" line="277" />
         <source>High</source>
         <translation>Alto</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="279" />
+        <location filename="../src/pages/SettingsPage.cpp" line="278" />
         <source>Very High</source>
         <translation>Muy alto</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="283" />
+        <location filename="../src/pages/SettingsPage.cpp" line="282" />
         <source>Streaming quality</source>
         <translation>Calidad de streaming</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="284" />
+        <location filename="../src/pages/SettingsPage.cpp" line="283" />
         <source>Higher quality uses more data</source>
         <translation>Una mayor calidad usa más datos</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="290" />
+        <location filename="../src/pages/SettingsPage.cpp" line="289" />
         <source>Normalize volume</source>
         <translation>Normalizar volumen</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="291" />
+        <location filename="../src/pages/SettingsPage.cpp" line="290" />
         <source>Keep every song at a similar loudness</source>
         <translation>Mantener todas las canciones a un volumen similar</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="295" />
+        <location filename="../src/pages/SettingsPage.cpp" line="294" />
         <source>Quiet</source>
         <translation>Suave</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="296" />
+        <location filename="../src/pages/SettingsPage.cpp" line="295" />
         <source>Loud</source>
         <translation>Alto</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="300" />
+        <location filename="../src/pages/SettingsPage.cpp" line="299" />
         <source>Volume level</source>
         <translation>Nivel de volumen</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="300" />
+        <location filename="../src/pages/SettingsPage.cpp" line="299" />
         <source>Adjust the target loudness</source>
         <translation>Ajusta el volumen objetivo</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="316" />
+        <location filename="../src/pages/SettingsPage.cpp" line="315" />
         <source>Open Equalizer</source>
         <translation>Abrir ecualizador</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="321" />
+        <location filename="../src/pages/SettingsPage.cpp" line="320" />
         <source>Equalizer</source>
         <translation>Ecualizador</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="322" />
+        <location filename="../src/pages/SettingsPage.cpp" line="321" />
         <source>10-band equalizer — drag the dots, with presets and a live spectrum</source>
         <translation>Ecualizador de 10 bandas: arrastra los puntos, con ajustes y espectro en vivo</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="325" />
+        <location filename="../src/pages/SettingsPage.cpp" line="324" />
         <source>Playback</source>
         <translation>Reproducción</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="359" />
+        <location filename="../src/pages/SettingsPage.cpp" line="358" />
         <source>Crossfade songs</source>
         <translation>Fundir canciones</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="360" />
+        <location filename="../src/pages/SettingsPage.cpp" line="359" />
         <source>Blend the end of one song into the next</source>
         <translation>Mezcla el final de una canción con el inicio de la siguiente</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="364" />
+        <location filename="../src/pages/SettingsPage.cpp" line="363" />
         <source>Automix</source>
         <translation>Mezcla automática</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="365" />
+        <location filename="../src/pages/SettingsPage.cpp" line="364" />
         <source>Extend your queue with similar songs and blend transitions smoothly</source>
         <translation>Extiende tu cola con canciones similares y mezcla las transiciones suavemente</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="370" />
+        <location filename="../src/pages/SettingsPage.cpp" line="369" />
         <source>Autoplay similar content</source>
         <translation>Reproducir contenido similar automáticamente</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="371" />
+        <location filename="../src/pages/SettingsPage.cpp" line="370" />
         <source>When your queue ends, keep playing more songs of the same genre as the last song</source>
         <translation>Cuando termine tu cola, sigue con canciones del mismo género que la última</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="374" />
+        <location filename="../src/pages/SettingsPage.cpp" line="373" />
         <source>Minimize to tray</source>
         <translation>Minimizar a la bandeja</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="375" />
+        <location filename="../src/pages/SettingsPage.cpp" line="374" />
         <source>Minimizing Moodify sends it to the system tray instead of the taskbar; playback keeps running in the background</source>
         <translation>Al minimizar, Moodify va a la bandeja del sistema en vez de la barra de tareas; la reproducción sigue en segundo plano</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="384" />
+        <location filename="../src/pages/SettingsPage.cpp" line="383" />
         <source>Off</source>
         <translation>No</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="384" />
+        <location filename="../src/pages/SettingsPage.cpp" line="383" />
         <source>15 minutes</source>
         <translation>15 minutos</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="385" />
+        <location filename="../src/pages/SettingsPage.cpp" line="384" />
         <source>30 minutes</source>
         <translation>30 minutos</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="385" />
+        <location filename="../src/pages/SettingsPage.cpp" line="384" />
         <source>45 minutes</source>
         <translation>45 minutos</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="386" />
+        <location filename="../src/pages/SettingsPage.cpp" line="385" />
         <source>60 minutes</source>
         <translation>60 minutos</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="386" />
+        <location filename="../src/pages/SettingsPage.cpp" line="385" />
         <source>90 minutes</source>
         <translation>90 minutos</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="394" />
+        <location filename="../src/pages/SettingsPage.cpp" line="393" />
         <source>Sleep timer</source>
         <translation>Temporizador de apagado</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="395" />
+        <location filename="../src/pages/SettingsPage.cpp" line="394" />
         <source>Pause playback automatically after this long</source>
         <translation>Pausar la reproducción automáticamente tras este tiempo</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="407" />
+        <location filename="../src/pages/SettingsPage.cpp" line="406" />
         <source>Import folder…</source>
         <translation>Importar carpeta…</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="417" />
+        <location filename="../src/pages/SettingsPage.cpp" line="416" />
         <source>Import local music folder</source>
         <translation>Importar carpeta de música local</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="422" />
+        <location filename="../src/pages/SettingsPage.cpp" line="421" />
         <source>Scanning…</source>
         <translation>Escaneando…</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="442" />
+        <location filename="../src/pages/SettingsPage.cpp" line="441" />
         <source>No audio files found in that folder</source>
         <translation>No se encontraron archivos de audio en esa carpeta</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="443" />
+        <location filename="../src/pages/SettingsPage.cpp" line="442" />
         <source>%1 songs imported into “Local Files”</source>
         <translation>%1 canciones importadas a «Local Files»</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="446" />
+        <location filename="../src/pages/SettingsPage.cpp" line="445" />
         <source>Local music</source>
         <translation>Música local</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="447" />
+        <location filename="../src/pages/SettingsPage.cpp" line="446" />
         <source>Import a folder of audio files into your library (MP3, FLAC, WAV, M4A, OGG…)</source>
         <translation>Importa una carpeta de archivos de audio a tu biblioteca (MP3, FLAC, WAV, M4A, OGG…)</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="459" />
-        <location filename="../src/pages/SettingsPage.cpp" line="480" />
+        <location filename="../src/pages/SettingsPage.cpp" line="458" />
+        <location filename="../src/pages/SettingsPage.cpp" line="479" />
         <source>Clear cache</source>
         <translation>Borrar caché</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="468" />
+        <location filename="../src/pages/SettingsPage.cpp" line="467" />
         <source>Download cache is empty</source>
         <translation>La caché de descargas está vacía</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="469" />
+        <location filename="../src/pages/SettingsPage.cpp" line="468" />
         <source>Download cache uses %1 MB</source>
         <translation>La caché de descargas usa %1 MB</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="476" />
+        <location filename="../src/pages/SettingsPage.cpp" line="475" />
         <source>Clear download cache</source>
         <translation>Borrar caché de descargas</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="477" />
+        <location filename="../src/pages/SettingsPage.cpp" line="476" />
         <source>Delete every downloaded song and video from the local cache? They will be re-downloaded if played again.</source>
         <translation>¿Eliminar todas las canciones y videos descargados de la caché local? Se volverán a descargar al reproducirlos.</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="484" />
+        <location filename="../src/pages/SettingsPage.cpp" line="483" />
         <source>Cache cleared</source>
         <translation>Caché borrada</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="485" />
+        <location filename="../src/pages/SettingsPage.cpp" line="484" />
         <source>%1 files deleted.</source>
         <translation>%1 archivos eliminados.</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="487" />
+        <location filename="../src/pages/SettingsPage.cpp" line="486" />
         <source>Download cache</source>
         <translation>Caché de descargas</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="488" />
+        <location filename="../src/pages/SettingsPage.cpp" line="487" />
         <source>Songs and videos Moodify downloaded for playback</source>
         <translation>Canciones y videos que Moodify descargó para reproducir</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="492" />
+        <location filename="../src/pages/SettingsPage.cpp" line="491" />
         <source>Developer</source>
         <translation>Desarrollador</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="494" />
+        <location filename="../src/pages/SettingsPage.cpp" line="493" />
         <source>Developer mode</source>
         <translation>Modo desarrollador</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="495" />
+        <location filename="../src/pages/SettingsPage.cpp" line="494" />
         <source>Show advanced settings such as local server URLs, API keys and client IDs</source>
         <translation>Mostrar ajustes avanzados como URL de servidores locales, claves API e ID de cliente</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="505" />
+        <location filename="../src/pages/SettingsPage.cpp" line="504" />
         <source>Lyrics (Lyrica)</source>
         <translation>Letras (Lyrica)</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="506" />
+        <location filename="../src/pages/SettingsPage.cpp" line="505" />
         <source>Use Lyrica server</source>
         <translation>Usar servidor Lyrica</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="507" />
+        <location filename="../src/pages/SettingsPage.cpp" line="506" />
         <source>Synced lyrics from your local Lyrica server, with the built-in providers as fallback</source>
         <translation>Letras sincronizadas de tu servidor Lyrica local, con proveedores integrados como respaldo</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="522" />
+        <location filename="../src/pages/SettingsPage.cpp" line="521" />
         <source>Lyrica server URL</source>
         <translation>URL del servidor Lyrica</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="523" />
+        <location filename="../src/pages/SettingsPage.cpp" line="522" />
         <source>Base URL of the local Lyrica API server</source>
         <translation>URL base del servidor API Lyrica local</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="529" />
+        <location filename="../src/pages/SettingsPage.cpp" line="528" />
         <source>Optional API key</source>
         <translation>Clave API opcional</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="537" />
+        <location filename="../src/pages/SettingsPage.cpp" line="536" />
         <source>Lyrica API key</source>
         <translation>Clave API Lyrica</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="538" />
+        <location filename="../src/pages/SettingsPage.cpp" line="537" />
         <source>Only needed if your Lyrica server requires one</source>
         <translation>Solo si tu servidor Lyrica lo requiere</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="542" />
+        <location filename="../src/pages/SettingsPage.cpp" line="541" />
         <source>Translate lyrics</source>
         <translation>Traducir letras</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="543" />
+        <location filename="../src/pages/SettingsPage.cpp" line="542" />
         <source>Ask the Lyrica server to translate lyrics into the language below (timing stays synced)</source>
         <translation>Pide al servidor Lyrica que traduzca las letras al idioma siguiente (el tiempo sigue sincronizado)</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="577" />
+        <location filename="../src/pages/SettingsPage.cpp" line="576" />
         <source>Lyrics translation language</source>
         <translation>Idioma de traducción de letras</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="578" />
+        <location filename="../src/pages/SettingsPage.cpp" line="577" />
         <source>Target language for translated lyrics</source>
         <translation>Idioma destino para las letras traducidas</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="582" />
+        <location filename="../src/pages/SettingsPage.cpp" line="581" />
         <source>Romanize lyrics</source>
         <translation>Romanizar letras</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="583" />
+        <location filename="../src/pages/SettingsPage.cpp" line="582" />
         <source>Write Japanese/Korean/Chinese lyrics in Latin letters (romaji/hangul latinization)</source>
         <translation>Escribe las letras en japonés/coreano/chino con letras latinas (romaji/latinización hangul)</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="590" />
+        <location filename="../src/pages/SettingsPage.cpp" line="589" />
         <source>Jamendo (free catalog)</source>
         <translation>Jamendo (catálogo gratuito)</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="593" />
-        <location filename="../src/pages/SettingsPage.cpp" line="600" />
+        <location filename="../src/pages/SettingsPage.cpp" line="592" />
+        <location filename="../src/pages/SettingsPage.cpp" line="599" />
         <source>Jamendo Client ID</source>
         <translation>Jamendo Client ID</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="601" />
+        <location filename="../src/pages/SettingsPage.cpp" line="600" />
         <source>Free developer key from jamendo.com — enables Jamendo search results</source>
         <translation>Clave gratuita de jamendo.com: activa los resultados de búsqueda de Jamendo</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="604" />
+        <location filename="../src/pages/SettingsPage.cpp" line="603" />
         <source>Discord Rich Presence</source>
         <translation>Discord Rich Presence</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="612" />
+        <location filename="../src/pages/SettingsPage.cpp" line="611" />
         <source>Show music in Discord</source>
         <translation>Mostrar música en Discord</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="613" />
+        <location filename="../src/pages/SettingsPage.cpp" line="612" />
         <source>Display the song you're listening to on your Discord profile</source>
         <translation>Muestra la canción que escuchas en tu perfil de Discord</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="618" />
-        <location filename="../src/pages/SettingsPage.cpp" line="631" />
+        <location filename="../src/pages/SettingsPage.cpp" line="617" />
+        <location filename="../src/pages/SettingsPage.cpp" line="630" />
         <source>Discord Application ID</source>
         <translation>ID de aplicación de Discord</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="632" />
+        <location filename="../src/pages/SettingsPage.cpp" line="631" />
         <source>Create an app at discord.com/developers and paste its ID here</source>
         <translation>Crea una app en discord.com/developers y pega su ID aquí</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="635" />
+        <location filename="../src/pages/SettingsPage.cpp" line="634" />
         <source>Scrobbling (ListenBrainz)</source>
         <translation>Scrobbling (ListenBrainz)</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="637" />
+        <location filename="../src/pages/SettingsPage.cpp" line="636" />
         <source>Scrobble to ListenBrainz</source>
         <translation>Enviar escuchas a ListenBrainz</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="638" />
+        <location filename="../src/pages/SettingsPage.cpp" line="637" />
         <source>Report fully-played songs (30 s or more) to your ListenBrainz account</source>
         <translation>Reporta las canciones reproducidas completas (30 s o más) a tu cuenta ListenBrainz</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="652" />
+        <location filename="../src/pages/SettingsPage.cpp" line="651" />
         <source>ListenBrainz user token</source>
         <translation>Token de usuario de ListenBrainz</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="668" />
+        <location filename="../src/pages/SettingsPage.cpp" line="667" />
         <source>Connected as %1</source>
         <translation>Conectado como %1</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="669" />
+        <location filename="../src/pages/SettingsPage.cpp" line="668" />
         <source>Token not accepted — paste a fresh one from listenbrainz.org/profile</source>
         <translation>Token no aceptado: pega uno nuevo desde listenbrainz.org/profile</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="671" />
+        <location filename="../src/pages/SettingsPage.cpp" line="670" />
         <source>ListenBrainz token</source>
         <translation>Token de ListenBrainz</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="672" />
+        <location filename="../src/pages/SettingsPage.cpp" line="671" />
         <source>User token from listenbrainz.org → Profile (stored protected, like your other keys)</source>
         <translation>Token de usuario de listenbrainz.org → Profile (guardado protegido, como tus otras claves)</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="677" />
+        <location filename="../src/pages/SettingsPage.cpp" line="676" />
         <source>Export diagnostics…</source>
         <translation>Exportar diagnóstico…</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="682" />
+        <location filename="../src/pages/SettingsPage.cpp" line="681" />
         <source>Export diagnostics</source>
         <translation>Exportar diagnóstico</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="689" />
+        <location filename="../src/pages/SettingsPage.cpp" line="688" />
         <source>Export failed</source>
         <translation>Error al exportar</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="690" />
+        <location filename="../src/pages/SettingsPage.cpp" line="689" />
         <source>Could not write to that file.</source>
         <translation>No se pudo escribir en ese archivo.</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="713" />
+        <location filename="../src/pages/SettingsPage.cpp" line="712" />
         <source>Diagnostics exported</source>
         <translation>Diagnóstico exportado</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="714" />
+        <location filename="../src/pages/SettingsPage.cpp" line="713" />
         <source>Saved to %1</source>
         <translation>Guardado en %1</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="716" />
+        <location filename="../src/pages/SettingsPage.cpp" line="715" />
         <source>Diagnostics</source>
         <translation>Diagnóstico</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="717" />
+        <location filename="../src/pages/SettingsPage.cpp" line="716" />
         <source>Save version info and the recent log tail to a text file for bug reports</source>
         <translation>Guarda la versión y el registro reciente en un archivo de texto para reportes</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="721" />
+        <location filename="../src/pages/SettingsPage.cpp" line="720" />
         <source>Updates</source>
         <translation>Actualizaciones</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="722" />
+        <location filename="../src/pages/SettingsPage.cpp" line="721" />
         <source>Check for updates automatically</source>
         <translation>Buscar actualizaciones automáticamente</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="723" />
+        <location filename="../src/pages/SettingsPage.cpp" line="722" />
         <source>Look for new Moodify releases on GitHub when the app starts</source>
         <translation>Buscar nuevas versiones de Moodify en GitHub al iniciar la app</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="731" />
+        <location filename="../src/pages/SettingsPage.cpp" line="730" />
         <source>Check now</source>
         <translation>Buscar ahora</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="745" />
+        <location filename="../src/pages/SettingsPage.cpp" line="744" />
         <source>Checking for updates…</source>
         <translation>Buscando actualizaciones…</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="751" />
+        <location filename="../src/pages/SettingsPage.cpp" line="750" />
         <source>You're up to date (v%1)</source>
         <translation>Estás al día (v%1)</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="758" />
+        <location filename="../src/pages/SettingsPage.cpp" line="757" />
         <source>Moodify %1 is available</source>
         <translation>Moodify %1 está disponible</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="763" />
+        <location filename="../src/pages/SettingsPage.cpp" line="762" />
         <source>Couldn't check: %1</source>
         <translation>No se pudo comprobar: %1</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="766" />
+        <location filename="../src/pages/SettingsPage.cpp" line="765" />
         <source>App updates</source>
         <translation>Actualizaciones de la app</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="767" />
+        <location filename="../src/pages/SettingsPage.cpp" line="766" />
         <source>Check GitHub Releases for a newer Moodify build</source>
         <translation>Consulta GitHub Releases para una versión más nueva de Moodify</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="771" />
+        <location filename="../src/pages/SettingsPage.cpp" line="770" />
         <source>Display</source>
         <translation>Pantalla</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="781" />
+        <location filename="../src/pages/SettingsPage.cpp" line="780" />
         <source>System default</source>
         <translation>Predeterminado del sistema</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="799" />
+        <location filename="../src/pages/SettingsPage.cpp" line="798" />
         <source>Language changed</source>
         <translation>Idioma cambiado</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="800" />
+        <location filename="../src/pages/SettingsPage.cpp" line="799" />
         <source>Restart Moodify to apply the new language.</source>
         <translation>Reinicia Moodify para aplicar el nuevo idioma.</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="802" />
+        <location filename="../src/pages/SettingsPage.cpp" line="801" />
         <source>Language</source>
         <translation>Idioma</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="803" />
+        <location filename="../src/pages/SettingsPage.cpp" line="802" />
         <source>Moodify's interface language — takes effect after a restart</source>
         <translation>Idioma de la interfaz de Moodify: se aplica tras reiniciar</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="806" />
+        <location filename="../src/pages/SettingsPage.cpp" line="805" />
         <source>Show the now-playing panel when you click play</source>
         <translation>Mostrar el panel de reproducción al pulsar play</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="807" />
+        <location filename="../src/pages/SettingsPage.cpp" line="806" />
         <source>Open the right-hand panel automatically</source>
         <translation>Abrir automáticamente el panel derecho</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="811" />
+        <location filename="../src/pages/SettingsPage.cpp" line="810" />
         <source>Show announcements about new releases</source>
         <translation>Mostrar anuncios de nuevas versiones</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="812" />
+        <location filename="../src/pages/SettingsPage.cpp" line="811" />
         <source>New releases, chart hits and app updates in the bell menu</source>
         <translation>Nuevas versiones, éxitos y actualizaciones en el menú de la campana</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="817" />
+        <location filename="../src/pages/SettingsPage.cpp" line="816" />
         <source>Show notification pop-ups</source>
         <translation>Mostrar notificaciones emergentes</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="818" />
+        <location filename="../src/pages/SettingsPage.cpp" line="817" />
         <source>Windows pop-up when a new release, chart hit or update arrives</source>
         <translation>Ventana emergente de Windows cuando llega una novedad, éxito o actualización</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="821" />
+        <location filename="../src/pages/SettingsPage.cpp" line="820" />
         <source>Silent notifications</source>
         <translation>Notificaciones silenciosas</translation>
     </message>
     <message>
-        <location filename="../src/pages/SettingsPage.cpp" line="822" />
+        <location filename="../src/pages/SettingsPage.cpp" line="821" />
         <source>Notification pop-ups appear without a sound (no ping)</source>
         <translation>Las notificaciones aparecen sin sonido (sin ping)</translation>
     </message>
@@ -734,12 +741,12 @@ Redirect URI: http://127.0.0.1:8888/callback</source>
 <context>
     <name>moodify::ModalDialog</name>
     <message>
-        <location filename="../src/widgets/ModalDialog.cpp" line="81" />
+        <location filename="../src/widgets/ModalDialog.cpp" line="83" />
         <source>Cancel</source>
         <translation>Cancelar</translation>
     </message>
     <message>
-        <location filename="../src/widgets/ModalDialog.cpp" line="89" />
+        <location filename="../src/widgets/ModalDialog.cpp" line="91" />
         <source>OK</source>
         <translation>OK</translation>
     </message>

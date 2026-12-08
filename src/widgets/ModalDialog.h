@@ -21,17 +21,17 @@ public:
 
     ModalDialog(const QString &title, const QString &message, Mode mode,
                 const QString &confirmText = QStringLiteral("OK"),
-                QWidget *parent = nullptr);
+                QWidget *parent = nullptr, bool password = false);
 
     QString text() const;
     void setText(const QString &text);
 
     // Text prompt (e.g. naming a playlist). Returns entered text; *ok is
-    // false when cancelled.
+    // false when cancelled. password=true masks the input (secrets).
     static QString getText(QWidget *parent, const QString &title, const QString &label,
                            const QString &initial = {},
                            const QString &confirmText = QStringLiteral("OK"),
-                           bool *ok = nullptr);
+                           bool *ok = nullptr, bool password = false);
 
     // Single-button information alert.
     static void inform(QWidget *parent, const QString &title, const QString &message);

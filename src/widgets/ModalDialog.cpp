@@ -39,7 +39,7 @@ QPushButton *makeButton(const QString &text, const QString &objectName, QWidget 
 } // namespace
 
 ModalDialog::ModalDialog(const QString &title, const QString &message, Mode mode,
-                         const QString &confirmText, QWidget *parent)
+                         const QString &confirmText, QWidget *parent, bool password)
     : QDialog(parent)
 {
     setWindowTitle(title);
@@ -70,6 +70,8 @@ ModalDialog::ModalDialog(const QString &title, const QString &message, Mode mode
     if (mode == Mode::Text) {
         m_edit = new QLineEdit(card);
         m_edit->setFixedHeight(38);
+        if (password)
+            m_edit->setEchoMode(QLineEdit::Password);
         layout->addWidget(m_edit);
         connect(m_edit, &QLineEdit::returnPressed, this, &QDialog::accept);
     }
@@ -132,9 +134,10 @@ void ModalDialog::setText(const QString &text)
 }
 
 QString ModalDialog::getText(QWidget *parent, const QString &title, const QString &label,
-                             const QString &initial, const QString &confirmText, bool *ok)
+                             const QString &initial, const QString &confirmText, bool *ok,
+                             bool password)
 {
-    ModalDialog dialog(title, label, Mode::Text, confirmText, parent);
+    ModalDialog dialog(title, label, Mode::Text, confirmText, parent, password);
     dialog.setText(initial);
     const bool accepted = dialog.exec() == QDialog::Accepted;
     if (ok)

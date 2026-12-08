@@ -6,6 +6,16 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
+## [3.0.4] - 2026-12-07
+
+### Changed
+- **Credential prompts match the theme**: pasting the Spotify Client
+  ID or Google Client ID/secret in Settings now uses the frosted
+  `ModalDialog` (fade-in, glass card) instead of the plain system
+  `QInputDialog`; the Google secret prompt is masked (password
+  echo). The Reset buttons for both credential pairs (added in
+  3.0.3) sit in the same rows.
+
 ## [3.0.3] - 2026-12-07
 
 ### Added

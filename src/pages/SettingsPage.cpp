@@ -23,7 +23,6 @@
 #include <QFileDialog>
 #include <QFrame>
 #include <QHBoxLayout>
-#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
@@ -175,11 +174,11 @@ SettingsPage::SettingsPage(QWidget *parent)
         QString clientId = spotify->clientId();
         if (clientId.isEmpty()) {
             bool ok = false;
-            clientId = QInputDialog::getText(
+            clientId = ModalDialog::getText(
                 this, tr("Spotify Client ID"),
                 tr("Paste your Spotify app Client ID.\nRedirect URI: "
                    "http://127.0.0.1:8888/callback"),
-                QLineEdit::Normal, QString(), &ok);
+                QString(), tr("Connect"), &ok);
             if (!ok || clientId.trimmed().isEmpty())
                 return;
             spotify->setClientId(clientId.trimmed());
@@ -239,16 +238,16 @@ SettingsPage::SettingsPage(QWidget *parent)
         }
         if (!youtube->hasCredentials()) {
             bool ok = false;
-            const QString clientId = QInputDialog::getText(
+            const QString clientId = ModalDialog::getText(
                 this, tr("Google OAuth"),
                 tr("Paste your Google OAuth Desktop app Client ID:"),
-                QLineEdit::Normal, QString(), &ok);
+                QString(), tr("Continue"), &ok);
             if (!ok || clientId.trimmed().isEmpty())
                 return;
-            const QString secret = QInputDialog::getText(
+            const QString secret = ModalDialog::getText(
                 this, tr("Google OAuth"),
-                tr("Paste the Client Secret:"), QLineEdit::Password,
-                QString(), &ok);
+                tr("Paste the Client Secret:"), QString(), tr("Connect"), &ok,
+                /*password=*/true);
             if (!ok)
                 return;
             youtube->setCredentials(clientId.trimmed(), secret.trimmed());
