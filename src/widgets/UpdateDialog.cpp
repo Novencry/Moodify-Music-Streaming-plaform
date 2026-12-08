@@ -3,11 +3,13 @@
 #include "Theme.h"
 
 #include <QGraphicsDropShadowEffect>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QProgressBar>
 #include <QPropertyAnimation>
 #include <QPushButton>
+#include <QScreen>
 #include <QShowEvent>
 #include <QVBoxLayout>
 
@@ -249,8 +251,21 @@ void UpdateDialog::present()
     if (layout())
         layout()->activate();
     adjustSize();
-    if (parentWidget())
-        move(parentWidget()->rect().center() - rect().center());
+    if (parentWidget()) {
+        // Center on the parent *window's screen geometry* (move()
+        // takes screen coordinates; the parent widget's local rect
+        // center landed dialogs at the top-left, half off-screen).
+        // Clamp into the visible screen area so the card can never
+        // be clipped at an edge.
+        const QRect windowRect = parentWidget()->window()->frameGeometry();
+        QPoint pos = windowRect.center() - rect().center();
+        if (QScreen *screen = QGuiApplication::screenAt(pos)) {
+            const QRect avail = screen->availableGeometry();
+            pos.setX(qBound(avail.left() + 8, pos.x(), avail.right() - width() - 8));
+            pos.setY(qBound(avail.top() + 8, pos.y(), avail.bottom() - height() - 8));
+        }
+        move(pos);
+    }
     if (!isVisible())
         show();
     else

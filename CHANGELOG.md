@@ -6,6 +6,16 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
+## [3.0.7] - 2026-12-07
+
+### Fixed
+- **Update dialog off-center / clipped at screen edge**: the
+  "Ready to install" card used the same parent-rect centering bug
+  as ModalDialog (local widget coordinates passed to `move()`), so
+  it landed at the screen's top-left, half off-screen. It now
+  centers on the parent window's screen geometry and clamps inside
+  the visible screen area.
+
 ## [3.0.6] - 2026-12-07
 
 ### Fixed

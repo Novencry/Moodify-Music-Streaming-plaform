@@ -11,7 +11,7 @@
 #include <QStandardPaths>
 
 #ifndef MOODIFY_VERSION
-#define MOODIFY_VERSION "3.0.6"
+#define MOODIFY_VERSION "3.0.7"
 #endif
 
 namespace moodify {
