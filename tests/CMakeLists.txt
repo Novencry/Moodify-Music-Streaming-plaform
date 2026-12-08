@@ -164,7 +164,21 @@ moodify_apply_warning_options(tst_ytdlpquality)
 moodify_copy_test_runtime(tst_ytdlpquality)
 add_test(NAME ytdlpquality COMMAND tst_ytdlpquality)
 
+# Lyrics precise matching: pure scoring statics on LyricsClient
+# (no network — a null network manager is fine, fetch() is not called).
+qt_add_executable(tst_lyrics
+    tst_lyrics.cpp
+    ${CMAKE_SOURCE_DIR}/src/services/LyricsClient.cpp
+    ${CMAKE_SOURCE_DIR}/src/data/Track.cpp
+)
+target_include_directories(tst_lyrics PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/services ${CMAKE_SOURCE_DIR}/src/data)
+target_link_libraries(tst_lyrics PRIVATE Qt6::Test Qt6::Core Qt6::Gui Qt6::Network)
+moodify_apply_warning_options(tst_lyrics)
+moodify_copy_test_runtime(tst_lyrics)
+add_test(NAME lyrics COMMAND tst_lyrics)
+
 set_tests_properties(playbackqueue playhistory locallibrary securetokenstore notifications
     PROPERTIES TIMEOUT 120)
-set_tests_properties(userprofile listeningstats ytdlpquality
+set_tests_properties(userprofile listeningstats ytdlpquality lyrics
     PROPERTIES TIMEOUT 120)

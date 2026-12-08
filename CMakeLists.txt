@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(MusicPlayer VERSION 2.5.6 LANGUAGES CXX)
+project(MusicPlayer VERSION 2.5.7 LANGUAGES CXX)
 
 # Default to Release so a bare `cmake -S . -B build` is never an
 # unoptimized accidental build.

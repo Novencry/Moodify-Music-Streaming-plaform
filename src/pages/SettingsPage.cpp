@@ -42,6 +42,12 @@ void bindCombo(QComboBox *combo, const QString &key)
 void bindToggle(ToggleSwitch *toggle, const QString &key)
 {
     QSettings settings;
+    // Persist the default on first sight: the toggle's initial state
+    // IS the intended default, and writing it makes the stored
+    // setting match what consumers read (their own defaults can only
+    // diverge for absent keys — toggle-on-but-actually-off).
+    if (!settings.contains(key))
+        settings.setValue(key, toggle->isChecked());
     toggle->setChecked(settings.value(key, toggle->isChecked()).toBool());
     QObject::connect(toggle, &ToggleSwitch::toggled, toggle,
                      [key](bool value) { QSettings().setValue(key, value); });

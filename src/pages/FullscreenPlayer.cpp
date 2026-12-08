@@ -698,6 +698,10 @@ bool FullscreenPlayer::eventFilter(QObject *watched, QEvent *event)
                 if (slider == m_progress)
                     m_seeking = true;
                 slider->setValue(sliderValueAtPosition(slider, mouse->pos()));
+                // Grab the mouse for the drag (see PlayerBar): without
+                // it, moves stop arriving once the cursor leaves the
+                // thin slider rect and the value freezes mid-drag.
+                slider->grabMouse();
                 return true;
             }
         } else if (event->type() == QEvent::MouseMove && m_clickScrubSlider == slider) {
@@ -709,6 +713,7 @@ bool FullscreenPlayer::eventFilter(QObject *watched, QEvent *event)
         } else if (event->type() == QEvent::MouseButtonRelease
                    && m_clickScrubSlider == slider) {
             m_clickScrubSlider = nullptr;
+            slider->releaseMouse();
             if (slider == m_progress) {
                 m_seeking = false;
                 PlayerController::instance()->seekTo(m_progress->value() / 1000);

@@ -154,7 +154,7 @@ private:
     bool m_shuffle = false;
     RepeatMode m_repeat = RepeatOff;
     int m_positionMs = 0;
-    int m_volume = 72;
+    int m_volume = 40; // restored from QSettings in the constructor
     bool m_muted = false;
     bool m_simulated = true;
 

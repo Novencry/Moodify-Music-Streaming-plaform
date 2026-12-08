@@ -4,6 +4,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -223,8 +224,19 @@ QString YtDlp::executable() {
 QString YtDlp::findVideoFile(const QString &id) {
     if (id.isEmpty())
         return {};
-    const QString candidate = cacheDir() + QLatin1Char('/') + id + QStringLiteral(".video.mp4");
-    return QFileInfo::exists(candidate) ? candidate : QString();
+    // Only ".video.avc." files are usable: they are the H.264 downloads
+    // (see the format selector in downloadVideo). Legacy ".video."
+    // files are AV1-in-MP4, which the Windows Media Foundation backend
+    // cannot decode (black screen / no playback), so they are deleted
+    // instead of being served from cache again.
+    const QString candidate =
+        cacheDir() + QLatin1Char('/') + id + QStringLiteral(".video.avc.mp4");
+    if (QFileInfo::exists(candidate))
+        return candidate;
+    const QString legacy = cacheDir() + QLatin1Char('/') + id + QStringLiteral(".video.mp4");
+    if (QFileInfo::exists(legacy))
+        QFile::remove(legacy);
+    return {};
 }
 
 QString YtDlp::findCachedFile(const QString &id) {
@@ -620,8 +632,10 @@ void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video
 
     QDir().mkpath(cacheDir());
     pruneCache();
+    // The ".avc." marker in video filenames lets findVideoFile tell
+    // H.264 downloads apart from legacy AV1 ones (see there).
     const QString outputTemplate =
-        video ? cacheDir() + "/%(id)s.video.%(ext)s" : cacheDir() + "/%(id)s.%(ext)s";
+        video ? cacheDir() + "/%(id)s.video.avc.%(ext)s" : cacheDir() + "/%(id)s.%(ext)s";
 
 
     auto buffer = std::make_shared<QByteArray>();
@@ -742,7 +756,7 @@ void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video
                     for (int i = lines.size() - 1; i >= 0; --i) {
                         const QString candidate = lines.at(i).trimmed();
                         if (QFileInfo::exists(candidate)
-                            && (!video || candidate.contains(QStringLiteral(".video.")))) {
+                            && (!video || candidate.contains(QStringLiteral(".video.avc.")))) {
                             path = candidate;
                             break;
                         }
@@ -774,7 +788,17 @@ void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video
 
     QStringList args;
     if (video) {
-        args << "-f" << "bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720][ext=mp4]/best[height<=720]"
+        // Force H.264 (avc1): the unfiltered mp4 selector happily picks
+        // AV1/VP9-in-MP4 streams, which Qt's Windows Media Foundation
+        // backend cannot decode — the "music video" then never plays
+        // (black surface / load error) even though the download worked.
+        // Degrade height before giving up entirely (no playable avc =>
+        // yt-dlp fails => caller falls back to audio-only playback).
+        args << "-f" << "bv*[height<=720][ext=mp4][vcodec^=avc]+ba[ext=m4a]"
+                        "/b[height<=720][ext=mp4][vcodec^=avc]"
+                        "/bv*[height<=480][ext=mp4][vcodec^=avc]+ba[ext=m4a]"
+                        "/b[height<=480][ext=mp4][vcodec^=avc]"
+                        "/best[height<=720][vcodec^=avc]"
              << "--merge-output-format" << "mp4";
     } else {
         // Live-read the Settings → Streaming quality index so a

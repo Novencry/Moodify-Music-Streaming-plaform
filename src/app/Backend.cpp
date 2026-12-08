@@ -73,7 +73,10 @@ DiscordRichPresence *Backend::discord()
         QSettings settings;
         m_discord->setApplicationId(
             settings.value(QStringLiteral("discord/applicationId")).toString());
-        bool enabled = settings.value(QStringLiteral("discord/enabled"), false).toBool();
+        // Default true to match the Settings toggle's default
+        // (bindToggle): with setupDone already present but the enabled
+        // key absent, false here showed toggle-on/actually-off.
+        bool enabled = settings.value(QStringLiteral("discord/enabled"), true).toBool();
         if (!settings.contains(QStringLiteral("moodify/discordSetupDone"))) {
             enabled = true;
             settings.setValue(QStringLiteral("discord/enabled"), true);

@@ -572,6 +572,11 @@ bool PlayerBar::eventFilter(QObject *watched, QEvent *event)
                 if (slider == m_progress)
                     m_seeking = true;
                 slider->setValue(sliderValueAtPosition(slider, mouse->pos()));
+                // Keep receiving moves for the whole drag: without a
+                // grab the 15px-tall slider stops getting MouseMove
+                // once the cursor leaves its rect, freezing the value
+                // mid-drag (volume/seek "stuck" wherever it exited).
+                slider->grabMouse();
                 return true;
             }
         } else if (event->type() == QEvent::MouseMove && m_clickScrubSlider == slider) {
@@ -583,6 +588,7 @@ bool PlayerBar::eventFilter(QObject *watched, QEvent *event)
         } else if (event->type() == QEvent::MouseButtonRelease
                    && m_clickScrubSlider == slider) {
             m_clickScrubSlider = nullptr;
+            slider->releaseMouse();
             if (slider == m_progress) {
                 m_seeking = false;
                 hideScrubBubble();

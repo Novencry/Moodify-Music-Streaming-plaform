@@ -7,18 +7,6 @@
 
 A Windows desktop music player built with **C++20**, **Qt 6 Widgets**, **Qt Multimedia**, and **CMake** — combining a frosted-glass, Spicetify-Bloom-inspired UI with YouTube audio playback (`yt-dlp`), Spotify & YouTube metadata/library integration, multi-provider synced lyrics, Discord Rich Presence with Listen Along, and a 10-band hardware-accelerated DSP equalizer.
 
-![Moodify home screen: library sidebar, quick picks, recently played, and country charts](docs/screenshots/home.png)
-
-## Screenshots
-
-| Search with variant tabs, hero result, and full song lists | Local Liked Songs playlist page with artwork header, play controls, and track table |
-|---|---|
-| ![Search results showing the hero card, Songs list with the top track, and artist carousel](docs/screenshots/search.png) | ![Local Liked Songs playlist page ("Songs you've liked on this device") with artwork header, play controls, and two liked tracks](docs/screenshots/liked.png) |
-| Settings with account, audio, and update controls | 10-band equalizer with preset, draggable bands, and preamp |
-| ![Settings page: local profile, Spotify/YouTube connect rows, streaming quality, and volume normalization](docs/screenshots/settings.png) | ![Equalizer page: Powerful preset curve across 10 bands with the preamp slider](docs/screenshots/equalizer.png) |
-| Update confirmation dialog | Restart-to-install confirmation |
-| ![Update available dialog: Moodify 2.5.6 is available, installer size, and "Download & install" / "Later" buttons](docs/screenshots/update.png) | ![Ready to install dialog explaining that restarting closes Moodify and launches the installer](docs/screenshots/update-ready.png) |
-
 ## ⚠️ Disclaimer
 
 > **Moodify is a personal learning project. It is not affiliated with, endorsed by, or connected to Spotify, YouTube, Google, Discord, or any artist or label.**
@@ -52,7 +40,7 @@ A Windows desktop music player built with **C++20**, **Qt 6 Widgets**, **Qt Mult
 
 ## Download
 
-Grab **`Moodify-Setup.exe`** from the [GitHub Releases](https://github.com/Novencry/Moodify-Music-Streaming-plaform/releases) page (latest: **v2.5.6**, see [`CHANGELOG.md`](CHANGELOG.md)). Binaries are not committed to this repository (they are built and attached by the `release` workflow on version tags); a normal clone is source-only. The installer bundles the Qt runtime, FFmpeg (for the DSP equalizer), `yt-dlp` (for YouTube search/playback), and the VC++ runtime. Upgrading over a running Moodify is safe: setup asks first, closes the app (and any leftover bundled `ffmpeg.exe`/`yt-dlp.exe` helpers in the install folder), then installs.
+Grab **`Moodify-Setup.exe`** from the [GitHub Releases](https://github.com/Novencry/Moodify-Music-Streaming-plaform/releases) page (latest: **v2.5.7**, see [`CHANGELOG.md`](CHANGELOG.md)). Binaries are not committed to this repository (they are built and attached by the `release` workflow on version tags); a normal clone is source-only. The installer bundles the Qt runtime, FFmpeg (for the DSP equalizer), `yt-dlp` (for YouTube search/playback), and the VC++ runtime. Upgrading over a running Moodify is safe: setup asks first, closes the app (and any leftover bundled `ffmpeg.exe`/`yt-dlp.exe` helpers in the install folder), then installs.
 
 To build the installer locally, drop `yt-dlp.exe` (and optionally `ffmpeg.exe`) into `assets\tools\` first — both are gitignored — then run `make-setup.ps1`, which writes `dist\Moodify-Setup.exe`.
 
@@ -198,7 +186,6 @@ make-setup.ps1              installer packaging (stage -> NSIS)
 assets/
   icons/                    app icon (.ico / .rc)
   tools/                    optional bundled yt-dlp.exe for packaging
-docs/screenshots/           README screenshots
 scripts/
   setup.ps1                 installs toolchain & Qt
   build.ps1                 MSVC + CMake + Ninja build + windeployqt

@@ -12,6 +12,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QRegularExpression>
+#include <QSet>
 #include <QSettings>
 #include <QUrl>
 #include <QUrlQuery>
@@ -93,6 +94,133 @@ bool isTimestampedLrc(const QString &text) {
     return re.match(text).hasMatch();
 }
 
+// --- Precise candidate matching -------------------------------------
+// Providers that return a *list* of candidates (LRCLIB search, KuGou)
+// used to pick by synced-ness/duration only, or simply the first hit —
+// so a different song with the same title (or a cover) could win and
+// the wrong lyrics were shown for the playing track. Score instead on
+// normalized text identity first, duration second, synced last.
+
+QString normalizeForMatch(QString text)
+{
+    text = text.normalized(QString::NormalizationForm_D);
+    QString out;
+    out.reserve(text.size());
+    for (const QChar ch : text) {
+        if (ch.category() == QChar::Mark_NonSpacing)
+            continue; // combining diacritic: "Beyoncé" -> "beyonce"
+        out.append(ch.isLetterOrNumber() ? ch.toLower() : QLatin1Char(' '));
+    }
+    return out.simplified();
+}
+
+QSet<QString> matchTokens(const QString &normalized)
+{
+    QSet<QString> tokens;
+    const QStringList parts = normalized.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    for (const QString &part : parts)
+        tokens.insert(part);
+    return tokens;
+}
+
+double tokenDice(const QSet<QString> &a, const QSet<QString> &b)
+{
+    if (a.isEmpty() || b.isEmpty())
+        return 0.0;
+    int common = 0;
+    for (const QString &token : a) {
+        if (b.contains(token))
+            ++common;
+    }
+    return 2.0 * common / double(a.size() + b.size());
+}
+
+struct MatchParts {
+    int total = 0;
+    bool titleStrong = false;
+    bool artistContradicted = false;
+};
+
+MatchParts scoreLyricsMatch(const QString &queryArtist, const QString &queryTitle,
+                            const QString &candArtist, const QString &candTitle,
+                            int queryDurationSec, int candDurationSec, bool synced)
+{
+    const QString qTitle = normalizeForMatch(cleanTitleForLyrics(queryTitle));
+    const QString cTitle = normalizeForMatch(cleanTitleForLyrics(candTitle));
+    const QString qArtist = normalizeForMatch(cleanArtistForLyrics(queryArtist));
+    const QString cArtist = normalizeForMatch(cleanArtistForLyrics(candArtist));
+
+    int titleScore = 0;
+    bool strong = false;
+    if (!qTitle.isEmpty() && qTitle == cTitle) {
+        titleScore = 60;
+        strong = true;
+    } else if (!qTitle.isEmpty() && !cTitle.isEmpty()
+               && (cTitle.contains(qTitle) || qTitle.contains(cTitle))) {
+        titleScore = 45;
+        strong = true;
+    } else {
+        const double dice = tokenDice(matchTokens(qTitle), matchTokens(cTitle));
+        titleScore = int(dice * 45.0);
+        strong = dice >= 0.6;
+    }
+
+    int artistScore = 0;
+    bool artistContradicted = false;
+    if (!qArtist.isEmpty() && !cArtist.isEmpty()) {
+        if (qArtist == cArtist) {
+            artistScore = 40;
+        } else if (cArtist.contains(qArtist) || qArtist.contains(cArtist)) {
+            artistScore = 28;
+        } else {
+            const double dice = tokenDice(matchTokens(qArtist), matchTokens(cArtist));
+            // A positively different artist (same-title cover/other
+            // song) is penalized, not merely unrewarded — and vetoed
+            // outright in isPlausibleMatch, since exact title +
+            // duration + synced bonus could otherwise outscore it.
+            artistContradicted = dice == 0.0;
+            artistScore = dice > 0.0 ? int(dice * 25.0) : -30;
+        }
+    }
+
+    int durationScore = 0;
+    if (queryDurationSec > 0 && candDurationSec > 0) {
+        const int diff = std::abs(candDurationSec - queryDurationSec);
+        if (diff <= 2)
+            durationScore = 20;
+        else if (diff <= 5)
+            durationScore = 14;
+        else if (diff <= 10)
+            durationScore = 8;
+        else if (diff > 20)
+            durationScore = -qMin(15, 5 + (diff - 20) / 10);
+    }
+
+    MatchParts parts;
+    parts.titleStrong = strong;
+    parts.artistContradicted = artistContradicted;
+    parts.total = titleScore + artistScore + durationScore + (synced ? 10 : 0);
+    return parts;
+}
+
+} // namespace
+
+int LyricsClient::matchScore(const QString &queryArtist, const QString &queryTitle,
+                             const QString &candArtist, const QString &candTitle,
+                             int queryDurationSec, int candDurationSec, bool synced)
+{
+    return scoreLyricsMatch(queryArtist, queryTitle, candArtist, candTitle,
+                            queryDurationSec, candDurationSec, synced)
+        .total;
+}
+
+bool LyricsClient::isPlausibleMatch(const QString &queryArtist, const QString &queryTitle,
+                                    const QString &candArtist, const QString &candTitle,
+                                    int queryDurationSec, int candDurationSec, bool synced)
+{
+    const MatchParts parts = scoreLyricsMatch(queryArtist, queryTitle, candArtist, candTitle,
+                                              queryDurationSec, candDurationSec, synced);
+    return parts.titleStrong && !parts.artistContradicted && parts.total >= 55;
 }
 
 LyricsClient::LyricsClient(QNetworkAccessManager *network, QObject *parent)
@@ -324,12 +452,19 @@ void LyricsClient::tryLrclib(const Query &q, int nextStep) {
                     bool synced = false;
                     if (!extractLrclibJson(obj, text, synced))
                         continue;
-                    int score = synced ? 100 : 10;
-                    if (q.durationSec > 0) {
-                        const int d = obj.value(QStringLiteral("duration")).toInt();
-                        if (d > 0)
-                            score -= qMin(40, std::abs(d - q.durationSec));
-                    }
+                    // Precise match: normalized title/artist identity
+                    // first, duration second, synced only a tiebreak.
+                    // Candidates that are not plausibly this song are
+                    // skipped entirely (previously a synced wrong song
+                    // beat an exact plain match on the +100 bonus).
+                    const QString candArtist = obj.value(QStringLiteral("artistName")).toString();
+                    const QString candTitle = obj.value(QStringLiteral("trackName")).toString();
+                    const int candDuration = obj.value(QStringLiteral("duration")).toInt();
+                    if (!isPlausibleMatch(q.artist, q.title, candArtist, candTitle,
+                                          q.durationSec, candDuration, synced))
+                        continue;
+                    const int score = matchScore(q.artist, q.title, candArtist, candTitle,
+                                                 q.durationSec, candDuration, synced);
                     if (score > bestScore) {
                         bestScore = score;
                         bestText = text;
@@ -695,10 +830,30 @@ void LyricsClient::tryKuGou(const Query &q, int nextStep) {
         QString hash;
         int durMs = q.durationSec * 1000;
         if (!info.isEmpty()) {
-            const QJsonObject first = info.first().toObject();
-            hash = first.value(QStringLiteral("hash")).toString();
-            if (durMs <= 0)
-                durMs = first.value(QStringLiteral("duration")).toInt() * 1000;
+            // Pick the candidate that actually matches this song
+            // (title/artist/duration), not unconditionally the first
+            // search hit.
+            int bestScore = -1;
+            for (const QJsonValue &val : info) {
+                const QJsonObject obj = val.toObject();
+                QString candTitle = obj.value(QStringLiteral("songname")).toString();
+                QString candArtist = obj.value(QStringLiteral("singername")).toString();
+                splitCombinedTitle(candArtist, candTitle);
+                int candDurationSec = obj.value(QStringLiteral("duration")).toInt();
+                if (candDurationSec > 10000)
+                    candDurationSec /= 1000; // tolerate ms-reported durations
+                if (!isPlausibleMatch(q.artist, q.title, candArtist, candTitle,
+                                      q.durationSec, candDurationSec, false))
+                    continue;
+                const int score = matchScore(q.artist, q.title, candArtist, candTitle,
+                                             q.durationSec, candDurationSec, false);
+                if (score > bestScore) {
+                    bestScore = score;
+                    hash = obj.value(QStringLiteral("hash")).toString();
+                    if (durMs <= 0)
+                        durMs = candDurationSec * 1000;
+                }
+            }
         }
         if (hash.isEmpty()) {
             runStep(q, nextStep);
@@ -734,7 +889,47 @@ void LyricsClient::tryKuGou(const Query &q, int nextStep) {
                 runStep(q, nextStep);
                 return;
             }
-            const QJsonObject cand = cands.first().toObject();
+            // Best candidate by the same precise match (name fields
+            // when the API provides them, otherwise duration); fall
+            // back to the first candidate when nothing is scorable.
+            QJsonObject cand = cands.first().toObject();
+            {
+                int bestScore = -1;
+                QString bestArtist;
+                QString bestTitle;
+                int bestDurationSec = 0;
+                for (const QJsonValue &val : cands) {
+                    const QJsonObject obj = val.toObject();
+                    QString candTitle = obj.value(QStringLiteral("songname")).toString();
+                    if (candTitle.isEmpty())
+                        candTitle = obj.value(QStringLiteral("title")).toString();
+                    QString candArtist = obj.value(QStringLiteral("singername")).toString();
+                    if (candArtist.isEmpty())
+                        candArtist = obj.value(QStringLiteral("singer")).toString();
+                    splitCombinedTitle(candArtist, candTitle);
+                    int candDurationSec = obj.value(QStringLiteral("duration")).toInt();
+                    if (candDurationSec > 10000)
+                        candDurationSec /= 1000;
+                    const int score = matchScore(q.artist, q.title, candArtist, candTitle,
+                                                 q.durationSec, candDurationSec, false);
+                    if (score > bestScore) {
+                        bestScore = score;
+                        cand = obj;
+                        bestArtist = candArtist;
+                        bestTitle = candTitle;
+                        bestDurationSec = candDurationSec;
+                    }
+                }
+                if (!bestTitle.isEmpty()
+                    && !isPlausibleMatch(q.artist, q.title, bestArtist, bestTitle,
+                                         q.durationSec, bestDurationSec, false)) {
+                    // Named candidates exist but none plausibly match
+                    // this song — try the next provider instead of
+                    // downloading wrong lyrics.
+                    runStep(q, nextStep);
+                    return;
+                }
+            }
             const QString id = cand.value(QStringLiteral("id")).toString();
             const QString accesskey = cand.value(QStringLiteral("accesskey")).toString();
             if (id.isEmpty() || accesskey.isEmpty()) {

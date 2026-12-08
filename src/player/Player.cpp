@@ -276,7 +276,13 @@ Player::Player(QObject *parent) : QObject(parent), m_smoothBands(kBandCount, 0.0
 
     QSettings settings;
     m_eqEnabled = settings.value(QStringLiteral("eq/enabled"), false).toBool();
-    m_ebuR128 = settings.value(QStringLiteral("audio/ebuR128"), false).toBool();
+    // Fall back to the Settings normalize default (on) when the
+    // player-local key was never written, so the pre-applyAudioSettings
+    // state cannot disagree with the toggle.
+    m_ebuR128 = settings.value(
+        QStringLiteral("audio/ebuR128"),
+        settings.value(QStringLiteral("moodify/settings/normalizeVolume"), true))
+                    .toBool();
     m_bitPerfect = settings.value(QStringLiteral("audio/bitPerfect"), false).toBool();
     m_systemEq = settings.value(QStringLiteral("audio/systemEq"), false).toBool();
     m_spatialAudio = settings.value(QStringLiteral("audio/spatialAudio"), false).toBool();

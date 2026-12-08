@@ -78,8 +78,11 @@ PlayerController::PlayerController(QObject *parent)
 
     {
         QSettings settings;
-        m_volume = 40;
-        settings.setValue(QStringLiteral("moodify/volume"), m_volume);
+        // Restore the persisted volume. This used to hardcode 40 and
+        // write it straight back, so the user's volume was reset on
+        // every launch no matter what the slider had been left at.
+        m_volume = qBound(0, settings.value(QStringLiteral("moodify/volume"), 40).toInt(),
+                          100);
         m_muted = settings.value(QStringLiteral("moodify/muted"), false).toBool();
         m_shuffle = settings.value(QStringLiteral("moodify/shuffle"), false).toBool();
         m_repeat = static_cast<RepeatMode>(
@@ -302,6 +305,17 @@ PlayerController::PlayerController(QObject *parent)
     connect(m_player, &Player::errorOccurred, this, [this](const QString &error) {
         if (m_simulated)
             return;
+        // A video that fails to load/decode (e.g. a codec the Windows
+        // Media Foundation backend rejects) must not wedge playback:
+        // drop back to the audio stream for this track instead of the
+        // simulated-clock fallback below.
+        if (m_player->videoMode()) {
+            qWarning() << "Music video playback failed, falling back to audio:"
+                       << error;
+            emit videoModeChanged(false);
+            resolveAudio();
+            return;
+        }
         qWarning() << "Player error:" << error;
         m_simulated = true;
         if (m_playing)
@@ -355,10 +369,12 @@ bool PlayerController::autoplayEnabled() const
 
 int PlayerController::effectiveVolume() const
 {
-
-
+    // Perceptual (pow) curve over the full 0-100 range: slider 100 must
+    // reach full output. The previous 70x multiplier capped playback at
+    // 70% no matter how far the slider was raised (50% slider ≈ 29%
+    // output), which read as "volume stuck low".
     const double normalized = m_volume / 100.0;
-    return int(std::lround(70.0 * std::pow(normalized, 1.25)));
+    return int(std::lround(100.0 * std::pow(normalized, 1.25)));
 }
 
 void PlayerController::emitPositionChanged()
