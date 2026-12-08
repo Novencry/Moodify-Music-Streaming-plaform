@@ -18,6 +18,7 @@
 #include <QSet>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QThreadPool>
 #include <QTimer>
 #include <QUrl>
 #include <QUrlQuery>
@@ -279,19 +280,26 @@ void LyricsClient::loadDiskCache()
 
 void LyricsClient::saveDiskCache()
 {
-    QJsonObject root;
-    for (auto it = m_cache.constBegin(); it != m_cache.constEnd(); ++it) {
-        QJsonObject entry;
-        entry.insert(QStringLiteral("text"), it.value().text);
-        entry.insert(QStringLiteral("format"), int(it.value().format));
-        entry.insert(QStringLiteral("provider"), it.value().provider);
-        root.insert(it.key(), entry);
-    }
-    QSaveFile file(lyricsCachePath());
-    if (!file.open(QIODevice::WriteOnly))
-        return;
-    file.write(QJsonDocument(root).toJson());
-    file.commit();
+    // Serialize + write off the GUI thread: the cache holds up to 256
+    // lyric texts (megabytes of JSON), and writing that synchronously
+    // 1.5 s after every fetch visibly hitched playback/lyrics.
+    const QHash<QString, CacheEntry> snapshot = m_cache;
+    const QString path = lyricsCachePath();
+    QThreadPool::globalInstance()->start([snapshot, path] {
+        QJsonObject root;
+        for (auto it = snapshot.constBegin(); it != snapshot.constEnd(); ++it) {
+            QJsonObject entry;
+            entry.insert(QStringLiteral("text"), it.value().text);
+            entry.insert(QStringLiteral("format"), int(it.value().format));
+            entry.insert(QStringLiteral("provider"), it.value().provider);
+            root.insert(it.key(), entry);
+        }
+        QSaveFile file(path);
+        if (!file.open(QIODevice::WriteOnly))
+            return;
+        file.write(QJsonDocument(root).toJson());
+        file.commit();
+    });
 }
 
 QStringList LyricsClient::allProviders() {

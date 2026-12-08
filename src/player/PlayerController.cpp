@@ -28,6 +28,7 @@
 #include <QSaveFile>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QThreadPool>
 
 #include <algorithm>
 #include <cmath>
@@ -565,11 +566,18 @@ void PlayerController::savePlayHistory() const
 
 void PlayerController::saveSession() const
 {
+    // Runs at least every 2 s during playback (position ticks):
+    // serialize + write off the GUI thread so a large queue's JSON
+    // can never hitch audio/UI. Snapshot is taken here; the worker
+    // only touches its own copy.
     PlaybackSession session;
     session.queue = m_playback.queue();
     session.currentIndex = m_playback.currentIndex();
     session.positionMs = m_positionMs;
-    savePlaybackSessionFile(defaultPlaybackSessionPath(), session);
+    const QString path = defaultPlaybackSessionPath();
+    QThreadPool::globalInstance()->start([session, path] {
+        savePlaybackSessionFile(path, session);
+    });
 }
 
 bool PlayerController::restoreSession()

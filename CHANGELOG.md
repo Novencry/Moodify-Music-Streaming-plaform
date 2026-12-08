@@ -6,6 +6,26 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
+## [3.0.8] - 2026-12-07
+
+### Fixed
+- **Crash + stutter while searching**: superseding a yt-dlp search
+  destroyed its `QProcess` while still running (`kill()` +
+  `deleteLater()`), warning "Destroyed while process is still
+  running" and tearing down process handles under the watcher — an
+  access-violation crash under rapid typing, plus orphaned yt-dlp
+  processes eating CPU. Processes are now retired on their
+  `finished` signal (search supersede and `stopAllProcesses()`).
+- **Periodic hitches during playback/lyrics**: the lyrics cache
+  (up to 256 texts), metadata cache (up to 1000 entries) and the
+  playback-session save (every ~2 s while playing) all serialized
+  and wrote JSON synchronously on the GUI thread. They now snapshot
+  and write on the thread pool.
+- **Search-result stutter**: artwork scaled-cache cleared fully at
+  800 entries (every visible card recomputed its scaled pixmap in
+  the same paint pass); it now trims gradually. Results rebuild
+  debounce widened 50 ms → 120 ms to coalesce provider finishes.
+
 ## [3.0.7] - 2026-12-07
 
 ### Fixed

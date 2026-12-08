@@ -67,6 +67,30 @@ void rememberResolvedVideoId(const QString &query, const QString &videoId)
     ids.insert(query, videoId);
 }
 
+// Retire a still-running process WITHOUT destroying it while running:
+// kill() is async, and deleteLater() on a running QProcess logs
+// "Destroyed while process is still running" and tears down its
+// watcher handles under it (a real crash source under rapid search
+// superseding). Disconnect everything, arrange deletion on the
+// finished signal (kill guarantees it fires), then kill.
+void retireProcess(QProcess *process)
+{
+    if (!process)
+        return;
+    process->disconnect();
+    if (process->state() == QProcess::NotRunning) {
+        process->deleteLater();
+        return;
+    }
+    QObject::connect(process, &QProcess::finished, process, &QObject::deleteLater);
+    QObject::connect(process, &QProcess::errorOccurred, process,
+                     [process](QProcess::ProcessError error) {
+                         if (error == QProcess::FailedToStart)
+                             process->deleteLater();
+                     });
+    process->kill();
+}
+
 } // namespace
 
 QString YtDlp::audioFormatForQuality(int qualityIndex)
@@ -108,10 +132,7 @@ void YtDlp::stopAllProcesses() {
         auto *process = qobject_cast<QProcess *>(kid);
         if (!process)
             continue;
-        process->disconnect(this);
-        if (process->state() != QProcess::NotRunning)
-            process->kill();
-        process->deleteLater();
+        retireProcess(process);
     }
     m_searchProcess = nullptr;
 }
@@ -298,10 +319,7 @@ void YtDlp::search(const QString &query, int maxResults) {
     }
 
     if (m_searchProcess) {
-
-        m_searchProcess->disconnect(this);
-        m_searchProcess->kill();
-        m_searchProcess->deleteLater();
+        retireProcess(m_searchProcess);
         m_searchProcess = nullptr;
     }
 

@@ -96,7 +96,7 @@ SearchPage::SearchPage(QWidget *parent)
     // rebuild 50 ms after the last arrival.
     m_rebuildTimer = new QTimer(this);
     m_rebuildTimer->setSingleShot(true);
-    m_rebuildTimer->setInterval(50);
+    m_rebuildTimer->setInterval(120);
     connect(m_rebuildTimer, &QTimer::timeout, this, [this] {
         if (!m_query.isEmpty())
             rebuildResults();

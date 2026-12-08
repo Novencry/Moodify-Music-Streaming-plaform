@@ -17,6 +17,7 @@
 #include <QSet>
 #include <QStandardPaths>
 #include <QStringList>
+#include <QThreadPool>
 #include <QTimer>
 #include <QUrl>
 #include <QUrlQuery>
@@ -220,22 +221,28 @@ void MetadataClient::loadDiskCache()
 
 void MetadataClient::saveDiskCache()
 {
-    QJsonObject root;
-    for (auto it = m_cache.constBegin(); it != m_cache.constEnd(); ++it) {
-        QJsonObject entry;
-        entry.insert(QStringLiteral("title"), it.value().title);
-        entry.insert(QStringLiteral("artist"), it.value().artist);
-        entry.insert(QStringLiteral("album"), it.value().album);
-        entry.insert(QStringLiteral("genre"), it.value().genre);
-        entry.insert(QStringLiteral("artworkUrl"), it.value().artworkUrl);
-        entry.insert(QStringLiteral("year"), it.value().year);
-        root.insert(it.key(), entry);
-    }
-    QSaveFile file(diskCachePath());
-    if (!file.open(QIODevice::WriteOnly))
-        return;
-    file.write(QJsonDocument(root).toJson());
-    file.commit();
+    // Off-thread like the lyrics cache: up to 1000 entries serialized
+    // on the GUI thread hitched track changes.
+    const QHash<QString, TrackMetadata> snapshot = m_cache;
+    const QString path = diskCachePath();
+    QThreadPool::globalInstance()->start([snapshot, path] {
+        QJsonObject root;
+        for (auto it = snapshot.constBegin(); it != snapshot.constEnd(); ++it) {
+            QJsonObject entry;
+            entry.insert(QStringLiteral("title"), it.value().title);
+            entry.insert(QStringLiteral("artist"), it.value().artist);
+            entry.insert(QStringLiteral("album"), it.value().album);
+            entry.insert(QStringLiteral("genre"), it.value().genre);
+            entry.insert(QStringLiteral("artworkUrl"), it.value().artworkUrl);
+            entry.insert(QStringLiteral("year"), it.value().year);
+            root.insert(it.key(), entry);
+        }
+        QSaveFile file(path);
+        if (!file.open(QIODevice::WriteOnly))
+            return;
+        file.write(QJsonDocument(root).toJson());
+        file.commit();
+    });
 }
 
 void MetadataClient::fetch(const Track &track, bool force) {

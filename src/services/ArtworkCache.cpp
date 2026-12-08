@@ -269,8 +269,12 @@ QPixmap ArtworkCache::artworkFor(const QString &key, int requestedSize)
     painter.drawPixmap((size - scaled.width()) / 2, (size - scaled.height()) / 2, scaled);
     painter.end();
 
-    if (m_scaled.size() > 800)
-        m_scaled.clear();
+    // Trim arbitrary entries instead of clear-all: during search
+    // sprees the cache crosses 800 constantly, and a full clear made
+    // every visible card recompute its scaled pixmap on the GUI
+    // thread in the same paint pass (visible stutter).
+    while (m_scaled.size() > 800)
+        m_scaled.remove(m_scaled.begin().key());
     m_scaled.insert(scaleKey, result);
     return result;
 }
