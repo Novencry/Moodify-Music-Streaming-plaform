@@ -67,7 +67,7 @@ jobs:
         shell: pwsh
         run: |
           Invoke-WebRequest https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe -OutFile assets\tools\yt-dlp.exe
-          Invoke-WebRequest https://www.gyan.dev/ffmpeg/releases/ffmpeg-release-essentials.zip -OutFile $env:TEMP\ffmpeg.zip
+          Invoke-WebRequest https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip -OutFile $env:TEMP\ffmpeg.zip
           Expand-Archive $env:TEMP\ffmpeg.zip -DestinationPath $env:TEMP\ffmpeg -Force
           $ffmpeg = (Get-ChildItem $env:TEMP\ffmpeg -Recurse -Filter ffmpeg.exe | Select-Object -First 1).FullName
           Copy-Item $ffmpeg assets\tools\ffmpeg.exe
