@@ -34,6 +34,7 @@ class TitleBar;
 namespace moodify {
 class CountryChartsManager;
 class MediaControls;
+class MiniPlayer;
 struct NotificationItem;
 class WindowsToastNotifier;
 } // namespace moodify
@@ -45,6 +46,7 @@ class MainWindow : public QMainWindow, public QAbstractNativeEventFilter
     Q_OBJECT
 public:
     explicit MainWindow(QWidget *parent = nullptr);
+    ~MainWindow() override;
 
     // Activates a notification by id (Windows toast click, delivered
     // as --notification-id=<id> via main.cpp). Marks it read and
@@ -101,6 +103,7 @@ private:
     void openSettings();
     void setRightPanelVisible(bool visible);
     void toggleFullscreen();
+    void toggleMiniPlayer();
     void restoreSpotifySession();
 
 
@@ -138,6 +141,7 @@ private:
     PlayerBar *m_playerBar = nullptr;
     EqualizerPage *m_eqPage = nullptr;
     FullscreenPlayer *m_fullscreenPlayer = nullptr;
+    moodify::MiniPlayer *m_miniPlayer = nullptr;
 
     HomePage *m_homePage = nullptr;
     SearchPage *m_searchPage = nullptr;

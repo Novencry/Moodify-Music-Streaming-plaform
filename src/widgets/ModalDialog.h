@@ -17,7 +17,7 @@ class ModalDialog : public QDialog
 {
     Q_OBJECT
 public:
-    enum class Mode { Text, Info };
+    enum class Mode { Text, Info, Confirm };
 
     ModalDialog(const QString &title, const QString &message, Mode mode,
                 const QString &confirmText = QStringLiteral("OK"),
@@ -35,6 +35,11 @@ public:
 
     // Single-button information alert.
     static void inform(QWidget *parent, const QString &title, const QString &message);
+
+    // Two-button confirmation (ghost Cancel + accent confirm).
+    // Returns true only when the confirm button was pressed.
+    static bool confirm(QWidget *parent, const QString &title, const QString &message,
+                        const QString &confirmText = QStringLiteral("OK"));
 
 protected:
     void showEvent(QShowEvent *event) override;

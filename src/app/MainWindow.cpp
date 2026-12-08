@@ -14,6 +14,7 @@
 #include "DiscordRichPresence.h"
 #include "EqualizerPage.h"
 #include "FullscreenPlayer.h"
+#include "MiniPlayer.h"
 #include "HomePage.h"
 #include "LibrarySidebar.h"
 #include "LyricsPage.h"
@@ -83,6 +84,14 @@
 
 
 using namespace moodify;
+
+MainWindow::~MainWindow()
+{
+    // Parentless top-level (see toggleMiniPlayer): not a QObject
+    // child, so it is not auto-deleted with this window.
+    delete m_miniPlayer;
+}
+
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
 {
@@ -524,6 +533,7 @@ void MainWindow::connectSignals()
     });
     connect(m_playerBar, &PlayerBar::lyricsRequested, this, &MainWindow::openLyrics);
     connect(m_playerBar, &PlayerBar::fullscreenRequested, this, &MainWindow::toggleFullscreen);
+    connect(m_playerBar, &PlayerBar::miniPlayerRequested, this, &MainWindow::toggleMiniPlayer);
     connect(m_playerBar, &PlayerBar::equalizerRequested, this, &MainWindow::openEqualizer);
     m_playerBar->setEqualizerActive(Backend::instance()->player()->eqEnabled());
 
@@ -1452,6 +1462,38 @@ void MainWindow::toggleFullscreen()
     m_fullscreenPlayer->raise();
     m_fullscreenPlayer->setFocus();
     showFullScreen();
+}
+
+void MainWindow::toggleMiniPlayer()
+{
+    if (!m_miniPlayer) {
+        // Deliberately parentless: a parented top-level is an *owned*
+        // window, and Windows/Qt hide owned windows together with
+        // their owner — minimizing Moodify to the tray (hide())
+        // would take the mini-player down with it, defeating its
+        // purpose. Lifetime is manual (see ~MainWindow).
+        m_miniPlayer = new MiniPlayer();
+        connect(m_miniPlayer, &MiniPlayer::restoreRequested, this, [this] {
+            if (m_miniPlayer)
+                m_miniPlayer->hide();
+            m_playerBar->setMiniPlayerActive(false);
+            showNormal();
+            raise();
+            activateWindow();
+        });
+        connect(m_miniPlayer, &MiniPlayer::miniClosed, this, [this] {
+            m_playerBar->setMiniPlayerActive(false);
+        });
+    }
+
+    if (m_miniPlayer->isVisible()) {
+        m_miniPlayer->hide();
+        m_playerBar->setMiniPlayerActive(false);
+        return;
+    }
+
+    m_miniPlayer->showAnimated();
+    m_playerBar->setMiniPlayerActive(true);
 }
 
 void MainWindow::resizeEvent(QResizeEvent *event)

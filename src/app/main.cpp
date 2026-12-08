@@ -19,6 +19,8 @@
 #include <QListWidget>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QLocale>
+#include <QTranslator>
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QStyleFactory>
@@ -258,6 +260,21 @@ int main(int argc, char *argv[])
     QApplication::setOrganizationName(QStringLiteral("MusicPlayer"));
     QGuiApplication::setApplicationDisplayName(QStringLiteral("Moodify"));
     QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/m.png")));
+
+    // UI language (Settings → Display): "" follows Windows. The
+    // translator is a leaked static so it outlives the app; a change
+    // takes effect next launch (the combo prompts for a restart).
+    static QTranslator translator;
+    {
+        QString lang = QSettings().value(QStringLiteral("moodify/language")).toString();
+        if (lang.isEmpty())
+            lang = QLocale::system().name().section(QLatin1Char('_'), 0, 0);
+        if (!lang.isEmpty() && lang != QStringLiteral("en")
+            && translator.load(QStringLiteral("moodify_%1").arg(lang),
+                               QStringLiteral(":/i18n"))) {
+            app.installTranslator(&translator);
+        }
+    }
 
     qInstallMessageHandler(fileLogger);
 

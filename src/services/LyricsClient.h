@@ -2,6 +2,7 @@
 
 #include <QHash>
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 
@@ -11,6 +12,7 @@
 
 class QNetworkAccessManager;
 class QNetworkReply;
+class QTimer;
 namespace moodify {
 class ArchModuleManager;
 
@@ -83,6 +85,11 @@ private:
     void acceptLyrics(const Query &q, const QString &artist, const QString &title,
                       const QString &text, Format format, const QString &provider, int nextStep);
     void runStep(const Query &q, int stepIndex);
+    // Parallel race: all enabled providers start together; each one
+    // settles exactly once (first synced wins immediately, plain hits
+    // are kept as fallback until every provider has settled).
+    void startParallel(const Query &q);
+    void settleProvider(const Query &q, int providerIndex);
     void tryLrclib(const Query &q, int nextStep);
     void trySimpMusic(const Query &q, int nextStep);
     void tryBetterLyrics(const Query &q, int nextStep);
@@ -94,8 +101,10 @@ private:
     void tryMegalobiz(const Query &q, int nextStep);
 
     static Format detectFormat(const QString &text);
+    void loadDiskCache();
+    void saveDiskCache();
     QNetworkReply *trackReply(QNetworkReply *reply);
-    void abortCurrentReply();
+    void abortAllReplies();
     static QString cacheKeyFor(const QString &artist, const QString &title)
     {
         return (artist.trimmed() + QLatin1Char('|') + title.trimmed()).toLower();
@@ -107,12 +116,25 @@ private:
         QString provider;
     };
 
+    // Cache insert + debounced persist to lyrics-cache.json (the
+    // in-memory map alone lost every provider's work on restart).
+    void cacheLyrics(const QString &key, const CacheEntry &entry);
+
     QNetworkAccessManager *m_net = nullptr;
-    QNetworkReply *m_currentReply = nullptr;
+    // Every in-flight provider reply (parallel race tracks them all;
+    // the old single-reply member aborted siblings by construction).
+    QSet<QNetworkReply *> m_replies;
     ArchModuleManager *m_modules = nullptr;
     quint64 m_generation = 0;
+    // Parallel-race state for the current fetch generation.
+    bool m_parallel = false;
+    bool m_parallelEmitted = false;
+    quint64 m_parallelGen = 0;
+    int m_pendingProviders = 0;
+    QSet<int> m_settledProviders;
     FallbackPlain m_fallbackPlain;
     QHash<QString, CacheEntry> m_cache;
+    QTimer *m_cacheSaveTimer = nullptr;
 };
 
 Q_DECLARE_METATYPE(LyricsClient::Format)

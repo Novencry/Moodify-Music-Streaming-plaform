@@ -11,9 +11,14 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QDir>
+#include <QFile>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QSet>
 #include <QSettings>
+#include <QStandardPaths>
+#include <QTimer>
 #include <QUrl>
 #include <QUrlQuery>
 
@@ -226,6 +231,67 @@ bool LyricsClient::isPlausibleMatch(const QString &queryArtist, const QString &q
 LyricsClient::LyricsClient(QNetworkAccessManager *network, QObject *parent)
     : QObject(parent), m_net(network) {
     qRegisterMetaType<LyricsClient::Format>("LyricsClient::Format");
+    m_cacheSaveTimer = new QTimer(this);
+    m_cacheSaveTimer->setSingleShot(true);
+    m_cacheSaveTimer->setInterval(1500);
+    connect(m_cacheSaveTimer, &QTimer::timeout, this, &LyricsClient::saveDiskCache);
+    loadDiskCache();
+}
+
+namespace {
+QString lyricsCachePath()
+{
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    QDir().mkpath(dir);
+    return dir + QStringLiteral("/lyrics-cache.json");
+}
+} // namespace
+
+void LyricsClient::cacheLyrics(const QString &key, const CacheEntry &entry)
+{
+    while (m_cache.size() > 256)
+        m_cache.remove(m_cache.begin().key());
+    m_cache.insert(key, entry);
+    if (m_cacheSaveTimer)
+        m_cacheSaveTimer->start();
+}
+
+void LyricsClient::loadDiskCache()
+{
+    QFile file(lyricsCachePath());
+    if (!file.open(QIODevice::ReadOnly))
+        return;
+    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+    const QJsonObject root = doc.object();
+    for (auto it = root.begin(); it != root.end(); ++it) {
+        const QJsonObject entry = it.value().toObject();
+        CacheEntry cached;
+        cached.text = entry.value(QStringLiteral("text")).toString();
+        cached.provider = entry.value(QStringLiteral("provider")).toString();
+        const int format = entry.value(QStringLiteral("format")).toInt();
+        cached.format = format >= 0 && format <= int(Format::Ttml)
+                            ? static_cast<Format>(format)
+                            : Format::Plain;
+        if (!cached.text.isEmpty())
+            m_cache.insert(it.key(), cached);
+    }
+}
+
+void LyricsClient::saveDiskCache()
+{
+    QJsonObject root;
+    for (auto it = m_cache.constBegin(); it != m_cache.constEnd(); ++it) {
+        QJsonObject entry;
+        entry.insert(QStringLiteral("text"), it.value().text);
+        entry.insert(QStringLiteral("format"), int(it.value().format));
+        entry.insert(QStringLiteral("provider"), it.value().provider);
+        root.insert(it.key(), entry);
+    }
+    QSaveFile file(lyricsCachePath());
+    if (!file.open(QIODevice::WriteOnly))
+        return;
+    file.write(QJsonDocument(root).toJson());
+    file.commit();
 }
 
 QStringList LyricsClient::allProviders() {
@@ -264,27 +330,26 @@ LyricsClient::Format LyricsClient::detectFormat(const QString &text) {
 
 QNetworkReply *LyricsClient::trackReply(QNetworkReply *reply)
 {
-    abortCurrentReply();
-    m_currentReply = reply;
+    // Parallel race: providers run concurrently, so replies are
+    // tracked in a set instead of aborting the previous one.
+    m_replies.insert(reply);
     connect(reply, &QNetworkReply::finished, this, [this, reply] {
-        if (m_currentReply == reply)
-            m_currentReply = nullptr;
+        m_replies.remove(reply);
     });
     return reply;
 }
 
-void LyricsClient::abortCurrentReply()
+void LyricsClient::abortAllReplies()
 {
-    if (!m_currentReply)
-        return;
-    QNetworkReply *reply = m_currentReply;
-    m_currentReply = nullptr;
-    reply->abort();
+    const QSet<QNetworkReply *> replies = m_replies;
+    m_replies.clear();
+    for (QNetworkReply *reply : replies)
+        reply->abort();
 }
 
 void LyricsClient::cancel() {
     ++m_generation;
-    abortCurrentReply();
+    abortAllReplies();
 }
 
 void LyricsClient::fetch(const Track &track) {
@@ -310,7 +375,7 @@ void LyricsClient::fetch(const QString &artist, const QString &title, const QStr
         return;
     }
 
-    abortCurrentReply();
+    abortAllReplies();
 
     // Repeat/reopen of an already-fetched track: serve from cache
     // instead of re-running the provider waterfall.
@@ -337,7 +402,7 @@ void LyricsClient::fetch(const QString &artist, const QString &title, const QStr
     }
 #endif
 
-    runStep(q, 0);
+    startParallel(q);
 }
 
 void LyricsClient::acceptLyrics(const Query &q, const QString &artist, const QString &title,
@@ -345,11 +410,18 @@ void LyricsClient::acceptLyrics(const Query &q, const QString &artist, const QSt
                                 int nextStep) {
     if (q.gen != m_generation)
         return;
+    // Parallel race already produced a result for this generation
+    // (a synced hit aborting its siblings lands here too): ignore.
+    if (q.gen == m_parallelGen && m_parallelEmitted)
+        return;
     if (format == Format::Lrc || format == Format::Ttml) {
+        if (m_parallel && q.gen == m_parallelGen) {
+            // First synced hit wins the race: stop the rest.
+            m_parallelEmitted = true;
+            abortAllReplies();
+        }
         m_fallbackPlain = {};
-        if (m_cache.size() > 64)
-            m_cache.clear();
-        m_cache.insert(cacheKeyFor(q.artist, q.title), {text, format, provider});
+        cacheLyrics(cacheKeyFor(q.artist, q.title), {text, format, provider});
         emit lyricsReady(artist, title, text, format, provider);
         return;
     }
@@ -358,8 +430,99 @@ void LyricsClient::acceptLyrics(const Query &q, const QString &artist, const QSt
     runStep(q, nextStep);
 }
 
+void LyricsClient::startParallel(const Query &q)
+{
+    const QStringList providers = allProviders();
+    m_parallel = false;
+    m_parallelEmitted = false;
+    m_parallelGen = 0;
+    m_pendingProviders = 0;
+    m_settledProviders.clear();
+    m_fallbackPlain = {};
+
+    QVector<int> enabled;
+    for (int i = 0; i < providers.size(); ++i) {
+        if (isProviderEnabled(providers.at(i)))
+            enabled.append(i);
+    }
+    if (enabled.isEmpty()) {
+        // Nothing to race: the sequential tail emits lyricsFailed.
+        runStep(q, 0);
+        return;
+    }
+
+    m_parallel = true;
+    m_parallelGen = q.gen;
+    m_pendingProviders = enabled.size();
+    for (int i : enabled) {
+        const QString &p = providers.at(i);
+        // nextStep carries the provider's allProviders() index, which
+        // settleProvider uses to dedupe per-provider completion.
+        if (p == QStringLiteral("lrclib")) {
+            tryLrclib(q, i);
+        } else if (p == QStringLiteral("simpmusic")) {
+            trySimpMusic(q, i);
+        } else if (p == QStringLiteral("betterlyrics")) {
+            tryBetterLyrics(q, i);
+        } else if (p == QStringLiteral("unison")) {
+            tryUnison(q, i);
+        } else if (p == QStringLiteral("paxsenix")) {
+            tryPaxsenix(q, i);
+        } else if (p == QStringLiteral("binimum")) {
+            tryBinimum(q, i);
+        } else if (p == QStringLiteral("lrcred")) {
+            tryLrcRed(q, i);
+        } else if (p == QStringLiteral("kugou")) {
+            tryKuGou(q, i);
+        } else if (p == QStringLiteral("megalobiz")) {
+            tryMegalobiz(q, i);
+        }
+    }
+}
+
+void LyricsClient::settleProvider(const Query &q, int providerIndex)
+{
+    if (!m_parallel || q.gen != m_parallelGen || q.gen != m_generation)
+        return;
+    if (m_parallelEmitted)
+        return;
+    // Each provider settles exactly once, however its internal stages
+    // (LRCLIB get->search, KuGou's three hops, Paxsenix search->fetch)
+    // ended: synced hits emit from acceptLyrics and never reach here,
+    // plain hits and failures settle through runStep.
+    if (m_settledProviders.contains(providerIndex))
+        return;
+    m_settledProviders.insert(providerIndex);
+    if (--m_pendingProviders > 0)
+        return;
+
+    // Everyone settled without a synced hit: the first plain hit is
+    // the fallback (same rule the sequential waterfall applied at the
+    // end of its chain), otherwise the fetch failed.
+    m_parallelEmitted = true;
+    if (!m_fallbackPlain.text.isEmpty() && m_fallbackPlain.gen == q.gen) {
+        const FallbackPlain fallback = m_fallbackPlain;
+        m_fallbackPlain = {};
+        cacheLyrics(cacheKeyFor(q.artist, q.title),
+                    {fallback.text, fallback.format, fallback.provider});
+        emit lyricsReady(fallback.artist, fallback.title, fallback.text,
+                         fallback.format, fallback.provider);
+        return;
+    }
+    emit lyricsFailed(q.rawArtist, q.rawTitle, tr("No lyrics found across enabled providers."));
+}
+
 void LyricsClient::runStep(const Query &q, int stepIndex) {
     if (q.gen != m_generation)
+        return;
+
+    // Parallel race: a provider reaching its end means "settle", not
+    // "advance to the next provider" (they are all already running).
+    if (q.gen == m_parallelGen && m_parallel) {
+        settleProvider(q, stepIndex);
+        return;
+    }
+    if (q.gen == m_parallelGen && m_parallelEmitted)
         return;
 
     const QStringList providers = allProviders();
@@ -408,10 +571,8 @@ void LyricsClient::runStep(const Query &q, int stepIndex) {
     if (!m_fallbackPlain.text.isEmpty() && m_fallbackPlain.gen == q.gen) {
         const FallbackPlain fallback = m_fallbackPlain;
         m_fallbackPlain = {};
-        if (m_cache.size() > 64)
-            m_cache.clear();
-        m_cache.insert(cacheKeyFor(q.artist, q.title),
-                       {fallback.text, fallback.format, fallback.provider});
+        cacheLyrics(cacheKeyFor(q.artist, q.title),
+                    {fallback.text, fallback.format, fallback.provider});
         emit lyricsReady(fallback.artist, fallback.title, fallback.text,
                          fallback.format, fallback.provider);
         return;

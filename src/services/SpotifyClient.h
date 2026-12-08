@@ -87,6 +87,11 @@ public:
 
     void fetchFollowedArtists(int limit = 10);
 
+    // Mirrors the local heart to Spotify Liked Songs (PUT/DELETE
+    // /v1/me/tracks). Fire-and-forget: failures only log — the local
+    // like already landed and stays the source of truth.
+    void setTracksSaved(const QStringList &trackIds, bool saved);
+
 signals:
     void authStatus(const QString &message);
     void authenticated();

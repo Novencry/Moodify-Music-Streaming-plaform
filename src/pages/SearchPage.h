@@ -92,6 +92,7 @@ private:
     int m_remoteLimit = 12;
     int m_spotifyLimit = 10;
     int m_jamendoLimit = 15;
+    int m_deezerLimit = 20;
     bool m_fetchingMore = false;
     QTimer *m_debounce = nullptr;
     QTimer *m_historyTimer = nullptr;
@@ -99,9 +100,11 @@ private:
     QVector<Track> m_remoteTracks;
     QVector<Track> m_spotifyTracks;
     QVector<Track> m_jamendoTracks;
+    QVector<Track> m_deezerTracks;
     QVector<Track> m_variantTracks;
     QVector<Track> m_podcastTracks;
     QString m_jamendoQuery;
+    QString m_deezerQuery;
     QString m_remoteQuery;
     QString m_spotifyQuery;
     QString m_remoteError;

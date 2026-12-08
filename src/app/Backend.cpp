@@ -1,5 +1,9 @@
 #include "Backend.h"
 
+#ifdef MOODIFY_ARCH_MODULES
+#include "ArchModuleManager.h"
+#endif
+
 #include "AlbumClient.h"
 #include "CountryChartClient.h"
 #include "DeezerAlbumClient.h"
@@ -10,6 +14,7 @@
 #include "MetadataClient.h"
 #include "NotificationService.h"
 #include "Player.h"
+#include "ScrobbleClient.h"
 #include "SecureTokenStore.h"
 #include "SpotifyClient.h"
 #include "UpdateChecker.h"
@@ -57,6 +62,14 @@ Backend::Backend(QObject *parent)
                                  .toString());
         m_lyrica->setApiKey(
             SecureTokenStore::readSecret(QStringLiteral("moodify/lyrica/apiKey")));
+        m_lyrica->setTranslate(
+            settings.value(QStringLiteral("moodify/lyrica/translate"), false).toBool());
+        m_lyrica->setRomanize(
+            settings.value(QStringLiteral("moodify/lyrica/romanize"), false).toBool());
+        m_lyrica->setTargetLanguage(
+            settings.value(QStringLiteral("moodify/lyrica/language"),
+                           QStringLiteral("en"))
+                .toString());
     }
     m_countryChart = new CountryChartClient(m_network, this);
     m_albumClient = new AlbumClient(m_network, this);
@@ -64,6 +77,14 @@ Backend::Backend(QObject *parent)
     m_jamendo = new JamendoClient(m_network, this);
     m_updateChecker = new UpdateChecker(m_network, this);
     m_notifications = new NotificationService(m_network, this);
+    m_scrobbler = new ScrobbleClient(m_network, this);
+#ifdef MOODIFY_ARCH_MODULES
+    // Custom .arch JS lyrics modules (opt-in build): LyricsClient's
+    // fetch() consults this before the provider waterfall. The
+    // manager was previously never instantiated, deadening the path.
+    if (auto *arch = new ArchModuleManager(m_network, this))
+        m_lyrics->setArchModuleManager(arch);
+#endif
 }
 
 DiscordRichPresence *Backend::discord()

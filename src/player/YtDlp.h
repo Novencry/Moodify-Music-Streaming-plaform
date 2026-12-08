@@ -50,6 +50,12 @@ public:
 
     static QString cacheDir();
 
+    // Settings → cache management: total bytes of downloaded audio/video
+    // in cacheDir(), and a best-effort clear (files locked by the
+    // currently playing track are skipped by the OS and stay).
+    static qint64 cacheSizeBytes();
+    static int clearCache();
+
 signals:
     void searchFinished(const QVector<Track> &tracks);
     void searchFailed(const QString &error);

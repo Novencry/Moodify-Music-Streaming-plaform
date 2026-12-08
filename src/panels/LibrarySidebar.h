@@ -78,6 +78,8 @@ private:
     void createLocalPlaylist();
     void createBlendPlaylist();
     void createFolder();
+    void importM3uPlaylist();
+    void exportM3uPlaylist(int playlistId);
     void startFolderRename(int folderId);
     void showCreateMenu(QWidget *anchor);
     void removeSavedItemsOfKind(const QString &kind);

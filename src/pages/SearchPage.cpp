@@ -4,6 +4,7 @@
 #include "Backend.h"
 #include "BarsLoader.h"
 #include "BrowseTile.h"
+#include "DeezerAlbumClient.h"
 #include "JamendoClient.h"
 #include "CardActions.h"
 #include "CardFactory.h"
@@ -120,6 +121,10 @@ SearchPage::SearchPage(QWidget *parent)
             m_jamendoQuery = m_query;
             Backend::instance()->jamendo()->searchTracks(m_query, m_jamendoLimit);
         }
+        // Deezer needs no key/account, so it always runs — it is the
+        // fallback catalog when Spotify is not connected.
+        m_deezerQuery = m_query;
+        Backend::instance()->deezerAlbumClient()->searchTracks(m_query, m_deezerLimit);
         if (m_activeFilterId >= 5)
             fetchVariantResults(m_activeFilterId);
     });
@@ -183,6 +188,28 @@ SearchPage::SearchPage(QWidget *parent)
                     return;
                 qWarning() << "Jamendo search failed:" << error;
                 m_jamendoTracks.clear();
+                if (!m_query.isEmpty())
+                    scheduleRebuild();
+            });
+
+    DeezerAlbumClient *deezer = Backend::instance()->deezerAlbumClient();
+    connect(deezer, &DeezerAlbumClient::trackSearchLoaded, this,
+            [this](const QVector<Track> &tracks) {
+                if (m_deezerQuery != m_query)
+                    return;
+                qInfo() << "Deezer search results:" << tracks.size() << "for" << m_query;
+                m_deezerTracks = tracks;
+                for (Track &track : m_deezerTracks)
+                    ensureDisplayData(track);
+                if (!m_query.isEmpty())
+                    scheduleRebuild();
+            });
+    connect(deezer, &DeezerAlbumClient::trackSearchFailed, this,
+            [this](const QString &error) {
+                if (m_deezerQuery != m_query)
+                    return;
+                qWarning() << "Deezer search failed:" << error;
+                m_deezerTracks.clear();
                 if (!m_query.isEmpty())
                     scheduleRebuild();
             });
@@ -402,13 +429,15 @@ void SearchPage::setQuery(const QString &query)
     // the whole results tree on every keystroke.
     const bool showingEmptyState = changed && m_statusLabel && m_resultsView->isVisible()
         && m_remoteTracks.isEmpty() && m_spotifyTracks.isEmpty()
-        && m_jamendoTracks.isEmpty() && m_variantTracks.isEmpty()
+        && m_jamendoTracks.isEmpty() && m_deezerTracks.isEmpty() && m_variantTracks.isEmpty()
         && m_podcastTracks.isEmpty();
     if (changed) {
         m_remoteTracks.clear();
         m_spotifyTracks.clear();
         m_jamendoTracks.clear();
         m_jamendoQuery.clear();
+        m_deezerTracks.clear();
+        m_deezerQuery.clear();
         m_variantTracks.clear();
         m_podcastTracks.clear();
         m_variantQuery.clear();
@@ -416,6 +445,7 @@ void SearchPage::setQuery(const QString &query)
         m_remoteLimit = 12;
         m_spotifyLimit = 10;
         m_jamendoLimit = 15;
+        m_deezerLimit = 20;
         m_remoteError.clear();
         m_remoteQuery.clear();
         m_spotifyQuery.clear();
@@ -568,7 +598,8 @@ void SearchPage::fetchMoreResults()
 {
     if (m_query.isEmpty() || m_fetchingMore)
         return;
-    const bool canGrow = m_remoteLimit < 60 || m_spotifyLimit < 50 || m_jamendoLimit < 50;
+    const bool canGrow = m_remoteLimit < 60 || m_spotifyLimit < 50 || m_jamendoLimit < 50
+                         || m_deezerLimit < 50;
     if (!canGrow)
         return;
     m_fetchingMore = true;
@@ -577,6 +608,7 @@ void SearchPage::fetchMoreResults()
     m_remoteLimit = qMin(60, m_remoteLimit + 18);
     m_spotifyLimit = qMin(50, m_spotifyLimit + 20);
     m_jamendoLimit = qMin(50, m_jamendoLimit + 15);
+    m_deezerLimit = qMin(50, m_deezerLimit + 15);
 
     m_remoteQuery = m_query;
     Backend::instance()->ytdlp()->search(m_query, m_remoteLimit);
@@ -588,6 +620,8 @@ void SearchPage::fetchMoreResults()
         m_jamendoQuery = m_query;
         Backend::instance()->jamendo()->searchTracks(m_query, m_jamendoLimit);
     }
+    m_deezerQuery = m_query;
+    Backend::instance()->deezerAlbumClient()->searchTracks(m_query, m_deezerLimit);
     if (m_activeFilterId >= 5)
         fetchVariantResults(m_activeFilterId);
 }
@@ -650,6 +684,8 @@ void SearchPage::rebuildResults()
     for (const Track &track : m_variantTracks)
         appendUnique(track);
     for (const Track &track : m_jamendoTracks)
+        appendUnique(track);
+    for (const Track &track : m_deezerTracks)
         appendUnique(track);
 
 
@@ -830,12 +866,13 @@ void SearchPage::rebuildResults()
             addCarousel(QStringLiteral("Artists"), artistCards);
             addCarousel(QStringLiteral("Albums"), albumCards);
 
-            if (!m_jamendoTracks.isEmpty()) {
+            const auto addTrackSection = [this](const QString &heading,
+                                                const QVector<Track> &tracks) {
                 auto *section = new QWidget(m_resultsContent);
                 auto *sectionLayout = new QVBoxLayout(section);
                 sectionLayout->setContentsMargins(0, 0, 0, 0);
                 sectionLayout->setSpacing(10);
-                auto *label = new QLabel(QStringLiteral("Jamendo — free catalog"), section);
+                auto *label = new QLabel(heading, section);
                 label->setObjectName(QStringLiteral("SectionTitle"));
                 sectionLayout->addWidget(label);
 
@@ -849,8 +886,8 @@ void SearchPage::rebuildResults()
                 auto *row = new QHBoxLayout(container);
                 row->setContentsMargins(0, 0, 0, 0);
                 row->setSpacing(12);
-                const QVector<Track> jamendoContext = m_jamendoTracks;
-                for (const Track &track : m_jamendoTracks) {
+                const QVector<Track> context = tracks;
+                for (const Track &track : tracks) {
                     CardData card;
                     card.title = track.title;
                     card.subtitle = track.artist;
@@ -862,12 +899,12 @@ void SearchPage::rebuildResults()
                     auto *cardWidget = new MediaCardWidget(container);
                     cardWidget->setData(card);
                     connect(cardWidget, &MediaCardWidget::activated, this,
-                            [track, jamendoContext] {
-                                PlayerController::instance()->playTrack(track, jamendoContext);
+                            [track, context] {
+                                PlayerController::instance()->playTrack(track, context);
                             });
                     connect(cardWidget, &MediaCardWidget::playRequested, this,
-                            [track, jamendoContext] {
-                                PlayerController::instance()->playTrack(track, jamendoContext);
+                            [track, context] {
+                                PlayerController::instance()->playTrack(track, context);
                             });
                     row->addWidget(cardWidget);
                 }
@@ -875,7 +912,11 @@ void SearchPage::rebuildResults()
                 scroll->setWidget(container);
                 sectionLayout->addWidget(scroll);
                 m_resultsLayout->addWidget(section);
-            }
+            };
+            if (!m_jamendoTracks.isEmpty())
+                addTrackSection(QStringLiteral("Jamendo — free catalog"), m_jamendoTracks);
+            if (!m_deezerTracks.isEmpty())
+                addTrackSection(QStringLiteral("Deezer"), m_deezerTracks);
         }
     } else if (filter == QLatin1String("Songs")) {
         if (!displayTracks.isEmpty()) {

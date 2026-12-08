@@ -58,8 +58,12 @@ void LyricaClient::fetch(const QString &artist, const QString &title, const QStr
     const quint64 generation = ++m_generation;
     abortCurrentReply();
 
+    // The key must carry the language mode: toggling translation or
+    // romanization has to miss the cache, not replay the originals.
     const QString cacheKey =
-        (artist.trimmed() + QLatin1Char('|') + title.trimmed()).toLower();
+        (artist.trimmed() + QLatin1Char('|') + title.trimmed()).toLower()
+        + QLatin1Char('|') + (m_translate ? m_language : QStringLiteral("-"))
+        + QLatin1Char('|') + (m_romanize ? QStringLiteral("rom") : QStringLiteral("-"));
     if (const auto cached = m_cache.constFind(cacheKey); cached != m_cache.constEnd()) {
         emit lyricsReady(artist, title, cached->lyrics, cached->synced, cached->provider);
         return;

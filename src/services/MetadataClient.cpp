@@ -3,6 +3,8 @@
 #include "MusicBrainzClient.h"
 
 #include <QDateTime>
+#include <QDir>
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -11,7 +13,9 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QSet>
+#include <QStandardPaths>
 #include <QStringList>
 #include <QTimer>
 #include <QUrl>
@@ -135,6 +139,13 @@ QString cacheKeyFor(const Track &track) {
     return (track.artist.trimmed() + QLatin1Char('|') + track.title.trimmed()).toLower();
 }
 
+QString diskCachePath()
+{
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    QDir().mkpath(dir);
+    return dir + QStringLiteral("/metadata-cache.json");
+}
+
 }
 
 MetadataClient::MetadataClient(QNetworkAccessManager *network, QObject *parent)
@@ -142,6 +153,11 @@ MetadataClient::MetadataClient(QNetworkAccessManager *network, QObject *parent)
     qRegisterMetaType<TrackMetadata>("TrackMetadata");
     m_delayTimer->setSingleShot(true);
     connect(m_delayTimer, &QTimer::timeout, this, &MetadataClient::startPending);
+    m_cacheSaveTimer = new QTimer(this);
+    m_cacheSaveTimer->setSingleShot(true);
+    m_cacheSaveTimer->setInterval(1500);
+    connect(m_cacheSaveTimer, &QTimer::timeout, this, &MetadataClient::saveDiskCache);
+    loadDiskCache();
 
     m_musicBrainz = new MusicBrainzClient(network, this);
     connect(m_musicBrainz, &MusicBrainzClient::ready, this,
@@ -175,9 +191,51 @@ MetadataClient::~MetadataClient() {
 }
 
 void MetadataClient::insertCache(const Track &track, const TrackMetadata &metadata) {
-    if (m_cache.size() > 1000)
-        m_cache.clear();
+    while (m_cache.size() > 1000)
+        m_cache.remove(m_cache.begin().key());
     m_cache.insert(cacheKeyFor(track), metadata);
+    if (m_cacheSaveTimer)
+        m_cacheSaveTimer->start();
+}
+
+void MetadataClient::loadDiskCache()
+{
+    QFile file(diskCachePath());
+    if (!file.open(QIODevice::ReadOnly))
+        return;
+    const QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
+    for (auto it = root.begin(); it != root.end(); ++it) {
+        const QJsonObject entry = it.value().toObject();
+        TrackMetadata metadata;
+        metadata.title = entry.value(QStringLiteral("title")).toString();
+        metadata.artist = entry.value(QStringLiteral("artist")).toString();
+        metadata.album = entry.value(QStringLiteral("album")).toString();
+        metadata.genre = entry.value(QStringLiteral("genre")).toString();
+        metadata.artworkUrl = entry.value(QStringLiteral("artworkUrl")).toString();
+        metadata.year = entry.value(QStringLiteral("year")).toInt();
+        if (metadata.hasData())
+            m_cache.insert(it.key(), metadata);
+    }
+}
+
+void MetadataClient::saveDiskCache()
+{
+    QJsonObject root;
+    for (auto it = m_cache.constBegin(); it != m_cache.constEnd(); ++it) {
+        QJsonObject entry;
+        entry.insert(QStringLiteral("title"), it.value().title);
+        entry.insert(QStringLiteral("artist"), it.value().artist);
+        entry.insert(QStringLiteral("album"), it.value().album);
+        entry.insert(QStringLiteral("genre"), it.value().genre);
+        entry.insert(QStringLiteral("artworkUrl"), it.value().artworkUrl);
+        entry.insert(QStringLiteral("year"), it.value().year);
+        root.insert(it.key(), entry);
+    }
+    QSaveFile file(diskCachePath());
+    if (!file.open(QIODevice::WriteOnly))
+        return;
+    file.write(QJsonDocument(root).toJson());
+    file.commit();
 }
 
 void MetadataClient::fetch(const Track &track, bool force) {

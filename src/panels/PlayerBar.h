@@ -28,12 +28,15 @@ public:
 
     void setEqualizerActive(bool active);
 
+    void setMiniPlayerActive(bool active);
+
 signals:
     void nowPlayingToggled();
     void queueToggled();
     void lyricsRequested();
     void equalizerRequested();
     void fullscreenRequested();
+    void miniPlayerRequested();
 
 private slots:
     void updateTrack(const Track &track);
@@ -75,6 +78,7 @@ private:
     QToolButton *m_mute = nullptr;
     QToolButton *m_lyricsButton = nullptr;
     QToolButton *m_eqButton = nullptr;
+    QToolButton *m_miniButton = nullptr;
     Track m_track;
     bool m_seeking = false;
     bool m_playing = false;

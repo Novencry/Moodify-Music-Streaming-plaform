@@ -586,6 +586,13 @@ const QHash<QString, QString> &svgIcons()
             QStringLiteral("<path d='M5 12h14' stroke='%1' stroke-width='1.6'/>"));
         add(QStringLiteral("maximize"),
             QStringLiteral("<rect x='5' y='5' width='14' height='14' fill='none' stroke='%1' stroke-width='1.6'/>"));
+        add(QStringLiteral("pip"),
+            QStringLiteral("<rect x='3' y='5' width='18' height='14' rx='2.5' fill='none' stroke='%1' stroke-width='1.7'/>"
+                           "<path fill='%1' d='M14 12.5h5v5h-5z'/>"));
+        add(QStringLiteral("globe"),
+            QStringLiteral("<circle cx='12' cy='12' r='8.5' fill='none' stroke='%1' stroke-width='1.7'/>"
+                           "<path d='M3.6 12h16.8M12 3.5c2.4 2.3 3.6 5.2 3.6 8.5s-1.2 6.2-3.6 8.5c-2.4-2.3-3.6-5.2-3.6-8.5s1.2-6.2 3.6-8.5z' "
+                           "fill='none' stroke='%1' stroke-width='1.6'/>"));
         add(QStringLiteral("restore"),
             QStringLiteral("<rect x='5' y='8' width='11' height='11' fill='none' stroke='%1' stroke-width='1.6'/>"
                            "<path d='M8 8V5h11v11h-3' fill='none' stroke='%1' stroke-width='1.6'/>"));

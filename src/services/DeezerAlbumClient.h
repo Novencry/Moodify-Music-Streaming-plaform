@@ -25,10 +25,18 @@ public:
 
     void fetchAlbumTracks(const QString &albumTitle, const QString &artistHint);
 
+    // Free, keyless track search (/search/track) — a fallback source
+    // for pages that have no Spotify results. Results carry no audio
+    // URL (the 30 s Deezer preview is deliberately not used); like
+    // Spotify tracks they resolve through yt-dlp by search query.
+    void searchTracks(const QString &query, int limit = 25);
+
 signals:
     void albumTracksLoaded(const QString &albumTitle, const QString &artist,
                            const QVector<Track> &tracks);
     void albumFetchFailed(const QString &albumTitle, const QString &error);
+    void trackSearchLoaded(const QVector<Track> &tracks);
+    void trackSearchFailed(const QString &error);
 
 private:
     void requestSearch(const QString &term, quint64 generation);
@@ -51,6 +59,8 @@ private:
     bool m_retriedTitleOnly = false;
     quint64 m_generation = 0;
     QNetworkReply *m_currentReply = nullptr;
+    quint64 m_searchGeneration = 0;
+    QNetworkReply *m_searchReply = nullptr;
 
     struct PendingTrack {
         int disc = 1;

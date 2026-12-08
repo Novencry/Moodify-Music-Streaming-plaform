@@ -249,9 +249,9 @@ void ProfilePage::refreshHeader()
         ListeningStats *stats = PlayerController::instance()->listeningStats();
         const int plays = stats ? stats->totalPlays() : 0;
         m_statsLabel->setText(QStringLiteral("%1 playlists  •  %2 liked songs  •  %3 plays")
-                                  .arg(QLocale(QLocale::English).toString(playlistCount),
-                                       QLocale(QLocale::English).toString(likedCount),
-                                       QLocale(QLocale::English).toString(plays)));
+                                  .arg(QLocale::system().toString(playlistCount),
+                                       QLocale::system().toString(likedCount),
+                                       QLocale::system().toString(plays)));
     }
 }
 

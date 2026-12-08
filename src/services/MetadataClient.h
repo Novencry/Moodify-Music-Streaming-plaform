@@ -50,6 +50,10 @@ private:
     void handleReply(const Track &track, QNetworkReply *reply);
     void finishWithMusicBrainz(const Track &track, const TrackMetadata &base);
     void insertCache(const Track &track, const TrackMetadata &metadata);
+    // Persisted cache (metadata-cache.json): the in-memory map alone
+    // re-ran an iTunes+MusicBrainz lookup for every track each launch.
+    void loadDiskCache();
+    void saveDiskCache();
 
     QNetworkAccessManager *m_network = nullptr;
     QNetworkReply *m_reply = nullptr;
@@ -59,6 +63,7 @@ private:
     bool m_hasPending = false;
 
     QHash<QString, TrackMetadata> m_cache;
+    QTimer *m_cacheSaveTimer = nullptr;
     qint64 m_lastRequestMs = 0;
     quint64 m_generation = 0;
 

@@ -5,14 +5,18 @@
 #include "ListeningStats.h"
 #include "LocalLibrary.h"
 #include "MetadataClient.h"
+#include "ScrobbleClient.h"
+#include "SpotifyClient.h"
 #include "Theme.h"
 #include "TrackRegistry.h"
 
 #include "Player.h"
 #include "PlayHistoryStore.h"
+#include "PlaybackSessionStore.h"
 #include "YtDlp.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -139,6 +143,15 @@ PlayerController::PlayerController(QObject *parent)
     m_timer.setTimerType(Qt::CoarseTimer);
     connect(&m_timer, &QTimer::timeout, this, &PlayerController::tick);
 
+    m_sleepTimer.setSingleShot(true);
+    connect(&m_sleepTimer, &QTimer::timeout, this, [this] {
+        m_sleepTimerMinutes = 0;
+        emit sleepTimerChanged(0);
+        if (m_playing)
+            togglePlay();
+        emit statusChanged(tr("Sleep timer finished — playback paused"));
+    });
+
     m_volumeSaveTimer.setSingleShot(true);
     m_volumeSaveTimer.setInterval(250);
     connect(&m_volumeSaveTimer, &QTimer::timeout, this, [this] {
@@ -162,6 +175,7 @@ PlayerController::PlayerController(QObject *parent)
         const double fraction = m_currentTrack.durationSec > 0
             ? double(m_positionMs) / (double(m_currentTrack.durationSec) * 1000.0)
             : 0.0;
+        scrobbleFinalized(false, fraction);
         m_stats->finalizeCurrent(false, fraction);
     });
 
@@ -260,9 +274,11 @@ PlayerController::PlayerController(QObject *parent)
         if (status == QMediaPlayer::EndOfMedia) {
             if (m_repeat == RepeatOne) {
                 qInfo() << "RepeatOne: restarting" << m_currentTrack.title;
+                scrobbleFinalized(true, 1.0);
                 if (m_stats) {
                     m_stats->finalizeCurrent(true, 1.0);
                     m_stats->recordStart(m_currentTrack);
+                    m_currentStartedAtMs = QDateTime::currentMSecsSinceEpoch();
                 }
 
 
@@ -324,6 +340,27 @@ PlayerController::PlayerController(QObject *parent)
     });
     m_player->setVolume(effectiveVolume());
     applyAudioSettings();
+
+    // Playback-session persistence (queue + track + position across
+    // restarts). Saves are debounced: position ticks at 4 Hz while
+    // playing, so an already-running save timer is not restarted —
+    // the session lands at least every few seconds during playback
+    // and synchronously on quit.
+    m_sessionSaveTimer.setSingleShot(true);
+    m_sessionSaveTimer.setInterval(2000);
+    connect(&m_sessionSaveTimer, &QTimer::timeout, this, [this] { saveSession(); });
+    const auto scheduleSessionSave = [this] {
+        if (!m_sessionSaveTimer.isActive())
+            m_sessionSaveTimer.start();
+    };
+    connect(this, &PlayerController::queueChanged, this, scheduleSessionSave);
+    connect(this, &PlayerController::trackChanged, this, scheduleSessionSave);
+    connect(this, &PlayerController::positionChanged, this, scheduleSessionSave);
+    connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this,
+            [this] { saveSession(); });
+
+    // Reopen where playback left off (paused at the saved position).
+    restoreSession();
 }
 
 bool PlayerController::automixEnabled() const
@@ -415,6 +452,41 @@ void PlayerController::playTrackAtPosition(const Track &track, const QVector<Tra
     m_pendingSeekMs = positionMs;
 }
 
+void PlayerController::scrobbleFinalized(bool completedNaturally, double fractionPlayed)
+{
+    // Same qualification ListeningStats uses for its charts: played to
+    // completion (>= 90% counts) or listened for at least 30 seconds.
+    // A zero start timestamp means no play was ever recorded (e.g. a
+    // session-restored track that was skipped before first play) —
+    // submitting it would timestamp the listen at the epoch.
+    if (m_currentStartedAtMs <= 0
+        || m_currentTrack.title.trimmed().isEmpty() || m_currentTrack.durationSec <= 0)
+        return;
+    const double listenedSec = fractionPlayed * m_currentTrack.durationSec;
+    if (!completedNaturally && fractionPlayed < 0.9 && listenedSec < 30)
+        return;
+    Backend *backend = Backend::instance();
+    if (!backend || !backend->scrobbler())
+        return;
+    backend->scrobbler()->submitListen(m_currentTrack, m_currentStartedAtMs / 1000);
+}
+
+void PlayerController::setSleepTimerMinutes(int minutes)
+{
+    minutes = qMax(0, minutes);
+    m_sleepTimerMinutes = minutes;
+    if (minutes > 0)
+        m_sleepTimer.start(minutes * 60 * 1000);
+    else
+        m_sleepTimer.stop();
+    emit sleepTimerChanged(minutes);
+}
+
+qint64 PlayerController::sleepTimerRemainingMs() const
+{
+    return m_sleepTimer.isActive() ? m_sleepTimer.remainingTime() : 0;
+}
+
 void PlayerController::loadCurrent(bool autoplay)
 {
     if (m_playback.currentIndex() < 0 || m_playback.currentIndex() >= m_playback.queue().size())
@@ -424,6 +496,7 @@ void PlayerController::loadCurrent(bool autoplay)
         const double fraction = m_currentTrack.durationSec > 0
             ? double(m_positionMs) / (double(m_currentTrack.durationSec) * 1000.0)
             : 0.0;
+        scrobbleFinalized(m_currentEndedNaturally, fraction);
         m_stats->finalizeCurrent(m_currentEndedNaturally, fraction);
     }
     m_currentEndedNaturally = false;
@@ -431,6 +504,9 @@ void PlayerController::loadCurrent(bool autoplay)
     m_automixSeedKey.clear();
     m_pendingSeekMs = 0;
     m_pendingSeekAttempts = 0;
+    // A fresh load supersedes any pending session-resume bookkeeping
+    // (restoreSession re-arms it afterwards when restoring).
+    m_restorePendingResume = false;
 
     m_currentTrack = m_playback.queue().at(m_playback.currentIndex());
     ensureDisplayData(m_currentTrack);
@@ -443,8 +519,10 @@ void PlayerController::loadCurrent(bool autoplay)
     while (m_recentKeys.size() > 60)
         m_recentKeys.removeFirst();
     recordPlayHistory(m_currentTrack);
-    if (autoplay && m_stats)
+    if (autoplay && m_stats) {
         m_stats->recordStart(m_currentTrack);
+        m_currentStartedAtMs = QDateTime::currentMSecsSinceEpoch();
+    }
     emit videoModeChanged(false);
 
 
@@ -483,6 +561,69 @@ void PlayerController::loadPlayHistory()
 void PlayerController::savePlayHistory() const
 {
     savePlayHistoryFile(defaultPlayHistoryPath(), m_playHistory);
+}
+
+void PlayerController::saveSession() const
+{
+    PlaybackSession session;
+    session.queue = m_playback.queue();
+    session.currentIndex = m_playback.currentIndex();
+    session.positionMs = m_positionMs;
+    savePlaybackSessionFile(defaultPlaybackSessionPath(), session);
+}
+
+bool PlayerController::restoreSession()
+{
+    PlaybackSession session;
+    if (!loadPlaybackSessionFile(defaultPlaybackSessionPath(), session))
+        return false;
+    if (session.queue.isEmpty() || session.currentIndex < 0
+        || session.currentIndex >= session.queue.size())
+        return false;
+
+    QVector<Track> tracks = session.queue;
+    for (Track &track : tracks) {
+        // A vanished cache/local path must not wedge resume: clear it
+        // so playback re-resolves through yt-dlp instead. Remote URLs
+        // (Jamendo streams) are kept as-is.
+        if (!track.localFile.isEmpty()
+            && !track.localFile.startsWith(QStringLiteral("http://"), Qt::CaseInsensitive)
+            && !track.localFile.startsWith(QStringLiteral("https://"), Qt::CaseInsensitive)
+            && !QFile::exists(track.localFile))
+            track.localFile.clear();
+    }
+
+    m_playback.queue() = tracks;
+    m_playback.setCurrentIndex(session.currentIndex);
+    if (m_shuffle)
+        m_playback.rebuildShuffleBag();
+
+    // Paused load: emits track/position/state, stops the player,
+    // records the restored track as the latest history entry (it was
+    // the last thing played). Position is applied afterwards because
+    // loadCurrent resets it (and m_pendingSeekMs, which startAudio /
+    // onAudioReady consume on the first play press).
+    loadCurrent(false);
+
+    int positionMs = session.positionMs;
+    const int durationMs = m_currentTrack.durationSec * 1000;
+    if (positionMs < 0 || (durationMs > 0 && positionMs >= durationMs))
+        positionMs = 0; // quit at/after the end: restart this track
+    m_positionMs = positionMs;
+    m_pendingSeekMs = positionMs;
+    m_restorePendingResume = true;
+
+    emit queueChanged();
+    emitPositionChanged();
+
+    // Warm the resolver so pressing play is instant; with m_playing
+    // false the ready callback only stores the file, never starts it.
+    if (m_currentTrack.localFile.isEmpty())
+        resolveAudio();
+
+    qInfo() << "Restored playback session:" << tracks.size() << "queued track(s),"
+            << "current at" << positionMs << "ms";
+    return true;
 }
 
 void PlayerController::recordPlayHistory(const Track &track)
@@ -675,6 +816,15 @@ void PlayerController::togglePlay()
         return;
     }
 
+    // First play after a session restore: the resumed play still
+    // needs its stats row / scrobble timestamp.
+    if (!m_playing && m_restorePendingResume) {
+        m_restorePendingResume = false;
+        if (m_stats)
+            m_stats->recordStart(m_currentTrack);
+        m_currentStartedAtMs = QDateTime::currentMSecsSinceEpoch();
+    }
+
     if (!m_simulated) {
         m_player->togglePause();
         return;
@@ -804,7 +954,15 @@ void PlayerController::toggleLike(const Track &track)
 {
     // Persists to the Moodify-local liked store; its libraryChanged signal
     // refreshes m_liked and re-emits likedSongsChanged (see constructor).
-    LocalLibrary::instance()->setLiked(track, !isLiked(track));
+    const bool liked = !isLiked(track);
+    LocalLibrary::instance()->setLiked(track, liked);
+    // Mirror to Spotify Liked Songs when the track came from Spotify
+    // (raw 22-char base62 id) and an account is connected.
+    if (track.source == TrackSource::Spotify && track.id.size() == 22
+        && Backend::instance()->spotify()
+        && Backend::instance()->spotify()->isAuthenticated()) {
+        Backend::instance()->spotify()->setTracksSaved({track.id}, liked);
+    }
 }
 
 void PlayerController::toggleLikeCurrent()
@@ -873,9 +1031,11 @@ void PlayerController::tick()
     if (m_positionMs >= durationMs) {
         qInfo() << "Demo clock finished" << m_currentTrack.title;
         if (m_repeat == RepeatOne) {
+            scrobbleFinalized(true, 1.0);
             if (m_stats) {
                 m_stats->finalizeCurrent(true, 1.0);
                 m_stats->recordStart(m_currentTrack);
+                m_currentStartedAtMs = QDateTime::currentMSecsSinceEpoch();
             }
             m_positionMs = 0;
             emitPositionChanged();

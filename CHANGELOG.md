@@ -6,6 +6,63 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
+## [3.0.0] - 2026-12-07
+
+Major feature release: internationalization, parallel lyrics
+racing, local-file library support, a floating mini-player,
+playback-session restore, and ListenBrainz scrobbling.
+
+### Added
+- **Playback session restore**: closing Moodify now saves the queue,
+  current track and exact position (`playback-session.json`,
+  debounced during playback and flushed on quit); reopening restores
+  them paused at the same spot — pressing play resumes there.
+  Stale local-cache paths are dropped at restore so tracks re-resolve
+  through yt-dlp instead of wedging. The floating mini-player is now
+  parentless, so minimize-to-tray no longer hides it with the main
+  window.
+- **UI languages (Settings → Display → Language)**: full Filipino and
+  Spanish translations for Settings and dialogs, with Indonesian,
+  Japanese and Korean shells (source-text fallback) — all numbers/
+  dates now follow the system locale. New `translations/*.ts` +
+  `qt_add_translations`; Qt's own translations ship again.
+- **Lyrics translation & romanization**: Lyrica's translate/romanize
+  modes are finally wired (Settings → Developer → Lyrics, plus a
+  Translate pill on the lyrics page header). The Lyrica cache key now
+  includes the language mode so toggling can't replay the originals.
+- **Deezer search**: keyless `/search/track` results appear in Search
+  (merged into Songs, plus their own carousel) — a fallback catalog
+  when Spotify isn't connected. Tracks resolve through yt-dlp like
+  Spotify ones (no 30 s previews).
+- **Local music import**: Settings → Playback → "Import folder…"
+  recursively scans a folder into the "Local Files" playlist
+  ("Artist - Title" filenames become artist/title).
+- **Playlist import/export**: sidebar create menu gains "Import
+  playlist (.m3u)"; local playlist context menu gains "Export as
+  .m3u" (with #EXTINF artist/title/duration metadata).
+- **Mini-player**: floating always-on-top pill (PlayerBar pip button)
+  with cover, transport and restore-to-main-window, draggable,
+  fade/slide entrance in the same motion language.
+- **Sleep timer** (Settings → Playback, 15–90 min), **download cache
+  manager** (size + clear, Settings → Playback), and **diagnostics
+  export** (Developer section: version + log tail to a text file).
+- **ListenBrainz scrobbling** (Developer section; token stored via
+  DPAPI like other secrets). Qualified plays (>= 30 s or completed)
+  submit from PlayerController at every finalize point.
+- **Spotify write mirror**: scopes now include `user-library-modify`
+  + playlist-modify; the heart button mirrors to Spotify Liked Songs
+  for Spotify-sourced tracks (existing users grant on next Connect).
+- **Persistent lyrics/metadata caches** on disk (`lyrics-cache.json`,
+  `metadata-cache.json`) — provider work survives restarts, with
+  one-entry-at-a-time eviction instead of clear-all.
+- **Parallel lyrics race**: all enabled lyrics providers now run
+  concurrently instead of a sequential waterfall — the first synced
+  hit wins immediately and cancels the rest, plain hits are held as
+  fallback until every provider settles (same precise-matching gates
+  as before; covered by new fake-network tests in `tst_lyrics`).
+- `.arch` JS lyrics modules are now actually instantiated in Backend
+  when built with `MOODIFY_ARCH_MODULES=ON` (previously never wired).
+
 ## [2.5.7] - 2026-12-08
 
 ### Fixed

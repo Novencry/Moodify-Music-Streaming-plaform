@@ -42,6 +42,8 @@ qt_add_executable(tst_playhistory
     tst_playhistory.cpp
     ${CMAKE_SOURCE_DIR}/src/player/PlayHistoryStore.cpp
     ${CMAKE_SOURCE_DIR}/src/player/PlayHistoryStore.h
+    ${CMAKE_SOURCE_DIR}/src/player/PlaybackSessionStore.cpp
+    ${CMAKE_SOURCE_DIR}/src/player/PlaybackSessionStore.h
     ${CMAKE_SOURCE_DIR}/src/data/Track.cpp
     ${CMAKE_SOURCE_DIR}/src/data/Track.h
 )
@@ -178,7 +180,20 @@ moodify_apply_warning_options(tst_lyrics)
 moodify_copy_test_runtime(tst_lyrics)
 add_test(NAME lyrics COMMAND tst_lyrics)
 
+# Local file import: filename parsing, folder scan, .m3u round-trip.
+qt_add_executable(tst_localimport
+    tst_localimport.cpp
+    ${CMAKE_SOURCE_DIR}/src/services/LocalFileImporter.cpp
+    ${CMAKE_SOURCE_DIR}/src/data/Track.cpp
+)
+target_include_directories(tst_localimport PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/services ${CMAKE_SOURCE_DIR}/src/data)
+target_link_libraries(tst_localimport PRIVATE Qt6::Test Qt6::Core Qt6::Gui)
+moodify_apply_warning_options(tst_localimport)
+moodify_copy_test_runtime(tst_localimport)
+add_test(NAME localimport COMMAND tst_localimport)
+
 set_tests_properties(playbackqueue playhistory locallibrary securetokenstore notifications
     PROPERTIES TIMEOUT 120)
-set_tests_properties(userprofile listeningstats ytdlpquality lyrics
+set_tests_properties(userprofile listeningstats ytdlpquality lyrics localimport
     PROPERTIES TIMEOUT 120)

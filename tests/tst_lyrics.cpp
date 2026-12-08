@@ -5,7 +5,108 @@
 
 #include "LyricsClient.h"
 
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QTimer>
+
+#include <cstring>
+
 using namespace moodify;
+
+namespace {
+
+// Canned reply for the parallel-race tests: finishes after a fixed
+// delay so provider arrival order is deterministic.
+class FakeReply : public QNetworkReply
+{
+public:
+    FakeReply(const QUrl &url, const QByteArray &body, bool fail, int delayMs, QObject *parent)
+        : QNetworkReply(parent), m_body(body)
+    {
+        setUrl(url);
+        setOperation(QNetworkAccessManager::GetOperation);
+        setOpenMode(QIODevice::ReadOnly);
+        setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+        setAttribute(QNetworkRequest::HttpStatusCodeAttribute, fail ? 404 : 200);
+        if (fail)
+            setError(QNetworkReply::ContentNotFoundError, QStringLiteral("not found"));
+        QTimer::singleShot(delayMs, this, [this] {
+            if (m_done)
+                return;
+            m_done = true;
+            emit readyRead();
+            emit finished();
+        });
+    }
+
+    void abort() override
+    {
+        if (m_done)
+            return;
+        m_done = true;
+        setError(QNetworkReply::OperationCanceledError, QStringLiteral("aborted"));
+        emit finished();
+    }
+
+protected:
+    qint64 readData(char *data, qint64 maxSize) override
+    {
+        if (m_pos >= m_body.size())
+            return -1;
+        const qint64 n = qMin<qint64>(maxSize, m_body.size() - m_pos);
+        std::memcpy(data, m_body.constData() + m_pos, size_t(n));
+        m_pos += n;
+        return n;
+    }
+    qint64 bytesAvailable() const override
+    {
+        return m_body.size() - m_pos + QNetworkReply::bytesAvailable();
+    }
+
+private:
+    QByteArray m_body;
+    qint64 m_pos = 0;
+    bool m_done = false;
+};
+
+class FakeNam : public QNetworkAccessManager
+{
+public:
+    QByteArray lrclibBody;
+    QByteArray simpBody;
+    int lrclibDelayMs = 0;
+    int simpDelayMs = 0;
+
+protected:
+    QNetworkReply *createRequest(Operation, const QNetworkRequest &request,
+                                 QIODevice *) override
+    {
+        const QString host = request.url().host();
+        if (host == QStringLiteral("lrclib.net"))
+            return new FakeReply(request.url(), lrclibBody, false, lrclibDelayMs, this);
+        if (host == QStringLiteral("api-lyrics.simpmusic.org"))
+            return new FakeReply(request.url(), simpBody, false, simpDelayMs, this);
+        return new FakeReply(request.url(), {}, true, 0, this);
+    }
+};
+
+void enableOnlyProviders(std::initializer_list<const char *> keep)
+{
+    for (const QString &provider : LyricsClient::allProviders()) {
+        bool on = false;
+        for (const char *name : keep)
+            on = on || provider == QLatin1String(name);
+        LyricsClient::setProviderEnabled(provider, on);
+    }
+}
+
+void enableAllProviders()
+{
+    for (const QString &provider : LyricsClient::allProviders())
+        LyricsClient::setProviderEnabled(provider, true);
+}
+
+} // namespace
 
 class TestLyricsMatch : public QObject
 {
@@ -102,6 +203,60 @@ private slots:
                                                 QStringLiteral("Hello"),
                                                 QStringLiteral("Adele"), QString(), 295, 295,
                                                 true));
+    }
+
+    // Parallel race: a synced hit from a later provider beats an
+    // earlier plain hit, and exactly one lyricsReady is emitted.
+    void parallelSyncedBeatsPlain()
+    {
+        enableOnlyProviders({"lrclib", "simpmusic"});
+        FakeNam nam;
+        // LRCLIB answers plain, but slowly; SimpMusic answers synced fast.
+        nam.lrclibBody = R"({"plainLyrics":"plain words"})";
+        nam.lrclibDelayMs = 80;
+        nam.simpBody = R"({"data":[{"syncedLyrics":"[00:01.00]synced words"}]})";
+        nam.simpDelayMs = 5;
+
+        LyricsClient client(&nam);
+        QSignalSpy ready(&client, &LyricsClient::lyricsReady);
+        QSignalSpy failed(&client, &LyricsClient::lyricsFailed);
+        // Unique title: never collides with a real disk-cache entry.
+        client.fetch(QStringLiteral("ParallelRaceArtist1"),
+                     QStringLiteral("ParallelRaceSong1"), QString(), 200, QString());
+        QVERIFY(ready.wait(3000));
+        QCOMPARE(ready.count(), 1);
+        QCOMPARE(failed.count(), 0);
+        QCOMPARE(ready.at(0).at(3).value<LyricsClient::Format>(), LyricsClient::Format::Lrc);
+        QCOMPARE(ready.at(0).at(4).toString(), QStringLiteral("SimpMusic"));
+        // Late plain arrival must not produce a second emission.
+        QTest::qWait(250);
+        QCOMPARE(ready.count(), 1);
+        QCOMPARE(failed.count(), 0);
+        enableAllProviders();
+    }
+
+    // Parallel race: with no synced hit anywhere, the plain fallback
+    // is emitted once every provider has settled — not before.
+    void parallelPlainFallbackAfterAllSettle()
+    {
+        enableOnlyProviders({"lrclib", "simpmusic"});
+        FakeNam nam;
+        nam.lrclibBody = R"({"plainLyrics":"only plain words"})";
+        nam.lrclibDelayMs = 5;
+        nam.simpBody = R"({"data":[]})";
+        nam.simpDelayMs = 60;
+
+        LyricsClient client(&nam);
+        QSignalSpy ready(&client, &LyricsClient::lyricsReady);
+        QSignalSpy failed(&client, &LyricsClient::lyricsFailed);
+        client.fetch(QStringLiteral("ParallelRaceArtist2"),
+                     QStringLiteral("ParallelRaceSong2"), QString(), 200, QString());
+        QVERIFY(ready.wait(3000));
+        QCOMPARE(ready.count(), 1);
+        QCOMPARE(failed.count(), 0);
+        QCOMPARE(ready.at(0).at(3).value<LyricsClient::Format>(), LyricsClient::Format::Plain);
+        QCOMPARE(ready.at(0).at(4).toString(), QStringLiteral("LRCLIB"));
+        enableAllProviders();
     }
 };
 

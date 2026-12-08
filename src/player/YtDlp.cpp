@@ -123,6 +123,26 @@ QString YtDlp::cacheDir() {
     return base + "/audio";
 }
 
+qint64 YtDlp::cacheSizeBytes()
+{
+    qint64 total = 0;
+    const QFileInfoList entries = QDir(cacheDir()).entryInfoList(QDir::Files);
+    for (const QFileInfo &info : entries)
+        total += info.size();
+    return total;
+}
+
+int YtDlp::clearCache()
+{
+    int removed = 0;
+    const QFileInfoList entries = QDir(cacheDir()).entryInfoList(QDir::Files);
+    for (const QFileInfo &info : entries) {
+        if (QFile::remove(info.absoluteFilePath()))
+            ++removed;
+    }
+    return removed;
+}
+
 void YtDlp::pruneCache() {
     // Debounced wrapper for the per-download call site: at most one
     // full directory scan per two minutes (the startup scan runs once

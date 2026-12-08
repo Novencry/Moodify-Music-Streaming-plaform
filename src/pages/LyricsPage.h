@@ -17,6 +17,7 @@ class QPropertyAnimation;
 class QResizeEvent;
 class QScrollArea;
 class QTimer;
+class QToolButton;
 class QVariantAnimation;
 class QVBoxLayout;
 
@@ -70,6 +71,7 @@ private:
     QLabel *m_artist = nullptr;
     CoverWidget *m_coverThumb = nullptr;
     QWidget *m_header = nullptr;
+    QToolButton *m_translateButton = nullptr;
     QGraphicsOpacityEffect *m_headerEffect = nullptr;
     QVariantAnimation *m_chromeAnim = nullptr;
     QTimer *m_chromeTimer = nullptr;

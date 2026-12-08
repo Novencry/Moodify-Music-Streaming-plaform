@@ -1,4 +1,5 @@
 #include "PlayHistoryStore.h"
+#include "PlaybackSessionStore.h"
 
 #include <QtTest>
 
@@ -86,6 +87,81 @@ private slots:
         QVERIFY(parsePlayHistoryJson(QByteArrayLiteral("{\"title\":\"x\"}")).isEmpty());
         QVERIFY(parsePlayHistoryJson(QByteArrayLiteral("[]")).isEmpty());
         QVERIFY(parsePlayHistoryJson(QByteArrayLiteral("[42, null]")).isEmpty());
+    }
+
+    void sessionRoundTrip()
+    {
+        // Unlike history, a session keeps localFile so downloaded /
+        // imported tracks resume instantly after relaunch.
+        Track local = makeTrack();
+        local.title = QStringLiteral("Local Song");
+        local.localFile = QStringLiteral("C:/music/local.mp3");
+        Track remote = makeTrack();
+        remote.title = QStringLiteral("Remote Song");
+        remote.localFile.clear();
+
+        PlaybackSession session;
+        session.queue = {local, remote};
+        session.currentIndex = 1;
+        session.positionMs = 123456;
+
+        PlaybackSession parsed;
+        QVERIFY(parsePlaybackSession(serializePlaybackSession(session), parsed));
+        QCOMPARE(parsed.queue.size(), 2);
+        QCOMPARE(parsed.currentIndex, 1);
+        QCOMPARE(parsed.positionMs, 123456);
+        QCOMPARE(parsed.queue.at(0).localFile, QStringLiteral("C:/music/local.mp3"));
+        QCOMPARE(parsed.queue.at(1).title, QStringLiteral("Remote Song"));
+        QCOMPARE(parsed.queue.at(1).artworkUrl, QStringLiteral("https://example.invalid/cover.jpg"));
+    }
+
+    void sessionParseRemapsIndexPastSkippedEntries()
+    {
+        const QByteArray json =
+            "{\"currentIndex\":2,\"positionMs\":500,\"queue\":["
+            "{\"title\":\"One\",\"artist\":\"A\"},"
+            "{\"title\":\"\",\"artist\":\"B\"},"
+            "{\"title\":\"Two\",\"artist\":\"C\"}]}";
+        PlaybackSession parsed;
+        QVERIFY(parsePlaybackSession(json, parsed));
+        QCOMPARE(parsed.queue.size(), 2);
+        QCOMPARE(parsed.currentIndex, 1); // "Two" shifted up past the skipped entry
+        QCOMPARE(parsed.queue.at(parsed.currentIndex).title, QStringLiteral("Two"));
+        QCOMPARE(parsed.positionMs, 500);
+    }
+
+    void sessionParseClampsBadState()
+    {
+        PlaybackSession parsed;
+        const QByteArray badIndex =
+            "{\"currentIndex\":99,\"positionMs\":-5,\"queue\":[{\"title\":\"One\"}]}";
+        QVERIFY(parsePlaybackSession(badIndex, parsed));
+        QCOMPARE(parsed.currentIndex, -1);
+        QCOMPARE(parsed.positionMs, 0);
+
+        QVERIFY(!parsePlaybackSession(QByteArray(), parsed));
+        QVERIFY(!parsePlaybackSession(QByteArrayLiteral("not json"), parsed));
+        QVERIFY(!parsePlaybackSession(QByteArrayLiteral("{}"), parsed));
+    }
+
+    void sessionFileRoundTrip()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.path() + QStringLiteral("/playback-session.json");
+
+        PlaybackSession session;
+        session.queue = {makeTrack()};
+        session.currentIndex = 0;
+        session.positionMs = 42000;
+
+        PlaybackSession loaded;
+        QVERIFY(!loadPlaybackSessionFile(path, loaded));
+        QVERIFY(savePlaybackSessionFile(path, session));
+        QVERIFY(loadPlaybackSessionFile(path, loaded));
+        QCOMPARE(loaded.queue.size(), 1);
+        QCOMPARE(loaded.currentIndex, 0);
+        QCOMPARE(loaded.positionMs, 42000);
     }
 
     void fileRoundTrip()

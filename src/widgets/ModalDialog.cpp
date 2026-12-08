@@ -78,12 +78,16 @@ ModalDialog::ModalDialog(const QString &title, const QString &message, Mode mode
     buttons->setSpacing(8);
     buttons->addStretch(1);
     if (mode != Mode::Info) {
-        QPushButton *cancel = makeButton(QStringLiteral("Cancel"),
+        QPushButton *cancel = makeButton(tr("Cancel"),
                                          QStringLiteral("ModalCancel"), card);
         buttons->addWidget(cancel);
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
     }
-    QPushButton *confirm = makeButton(confirmText, QStringLiteral("ModalPrimary"), card);
+    // "OK" arrives as the untranslated default from several call
+    // sites; translate that sentinel here, pass real labels through.
+    const QString confirmLabel =
+        confirmText == QStringLiteral("OK") ? tr("OK") : confirmText;
+    QPushButton *confirm = makeButton(confirmLabel, QStringLiteral("ModalPrimary"), card);
     confirm->setDefault(true);
     buttons->addWidget(confirm);
     connect(confirm, &QPushButton::clicked, this, &QDialog::accept);
@@ -142,6 +146,13 @@ void ModalDialog::inform(QWidget *parent, const QString &title, const QString &m
 {
     ModalDialog dialog(title, message, Mode::Info, QStringLiteral("OK"), parent);
     dialog.exec();
+}
+
+bool ModalDialog::confirm(QWidget *parent, const QString &title, const QString &message,
+                          const QString &confirmText)
+{
+    ModalDialog dialog(title, message, Mode::Confirm, confirmText, parent);
+    return dialog.exec() == QDialog::Accepted;
 }
 
 } // namespace moodify

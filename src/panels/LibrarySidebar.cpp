@@ -1,6 +1,7 @@
 #include "LibrarySidebar.h"
 
 #include "ArtworkCache.h"
+#include "LocalFileImporter.h"
 #include "LocalLibrary.h"
 #include "ModalDialog.h"
 #include "PlayerController.h"
@@ -14,6 +15,9 @@
 #include <QAbstractButton>
 #include <QApplication>
 #include <QDateTime>
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QGraphicsOpacityEffect>
 #include <QGuiApplication>
 #include <QHBoxLayout>
@@ -830,6 +834,70 @@ void LibrarySidebar::createBlendPlaylist()
     emit openLocalPlaylistRequested(id);
 }
 
+void LibrarySidebar::importM3uPlaylist()
+{
+    const QString path = QFileDialog::getOpenFileName(
+        this, QStringLiteral("Import playlist"), QString(),
+        QStringLiteral("M3U playlists (*.m3u *.m3u8)"));
+    if (path.isEmpty())
+        return;
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        ModalDialog::inform(this, QStringLiteral("Import playlist"),
+                            QStringLiteral("Could not read that file."));
+        return;
+    }
+    const QVector<Track> tracks = LocalFileImporter::parsePlaylist(
+        QString::fromUtf8(file.readAll()), QFileInfo(path).absolutePath());
+    if (tracks.isEmpty()) {
+        ModalDialog::inform(this, QStringLiteral("Import playlist"),
+                            QStringLiteral("No tracks found in that file."));
+        return;
+    }
+    const QString name = QFileInfo(path).completeBaseName();
+    LocalLibrary *library = LocalLibrary::instance();
+    const int playlistId = library->createPlaylist(name.isEmpty() ? QStringLiteral("Imported") : name);
+    if (playlistId < 0)
+        return;
+    int added = 0;
+    for (const Track &track : tracks) {
+        if (library->addTrack(playlistId, track))
+            ++added;
+    }
+    ModalDialog::inform(this, QStringLiteral("Playlist imported"),
+                        QStringLiteral("%1 songs imported into “%2”.")
+                            .arg(added)
+                            .arg(name.isEmpty() ? QStringLiteral("Imported") : name));
+    emit openLocalPlaylistRequested(playlistId);
+}
+
+void LibrarySidebar::exportM3uPlaylist(int playlistId)
+{
+    LocalLibrary *library = LocalLibrary::instance();
+    QString name;
+    for (const LocalPlaylist &playlist : library->playlists()) {
+        if (playlist.id == playlistId) {
+            name = playlist.name;
+            break;
+        }
+    }
+    const QVector<Track> tracks = library->tracks(playlistId);
+    const QString path = QFileDialog::getSaveFileName(
+        this, QStringLiteral("Export playlist as .m3u"),
+        name.isEmpty() ? QStringLiteral("playlist.m3u") : name + QStringLiteral(".m3u"),
+        QStringLiteral("M3U playlists (*.m3u)"));
+    if (path.isEmpty())
+        return;
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        ModalDialog::inform(this, QStringLiteral("Export playlist"),
+                            QStringLiteral("Could not write that file."));
+        return;
+    }
+    file.write(LocalFileImporter::exportPlaylist(tracks, name).toUtf8());
+    file.close();
+}
+
 void LibrarySidebar::createFolder()
 {
     // No name prompt (same flow as playlists): create with a default
@@ -973,6 +1041,10 @@ void LibrarySidebar::showCreateMenu(QWidget *anchor)
     addRow(QStringLiteral("folder"), QColor(0x1D, 0x1D, 0x1F), QStringLiteral("Folder"),
            QStringLiteral("Organize your playlists"), QString(),
            [this] { createFolder(); });
+    addRow(QStringLiteral("download"), QColor(0x1D, 0x1D, 0x1F),
+           QStringLiteral("Import playlist (.m3u)"),
+           QStringLiteral("Load an .m3u file into a new playlist"), QString(),
+           [this] { importM3uPlaylist(); });
     popover->addStretchAtEnd();
 
     // Measure the laid-out geometry at a generous height (surplus goes to
@@ -1068,12 +1140,16 @@ void LibrarySidebar::contextMenuEvent(QContextMenuEvent *event)
                     });
         }
 
+        QAction *exportAction = menu.addAction(QStringLiteral("Export as .m3u"));
+
         menu.addSeparator();
         QAction *deleteAction = menu.addAction(QStringLiteral("Delete playlist"));
 
         QAction *chosen = menu.exec(event->globalPos());
         if (chosen == openAction) {
             emit openLocalPlaylistRequested(playlistId);
+        } else if (chosen == exportAction) {
+            exportM3uPlaylist(playlistId);
         } else if (chosen == deleteAction) {
             // No confirmation dialog: delete immediately.
             LocalLibrary::instance()->deletePlaylist(playlistId);

@@ -48,6 +48,9 @@ public:
 
     bool autoplayEnabled() const;
     bool automixEnabled() const;
+    // Sleep timer: 0 = off, otherwise pause after N minutes.
+    int sleepTimerMinutes() const { return m_sleepTimerMinutes; }
+    qint64 sleepTimerRemainingMs() const;
     ListeningStats *listeningStats() const { return m_stats; }
     bool isLiked(const Track &track) const;
     int volume() const { return m_volume; }
@@ -73,6 +76,7 @@ public slots:
     void removeFromQueue(int index);
     void setQueue(const QVector<Track> &tracks);
     void addToPlaylist(const QString &name, const Track &track);
+    void setSleepTimerMinutes(int minutes);
     // Re-reads the Settings → Audio quality / Playback values
     // (normalize volume + volume level, crossfade, automix) and
     // applies them to the player. Called at startup and live from
@@ -92,6 +96,7 @@ signals:
     void listeningStatsChanged();
     void shuffleChanged(bool enabled);
     void repeatChanged(int mode);
+    void sleepTimerChanged(int minutes);
     void volumeChanged(int volume, bool muted);
     void statusChanged(const QString &status);
 
@@ -110,6 +115,11 @@ private:
     explicit PlayerController(QObject *parent = nullptr);
 
     void loadCurrent(bool autoplay);
+    // Reopen state: queue + current track + position from
+    // playback-session.json (restored paused; first play resumes at
+    // the saved position via m_pendingSeekMs).
+    bool restoreSession();
+    void saveSession() const;
     void resolveAudio();
     void startVideo(const QString &path);
 
@@ -134,6 +144,9 @@ private:
 
 
 
+    // Submits the outgoing play to ListenBrainz when it qualifies
+    // (>= 30 s listened or completed) — call before finalizeCurrent.
+    void scrobbleFinalized(bool completedNaturally, double fractionPlayed);
     void maybeAutoplayNext();
     void maybeStartEarlyAutomix();
     void startAutoplaySearch();
@@ -161,11 +174,19 @@ private:
     QSet<QString> m_liked;
     QHash<QString, QVector<Track>> m_userPlaylists;
 
+    QTimer m_sleepTimer;
+    int m_sleepTimerMinutes = 0;
+    qint64 m_currentStartedAtMs = 0;
     QTimer m_timer;
     // Debounces persisting volume during slider drags (see setVolume).
     QTimer m_volumeSaveTimer;
     // Debounces play-history JSON rewrites (see recordPlayHistory).
     QTimer m_historySaveTimer;
+    // Debounces playback-session.json rewrites (queue/position saves).
+    QTimer m_sessionSaveTimer;
+    // True between a session restore and the first play press, so the
+    // resumed play still gets a stats row + scrobble timestamp.
+    bool m_restorePendingResume = false;
     YtDlp *m_resolver = nullptr;
     Player *m_player = nullptr;
     YtDlp *m_autoplaySearcher = nullptr;

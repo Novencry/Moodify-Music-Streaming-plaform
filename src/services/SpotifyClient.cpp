@@ -177,10 +177,16 @@ void SpotifyClient::beginAuth() {
     query.addQueryItem("redirect_uri", kRedirectUri);
     query.addQueryItem("code_challenge_method", "S256");
     query.addQueryItem("code_challenge", challenge);
-    query.addQueryItem("scope", "user-read-private playlist-read-private "
+    // Write scopes (user-library-modify, playlist-modify-*) let the
+// local heart button mirror to Spotify Liked Songs. Refresh tokens
+// keep the originally granted set, so existing users grant these on
+// their next interactive Connect.
+query.addQueryItem("scope", "user-read-private playlist-read-private "
                                 "playlist-read-collaborative user-library-read "
                                 "user-top-read user-read-recently-played "
-                                "user-follow-read user-read-email");
+                                "user-follow-read user-read-email "
+                                "user-library-modify playlist-modify-public "
+                                "playlist-modify-private");
 
     QUrl url(kAuthorizeUrl);
     url.setQuery(query);
@@ -934,6 +940,36 @@ void SpotifyClient::getJson(const QUrl &url, std::function<void(const QJsonObjec
                 if (onOk)
                     onOk(QJsonDocument::fromJson(data).object());
             });
+}
+
+void SpotifyClient::setTracksSaved(const QStringList &trackIds, bool saved)
+{
+    if (trackIds.isEmpty())
+        return;
+    ensureToken(
+        [this, trackIds, saved]() {
+            QUrl url(kApiBase + QStringLiteral("/me/tracks"));
+            QUrlQuery query;
+            query.addQueryItem(QStringLiteral("ids"),
+                               trackIds.join(QLatin1Char(',')));
+            url.setQuery(query);
+            QNetworkRequest request(url);
+            request.setTransferTimeout(12000);
+            request.setRawHeader("Authorization",
+                                 "Bearer " + m_accessToken.toUtf8());
+            QNetworkReply *reply = saved
+                                       ? m_net->put(request, QByteArray())
+                                       : m_net->deleteResource(request);
+            connect(reply, &QNetworkReply::finished, this, [this, reply, saved] {
+                reply->deleteLater();
+                if (reply->error() != QNetworkReply::NoError)
+                    qWarning() << "Spotify saved-tracks sync failed (saved="
+                               << saved << "):" << reply->errorString();
+            });
+        },
+        [](const QString &error) {
+            qWarning() << "Spotify saved-tracks sync skipped:" << error;
+        });
 }
 
 void SpotifyClient::fetchProfile() {

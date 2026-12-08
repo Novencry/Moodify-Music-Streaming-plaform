@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(MusicPlayer VERSION 2.5.7 LANGUAGES CXX)
+project(MusicPlayer VERSION 3.0.0 LANGUAGES CXX)
 
 # Default to Release so a bare `cmake -S . -B build` is never an
 # unoptimized accidental build.
@@ -31,7 +31,7 @@ function(moodify_apply_warning_options target)
     endif()
 endfunction()
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Multimedia Network Svg Sql)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Multimedia Network Svg Sql LinguistTools)
 if(MOODIFY_ARCH_MODULES)
     find_package(Qt6 REQUIRED COMPONENTS Qml)
 endif()
@@ -84,6 +84,8 @@ qt_add_executable(MusicPlayer WIN32
     src/widgets/CoverWidget.h
     src/widgets/MediaCardWidget.cpp
     src/widgets/MediaCardWidget.h
+    src/widgets/MiniPlayer.cpp
+    src/widgets/MiniPlayer.h
     src/widgets/ModalDialog.cpp
     src/widgets/ModalDialog.h
     src/widgets/UpdateDialog.cpp
@@ -147,6 +149,8 @@ qt_add_executable(MusicPlayer WIN32
     src/player/PlaybackQueue.h
     src/player/PlayHistoryStore.cpp
     src/player/PlayHistoryStore.h
+    src/player/PlaybackSessionStore.cpp
+    src/player/PlaybackSessionStore.h
     src/player/YtDlp.cpp
     src/player/YtDlp.h
 
@@ -183,6 +187,10 @@ qt_add_executable(MusicPlayer WIN32
     src/services/LyricsClient.h
     src/services/MetadataClient.cpp
     src/services/MetadataClient.h
+    src/services/LocalFileImporter.cpp
+    src/services/LocalFileImporter.h
+    src/services/ScrobbleClient.cpp
+    src/services/ScrobbleClient.h
     src/services/NotificationService.cpp
     src/services/NotificationService.h
     src/services/WindowsToastNotifier.cpp
@@ -213,6 +221,19 @@ target_link_libraries(MusicPlayer PRIVATE
     Qt6::Svg
     Qt6::Sql
 )
+
+# UI translations (Settings → Display → Language). Compiles the .ts
+# files to .qm resources under :/i18n. Filipino/Spanish are fully
+# translated for Settings + dialogs; id/ja/ko ship as source-text
+# shells (unfinished entries fall back to English).
+qt_add_translations(MusicPlayer
+    TS_FILES
+        translations/moodify_fil.ts
+        translations/moodify_es.ts
+        translations/moodify_id.ts
+        translations/moodify_ja.ts
+        translations/moodify_ko.ts
+    RESOURCE_PREFIX "/i18n")
 
 if(MOODIFY_ARCH_MODULES)
     # Only for QJSEngine used by ArchModuleManager (custom lyrics modules).
@@ -257,7 +278,7 @@ if (WIN32)
     find_program(WINDEPLOYQT_EXE windeployqt HINTS "${QT6_INSTALL_PREFIX}/bin")
     if (WINDEPLOYQT_EXE)
         add_custom_command(TARGET MusicPlayer POST_BUILD
-            COMMAND "${WINDEPLOYQT_EXE}" --no-translations --no-opengl-sw
+            COMMAND "${WINDEPLOYQT_EXE}" --no-opengl-sw
                     --no-system-d3d-compiler --no-system-dxc-compiler
                     --no-quick-import
                     --dir "$<TARGET_FILE_DIR:MusicPlayer>" "$<TARGET_FILE:MusicPlayer>"

@@ -21,6 +21,9 @@ public:
     void setTranslate(bool enabled);
     void setRomanize(bool enabled);
     void setTargetLanguage(const QString &language);
+    bool translate() const { return m_translate; }
+    bool romanize() const { return m_romanize; }
+    QString targetLanguage() const { return m_language; }
     void fetch(const QString &artist, const QString &title, const QString &album = {},
                int durationSec = 0, const QString &videoId = {});
 

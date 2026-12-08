@@ -22,6 +22,7 @@ class DiscordRichPresence;
 class JamendoClient;
 class UpdateChecker;
 class NotificationService;
+class ScrobbleClient;
 
 
 struct RemotePlaylist {
@@ -57,6 +58,7 @@ public:
     JamendoClient *jamendo() const { return m_jamendo; }
     UpdateChecker *updateChecker() const { return m_updateChecker; }
     NotificationService *notifications() const { return m_notifications; }
+    ScrobbleClient *scrobbler() const { return m_scrobbler; }
     QNetworkAccessManager *network() const { return m_network; }
 
 private:
@@ -77,6 +79,7 @@ private:
     JamendoClient *m_jamendo = nullptr;
     UpdateChecker *m_updateChecker = nullptr;
     NotificationService *m_notifications = nullptr;
+    ScrobbleClient *m_scrobbler = nullptr;
 };
 
 } // namespace moodify

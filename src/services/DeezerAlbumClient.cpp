@@ -364,5 +364,79 @@ void DeezerAlbumClient::fail(const QString &error)
     emit albumFetchFailed(m_albumTitle, error);
 }
 
+void DeezerAlbumClient::searchTracks(const QString &query, int limit)
+{
+    const quint64 generation = ++m_searchGeneration;
+    if (m_searchReply) {
+        m_searchReply->abort();
+        m_searchReply->deleteLater();
+        m_searchReply = nullptr;
+    }
+    if (!m_network || query.trimmed().isEmpty()) {
+        emit trackSearchFailed(QStringLiteral("Network manager unavailable."));
+        return;
+    }
+
+    QUrl url(kApiBase + QStringLiteral("/search/track"));
+    QUrlQuery urlQuery;
+    urlQuery.addQueryItem(QStringLiteral("q"), query);
+    urlQuery.addQueryItem(QStringLiteral("limit"), QString::number(qBound(1, limit, 100)));
+    url.setQuery(urlQuery);
+
+    QNetworkReply *reply = m_network->get(makeRequest(url));
+    m_searchReply = reply;
+    connect(reply, &QNetworkReply::finished, this, [this, reply, generation] {
+        reply->deleteLater();
+        if (generation != m_searchGeneration)
+            return;
+        if (m_searchReply == reply)
+            m_searchReply = nullptr;
+        if (reply->error() != QNetworkReply::NoError) {
+            emit trackSearchFailed(reply->errorString());
+            return;
+        }
+        const QJsonArray data =
+            QJsonDocument::fromJson(reply->readAll()).object()
+                .value(QStringLiteral("data"))
+                .toArray();
+        QVector<Track> tracks;
+        tracks.reserve(data.size());
+        for (const QJsonValue &value : data) {
+            const QJsonObject item = value.toObject();
+            Track track;
+            // Same convention as the album path: Spotify-sourced, so
+            // playback resolves via yt-dlp search instead of the
+            // 30-second Deezer preview stream.
+            track.source = TrackSource::Spotify;
+            track.id = QStringLiteral("deezer:%1")
+                           .arg(item.value(QStringLiteral("id")).toVariant().toString());
+            track.albumId = track.id;
+            track.title = item.value(QStringLiteral("title")).toString().trimmed();
+            track.artist =
+                item.value(QStringLiteral("artist"))
+                    .toObject()
+                    .value(QStringLiteral("name"))
+                    .toString()
+                    .trimmed();
+            const QJsonObject album = item.value(QStringLiteral("album")).toObject();
+            track.album = album.value(QStringLiteral("title")).toString().trimmed();
+            track.artworkUrl = album.value(QStringLiteral("cover_big")).toString();
+            if (track.artworkUrl.isEmpty())
+                track.artworkUrl =
+                    item.value(QStringLiteral("artist"))
+                        .toObject()
+                        .value(QStringLiteral("picture_big"))
+                        .toString();
+            track.durationSec = item.value(QStringLiteral("duration")).toInt();
+            track.explicitFlag = item.value(QStringLiteral("explicit_lyrics")).toBool();
+            if (track.title.isEmpty())
+                continue;
+            ensureDisplayData(track);
+            tracks.append(track);
+        }
+        emit trackSearchLoaded(tracks);
+    });
+}
+
 } // namespace moodify
 

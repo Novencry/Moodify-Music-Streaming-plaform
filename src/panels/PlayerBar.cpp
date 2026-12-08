@@ -233,6 +233,11 @@ PlayerBar::PlayerBar(QWidget *parent)
 
     QToolButton *fullscreen = makeButton(QStringLiteral("fullscreen"), QStringLiteral("Fullscreen"), 17);
 
+    QToolButton *miniPlayer =
+        makeButton(QStringLiteral("pip"), QStringLiteral("Mini-player"), 17);
+    miniPlayer->setCheckable(true);
+    m_miniButton = miniPlayer;
+
     rightLayout->addWidget(nowPlaying);
     rightLayout->addWidget(lyrics);
     rightLayout->addWidget(queue);
@@ -242,6 +247,7 @@ PlayerBar::PlayerBar(QWidget *parent)
     rightLayout->addWidget(m_volume);
     rightLayout->addWidget(equalizer);
     rightLayout->addWidget(fullscreen);
+    rightLayout->addWidget(miniPlayer);
     root->addWidget(right, 3);
 
 
@@ -317,10 +323,16 @@ PlayerBar::PlayerBar(QWidget *parent)
     connect(lyrics, &QToolButton::clicked, this, &PlayerBar::lyricsRequested);
     connect(queue, &QToolButton::clicked, this, &PlayerBar::queueToggled);
     connect(fullscreen, &QToolButton::clicked, this, &PlayerBar::fullscreenRequested);
+    connect(miniPlayer, &QToolButton::clicked, this, &PlayerBar::miniPlayerRequested);
     connect(equalizer, &QToolButton::clicked, this, &PlayerBar::equalizerRequested);
 
     if (player->hasTrack()) {
         updateTrack(player->currentTrack());
+        // Sync position too: a session-restored track (or any state
+        // set before this bar connected its slots) would otherwise
+        // show 0:00 until the next position emission.
+        updatePosition(player->positionSeconds(), player->durationSeconds());
+        updatePositionMs(player->positionMilliseconds(), player->durationSeconds() * 1000);
     } else {
         m_title->setText(QStringLiteral("Nothing playing"));
         m_artist->setText(QStringLiteral("Pick something from Home or Search"));
@@ -342,6 +354,17 @@ void PlayerBar::setEqualizerActive(bool active)
                                     17));
     m_eqButton->setToolTip(active ? QStringLiteral("Equalizer (on)")
                                   : QStringLiteral("Equalizer"));
+}
+
+void PlayerBar::setMiniPlayerActive(bool active)
+{
+    if (!m_miniButton)
+        return;
+    m_miniButton->setChecked(active);
+    m_miniButton->setIcon(Theme::icon(QStringLiteral("pip"),
+                                      active ? Theme::green() : barInk(), 17));
+    m_miniButton->setToolTip(active ? QStringLiteral("Close mini-player")
+                                    : QStringLiteral("Mini-player"));
 }
 
 void PlayerBar::setLyricsActive(bool active)

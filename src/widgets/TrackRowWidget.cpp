@@ -172,7 +172,7 @@ void TrackRowWidget::paintEvent(QPaintEvent *)
         painter.setFont(Theme::font(11));
         painter.setPen(mutedColor);
         painter.drawText(QRect(width() - 100, 0, 88, height()), Qt::AlignRight | Qt::AlignVCenter,
-                         QLocale(QLocale::English).toString(m_track.playCount));
+                         QLocale::system().toString(m_track.playCount));
     } else if (showDuration && hover <= 0.01) {
         painter.setFont(Theme::font(11));
         painter.setPen(mutedColor);

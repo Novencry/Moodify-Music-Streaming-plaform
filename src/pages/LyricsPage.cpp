@@ -360,6 +360,48 @@ LyricsPage::LyricsPage(QWidget *parent, bool embedded)
     headerLayout->addLayout(textColumn);
     headerLayout->addStretch(1);
 
+    // Translate toggle (Lyrica): asks the server for same-timing
+    // translated lines; the target language lives in
+    // Settings → Developer → Lyrics. Refetches Lyrica only — the
+    // fallback providers' result stays as the safety net.
+    m_translateButton = new QToolButton(m_header);
+    m_translateButton->setText(QStringLiteral("Translate"));
+    m_translateButton->setCheckable(true);
+    m_translateButton->setCursor(Qt::PointingHandCursor);
+    m_translateButton->setFixedHeight(36);
+    m_translateButton->setToolTip(QStringLiteral(
+        "Translate lyrics with your Lyrica server (Settings → Developer → Lyrics)"));
+    {
+        LyricaClient *lyrica = Backend::instance()->lyrica();
+        m_translateButton->setChecked(lyrica && lyrica->translate());
+    }
+    const auto translateStyle = [this](bool on) {
+        return on
+            ? QStringLiteral("QToolButton { border:none; border-radius:18px; padding:0 14px; "
+                             "background:%1; color:#FFFFFF; font-weight:600; }")
+                  .arg(Theme::green().name())
+            : QStringLiteral("QToolButton { border:none; border-radius:18px; padding:0 14px; "
+                             "background:rgba(255,255,255,28); color:#FFFFFF; }"
+                             "QToolButton:hover { background:rgba(255,255,255,55); }");
+    };
+    m_translateButton->setStyleSheet(translateStyle(m_translateButton->isChecked()));
+    headerLayout->addWidget(m_translateButton);
+    connect(m_translateButton, &QToolButton::toggled, this,
+            [this, translateStyle](bool on) {
+                QSettings().setValue(QStringLiteral("moodify/lyrica/translate"), on);
+                LyricaClient *lyrica = Backend::instance()->lyrica();
+                if (lyrica)
+                    lyrica->setTranslate(on);
+                m_translateButton->setStyleSheet(translateStyle(on));
+                pokeChrome();
+                if (!m_track.title.isEmpty()
+                    && QSettings().value(QStringLiteral("moodify/lyrica/enabled"), true).toBool()) {
+                    m_lyricaResolved = false;
+                    lyrica->fetch(m_queryArtist, m_queryTitle, m_track.album,
+                                  m_track.durationSec, m_track.id);
+                }
+            });
+
     auto *closeButton = new QToolButton(m_header);
     closeButton->setIcon(Theme::icon(QStringLiteral("close"), Qt::white, 16));
     closeButton->setIconSize(QSize(16, 16));
