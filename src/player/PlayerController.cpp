@@ -396,7 +396,7 @@ void PlayerController::applyAudioSettings()
     bool crossfadeEnabled =
         settings.value(QStringLiteral("moodify/settings/crossfade"), false).toBool();
     int crossfadeSecs =
-        qBound(0, settings.value(QStringLiteral("moodify/settings/crossfadeSeconds"), 4).toInt(), 12);
+        qBound(1, settings.value(QStringLiteral("moodify/settings/crossfadeSeconds"), 4).toInt(), 12);
     if (automixEnabled()) {
         crossfadeEnabled = true;
         crossfadeSecs = qMax(crossfadeSecs, 8);

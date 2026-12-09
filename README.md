@@ -15,6 +15,14 @@ This branch is upstream Moodify **v3.0.9** plus a full review, bug fixes, new fe
 # Changelog
 Newest first. Each entry is one round of work on this branch, with its upstream base.
 
+## 2026-12-09: Settings that said one thing and did another
+- **Upstream base:** 3.0.9.
+- **Normalize volume:** it only works through ffmpeg. Without ffmpeg the setting was saved but did nothing. Now the toggle and the volume level are greyed out, with a tooltip saying ffmpeg is needed. With ffmpeg installed nothing changes.
+- **Crossfade:** the slider went down to 0 s, but the player never fades for less than 0.2 s. The range is now 1 to 12 s, and a 0 saved by an older build plays as 1 s. Turning crossfade off is the "no fade" option.
+- **Checked and left as is:** streaming quality works for songs downloaded after the change (cached songs keep their quality); language applies after a restart; the 4 toggles Tab skips are the hidden developer-mode rows.
+- **New test:** `toggletab` proves Tab reaches every visible Settings-style toggle in order.
+- **Checked:** build and all 16 test suites green. Settings page rendered with and without ffmpeg: normalize is on with it, greyed out without it. Not seen: the crossfade slider minimum (below the visible part of the page), the tooltip text.
+
 ## 2026-12-09: ported onto 3.0.9; Spotify import fixed (damaged library)
 - **Upstream base:** 3.0.9 (branch `azu-3.0.9`).
 - **Why "Import from Spotify" stopped working:** the Spotify side was fine. The local library database was damaged: a build launched from a Claude session runs with redirected AppData, so `moodify.db` and its `-wal` journal ended up in two different folders and went out of step. Every playlist read and the import's track insert then failed with "database disk image is malformed".
@@ -295,9 +303,7 @@ Open items from the to-do list, now fixed:
 - **Don't accept the in-app update.** It replaces this build with stock upstream.
 
 ## Not fixed yet
-- **Settings:** normalize volume does nothing when ffmpeg is missing, and the crossfade slider allows 0 s (which plays as 0.2 s). Fixes are ready in a separate worktree and still need review. Crossfade, quality and language do take effect.
 - **Streaming quality:** a song already in the cache keeps the quality it was downloaded at.
-- **Keyboard:** the 4 Settings toggles Tab skips are the hidden developer-mode rows. That is intended.
 
 ## Your decisions
 - **Leading silence.** Many YouTube audio files start with 0.4 to 0.9 s of silence, which is the gap after Next. Trimming it makes songs start instantly, but it shifts seek positions and song lengths. Yes or no?

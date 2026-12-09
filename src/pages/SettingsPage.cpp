@@ -8,6 +8,7 @@
 #include "ScrobbleClient.h"
 #include "UpdateChecker.h"
 #include "LyricaClient.h"
+#include "Player.h"
 #include "PlayerController.h"
 #include "SecureTokenStore.h"
 #include "UserProfile.h"
@@ -312,7 +313,17 @@ SettingsPage::SettingsPage(QWidget *parent)
     // Normalize/volume-level are live: apply to the player as soon as
     // they change (bind* above persists first — connects run in order).
     // The level only matters while normalization is on.
-    volumeLevel->setEnabled(normalizeToggle->isChecked());
+    // Loudness normalization runs in the ffmpeg DSP pipeline; without
+    // ffmpeg the player ignores it, so the controls are disabled
+    // instead of saving a setting that cannot take effect.
+    const bool dspAvailable = !Player::ffmpegExecutable().isEmpty();
+    if (!dspAvailable) {
+        const QString reason = tr("Needs ffmpeg, which was not found on this PC");
+        normalizeToggle->setEnabled(false);
+        normalizeToggle->setToolTip(reason);
+        volumeLevel->setToolTip(reason);
+    }
+    volumeLevel->setEnabled(dspAvailable && normalizeToggle->isChecked());
     const auto applyAudio = [] { PlayerController::instance()->applyAudioSettings(); };
     connect(normalizeToggle, &ToggleSwitch::toggled, this,
             [volumeLevel, applyAudio](bool on) {
@@ -339,7 +350,7 @@ SettingsPage::SettingsPage(QWidget *parent)
     auto *crossfadeToggle = new ToggleSwitch(crossfadeControl);
     crossfadeToggle->setAccessibleName(tr("Crossfade songs"));
     auto *crossfadeSlider = new QSlider(Qt::Horizontal, crossfadeControl);
-    crossfadeSlider->setRange(0, 12);
+    crossfadeSlider->setRange(1, 12);
     crossfadeSlider->setValue(4);
     crossfadeSlider->setFixedWidth(150);
     crossfadeSlider->setEnabled(false);

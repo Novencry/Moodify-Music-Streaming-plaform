@@ -305,6 +305,29 @@ moodify_apply_warning_options(tst_searchartists)
 moodify_copy_test_runtime(tst_searchartists)
 add_test(NAME searchartists COMMAND tst_searchartists)
 
+# ToggleSwitch keyboard focus: Tab reaches every visible toggle in
+# visual order inside a Settings-style scrolled column (offscreen).
+qt_add_executable(tst_toggletab
+    tst_toggletab.cpp
+    ${CMAKE_SOURCE_DIR}/src/widgets/ToggleSwitch.cpp
+    ${CMAKE_SOURCE_DIR}/src/widgets/ToggleSwitch.h
+    ${CMAKE_SOURCE_DIR}/src/theme/Theme.cpp
+    ${CMAKE_SOURCE_DIR}/src/theme/Theme.h
+    ${CMAKE_SOURCE_DIR}/src/services/ArtworkCache.cpp
+    ${CMAKE_SOURCE_DIR}/src/services/ArtworkCache.h
+    ${CMAKE_SOURCE_DIR}/src/data/Track.cpp
+    ${CMAKE_SOURCE_DIR}/src/data/Track.h
+)
+target_include_directories(tst_toggletab PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/widgets ${CMAKE_SOURCE_DIR}/src/theme
+    ${CMAKE_SOURCE_DIR}/src/services ${CMAKE_SOURCE_DIR}/src/data)
+target_link_libraries(tst_toggletab PRIVATE Qt6::Test Qt6::Widgets Qt6::Gui Qt6::Network Qt6::Svg)
+moodify_apply_warning_options(tst_toggletab)
+moodify_copy_test_runtime(tst_toggletab)
+add_test(NAME toggletab COMMAND tst_toggletab)
+set_tests_properties(toggletab PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+
 set_tests_properties(playbackqueue playhistory locallibrary securetokenstore notifications
     PROPERTIES TIMEOUT 120)
 set_tests_properties(userprofile listeningstats ytdlpquality lyrics localimport searchparse
