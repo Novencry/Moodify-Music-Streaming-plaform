@@ -1182,6 +1182,12 @@ bool LocalLibrary::hasTasteFeedback(TasteFeedbackKind kind, const QString &key) 
     return query.exec() && query.next();
 }
 
+QSet<QString> LocalLibrary::tasteFeedbackKeySet(TasteFeedbackKind kind) const
+{
+    const QStringList keys = tasteFeedbackKeys(kind);
+    return QSet<QString>(keys.begin(), keys.end());
+}
+
 QStringList LocalLibrary::tasteFeedbackKeys(TasteFeedbackKind kind) const
 {
     QStringList result;

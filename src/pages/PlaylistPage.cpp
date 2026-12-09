@@ -538,12 +538,9 @@ void PlaylistPage::toggleDownloads()
 QVector<Track> PlaylistPage::filteredTracks(const QVector<Track> &tracks) const
 {
     RadioPreferences prefs;
-    prefs.hiddenTrackKeys = QSet<QString>(
-        m_context.localLibrary.tasteFeedbackKeys(TasteFeedbackKind::Hide).begin(),
-        m_context.localLibrary.tasteFeedbackKeys(TasteFeedbackKind::Hide).end());
-    prefs.bannedArtistKeys = QSet<QString>(
-        m_context.localLibrary.tasteFeedbackKeys(TasteFeedbackKind::BanArtist).begin(),
-        m_context.localLibrary.tasteFeedbackKeys(TasteFeedbackKind::BanArtist).end());
+    prefs.hiddenTrackKeys = m_context.localLibrary.tasteFeedbackKeySet(TasteFeedbackKind::Hide);
+    prefs.bannedArtistKeys =
+        m_context.localLibrary.tasteFeedbackKeySet(TasteFeedbackKind::BanArtist);
     QVector<Track> result;
     for (const Track &track : tracks) {
         if (tasteEligible(track, prefs))

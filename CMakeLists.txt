@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(MusicPlayer VERSION 3.4.4 LANGUAGES CXX)
+project(MusicPlayer VERSION 3.4.5 LANGUAGES CXX)
 
 # Default to Release so a bare `cmake -S . -B build` is never an
 # unoptimized accidental build.
@@ -436,7 +436,7 @@ if(WIN32)
     # WindowsApp: WinRT activation (RoGetActivationFactory) for the
     # SMTC media controls in MediaControls.cpp.
     # Shell32: SetCurrentProcessExplicitAppUserModelID (shell identity).
-    target_link_libraries(moodify_core PRIVATE Crypt32 Dwmapi WindowsApp Shell32 Propsys)
+    target_link_libraries(moodify_core PRIVATE Crypt32 Dbghelp Dwmapi Psapi WindowsApp Shell32 Propsys)
 endif()
 
 # ---------------------------------------------------------------------------

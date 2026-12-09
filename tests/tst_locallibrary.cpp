@@ -535,6 +535,29 @@ private slots:
         QVERIFY(!tracks.last().dateAdded.isEmpty());
     }
 
+    void tasteFeedbackKeySetRoundTrip()
+    {
+        // Regression: QSet construction from two separate
+        // tasteFeedbackKeys() temporaries iterated past the first
+        // list's end (mismatched iterators) and crashed the app on
+        // startup whenever any taste row existed.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        LocalLibrary library(dir.path() + QStringLiteral("/moodify.db"));
+        QVERIFY(library.available());
+        QVERIFY(library.tasteFeedbackKeySet(TasteFeedbackKind::Hide).isEmpty());
+
+        QVERIFY(library.setTasteFeedback(TasteFeedbackKind::Hide,
+                                         QStringLiteral("Nova Lane|Electric Blue"), true));
+        QVERIFY(library.setTasteFeedback(TasteFeedbackKind::BanArtist,
+                                         QStringLiteral("nova lane"), true));
+        QCOMPARE(library.tasteFeedbackKeySet(TasteFeedbackKind::Hide),
+                 QSet<QString>{QStringLiteral("Nova Lane|Electric Blue")});
+        QCOMPARE(library.tasteFeedbackKeySet(TasteFeedbackKind::BanArtist),
+                 QSet<QString>{QStringLiteral("nova lane")});
+        QVERIFY(library.tasteFeedbackKeySet(TasteFeedbackKind::Dislike).isEmpty());
+    }
+
     void audioFeaturesRoundTrip()
     {
         QTemporaryDir dir;

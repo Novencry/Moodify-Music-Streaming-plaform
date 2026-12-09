@@ -63,15 +63,9 @@ RadioPreferences PlayerController::radioPreferencesFor(const QVector<Track> &can
 {
     RadioPreferences prefs;
     LocalLibrary *library = LocalLibrary::instance();
-    prefs.hiddenTrackKeys = QSet<QString>(
-        library->tasteFeedbackKeys(TasteFeedbackKind::Hide).begin(),
-        library->tasteFeedbackKeys(TasteFeedbackKind::Hide).end());
-    prefs.dislikedTrackKeys = QSet<QString>(
-        library->tasteFeedbackKeys(TasteFeedbackKind::Dislike).begin(),
-        library->tasteFeedbackKeys(TasteFeedbackKind::Dislike).end());
-    prefs.bannedArtistKeys = QSet<QString>(
-        library->tasteFeedbackKeys(TasteFeedbackKind::BanArtist).begin(),
-        library->tasteFeedbackKeys(TasteFeedbackKind::BanArtist).end());
+    prefs.hiddenTrackKeys = library->tasteFeedbackKeySet(TasteFeedbackKind::Hide);
+    prefs.dislikedTrackKeys = library->tasteFeedbackKeySet(TasteFeedbackKind::Dislike);
+    prefs.bannedArtistKeys = library->tasteFeedbackKeySet(TasteFeedbackKind::BanArtist);
     for (const Track &liked : library->likedTracks())
         prefs.likedTrackKeys.insert(trackKey(liked));
     prefs.offlineOnly =

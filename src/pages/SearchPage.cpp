@@ -794,18 +794,10 @@ void SearchPage::prepareResultsAsync()
     const quint64 queryGeneration = m_queryGeneration;
     // Taste feedback snapshot for the pool filter below (queried on the
     // GUI thread; the pool only sees value copies).
-    const QSet<QString> tasteHidden(m_context.localLibrary
-                                        .tasteFeedbackKeys(TasteFeedbackKind::Hide)
-                                        .begin(),
-                                    m_context.localLibrary
-                                        .tasteFeedbackKeys(TasteFeedbackKind::Hide)
-                                        .end());
-    const QSet<QString> tasteBanned(m_context.localLibrary
-                                        .tasteFeedbackKeys(TasteFeedbackKind::BanArtist)
-                                        .begin(),
-                                    m_context.localLibrary
-                                        .tasteFeedbackKeys(TasteFeedbackKind::BanArtist)
-                                        .end());
+    const QSet<QString> tasteHidden =
+        m_context.localLibrary.tasteFeedbackKeySet(TasteFeedbackKind::Hide);
+    const QSet<QString> tasteBanned =
+        m_context.localLibrary.tasteFeedbackKeySet(TasteFeedbackKind::BanArtist);
 
     // Snapshot the provider results (QVector copies share storage
     // until modified, so this is cheap) and hand the pure merge /

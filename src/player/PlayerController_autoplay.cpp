@@ -104,14 +104,10 @@ void PlayerController::onAutoplaySearchFinished(const QVector<Track> &tracks)
 
     // Taste feedback is respected by autoplay continuations, like radio.
     LocalLibrary *library = LocalLibrary::instance();
-    const QSet<QString> hiddenKeys(library->tasteFeedbackKeys(TasteFeedbackKind::Hide).begin(),
-                                   library->tasteFeedbackKeys(TasteFeedbackKind::Hide).end());
-    const QSet<QString> dislikedKeys(
-        library->tasteFeedbackKeys(TasteFeedbackKind::Dislike).begin(),
-        library->tasteFeedbackKeys(TasteFeedbackKind::Dislike).end());
-    const QSet<QString> bannedArtists(
-        library->tasteFeedbackKeys(TasteFeedbackKind::BanArtist).begin(),
-        library->tasteFeedbackKeys(TasteFeedbackKind::BanArtist).end());
+    const QSet<QString> hiddenKeys = library->tasteFeedbackKeySet(TasteFeedbackKind::Hide);
+    const QSet<QString> dislikedKeys = library->tasteFeedbackKeySet(TasteFeedbackKind::Dislike);
+    const QSet<QString> bannedArtists =
+        library->tasteFeedbackKeySet(TasteFeedbackKind::BanArtist);
 
 
 

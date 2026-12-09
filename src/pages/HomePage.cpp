@@ -871,12 +871,10 @@ void HomePage::setDjActive(bool active)
 moodify::RadioPreferences HomePage::tastePreferences() const
 {
     moodify::RadioPreferences prefs;
-    prefs.hiddenTrackKeys = QSet<QString>(
-        m_context.localLibrary.tasteFeedbackKeys(moodify::TasteFeedbackKind::Hide).begin(),
-        m_context.localLibrary.tasteFeedbackKeys(moodify::TasteFeedbackKind::Hide).end());
-    prefs.bannedArtistKeys = QSet<QString>(
-        m_context.localLibrary.tasteFeedbackKeys(moodify::TasteFeedbackKind::BanArtist).begin(),
-        m_context.localLibrary.tasteFeedbackKeys(moodify::TasteFeedbackKind::BanArtist).end());
+    prefs.hiddenTrackKeys =
+        m_context.localLibrary.tasteFeedbackKeySet(moodify::TasteFeedbackKind::Hide);
+    prefs.bannedArtistKeys =
+        m_context.localLibrary.tasteFeedbackKeySet(moodify::TasteFeedbackKind::BanArtist);
     return prefs;
 }
 

@@ -315,6 +315,138 @@ QString singleInstanceServerName()
                              : QStringLiteral("moodify-musicplayer-%1-%2").arg(user, profile);
 }
 
+#ifdef Q_OS_WIN
+#include <dbghelp.h>
+#include <psapi.h>
+#ifdef _DEBUG
+#include <crtdbg.h>
+#endif
+
+// Last-resort crash diagnostics: WER LocalDumps proved unreliable on
+// user machines (no dump files materialize), and release builds ship
+// without PDBs for external debuggers. This vectored handler captures
+// a symbolized stack (when a PDB sits beside the executable, e.g. dev
+// builds) into <app-data>/crash-stack.log, then lets the exception
+// continue to the normal crash flow. Best-effort only: fixed stack
+// buffer, single WriteFile, reentrancy-guarded.
+namespace {
+
+void appendStackText(char *buffer, std::size_t capacity, std::size_t &used, const char *text)
+{
+    const std::size_t len = std::strlen(text);
+    if (used + len >= capacity)
+        return;
+    std::memcpy(buffer + used, text, len);
+    used += len;
+    buffer[used] = '\0';
+}
+
+std::wstring g_crashLogPath;
+
+LONG CALLBACK crashStackHandler(PEXCEPTION_POINTERS info)
+{
+    static volatile LONG inHandler = 0;
+    if (InterlockedExchange(&inHandler, 1) != 0)
+        return EXCEPTION_CONTINUE_SEARCH;
+    const DWORD code = info->ExceptionRecord->ExceptionCode;
+    // Breakpoints included: Debug CRT/Qt asserts surface as INT3
+    // (0x80000003) long before any AV, and their stack is the diagnosis.
+    if (code != EXCEPTION_ACCESS_VIOLATION && code != EXCEPTION_STACK_OVERFLOW
+        && code != EXCEPTION_BREAKPOINT) {
+        inHandler = 0;
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+
+    void *frames[40] = {};
+    const USHORT captured = RtlCaptureStackBackTrace(0, 40, frames, nullptr);
+
+    char text[12288];
+    std::size_t used = 0;
+    text[0] = '\0';
+    char line[512];
+    std::snprintf(line, sizeof(line), "=== Moodify crash %08lX at %p ===\n", code,
+                  info->ExceptionRecord->ExceptionAddress);
+    appendStackText(text, sizeof(text), used, line);
+
+    HANDLE process = GetCurrentProcess();
+    for (USHORT i = 0; i < captured; ++i) {
+        char symbolBuffer[sizeof(SYMBOL_INFO) + 512];
+        auto *symbol = reinterpret_cast<SYMBOL_INFO *>(symbolBuffer);
+        symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
+        symbol->MaxNameLen = 512;
+        DWORD64 displacement = 0;
+        const bool haveSymbol =
+            SymFromAddr(process, reinterpret_cast<DWORD64>(frames[i]), &displacement, symbol);
+        char modulePath[MAX_PATH] = {};
+        const char *moduleName = "?";
+        HMODULE moduleHandle = nullptr;
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
+                                   | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               reinterpret_cast<LPCSTR>(frames[i]), &moduleHandle)
+            && GetModuleFileNameA(moduleHandle, modulePath, MAX_PATH) > 0) {
+            moduleName = std::strrchr(modulePath, '\\');
+            moduleName = moduleName ? moduleName + 1 : modulePath;
+        }
+        std::snprintf(line, sizeof(line), "  #%02u %p %s!%s+0x%llx\n", i, frames[i],
+                      moduleName,
+                      haveSymbol ? symbol->Name : "?",
+                      haveSymbol ? static_cast<unsigned long long>(displacement) : 0ULL);
+        appendStackText(text, sizeof(text), used, line);
+    }
+
+    if (!g_crashLogPath.empty()) {
+        HANDLE file = CreateFileW(g_crashLogPath.c_str(), FILE_APPEND_DATA,
+                                  FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
+                                  FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file != INVALID_HANDLE_VALUE) {
+            DWORD written = 0;
+            WriteFile(file, text, DWORD(used), &written, nullptr);
+            CloseHandle(file);
+        }
+    }
+    inHandler = 0;
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+void installCrashStackHandler()
+{
+    static bool installed = false;
+    if (installed)
+        return;
+    installed = true;
+
+    wchar_t exePath[MAX_PATH] = {};
+    std::wstring searchPath;
+    if (GetModuleFileNameW(nullptr, exePath, MAX_PATH) > 0) {
+        searchPath = exePath;
+        const std::size_t slash = searchPath.find_last_of(L"\\/");
+        if (slash != std::wstring::npos)
+            searchPath.resize(slash);
+    }
+    SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
+    SymInitializeW(GetCurrentProcess(), searchPath.c_str(), TRUE);
+
+    const QString dir =
+        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    g_crashLogPath = dir.toStdWString() + L"/crash-stack.log";
+    AddVectoredExceptionHandler(1, crashStackHandler);
+#ifdef _DEBUG
+    // CRT asserts in Debug builds otherwise vanish into a dialog/debug
+    // channel: mirror them into the same crash log (with file/line).
+    // _SH_DENYNO: the crash handler reopens this file with CreateFileW
+    // while the CRT report handle stays open.
+    if (FILE *crtLog = _wfsopen(g_crashLogPath.c_str(), L"a", _SH_DENYNO)) {
+        _CrtSetReportFile(_CRT_ASSERT, crtLog);
+        _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
+        _CrtSetReportFile(_CRT_ERROR, crtLog);
+        _CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_FILE);
+    }
+#endif
+}
+
+} // namespace
+#endif // Q_OS_WIN
+
 int main(int argc, char *argv[])
 {
     StartupTiming timing;
@@ -352,6 +484,9 @@ int main(int argc, char *argv[])
     QApplication::setOrganizationName(QStringLiteral("MusicPlayer"));
     QGuiApplication::setApplicationDisplayName(QStringLiteral("Moodify"));
     QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/m.png")));
+#ifdef Q_OS_WIN
+    installCrashStackHandler();
+#endif
 
     // Staged backup restore: move verified files into the app-data
     // locations before any singleton opens the live database/settings.

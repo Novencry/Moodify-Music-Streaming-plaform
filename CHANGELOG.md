@@ -6,6 +6,25 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
+## [3.4.5] - 2026-12-09
+
+### Fixed
+- **Startup/playback crashes whenever any Hide or Ban-artist taste
+  feedback existed** (the app could stop starting entirely after
+  hiding/banning a track or artist): `HomePage::tastePreferences()`,
+  `PlaylistPage::filteredTracks()`, `SearchPage`'s pool filter, and
+  both `PlayerController` preference builders constructed a `QSet`
+  from `.begin()`/`.end()` taken on **two separate temporary
+  `QStringList`s** — iterators from different containers never compare
+  equal, so construction iterated past the first list's end into heap
+  garbage (AVs in `QString` copy / `QObject::deleteLater` at varying
+  offsets). All five sites now use the new
+  `LocalLibrary::tasteFeedbackKeySet()`, which builds the set from one
+  named list. Traced with a new permanent crash diagnostic: a vectored
+  exception handler that symbolizes the faulting stack into
+  `<app-data>/crash-stack.log` (WER/LocalDumps produced no dumps on
+  affected machines).
+
 ## [3.4.4] - 2026-12-09
 
 ### Added
