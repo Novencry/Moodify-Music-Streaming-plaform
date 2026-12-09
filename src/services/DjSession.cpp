@@ -2,10 +2,12 @@
 
 #include "AppContext.h"
 #include "AudioFeatures.h"
+#include "DjNarration.h"
 #include "ListeningStats.h"
 #include "LocalLibrary.h"
 #include "PlayerController.h"
 #include "SampleData.h"
+#include "UserProfile.h"
 
 #include <QDateTime>
 #include <QLocale>
@@ -34,15 +36,14 @@ bool eligibleAll(const Track &track, const RadioPreferences &prefs)
     return true;
 }
 
-QString greetingForHour(int hourOfDay)
+// Hour of an epoch instant in IP-geolocated local time: shifts the
+// fixture epoch by the (IP offset − system offset) delta implied by
+// djLocalNow(), keeping builders deterministic given their inputs.
+int ipLocalHourFor(qint64 epochSecs)
 {
-    if (hourOfDay >= 5 && hourOfDay < 12)
-        return QStringLiteral("Good morning");
-    if (hourOfDay >= 12 && hourOfDay < 17)
-        return QStringLiteral("Good afternoon");
-    if (hourOfDay >= 17 && hourOfDay < 22)
-        return QStringLiteral("Good evening");
-    return QStringLiteral("Up late tonight");
+    const qint64 delta = djLocalNow().toSecsSinceEpoch()
+        - QDateTime::currentDateTime().toSecsSinceEpoch();
+    return QDateTime::fromSecsSinceEpoch(epochSecs).addSecs(delta).time().hour();
 }
 
 struct Pool {
@@ -91,12 +92,28 @@ QVector<DjSet> buildDjSets(const DjSessionInputs &inputs, int maxSets, int track
             candidates.append({QStringLiteral("On repeat"), QStringLiteral("on_repeat"), picked});
     }
 
-    // Throwbacks: heavily played before, untouched for 60+ days.
+    // Country hits: the top of the user's current country chart.
+    if (!inputs.chartTracks.isEmpty()) {
+        const QVector<Track> top =
+            inputs.chartTracks.mid(0, qMin(10, inputs.chartTracks.size()));
+        QVector<Track> picked = pool.take(top, tracksPerSet);
+        if (picked.size() >= 3) {
+            QString name = inputs.chartCountry.simplified();
+            if (!name.isEmpty())
+                name[0] = name[0].toUpper();
+            candidates.append(
+                {name.isEmpty() ? QStringLiteral("Country hits")
+                                : QStringLiteral("%1 hits").arg(name),
+                 QStringLiteral("country_hits"), picked});
+        }
+    }
+
+    // Old favorites: played before (2+ times), untouched for 30+ days.
     {
         QVector<TopTrack> old;
         for (const TopTrack &entry : in.topTracksAllTime) {
-            if (entry.plays >= 3 && entry.lastPlayed > 0
-                && in.nowSecs - entry.lastPlayed > 60 * 86400)
+            if (entry.plays >= 2 && entry.lastPlayed > 0
+                && in.nowSecs - entry.lastPlayed > 30 * 86400)
                 old.append(entry);
         }
         std::sort(old.begin(), old.end(),
@@ -106,7 +123,18 @@ QVector<DjSet> buildDjSets(const DjSessionInputs &inputs, int maxSets, int track
             sorted.append(entry.track);
         QVector<Track> picked = pool.take(sorted, tracksPerSet);
         if (picked.size() >= 3)
-            candidates.append({QStringLiteral("Throwbacks"), QStringLiteral("throwbacks"), picked});
+            candidates.append(
+                {QStringLiteral("Old favorites"), QStringLiteral("throwbacks"), picked});
+    }
+
+    // Rising hits: the chart's lower half — climbing/emerging songs
+    // below the top 15 that haven't saturated the chart yet.
+    if (inputs.chartTracks.size() > 18) {
+        const QVector<Track> rising = inputs.chartTracks.mid(15);
+        QVector<Track> picked = pool.take(rising, tracksPerSet);
+        if (picked.size() >= 3)
+            candidates.append(
+                {QStringLiteral("Rising hits"), QStringLiteral("rising_hits"), picked});
     }
 
     // Artist deep dive: lesser-played tracks by the current top artist.
@@ -127,8 +155,9 @@ QVector<DjSet> buildDjSets(const DjSessionInputs &inputs, int maxSets, int track
                         mine.append(track);
                 }
             };
+            // Real listening only: mining the sample/demo catalog here
+            // made every session deep-dive the same demo artist.
             consider(in.libraryTracks);
-            consider(in.catalogTracks);
             consider(in.history);
             std::stable_sort(mine.begin(), mine.end(),
                              [&playsByKey](const Track &a, const Track &b) {
@@ -171,7 +200,7 @@ QVector<DjSet> buildDjSets(const DjSessionInputs &inputs, int maxSets, int track
 
     // Vibe: the daylist bucket for the current hour.
     {
-        const int hour = QDateTime::fromSecsSinceEpoch(in.nowSecs).time().hour();
+        const int hour = ipLocalHourFor(in.nowSecs);
         const GeneratedPlaylist daylist = buildDaylist(in, hour, 12);
         QVector<Track> picked = pool.take(daylist.tracks, tracksPerSet);
         if (picked.size() >= 3)
@@ -203,9 +232,10 @@ QVector<DjSet> buildDjSets(const DjSessionInputs &inputs, int maxSets, int track
     return result;
 }
 
-QString djSetIntro(const DjSet &set, const PersonalizationInputs &inputs, int hourOfDay)
+QString djSetIntro(const DjSet &set, const PersonalizationInputs &inputs,
+                   const QDateTime &localNow)
 {
-    const QString greeting = greetingForHour(hourOfDay);
+    const QString greeting = djGreeting(localNow, inputs.profileName);
     if (set.tracks.isEmpty())
         return greeting;
 
@@ -231,6 +261,9 @@ QString djSetIntro(const DjSet &set, const PersonalizationInputs &inputs, int ho
     if (set.reasonTag == QLatin1String("new_discoveries"))
         return QStringLiteral("%1 — some fresh finds from artists you love, starting with %2.")
             .arg(greeting, who);
+    if (set.reasonTag == QLatin1String("rising_hits"))
+        return QStringLiteral("%1 — some rising hits to watch, starting with %2.")
+            .arg(greeting, who);
     if (set.reasonTag == QLatin1String("liked_rewind"))
         return QStringLiteral("%1 — rediscovering a liked favorite: %2.").arg(greeting, who);
     return QStringLiteral("%1 — %2, starting with %3.")
@@ -241,6 +274,11 @@ PersonalizationInputs gatherPersonalizationInputs(AppContext &context)
 {
     PersonalizationInputs inputs;
     inputs.nowSecs = QDateTime::currentDateTime().toSecsSinceEpoch();
+    // Greeting personalization; displayName() falls back to the "You"
+    // sentinel when unset, which reads wrong mid-greeting — treat as
+    // no name.
+    const QString profileName = context.userProfile.displayName();
+    inputs.profileName = profileName == QLatin1String("You") ? QString() : profileName;
 
     ListeningStats *stats = context.playerController.listeningStats();
     if (stats) {

@@ -364,6 +364,23 @@ WrappedPage *MainWindow::ensureWrappedPage()
 
 namespace {
 
+// Chart rows as playable tracks (resolved by search at playback time,
+// like every other non-local track). Rank order preserved.
+QVector<Track> chartTracksAsTracks(const QList<moodify::ChartTrack> &charts)
+{
+    QVector<Track> tracks;
+    tracks.reserve(charts.size());
+    for (const moodify::ChartTrack &chart : charts) {
+        Track track;
+        track.title = chart.title;
+        track.artist = chart.artist;
+        track.artworkUrl = chart.artworkUrl;
+        ensureDisplayData(track);
+        tracks.append(track);
+    }
+    return tracks;
+}
+
 QHash<QString, int> loadDjThemeSkips()
 {
     QHash<QString, int> skips;
@@ -441,6 +458,10 @@ void MainWindow::startDjSession()
     moodify::DjSessionInputs sessionInputs;
     sessionInputs.personal = m_djInputs;
     sessionInputs.themeSkips = m_djThemeSkips;
+    if (m_countryCharts) {
+        sessionInputs.chartTracks = chartTracksAsTracks(m_countryCharts->tracks());
+        sessionInputs.chartCountry = m_countryCharts->country();
+    }
     m_djSets = moodify::buildDjSets(sessionInputs);
     if (m_djSets.isEmpty()) {
         emit m_context.playerController.statusChanged(
@@ -497,6 +518,10 @@ void MainWindow::buildMoreDjSets()
     sessionInputs.personal = m_djInputs;
     sessionInputs.themeSkips = m_djThemeSkips;
     sessionInputs.excludeKeys = m_djUsedKeys;
+    if (m_countryCharts) {
+        sessionInputs.chartTracks = chartTracksAsTracks(m_countryCharts->tracks());
+        sessionInputs.chartCountry = m_countryCharts->country();
+    }
     for (const moodify::DjSet &set : moodify::buildDjSets(sessionInputs)) {
         for (const Track &track : set.tracks)
             m_djUsedKeys.insert(trackKey(track));
@@ -555,8 +580,7 @@ void MainWindow::speakDjIntro(const moodify::DjSet &set)
         return;
     QString line = m_aiDjLines.value(trackKey(set.tracks.first()));
     if (line.isEmpty()) {
-        line = moodify::djSetIntro(set, m_djInputs,
-                                   QDateTime::currentDateTime().time().hour());
+        line = moodify::djSetIntro(set, m_djInputs, moodify::djLocalNow());
     }
     m_djGreeted = true;
     emit m_context.playerController.statusChanged(line);
@@ -614,7 +638,7 @@ void MainWindow::prefetchDjSetLines()
     if (m_aiDjRequestedKeys.size() > 500)
         m_aiDjRequestedKeys.clear();
     const quint64 requestId =
-        ai->requestDjLines(candidates, QDateTime::currentDateTime().time().hour());
+        ai->requestDjLines(candidates, moodify::djLocalNow().time().hour());
     if (requestId != 0) {
         m_aiDjRequestId = requestId;
         m_aiDjRequestInFlight = true;
@@ -1048,8 +1072,10 @@ void MainWindow::connectSignals()
                     stats ? stats->topTracks(20, 0) : QVector<moodify::TopTrack>{};
                 QString line = m_aiDjLines.value(trackKey(track));
                 if (line.isEmpty()) {
+                    const QString profileName = m_context.userProfile.displayName();
                     line = moodify::djLineFor(
-                        track, top, QDateTime::currentDateTime().time().hour(), !m_djGreeted);
+                        track, top, moodify::djLocalNow(), !m_djGreeted,
+                        profileName == QLatin1String("You") ? QString() : profileName);
                 }
                 m_djGreeted = true;
                 emit m_context.playerController.statusChanged(line);
@@ -1082,7 +1108,7 @@ void MainWindow::connectSignals()
                 if (m_aiDjRequestedKeys.size() > 500)
                     m_aiDjRequestedKeys.clear();
                 const quint64 requestId = ai->requestDjLines(
-                    candidates, QDateTime::currentDateTime().time().hour());
+                    candidates, moodify::djLocalNow().time().hour());
                 if (requestId != 0) {
                     m_aiDjRequestId = requestId;
                     m_aiDjRequestInFlight = true;

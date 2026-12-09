@@ -6,6 +6,26 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
+## [3.4.3] - 2026-12-09
+
+### Added
+- **Date-aware DJ greetings in your IP timezone**: greetings now vary
+  by time and date ("Good evening, Ana — happy Friday", "slow Saturday
+  morning", Sunday-night resets) using the current time at your
+  IP-geolocated timezone (UTC offset fetched from ipapi.co and cached;
+  system time is the fallback) instead of the machine's configured
+  zone, and address you by your profile first name when one is set.
+  The Daylist vibe bucket follows the same clock.
+
+### Changed
+- **DJ set sources**: new **Country hits** set from the top of your
+  current country's chart and a **Rising hits** set from the chart's
+  climbing lower half; **Old favorites** (renamed throwbacks, relaxed
+  to 2+ plays untouched 30+ days) join On repeat, New discoveries,
+  Liked rewind, and the daypart vibe. Artist deep dives now mine only
+  your library/history — sessions no longer deep-dive the same
+  demo-catalog artist (e.g. Nova Lane) by default.
+
 ## [3.4.2] - 2026-12-09
 
 ### Fixed

@@ -126,16 +126,93 @@ private slots:
     void djSetIntroIsGrounded()
     {
         PersonalizationInputs inputs = fixtureInputs();
+        inputs.profileName = QStringLiteral("Ana Reyes");
         inputs.topTracks30d = {TopTrack{makeTrack("Rainy Window", "Nova Lane"), 42, 5040,
                                         inputs.nowSecs - 86400}};
         DjSet set;
         set.name = QStringLiteral("On repeat");
         set.reasonTag = QStringLiteral("on_repeat");
         set.tracks = {makeTrack("Rainy Window", "Nova Lane")};
-        const QString line = djSetIntro(set, inputs, 20);
+        // Friday 2025-01-10, 20:00 local.
+        const QString line = djSetIntro(
+            set, inputs, QDateTime(QDate(2025, 1, 10), QTime(20, 0)));
         QVERIFY(line.contains(QStringLiteral("Good evening")));
+        QVERIFY(line.contains(QStringLiteral("Ana")));
         QVERIFY(line.contains(QStringLiteral("Rainy Window")));
         QVERIFY(line.contains(QStringLiteral("42")));
+    }
+
+    void djGreetingVariesByDateAndName()
+    {
+        // Friday evening greets the day; only the first name is used.
+        const QString friday = djGreeting(QDateTime(QDate(2025, 1, 10), QTime(19, 0)),
+                                          QStringLiteral("Ana Reyes"));
+        QVERIFY(friday.contains(QStringLiteral("happy Friday")));
+        QVERIFY(friday.contains(QStringLiteral("Ana")));
+        QVERIFY(!friday.contains(QStringLiteral("Reyes")));
+
+        const QString saturday = djGreeting(QDateTime(QDate(2025, 1, 11), QTime(9, 0)), {});
+        QVERIFY(saturday.contains(QStringLiteral("Good morning")));
+        QVERIFY(saturday.contains(QStringLiteral("Saturday")));
+
+        const QString sunday = djGreeting(QDateTime(QDate(2025, 1, 12), QTime(20, 0)), {});
+        QVERIFY(sunday.contains(QStringLiteral("Good evening")));
+        QVERIFY(sunday.contains(QStringLiteral("Sunday")));
+
+        const QString lateNight = djGreeting(QDateTime(QDate(2025, 1, 13), QTime(23, 30)),
+                                             QStringLiteral("Ana"));
+        QVERIFY(lateNight.contains(QStringLiteral("Ana")));
+        QVERIFY(!lateNight.contains(QStringLiteral("Good evening")));
+    }
+
+    void djChartSetsFormAndCatalogDeepDiveDoesNot()
+    {
+        PersonalizationInputs inputs;
+        inputs.nowSecs = 1736500000;
+        // Demo-catalog-only artist: plenty of catalog tracks, none in
+        // the user's library/history — must not become a deep dive.
+        for (int i = 0; i < 5; ++i)
+            inputs.catalogTracks.append(
+                makeTrack(QStringLiteral("Demo Song %1").arg(i), QStringLiteral("Nova Lane")));
+        inputs.topArtists30d = {{QStringLiteral("Nova Lane"), 10, 2000}};
+
+        // Old favorites: 2 plays each, untouched for 40 days.
+        const auto oldTop = [&inputs](const Track &track) {
+            TopTrack entry;
+            entry.track = track;
+            entry.plays = 2;
+            entry.listenedSec = 400;
+            entry.lastPlayed = inputs.nowSecs - 40 * 86400;
+            return entry;
+        };
+        const Track old1 = makeTrack(QStringLiteral("Old One"), QStringLiteral("Echo Harbor"));
+        const Track old2 = makeTrack(QStringLiteral("Old Two"), QStringLiteral("Iron Wake"));
+        const Track old3 = makeTrack(QStringLiteral("Old Three"), QStringLiteral("Paper Planes"));
+        inputs.topTracksAllTime = {oldTop(old1), oldTop(old2), oldTop(old3)};
+        inputs.libraryTracks = {old1, old2, old3};
+
+        DjSessionInputs sessionInputs;
+        sessionInputs.personal = inputs;
+        sessionInputs.chartCountry = QStringLiteral("philippines");
+        for (int i = 1; i <= 20; ++i)
+            sessionInputs.chartTracks.append(
+                makeTrack(QStringLiteral("Chart Hit %1").arg(i),
+                          QStringLiteral("Chart Artist %1").arg(i)));
+
+        const QVector<DjSet> sets = buildDjSets(sessionInputs);
+        const auto findTag = [&sets](const QString &tag) {
+            for (const DjSet &set : sets) {
+                if (set.reasonTag == tag)
+                    return set;
+            }
+            return DjSet{};
+        };
+        QCOMPARE(findTag(QStringLiteral("country_hits")).name,
+                 QStringLiteral("Philippines hits"));
+        QVERIFY(!findTag(QStringLiteral("rising_hits")).tracks.isEmpty());
+        QVERIFY(!findTag(QStringLiteral("throwbacks")).tracks.isEmpty());
+        QVERIFY2(findTag(QStringLiteral("artist_deep_dive")).tracks.isEmpty(),
+                 "catalog-only artist must not produce a deep dive set");
     }
 
     void audioFeaturesFromSyntheticSignal()
@@ -202,13 +279,17 @@ private slots:
         entry.plays = 42;
         top.append(entry);
 
-        const QString line = djLineFor(favorite, top, 20, true);
+        const QString line = djLineFor(favorite, top,
+                                       QDateTime(QDate(2025, 1, 10), QTime(20, 0)), true,
+                                       QStringLiteral("Ana Reyes"));
         QVERIFY(line.contains(QStringLiteral("Good evening")));
+        QVERIFY(line.contains(QStringLiteral("Ana")));
         QVERIFY(line.contains(QStringLiteral("Satellite Heart")));
         QVERIFY(line.contains(QStringLiteral("42")));
 
         const Track other = makeTrack("Obscure Cut", "Paper Planes");
-        const QString generic = djLineFor(other, top, 8, false);
+        const QString generic = djLineFor(other, top,
+                                          QDateTime(QDate(2025, 1, 13), QTime(8, 0)), false);
         QVERIFY(generic.contains(QStringLiteral("Good morning")));
         QVERIFY(generic.contains(QStringLiteral("Obscure Cut")));
         QVERIFY(!generic.contains(QStringLiteral("42")));

@@ -3,6 +3,7 @@
 #include "PersonalMixes.h"
 #include "Track.h"
 
+#include <QDateTime>
 #include <QHash>
 #include <QString>
 #include <QVector>
@@ -27,6 +28,10 @@ struct DjSet {
 
 struct DjSessionInputs {
     PersonalizationInputs personal;
+    // Current country's chart tracks (rank order), supplied by the
+    // caller from CountryChartsManager; empty until the first fetch.
+    QVector<Track> chartTracks;
+    QString chartCountry; // display name for the chart set title
     // Per-theme skip counts (DJ hard resets), persisted by the caller;
     // themes the user keeps skipping rank last and drop out at 3+.
     QHash<QString, int> themeSkips;
@@ -39,8 +44,9 @@ struct DjSessionInputs {
 QVector<DjSet> buildDjSets(const DjSessionInputs &inputs, int maxSets = 6, int tracksPerSet = 4);
 
 // Spoken intro line for a set, grounded in the user's actual stats
-// (play counts, top artist, time of day) with template variety.
-QString djSetIntro(const DjSet &set, const PersonalizationInputs &inputs, int hourOfDay);
+// (play counts, top artist, time/date, profile name) with variety.
+QString djSetIntro(const DjSet &set, const PersonalizationInputs &inputs,
+                   const QDateTime &localNow);
 
 // Gathers PersonalizationInputs from the live services (stats windows,
 // history, library, catalog, taste prefs + bonuses). Shared by HomePage

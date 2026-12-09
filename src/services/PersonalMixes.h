@@ -21,6 +21,7 @@ struct PersonalizationInputs {
     QVector<Track> history; // newest first (play-history order)
     QVector<Track> libraryTracks; // liked + playlist tracks
     QVector<Track> catalogTracks; // sample/registry catalog
+    QString profileName; // UserProfile display name, empty when unset (DJ greetings)
     // Locally computed audio features by track key (cold-start signal:
     // unheard tracks can match the listener's loud/bright/fast profile).
     QHash<QString, AudioFeatures> audioFeatures;

@@ -6,8 +6,13 @@
 #include <QCoreApplication>
 #include <QFile>
 #include <QHash>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLocale>
 #include <QMediaPlayer>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QStandardPaths>
 #include <QUrl>
 
@@ -18,15 +23,63 @@
 namespace moodify {
 namespace {
 
-QString greetingForHour(int hourOfDay)
+// IP-geolocated UTC offset, fetched once from ipapi.co (free, no key)
+// and cached for hours. djLocalNow() falls back to system local time
+// until the lookup resolves (or permanently, if it keeps failing).
+struct IpClockState {
+    QNetworkAccessManager *network = nullptr; // leaked with the process
+    bool inFlight = false;
+    bool resolved = false;
+    int offsetSecs = 0;
+    qint64 fetchedAtSecs = 0;
+};
+
+IpClockState &ipClockState()
 {
-    if (hourOfDay >= 5 && hourOfDay < 12)
-        return QStringLiteral("Good morning");
-    if (hourOfDay >= 12 && hourOfDay < 17)
-        return QStringLiteral("Good afternoon");
-    if (hourOfDay >= 17 && hourOfDay < 22)
-        return QStringLiteral("Good evening");
-    return QStringLiteral("Up late tonight");
+    static IpClockState state;
+    return state;
+}
+
+void refreshIpClock()
+{
+    IpClockState &state = ipClockState();
+    if (state.inFlight || !QCoreApplication::instance())
+        return;
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    if (state.resolved && now - state.fetchedAtSecs < 6 * 3600)
+        return;
+    if (!state.network)
+        state.network = new QNetworkAccessManager(QCoreApplication::instance());
+    state.inFlight = true;
+    QNetworkReply *reply = state.network->get(
+        QNetworkRequest{QUrl(QStringLiteral("https://ipapi.co/json/"))});
+    QObject::connect(reply, &QNetworkReply::finished, QCoreApplication::instance(),
+                     [reply] {
+                         IpClockState &s = ipClockState();
+                         s.inFlight = false;
+                         const QByteArray payload =
+                             reply->error() == QNetworkReply::NoError ? reply->readAll()
+                                                                     : QByteArray();
+                         reply->deleteLater();
+                         const QJsonObject object =
+                             QJsonDocument::fromJson(payload).object();
+                         const QString offset = object.value(QStringLiteral("utc_offset"))
+                                                    .toString()
+                                                    .trimmed();
+                         // Format: "+0800" / "-0530" (sign, HHMM).
+                         if (offset.size() == 5 && (offset.startsWith(QLatin1Char('+'))
+                                                    || offset.startsWith(QLatin1Char('-')))) {
+                             bool ok = false;
+                             const int hours = offset.mid(1, 2).toInt(&ok);
+                             const int minutes = offset.mid(3, 2).toInt(&ok);
+                             if (ok) {
+                                 const int sign = offset.startsWith(QLatin1Char('-')) ? -1 : 1;
+                                 s.offsetSecs = sign * (hours * 3600 + minutes * 60);
+                                 s.resolved = true;
+                                 s.fetchedAtSecs = QDateTime::currentSecsSinceEpoch();
+                             }
+                         }
+                     });
 }
 
 // OS-voice fallback (Qt TextToSpeech). Returns true when the line will
@@ -190,10 +243,66 @@ void finishGroqSpeech()
 
 } // namespace
 
-QString djLineFor(const Track &track, const QVector<TopTrack> &topTracks, int hourOfDay,
-                  bool firstOfSession)
+QDateTime djLocalNow()
 {
-    const QString greeting = greetingForHour(hourOfDay);
+    refreshIpClock();
+    const IpClockState &state = ipClockState();
+    if (state.resolved)
+        return QDateTime::currentDateTimeUtc().addSecs(state.offsetSecs);
+    return QDateTime::currentDateTime();
+}
+
+QString djGreeting(const QDateTime &localNow, const QString &profileName)
+{
+    const QString trimmed = profileName.simplified();
+    const QString firstName = trimmed.section(QLatin1Char(' '), 0, 0);
+    const QString withName = firstName.isEmpty() ? QString() : QStringLiteral(", ") + firstName;
+
+    const int hour = localNow.time().hour();
+    const QDate date = localNow.date();
+    const int dow = date.dayOfWeek(); // 1=Mon .. 7=Sun
+    const bool weekend = dow == Qt::Saturday || dow == Qt::Sunday;
+    const QString dayName = QLocale::system().toString(date, QStringLiteral("dddd"));
+
+    QStringList variants;
+    if (hour >= 5 && hour < 12) {
+        variants = weekend
+            ? QStringList{QStringLiteral("Good morning%1 — slow %2 morning"),
+                          QStringLiteral("Good morning%1 — easy %2")}
+            : QStringList{QStringLiteral("Good morning%1"),
+                          QStringLiteral("Good morning%1 — fresh start to %2"),
+                          QStringLiteral("Good morning%1, ready for %2?")};
+    } else if (hour >= 12 && hour < 17) {
+        variants = weekend
+            ? QStringList{QStringLiteral("Good afternoon%1"),
+                          QStringLiteral("Good afternoon%1 — lazy %2 afternoon")}
+            : QStringList{QStringLiteral("Good afternoon%1"),
+                          QStringLiteral("Good afternoon%1 — hope %2 is treating you well")};
+    } else if (hour >= 17 && hour < 22) {
+        if (dow == Qt::Friday)
+            variants = {QStringLiteral("Good evening%1 — happy Friday")};
+        else if (dow == Qt::Saturday)
+            variants = {QStringLiteral("Good evening%1 — happy Saturday")};
+        else if (dow == Qt::Sunday)
+            variants = {QStringLiteral("Good evening%1 — Sunday night, week reset mode")};
+        else
+            variants = {QStringLiteral("Good evening%1"),
+                        QStringLiteral("Good evening%1 — winding down on %2")};
+    } else {
+        variants = {QStringLiteral("Up late tonight%1"),
+                    QStringLiteral("Burning the midnight oil%1"),
+                    QStringLiteral("Still up%1 — %2 night owl hours")};
+    }
+    const uint pick = qHash(date.toJulianDay() * 31 + hour / 6) % uint(variants.size());
+    return variants.at(int(pick)).arg(withName, dayName);
+}
+
+QString djLineFor(const Track &track, const QVector<TopTrack> &topTracks,
+                  const QDateTime &localNow, bool firstOfSession,
+                  const QString &profileName)
+{
+    Q_UNUSED(firstOfSession);
+    const QString greeting = djGreeting(localNow, profileName);
     const QString who = track.title.isEmpty()
         ? QString()
         : QStringLiteral("%1 by %2").arg(track.title, track.artist);
