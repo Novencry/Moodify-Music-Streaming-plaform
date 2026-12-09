@@ -74,6 +74,17 @@ jobs:
       - name: Install NSIS
         run: choco install nsis -y --no-progress
 
+      # Cache the pinned, verified tools between releases so a transient
+      # gyan.dev outage (503s under load) cannot fail packaging; the
+      # fetch step below re-verifies hashes against the pins in
+      # scripts\fetch-tools.ps1 even on a cache hit. Bump the key when
+      # either pin in fetch-tools.ps1 changes.
+      - name: Cache bundled tools
+        uses: actions/cache@v4
+        with:
+          path: assets/tools
+          key: tools-yt-dlp-2026.12.06-ffmpeg-9.1-v1
+
       # make-setup.ps1 prefers vendored copies in assets\tools\ and
       # falls back to PATH; fetch pinned, checksum-verified copies here
       # so the release installer is self-contained and reproducible.

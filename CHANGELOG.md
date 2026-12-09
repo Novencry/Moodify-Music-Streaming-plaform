@@ -6,6 +6,15 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
+## [3.2.3] - 2026-12-09
+
+### Fixed
+- **Release packaging robustness**: tool downloads retry with backoff
+  on transient errors (gyan.dev intermittently returns 503 under
+  load), and the release workflow caches the pinned, verified
+  yt-dlp/FFmpeg binaries between runs (hashes are still re-verified
+  against the pins before packaging).
+
 ## [3.2.2] - 2026-12-09
 
 ### Fixed

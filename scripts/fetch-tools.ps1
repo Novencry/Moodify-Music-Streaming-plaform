@@ -41,6 +41,23 @@ function Get-Sha256([string]$Path) {
     return (Get-FileHash -Path $Path -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 
+function Invoke-DownloadWithRetry([string]$Uri, [string]$OutFile) {
+    # gyan.dev (FFmpeg) intermittently answers 503 under load; retry with
+    # backoff instead of failing the whole release build on a transient.
+    $maxAttempts = 4
+    for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
+        try {
+            Invoke-WebRequest -Uri $Uri -OutFile $OutFile -UseBasicParsing
+            return
+        } catch {
+            if ($attempt -eq $maxAttempts) { throw }
+            $waitSeconds = 5 * $attempt
+            Write-Warning "Download failed for $Uri (attempt $attempt/$maxAttempts): $($_.Exception.Message) - retrying in ${waitSeconds}s"
+            Start-Sleep -Seconds $waitSeconds
+        }
+    }
+}
+
 function Assert-Sha256([string]$Path, [string]$Expected, [string]$Label) {
     $actual = Get-Sha256 $Path
     if ($actual -ne $Expected.ToLowerInvariant()) {
@@ -58,7 +75,7 @@ $ytDlpPath = Join-Path $Destination 'yt-dlp.exe'
 if ($Force -or -not (Test-Path $ytDlpPath)) {
     $download = Join-Path $env:TEMP "moodify-yt-dlp-$YtDlpVersion.exe"
     Write-Host "Downloading yt-dlp $YtDlpVersion ..."
-    Invoke-WebRequest -Uri $ytDlpUrl -OutFile $download -UseBasicParsing
+    Invoke-DownloadWithRetry $ytDlpUrl $download
     Assert-Sha256 $download $YtDlpSha256 "yt-dlp.exe $YtDlpVersion"
     Move-Item -Path $download -Destination $ytDlpPath -Force
 } else {
@@ -81,7 +98,7 @@ if ($needFfmpeg) {
     $extract = Join-Path $work 'extract'
     New-Item -ItemType Directory -Force $work | Out-Null
     Write-Host "Downloading FFmpeg essentials ..."
-    Invoke-WebRequest -Uri $FfmpegUrl -OutFile $zip -UseBasicParsing
+    Invoke-DownloadWithRetry $FfmpegUrl $zip
     Assert-Sha256 $zip $FfmpegSha256 'FFmpeg essentials archive'
     if (Test-Path $extract) { Remove-Item $extract -Recurse -Force }
     Expand-Archive -Path $zip -DestinationPath $extract -Force
