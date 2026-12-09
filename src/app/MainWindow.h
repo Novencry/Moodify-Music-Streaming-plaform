@@ -4,6 +4,7 @@
 #include <QAbstractNativeEventFilter>
 #include <QHash>
 #include <QPoint>
+#include <QSet>
 #include <QPointer>
 #include <QPixmap>
 #include <QVector>
@@ -213,6 +214,12 @@ private:
     qreal m_backdropFadeProgress = 1.0;
     bool m_minimizedToTray = false;
     bool m_djGreeted = false;
+    // Cloud AI (Groq) DJ lines: one batched request per queue, cached by
+    // track key; template djLineFor() remains the per-track fallback.
+    QHash<QString, QString> m_aiDjLines;
+    QSet<QString> m_aiDjRequestedKeys;
+    quint64 m_aiDjRequestId = 0;
+    bool m_aiDjRequestInFlight = false;
     bool m_resizeCursorActive = false;
     Qt::CursorShape m_resizeCursorShape = Qt::ArrowCursor;
     // Resize-drag smoothness: while dragging, expensive per-frame work

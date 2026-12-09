@@ -6,6 +6,19 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
+## [3.3.0] - 2026-12-09
+
+### Added
+- **Cloud AI (Groq free tier, BYOK)**: new `AiClient` talks to Groq's
+  OpenAI-compatible HTTPS API (no local-model endpoint) with the user's
+  own free API key (Settings → Developer → Cloud AI; key stored via
+  SecureTokenStore/DPAPI, model id configurable). The prompt player
+  sends the vibe text for a keyword/artist plan merged into the local
+  builder, DJ announcements prefetch one batched set of lines per
+  queue, and Discover Weekly gets one validated rerank per weekly
+  snapshot. All paths fall back to the existing local logic on
+  failure/429/timeout.
+
 ## [3.2.3] - 2026-12-09
 
 ### Fixed

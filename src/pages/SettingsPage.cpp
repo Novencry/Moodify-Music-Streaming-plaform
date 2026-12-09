@@ -1,6 +1,7 @@
 #include "SettingsPage.h"
 #include "AppContext.h"
 
+#include "AiClient.h"
 #include "Backend.h"
 #include "DiscordRichPresence.h"
 #include "LocalFileImporter.h"
@@ -673,6 +674,53 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
     addRow(tr("Jamendo Client ID"),
            tr("Free developer key from jamendo.com — enables Jamendo search results"),
            jamendoIdEdit, QStringLiteral("jamendo client id api key free catalog"), true);
+
+    // Cloud AI (Groq free tier, BYOK): prompt parsing, DJ intro lines and
+    // Discover Weekly reranking. Cloud-only — there is no local-model
+    // endpoint. Every feature keeps its local logic as fallback.
+    addSection(tr("Cloud AI (Groq free tier)"), true);
+    auto *aiToggle = addToggleRow(
+        tr("Use Groq cloud AI"),
+        tr("Enhance the prompt player, DJ announcements and Discover Weekly with a free-tier "
+           "Groq model (your own API key; local logic remains the fallback)"),
+        false, QStringLiteral("groq cloud ai artificial intelligence free tier api key gpt-oss"),
+        QStringLiteral("moodify/ai/enabled"), true);
+    connect(aiToggle, &ToggleSwitch::toggled, this,
+            [this](bool) {
+                m_context.backend.ai()->reloadConfig();
+                emit settingsChanged();
+            });
+
+    auto *aiModelEdit = new QLineEdit(columnWidget);
+    aiModelEdit->setFixedWidth(270);
+    aiModelEdit->setPlaceholderText(AiClient::defaultModel());
+    aiModelEdit->setText(QSettings().value(QStringLiteral("moodify/ai/model"),
+                                           AiClient::defaultModel())
+                             .toString());
+    connect(aiModelEdit, &QLineEdit::editingFinished, this,
+            [this, aiModelEdit] {
+                QSettings().setValue(QStringLiteral("moodify/ai/model"),
+                                     aiModelEdit->text().trimmed());
+                m_context.backend.ai()->reloadConfig();
+            });
+    addRow(tr("Groq model"),
+           tr("Free-tier model id on api.groq.com (change it if Groq retires the default)"),
+           aiModelEdit, QStringLiteral("groq model gpt-oss free tier"), true);
+
+    auto *aiKeyEdit = new QLineEdit(columnWidget);
+    aiKeyEdit->setFixedWidth(270);
+    aiKeyEdit->setEchoMode(QLineEdit::Password);
+    aiKeyEdit->setPlaceholderText(tr("Groq API key"));
+    aiKeyEdit->setText(SecureTokenStore::readSecret(QStringLiteral("moodify/ai/apiKey")));
+    connect(aiKeyEdit, &QLineEdit::editingFinished, this,
+            [this, aiKeyEdit] {
+                SecureTokenStore::writeSecret(QStringLiteral("moodify/ai/apiKey"),
+                                              aiKeyEdit->text().trimmed());
+                m_context.backend.ai()->reloadConfig();
+            });
+    addRow(tr("Groq API key"),
+           tr("Free key from console.groq.com — stored with Windows DPAPI, never in plain text"),
+           aiKeyEdit, QStringLiteral("groq api key token free tier"), true);
 
     addSection(tr("Discord Rich Presence"));
     auto *discordToggle = new ToggleSwitch(columnWidget);

@@ -1,5 +1,6 @@
 #include "HomePage.h"
 
+#include "AiClient.h"
 #include "AppContext.h"
 #include "CardActions.h"
 #include "CardFactory.h"
@@ -17,6 +18,9 @@
 #include "SavedLibrary.h"
 #include "Theme.h"
 #include "TrackRegistry.h"
+
+#include <algorithm>
+#include <climits>
 
 #include <QButtonGroup>
 #include <QDateTime>
@@ -247,6 +251,99 @@ HomePage::HomePage(moodify::AppContext &context, QWidget *parent)
                 m_discoverFetchInFlight = false;
                 qInfo() << "Discover Weekly recommendations failed:" << error;
             });
+
+    // Cloud AI (Groq, BYOK): prompt plans and Discover Weekly reranking.
+    // Replies are matched by request id; anything stale, failed or
+    // unconfigured falls back to the local builders in playPrompt() /
+    // refreshPersonalizedSections().
+    if (auto *ai = m_context.backend.ai()) {
+        connect(ai, &moodify::AiClient::promptPlanReady, this,
+                [this](quint64 requestId, const moodify::PromptPlan &plan) {
+                    if (requestId != m_aiPromptRequestId)
+                        return;
+                    m_aiPromptRequestId = 0;
+                    QVector<Track> tracks = moodify::buildPromptPlaylist(
+                        m_pendingPrompt, m_pendingPromptInputs, plan, 30);
+                    if (tracks.isEmpty()) {
+                        tracks = moodify::buildPromptPlaylist(m_pendingPrompt,
+                                                              m_pendingPromptInputs, 30);
+                    }
+                    if (tracks.isEmpty()) {
+                        emit m_context.playerController.statusChanged(
+                            tr("No songs matched that prompt"));
+                        return;
+                    }
+                    m_context.playerController.playTrack(tracks.first(), tracks);
+                    emit m_context.playerController.statusChanged(
+                        tr("Prompt (cloud AI): %1").arg(m_pendingPrompt));
+                });
+        connect(ai, &moodify::AiClient::rerankReady, this,
+                [this](quint64 requestId, const QVector<int> &indices) {
+                    if (requestId != m_aiRerankRequestId)
+                        return;
+                    m_aiRerankRequestId = 0;
+                    m_aiRerankInFlight = false;
+                    // Order by the AI ranking of the requested snapshot,
+                    // applied to whatever the stored snapshot holds now
+                    // (the keyless-catalog augmentation may have merged
+                    // newer tracks in while the request was in flight).
+                    const QVector<Track> reranked =
+                        moodify::applyAiRerank(m_pendingRerankTracks, indices);
+                    QHash<QString, int> rankByKey;
+                    for (int i = 0; i < reranked.size(); ++i)
+                        rankByKey.insert(trackKey(reranked.at(i)), i);
+                    const QVector<moodify::SmartPlaylist> stored =
+                        m_context.localLibrary.smartPlaylists();
+                    for (const moodify::SmartPlaylist &playlist : stored) {
+                        if (playlist.kind != QLatin1String("discover-weekly"))
+                            continue;
+                        QVector<Track> merged = playlist.tracks;
+                        std::stable_sort(merged.begin(), merged.end(),
+                                         [&rankByKey](const Track &a, const Track &b) {
+                                             return rankByKey.value(trackKey(a), INT_MAX)
+                                                 < rankByKey.value(trackKey(b), INT_MAX);
+                                         });
+                        const qint64 savedAt = QDateTime::currentDateTime().toSecsSinceEpoch();
+                        // Remember this snapshot was AI-reranked so the
+                        // rebuild below (and later launches until the
+                        // next weekly refresh) do not re-request it.
+                        QSettings().setValue(QStringLiteral("moodify/ai/lastRerankGeneratedAt"),
+                                             savedAt);
+                        m_context.localLibrary.saveSmartPlaylist(
+                            playlist.name, playlist.kind, playlist.params, merged, savedAt);
+                        break;
+                    }
+                    m_personalizedBuilt = false; // re-render from the reranked snapshot
+                    refreshPersonalizedSections();
+                });
+        connect(ai, &moodify::AiClient::aiRequestFailed, this,
+                [this](quint64 requestId, const QString &operation, const QString &error) {
+                    if (operation == QLatin1String("prompt-plan")
+                        && requestId == m_aiPromptRequestId) {
+                        m_aiPromptRequestId = 0;
+                        qInfo() << "Cloud AI prompt plan failed, using local matching:" << error;
+                        QVector<Track> tracks = moodify::buildPromptPlaylist(
+                            m_pendingPrompt, m_pendingPromptInputs, 30);
+                        if (tracks.isEmpty()) {
+                            emit m_context.playerController.statusChanged(
+                                tr("No songs matched that prompt"));
+                            return;
+                        }
+                        m_context.playerController.playTrack(tracks.first(), tracks);
+                        emit m_context.playerController.statusChanged(
+                            tr("Prompt: %1").arg(m_pendingPrompt));
+                    } else if (operation == QLatin1String("rerank")
+                               && requestId == m_aiRerankRequestId) {
+                        m_aiRerankRequestId = 0;
+                        m_aiRerankInFlight = false;
+                        qInfo() << "Cloud AI Discover rerank failed:" << error;
+                        // Don't retry (and re-spend free-tier quota) on
+                        // every rebuild for this snapshot.
+                        QSettings().setValue(QStringLiteral("moodify/ai/lastRerankGeneratedAt"),
+                                             m_pendingRerankGeneratedAt);
+                    }
+                });
+    }
     refreshReleaseRadar();
     refreshPersonalizedSections();
     updateSectionVisibility();
@@ -754,6 +851,22 @@ void HomePage::playPrompt()
     if (prompt.isEmpty())
         return;
     const moodify::PersonalizationInputs inputs = gatherPersonalizationInputs(m_context);
+
+    // Cloud AI first when configured: the reply drives the same local
+    // builder via a PromptPlan (see the promptPlanReady handler in the
+    // constructor); failures fall back to the local keyword profiles.
+    if (auto *ai = m_context.backend.ai(); ai && ai->isConfigured()) {
+        m_pendingPrompt = prompt;
+        m_pendingPromptInputs = inputs;
+        const quint64 requestId = ai->requestPromptPlan(prompt);
+        if (requestId != 0) {
+            m_aiPromptRequestId = requestId;
+            emit m_context.playerController.statusChanged(
+                tr("Cloud AI is reading your prompt…"));
+            return;
+        }
+    }
+
     const QVector<Track> tracks = moodify::buildPromptPlaylist(prompt, inputs, 30);
     if (tracks.isEmpty()) {
         emit m_context.playerController.statusChanged(
@@ -891,6 +1004,34 @@ void HomePage::refreshPersonalizedSections()
     renderRow(m_mixesSection, m_mixesRow, mixes);
     renderRow(m_smartSection, m_smartRow, smart);
     m_personalizedBuilt = true;
+
+    // Cloud AI rerank of the weekly Discover snapshot (one free-tier
+    // call per weekly refresh; `moodify/ai/lastRerankGeneratedAt`
+    // prevents re-requesting the same snapshot on every rebuild/launch).
+    if (auto *ai = m_context.backend.ai();
+        ai && ai->isConfigured() && !m_aiRerankInFlight) {
+        for (const moodify::SmartPlaylist &playlist :
+             m_context.localLibrary.smartPlaylists()) {
+            if (playlist.kind != QLatin1String("discover-weekly")
+                || playlist.tracks.size() < 2
+                || playlist.generatedAt
+                    == QSettings().value(QStringLiteral("moodify/ai/lastRerankGeneratedAt"), 0)
+                           .toLongLong()) {
+                continue;
+            }
+            m_pendingRerankTracks = playlist.tracks;
+            if (m_pendingRerankTracks.size() > 30)
+                m_pendingRerankTracks.resize(30);
+            m_pendingRerankGeneratedAt = playlist.generatedAt;
+            const quint64 requestId =
+                ai->requestRerank(QStringLiteral("Discover Weekly"), m_pendingRerankTracks);
+            if (requestId != 0) {
+                m_aiRerankRequestId = requestId;
+                m_aiRerankInFlight = true;
+            }
+            break;
+        }
+    }
 
     // Augment a stale Discover Weekly with real catalogs (keyless
     // Deezer radio + iTunes search seeded by top artists/genres). The

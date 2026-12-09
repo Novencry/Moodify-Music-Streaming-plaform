@@ -1,5 +1,6 @@
 #include "MainWindow.h"
 
+#include "AiClient.h"
 #include "AlbumClient.h"
 #include "AppContext.h"
 #include "ArtistPage.h"
@@ -627,7 +628,43 @@ void MainWindow::connectSignals()
     connect(&m_context.playerController, &PlayerController::trackSettled, this,
             [this](const Track &) { applyTrackTheme(); });
     // Optional DJ intro lines (Settings -> Playback): shown as a status
-    // line, and spoken when built with MOODIFY_TTS.
+    // line, and spoken when built with MOODIFY_TTS. When the Groq cloud
+    // AI is configured, one batched request per queue prefetches lines
+    // for upcoming tracks; the local template line is always the
+    // instant fallback (and is what the current track announces with,
+    // since a cloud reply cannot beat the track start).
+    if (auto *ai = m_context.backend.ai()) {
+        connect(ai, &moodify::AiClient::djLinesReady, this,
+                [this](quint64 requestId, const QHash<QString, QString> &lines) {
+                    if (requestId != m_aiDjRequestId)
+                        return;
+                    m_aiDjRequestInFlight = false;
+                    for (auto it = lines.constBegin(); it != lines.constEnd(); ++it)
+                        m_aiDjLines.insert(it.key(), it.value());
+                    if (m_aiDjLines.size() > 500)
+                        m_aiDjLines.clear();
+                    // Refresh the status text only if the still-current
+                    // track was in the batch; never speak a late line.
+                    if (m_context.playerController.hasTrack()) {
+                        const QString currentKey =
+                            trackKey(m_context.playerController.currentTrack());
+                        const auto it = lines.constFind(currentKey);
+                        if (it != lines.constEnd()
+                            && QSettings()
+                                   .value(QStringLiteral("moodify/settings/djAnnouncements"),
+                                          false)
+                                   .toBool())
+                            emit m_context.playerController.statusChanged(it.value());
+                    }
+                });
+        connect(ai, &moodify::AiClient::aiRequestFailed, this,
+                [this](quint64 requestId, const QString &operation, const QString &error) {
+                    if (operation == QLatin1String("dj-lines") && requestId == m_aiDjRequestId) {
+                        m_aiDjRequestInFlight = false;
+                        qInfo() << "Cloud AI DJ lines failed, using templates:" << error;
+                    }
+                });
+    }
     connect(&m_context.playerController, &PlayerController::trackSettled, this,
             [this](const Track &track) {
                 if (!QSettings().value(QStringLiteral("moodify/settings/djAnnouncements"), false)
@@ -636,11 +673,47 @@ void MainWindow::connectSignals()
                 moodify::ListeningStats *stats = m_context.playerController.listeningStats();
                 const QVector<moodify::TopTrack> top =
                     stats ? stats->topTracks(20, 0) : QVector<moodify::TopTrack>{};
-                const QString line = moodify::djLineFor(
-                    track, top, QDateTime::currentDateTime().time().hour(), !m_djGreeted);
+                QString line = m_aiDjLines.value(trackKey(track));
+                if (line.isEmpty()) {
+                    line = moodify::djLineFor(
+                        track, top, QDateTime::currentDateTime().time().hour(), !m_djGreeted);
+                }
                 m_djGreeted = true;
                 emit m_context.playerController.statusChanged(line);
                 moodify::DjSpeaker::speakLine(line);
+
+                // Prefetch cloud lines for the rest of the queue (one
+                // batched Groq call, free-tier friendly). Keys already
+                // requested are not re-asked, so failures/429s cannot
+                // turn into a request per track.
+                auto *ai = m_context.backend.ai();
+                if (!ai || !ai->isConfigured() || m_aiDjRequestInFlight)
+                    return;
+                const QString currentKey = trackKey(track);
+                QVector<Track> candidates;
+                QSet<QString> seen;
+                for (const Track &queued : m_context.playerController.queue()) {
+                    const QString key = trackKey(queued);
+                    if (key == currentKey || seen.contains(key)
+                        || m_aiDjLines.contains(key) || m_aiDjRequestedKeys.contains(key))
+                        continue;
+                    seen.insert(key);
+                    candidates.append(queued);
+                    if (candidates.size() >= 30)
+                        break;
+                }
+                if (candidates.isEmpty())
+                    return;
+                for (const Track &candidate : candidates)
+                    m_aiDjRequestedKeys.insert(trackKey(candidate));
+                if (m_aiDjRequestedKeys.size() > 500)
+                    m_aiDjRequestedKeys.clear();
+                const quint64 requestId = ai->requestDjLines(
+                    candidates, QDateTime::currentDateTime().time().hour());
+                if (requestId != 0) {
+                    m_aiDjRequestId = requestId;
+                    m_aiDjRequestInFlight = true;
+                }
             });
     // Settings → Display → "show the now-playing panel when you click
     // play": opening the right-hand panel on the transition into

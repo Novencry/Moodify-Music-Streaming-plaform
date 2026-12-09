@@ -165,6 +165,9 @@ moodify_add_test(backup SOURCES tst_backup.cpp SQLITE)
 # Prompt playlist parsing + DJ line generation (pure logic).
 moodify_add_test(ai SOURCES tst_ai.cpp)
 
+# Cloud AI (Groq) response/plan/DJ/rerank parsing (pure logic, no network).
+moodify_add_test(aiclient SOURCES tst_aiclient.cpp)
+
 # Theme font scale / high contrast, shortcut persistence, accessible
 # names on the player bar (offscreen widget construction).
 moodify_add_test(accessibility SOURCES tst_accessibility.cpp OFFSCREEN SQLITE)

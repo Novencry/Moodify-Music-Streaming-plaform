@@ -5,7 +5,7 @@ and Deezer catalogs, local files, lyrics, an FFmpeg DSP chain (10-band EQ,
 loudnorm, crossfade, pitch/spatial), and a local-first library — no account
 required for most features.
 
-**Current release: v3.2.3.** Highlights:
+**Current release: v3.3.0.** Highlights:
 
 - **Radio & Play Next** from every track/artist/album menu.
 - **Downloads & offline mode**: per-playlist downloads, a Downloaded view,
@@ -28,6 +28,12 @@ required for most features.
   announcements, and a customizable keyboard-shortcuts editor.
 - **Prompt player** (describe a vibe, get a queue — fully local) and
   opt-in **DJ announcements** (spoken when built with `MOODIFY_TTS`).
+- **Optional cloud AI (Groq free tier, BYOK)**: with your own free
+  Groq API key (Settings → Developer), the prompt player is parsed by
+  a Groq model, DJ lines for a queue are generated in one batched
+  request, and Discover Weekly gets one AI rerank per weekly refresh.
+  Cloud-only (no local model endpoint); every feature falls back to
+  its local logic when AI is off, unconfigured, or rate-limited.
 
 - **Changelog:** [CHANGELOG.md](CHANGELOG.md) · **Contributing/build:** [CONTRIBUTING.md](CONTRIBUTING.md) · **Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - **Upstream README:** [README.upstream.md](README.upstream.md) (the original project this fork builds on).

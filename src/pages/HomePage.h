@@ -2,6 +2,7 @@
 
 #include "CountryChartsManager.h"
 #include "MediaCardWidget.h"
+#include "PersonalMixes.h"
 #include "RadioBuilder.h"
 
 #include <QVector>
@@ -90,6 +91,15 @@ private:
     QLineEdit *m_promptEdit = nullptr;
     bool m_personalizedBuilt = false;
     bool m_discoverFetchInFlight = false;
+    // Cloud AI (Groq) pending state: prompt plan + Discover rerank. Ids
+    // guard against stale replies after the user submits/refreshes again.
+    quint64 m_aiPromptRequestId = 0;
+    QString m_pendingPrompt;
+    moodify::PersonalizationInputs m_pendingPromptInputs;
+    quint64 m_aiRerankRequestId = 0;
+    bool m_aiRerankInFlight = false;
+    QVector<Track> m_pendingRerankTracks;
+    qint64 m_pendingRerankGeneratedAt = 0;
     QLabel *m_countryTitle = nullptr;
     QPushButton *m_allButton = nullptr;
     QPushButton *m_musicButton = nullptr;
