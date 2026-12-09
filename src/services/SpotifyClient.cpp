@@ -14,7 +14,9 @@
 #include <QNetworkRequest>
 #include <QRandomGenerator>
 #include <QSettings>
+#include <QMetaObject>
 #include <QStringList>
+#include <QThreadPool>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QUrl>
@@ -162,7 +164,7 @@ bool parseEmbedPlaylist(const QByteArray &html, QString &title, QString &coverUr
         track.source = TrackSource::Spotify;
         track.id = uri.mid(trackPrefix.size());
         track.title = item.value("title").toString();
-        track.artist = item.value("subtitle").toString();
+        track.artist = item.value("subtitle").toString().replace(QChar(0x00A0), QLatin1Char(' '));
         track.durationSec = item.value("duration").toInt() / 1000;
         track.explicitFlag = item.value("isExplicit").toBool();
         if (!track.id.isEmpty() && !track.title.isEmpty())
@@ -489,6 +491,24 @@ void SpotifyClient::saveTokens(const QByteArray &json) {
     QSettings().setValue("spotify/expiresAt", m_expiresAt);
 }
 
+void SpotifyClient::cancelSearch() {
+    ++m_searchGeneration;
+    ++m_podcastGeneration;
+    if (m_searchReply) {
+        // Disconnect first: abort() makes finished() fire later, and
+        // that lambda captures the raw reply — without the disconnect
+        // it would call reply->deleteLater() a second time (and read
+        // the reply) after our deferred deletion may already have
+        // destroyed it. This was the search-crash fault signature
+        // (access violation inside QObject::deleteLater).
+        QNetworkReply *reply = m_searchReply;
+        m_searchReply = nullptr;
+        reply->disconnect(this);
+        reply->abort();
+        reply->deleteLater();
+    }
+}
+
 void SpotifyClient::searchTracks(const QString &query, int limit) {
     if (!isAuthenticated()) {
         emit searchFailed(tr("Not connected to Spotify. Use Spotify → Connect first."));
@@ -497,9 +517,14 @@ void SpotifyClient::searchTracks(const QString &query, int limit) {
 
     const quint64 generation = ++m_searchGeneration;
     if (m_searchReply) {
-        m_searchReply->abort();
-        m_searchReply->deleteLater();
+        // Disconnect-first supersede (see cancelSearch): the old
+        // reply's finished lambda must never run after we take
+        // ownership of its deletion here.
+        QNetworkReply *reply = m_searchReply;
         m_searchReply = nullptr;
+        reply->disconnect(this);
+        reply->abort();
+        reply->deleteLater();
     }
 
     const bool expired = m_expiresAt > 0 && QDateTime::currentSecsSinceEpoch() >= m_expiresAt;
@@ -540,13 +565,20 @@ void SpotifyClient::searchRequest(const QString &query, int limit, bool retried,
     m_searchReply = reply;
     connect(reply, &QNetworkReply::finished, this,
             [this, reply, query, limit, retried, generation]() {
-        reply->deleteLater();
         if (m_searchReply == reply)
             m_searchReply = nullptr;
-        if (generation != m_searchGeneration)
+        if (generation != m_searchGeneration) {
+            reply->deleteLater();
             return; // superseded by a newer search
+        }
+        // Snapshot everything needed off the reply BEFORE scheduling
+        // its deletion, then parse the JSON on the thread pool: the
+        // finished handler must not keep the GUI thread busy parsing
+        // while the user is still typing the next query.
         const QByteArray data = reply->readAll();
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QNetworkReply::NetworkError networkError = reply->error();
+        reply->deleteLater();
 
         if (status == 401 && !retried && !m_refreshToken.isEmpty()) {
             refreshAccessToken([this, query, limit, generation](bool refreshed) {
@@ -561,28 +593,37 @@ void SpotifyClient::searchRequest(const QString &query, int limit, bool retried,
             return;
         }
 
-        if (reply->error() != QNetworkReply::NoError) {
+        if (networkError != QNetworkReply::NoError) {
             emit searchFailed(tr("Spotify search failed (HTTP %1): %2")
                                   .arg(status)
                                   .arg(QString::fromUtf8(data).left(300)));
             return;
         }
 
-        QVector<Track> tracks;
-        const QJsonArray items = QJsonDocument::fromJson(data)
-                                     .object()
-                                     .value("tracks")
-                                     .toObject()
-                                     .value("items")
-                                     .toArray();
+        QThreadPool::globalInstance()->start([this, generation, data] {
+            QVector<Track> tracks;
+            const QJsonArray items = QJsonDocument::fromJson(data)
+                                         .object()
+                                         .value("tracks")
+                                         .toObject()
+                                         .value("items")
+                                         .toArray();
 
-        for (const QJsonValue &value : items) {
-            const Track track = parseTrackObject(value.toObject());
-            if (!track.id.isEmpty())
-                tracks.push_back(track);
-        }
+            for (const QJsonValue &value : items) {
+                const Track track = parseTrackObject(value.toObject());
+                if (!track.id.isEmpty())
+                    tracks.push_back(track);
+            }
 
-        emit searchFinished(tracks);
+            QMetaObject::invokeMethod(
+                this,
+                [this, generation, tracks] {
+                    if (generation != m_searchGeneration)
+                        return; // superseded while parsing
+                    emit searchFinished(tracks);
+                },
+                Qt::QueuedConnection);
+        });
     });
 }
 

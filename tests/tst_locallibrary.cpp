@@ -40,6 +40,53 @@ static QVector<int> positionsOf(const QString &databasePath, int playlistId)
     return positions;
 }
 
+// Read-only, like the library's own check, so it never checkpoints.
+static QString quickCheck(const QString &databasePath)
+{
+    const QString connection = QStringLiteral("tst_locallibrary_check");
+    QString result;
+    {
+        QSqlDatabase database = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+        database.setDatabaseName(databasePath);
+        database.setConnectOptions(QStringLiteral("QSQLITE_OPEN_READONLY"));
+        if (database.open()) {
+            QSqlQuery query(database);
+            if (query.exec(QStringLiteral("PRAGMA quick_check")) && query.next())
+                result = query.value(0).toString();
+            else
+                result = query.lastError().text();
+        }
+    }
+    QSqlDatabase::removeDatabase(connection);
+    return result;
+}
+
+static int rootPageOf(const QString &databasePath, const QString &name, int *pageSize)
+{
+    const QString connection = QStringLiteral("tst_locallibrary_pages");
+    int root = -1;
+    {
+        QSqlDatabase database = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+        database.setDatabaseName(databasePath);
+        if (database.open()) {
+            QSqlQuery query(database);
+            if (query.exec(QStringLiteral("PRAGMA page_size")) && query.next())
+                *pageSize = query.value(0).toInt();
+            query.prepare(QStringLiteral("SELECT rootpage FROM sqlite_master WHERE name = ?"));
+            query.addBindValue(name);
+            if (query.exec() && query.next())
+                root = query.value(0).toInt();
+        }
+    }
+    QSqlDatabase::removeDatabase(connection);
+    return root;
+}
+
+static QStringList filesStartingWith(const QString &dir, const QString &prefix)
+{
+    return QDir(dir).entryList({prefix + QLatin1Char('*')}, QDir::Files);
+}
+
 class TestLocalLibrary : public QObject
 {
     Q_OBJECT
@@ -138,6 +185,30 @@ private slots:
         QVERIFY(library.setLiked(track, false));
         QVERIFY(!library.isLiked(track));
         QVERIFY(library.likedTracks().isEmpty());
+    }
+
+    void sameAlbumNameDifferentArtistsGetDistinctCoverKeys()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        LocalLibrary library(dir.path() + QStringLiteral("/moodify.db"));
+
+        QVERIFY(library.setLiked(makeTrack(QStringLiteral("One"), QStringLiteral("Weezer")), true));
+        QVERIFY(library.setLiked(makeTrack(QStringLiteral("Two"), QStringLiteral("Kanye")), true));
+        const QVector<Track> liked = library.likedTracks();
+        QCOMPARE(liked.size(), 2);
+        QVERIFY(liked.at(0).coverKey != liked.at(1).coverKey);
+
+        Track legacy = makeTrack(QStringLiteral("Three"), QStringLiteral("Weezer"));
+        legacy.coverKey = legacy.album;
+        ensureDisplayData(legacy);
+        QCOMPARE(legacy.coverKey, defaultCoverKey(legacy));
+        QVERIFY(legacy.coverKey != legacy.album);
+
+        Track chart = makeTrack(QStringLiteral("Four"), QStringLiteral("Weezer"));
+        chart.coverKey = QStringLiteral("chart:#1  Four");
+        ensureDisplayData(chart);
+        QCOMPARE(chart.coverKey, QStringLiteral("chart:#1  Four"));
     }
 
     void deletePlaylistRemovesTracks()
@@ -310,6 +381,173 @@ private slots:
             QCOMPARE(reopened.tracks(reopened.playlists().first().id).size(), 1);
             QVERIFY(reopened.isLiked(makeTrack(QStringLiteral("Stay"), QStringLiteral("Song"))));
         }
+    }
+
+    // A WAL written against a different main file (what split AppData
+    // redirection produced) must not take the intact main file down with it.
+    void damagedWalFallsBackToMainFile()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.path() + QStringLiteral("/moodify.db");
+        const QString other = dir.path() + QStringLiteral("/other.db");
+        const QString strayWal = dir.path() + QStringLiteral("/stray-wal");
+
+        {
+            LocalLibrary library(other);
+            const int base = library.createPlaylist(QStringLiteral("Base"));
+            for (int i = 0; i < 40; ++i)
+                library.addTrack(base, makeTrack(QStringLiteral("Base %1").arg(i),
+                                                 QStringLiteral("Artist")));
+        }
+        {
+            LocalLibrary library(other);
+            const int later = library.createPlaylist(QStringLiteral("Later"));
+            QVector<Track> tracks;
+            for (int i = 0; i < 60; ++i)
+                tracks << makeTrack(QStringLiteral("Later %1").arg(i), QStringLiteral("Artist"));
+            QCOMPARE(library.addTracks(later, tracks), 60);
+            QVERIFY(QFile::copy(other + QStringLiteral("-wal"), strayWal));
+        }
+        {
+            LocalLibrary library(path);
+            for (int p = 0; p < 3; ++p) {
+                const int id = library.createPlaylist(QStringLiteral("Mine %1").arg(p));
+                QVector<Track> tracks;
+                for (int i = 0; i < 25; ++i)
+                    tracks << makeTrack(QStringLiteral("Mine %1-%2").arg(p).arg(i),
+                                        QStringLiteral("Me"));
+                QCOMPARE(library.addTracks(id, tracks), 25);
+            }
+            QVERIFY(library.setLiked(makeTrack(QStringLiteral("Loved"), QStringLiteral("Me")), true));
+        }
+        QVERIFY(!QFileInfo::exists(path + QStringLiteral("-wal")));
+        QVERIFY(QFile::copy(strayWal, path + QStringLiteral("-wal")));
+        QVERIFY2(quickCheck(path) != QStringLiteral("ok"), "fixture should be damaged");
+
+        LocalLibrary library(path);
+        QVERIFY(library.available());
+        QVERIFY(!library.recoveryNotice().isEmpty());
+        const QVector<LocalPlaylist> playlists = library.playlists();
+        QCOMPARE(playlists.size(), 3);
+        for (const LocalPlaylist &playlist : playlists)
+            QCOMPARE(library.tracks(playlist.id).size(), 25);
+        QCOMPARE(library.likedTracks().size(), 1);
+        QVERIFY(!filesStartingWith(dir.path(), QStringLiteral("moodify.db.damaged-")).isEmpty());
+
+        const int added = library.createPlaylist(QStringLiteral("After repair"));
+        QVERIFY(added > 0);
+        QVERIFY(library.addTrack(added, makeTrack(QStringLiteral("New"), QStringLiteral("Me"))));
+    }
+
+    void damagedMainFileIsRebuiltFromReadableRows()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.path() + QStringLiteral("/moodify.db");
+        {
+            LocalLibrary library(path);
+            for (int p = 0; p < 2; ++p) {
+                const int id = library.createPlaylist(QStringLiteral("List %1").arg(p));
+                QVector<Track> tracks;
+                for (int i = 0; i < 30; ++i)
+                    tracks << makeTrack(QStringLiteral("Song %1-%2").arg(p).arg(i),
+                                        QStringLiteral("Band"));
+                QCOMPARE(library.addTracks(id, tracks), 30);
+            }
+            QVERIFY(library.setLiked(makeTrack(QStringLiteral("Fav"), QStringLiteral("Band")), true));
+        }
+
+        int pageSize = 0;
+        const int indexRoot =
+            rootPageOf(path, QStringLiteral("sqlite_autoindex_playlist_tracks_1"), &pageSize);
+        QVERIFY(indexRoot > 1 && pageSize > 0);
+        {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::ReadWrite));
+            QVERIFY(file.seek(qint64(indexRoot - 1) * pageSize));
+            file.write(QByteArray(64, char(0xFF)));
+        }
+        QVERIFY2(quickCheck(path) != QStringLiteral("ok"), "fixture should be damaged");
+
+        LocalLibrary library(path);
+        QVERIFY(library.available());
+        QVERIFY(!library.recoveryNotice().isEmpty());
+        const QVector<LocalPlaylist> playlists = library.playlists();
+        QCOMPARE(playlists.size(), 2);
+        for (const LocalPlaylist &playlist : playlists)
+            QCOMPARE(library.tracks(playlist.id).size(), 30);
+        QCOMPARE(library.likedTracks().size(), 1);
+        QCOMPARE(quickCheck(path), QStringLiteral("ok"));
+        QVERIFY(!filesStartingWith(dir.path(), QStringLiteral("moodify.db.damaged-")).isEmpty());
+    }
+
+    void tracksCarryDateAdded()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        LocalLibrary library(dir.path() + QStringLiteral("/moodify.db"));
+        const int id = library.createPlaylist(QStringLiteral("Dated"));
+        QVERIFY(library.addTrack(id, makeTrack(QStringLiteral("Now"), QStringLiteral("Me"))));
+        const QVector<Track> tracks = library.tracks(id);
+        QCOMPARE(tracks.size(), 1);
+        QCOMPARE(tracks.first().dateAdded,
+                 QLocale().toString(QDate::currentDate(), QStringLiteral("d MMM yyyy")));
+    }
+
+    void migratesLegacyTracksWithoutDateAdded()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.path() + QStringLiteral("/moodify.db");
+        const QString connection = QStringLiteral("tst_locallibrary_legacy_tracks");
+        {
+            QSqlDatabase legacy = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+            legacy.setDatabaseName(path);
+            QVERIFY(legacy.open());
+            QSqlQuery query(legacy);
+            QVERIFY(query.exec(QStringLiteral(
+                "CREATE TABLE playlists (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                " name TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)")));
+            QVERIFY(query.exec(QStringLiteral(
+                "INSERT INTO playlists (name, created_at, updated_at) VALUES ('Old', 1, 1)")));
+            QVERIFY(query.exec(QStringLiteral(
+                "CREATE TABLE playlist_tracks (playlist_id INTEGER NOT NULL,"
+                " position INTEGER NOT NULL, external_id TEXT, title TEXT, artist TEXT,"
+                " album TEXT, artwork_url TEXT, cover_key TEXT, color1 TEXT, color2 TEXT,"
+                " duration_sec INTEGER, source INTEGER, local_file TEXT,"
+                " PRIMARY KEY (playlist_id, position))")));
+            QVERIFY(query.exec(QStringLiteral(
+                "INSERT INTO playlist_tracks (playlist_id, position, title, artist)"
+                " VALUES (1, 0, 'Before', 'Them')")));
+        }
+        QSqlDatabase::removeDatabase(connection);
+
+        LocalLibrary library(path);
+        QVERIFY(library.available());
+        QVector<Track> tracks = library.tracks(1);
+        QCOMPARE(tracks.size(), 1);
+        QVERIFY(tracks.first().dateAdded.isEmpty());
+
+        QVERIFY(library.addTrack(1, makeTrack(QStringLiteral("After"), QStringLiteral("Them"))));
+        tracks = library.tracks(1);
+        QCOMPARE(tracks.size(), 2);
+        QVERIFY(!tracks.last().dateAdded.isEmpty());
+    }
+
+    void healthyDatabaseIsLeftAlone()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.path() + QStringLiteral("/moodify.db");
+        {
+            LocalLibrary library(path);
+            QVERIFY(library.createPlaylist(QStringLiteral("Fine")) > 0);
+        }
+        LocalLibrary library(path);
+        QVERIFY(library.recoveryNotice().isEmpty());
+        QCOMPARE(library.playlists().size(), 1);
+        QVERIFY(filesStartingWith(dir.path(), QStringLiteral("moodify.db.damaged-")).isEmpty());
     }
 };
 

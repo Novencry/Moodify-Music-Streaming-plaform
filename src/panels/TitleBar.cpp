@@ -15,6 +15,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPixmap>
 #include <QParallelAnimationGroup>
 #include <QPropertyAnimation>
 #include <QScreen>
@@ -200,10 +201,15 @@ protected:
         if (event->button() == Qt::LeftButton) {
             m_pressed = false;
             update();
-            // The callback closes (and destroys) the popup, so nothing
-            // may touch this row after it returns.
-            if (onActivated)
-                onActivated();
+            // The callback closes (and destroys) the popup, so
+            // nothing may touch this row after it returns: copy the
+            // callback, invoke it, and bail out without calling the
+            // base handler on a potentially destroyed `this`.
+            const std::function<void()> callback = onActivated;
+            if (callback) {
+                callback();
+                return;
+            }
         }
         QWidget::mouseReleaseEvent(event);
     }
@@ -830,6 +836,7 @@ void TitleBar::refreshThemeButton()
                                   ? QStringLiteral("Theme: Light — click for Dynamic (auto from artwork)")
                                   : QStringLiteral("Theme: Dynamic (auto from artwork) — click for Pure Dark"));
 }
+
 
 void TitleBar::updateMaximizeIcon()
 {

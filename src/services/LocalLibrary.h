@@ -54,6 +54,9 @@ public:
 
     bool available() const { return m_available; }
     QString databasePath() const;
+    // Non-empty when opening found the database damaged and repaired it:
+    // what was restored and where the damaged files were kept.
+    QString recoveryNotice() const { return m_recoveryNotice; }
 
     QVector<LocalPlaylist> playlists() const;
     QVector<Track> tracks(int playlistId) const;
@@ -98,6 +101,8 @@ signals:
 
 private:
     bool openDatabase();
+    void recoverIfDamaged(const QString &path);
+    int salvageFrom(const QString &damagedPath);
     bool touchPlaylist(int playlistId);
     QSqlDatabase db() const;
 
@@ -105,6 +110,8 @@ private:
     QString m_connectionName =
         QStringLiteral("moodify-local-%1").arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
     bool m_available = false;
+    QString m_recoveryNotice;
+    QString m_salvageSource;
 };
 
 } // namespace moodify

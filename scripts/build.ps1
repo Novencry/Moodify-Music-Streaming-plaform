@@ -43,7 +43,7 @@ if (-not $qtPath) {
 Write-Host "Qt:    $qtPath"
 Write-Host "MSVC:  $vsPath"
 
-$batch = Join-Path $env:TEMP 'musicplayer-build.cmd'
+$batch = Join-Path $env:TEMP "musicplayer-build-$PID.cmd"
 @"
 @echo off
 call "$vcvars" >nul

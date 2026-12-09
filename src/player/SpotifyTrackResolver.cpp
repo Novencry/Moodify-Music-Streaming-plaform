@@ -2,6 +2,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
@@ -18,17 +19,9 @@ namespace {
 
 constexpr int kPageTimeoutMs = 15000;
 
-QString matchFilePath()
-{
-    QString base = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    if (base.isEmpty())
-        base = QDir::tempPath() + QStringLiteral("/MusicPlayer");
-    return base + QStringLiteral("/spotify-matches.json");
-}
-
 QJsonObject loadMatches()
 {
-    QFile file(matchFilePath());
+    QFile file(SpotifyTrackResolver::matchFilePath());
     if (!file.open(QIODevice::ReadOnly))
         return {};
     return QJsonDocument::fromJson(file.readAll()).object();
@@ -36,8 +29,9 @@ QJsonObject loadMatches()
 
 void saveMatches(const QJsonObject &matches)
 {
-    QDir().mkpath(QFileInfo(matchFilePath()).absolutePath());
-    QSaveFile file(matchFilePath());
+    const QString path = SpotifyTrackResolver::matchFilePath();
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly))
         return;
     file.write(QJsonDocument(matches).toJson(QJsonDocument::Compact));
@@ -133,29 +127,135 @@ QString SpotifyTrackResolver::searchQuery(const SpotifyTrackMeta &meta)
                                  : meta.artist + QStringLiteral(" - ") + meta.title + QStringLiteral(" audio");
 }
 
-SpotifyTrackResolver::Match SpotifyTrackResolver::cachedMatch(const QString &spotifyId)
+QString SpotifyTrackResolver::matchFilePath()
 {
-    const QJsonObject entry = loadMatches().value(spotifyId).toObject();
-    return {entry.value(QStringLiteral("v")).toString(), entry.value(QStringLiteral("t")).toString()};
+    QString base = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    if (base.isEmpty())
+        base = QDir::tempPath() + QStringLiteral("/MusicPlayer");
+    return base + QStringLiteral("/spotify-matches.json");
+}
+
+bool SpotifyTrackResolver::durationFits(int cachedSec, int expectedSec)
+{
+    if (cachedSec <= 0 || expectedSec <= 0)
+        return true;
+    return YtDlp::pickSearchMatch({{QString(), QString(), double(cachedSec)}}, expectedSec) >= 0;
+}
+
+SpotifyTrackResolver::Match SpotifyTrackResolver::lookupMatch(const QJsonObject &store,
+                                                              const QString &spotifyId,
+                                                              int expectedSec, bool *mismatched)
+{
+    if (mismatched)
+        *mismatched = false;
+    const QJsonObject entry = store.value(spotifyId).toObject();
+    const Match match{entry.value(QStringLiteral("v")).toString(),
+                      entry.value(QStringLiteral("t")).toString(),
+                      entry.value(QStringLiteral("d")).toInt()};
+    if (match.videoId.isEmpty())
+        return {};
+    if (!durationFits(match.durationSec, expectedSec)) {
+        if (mismatched)
+            *mismatched = true;
+        return {};
+    }
+    return match;
+}
+
+QStringList SpotifyTrackResolver::rejectedIdsIn(const QJsonObject &store, const QString &spotifyId)
+{
+    QStringList ids;
+    const QJsonArray array = store.value(spotifyId).toObject().value(QStringLiteral("x")).toArray();
+    for (const QJsonValue &value : array) {
+        const QString id = value.toString();
+        if (!id.isEmpty() && !ids.contains(id))
+            ids.append(id);
+    }
+    return ids;
+}
+
+QJsonObject SpotifyTrackResolver::withMatch(QJsonObject store, const QString &spotifyId,
+                                            const Match &match)
+{
+    QJsonObject entry{{QStringLiteral("v"), match.videoId}, {QStringLiteral("t"), match.videoTitle}};
+    if (match.durationSec > 0)
+        entry.insert(QStringLiteral("d"), match.durationSec);
+    const QStringList rejected = rejectedIdsIn(store, spotifyId);
+    if (!rejected.isEmpty())
+        entry.insert(QStringLiteral("x"), QJsonArray::fromStringList(rejected));
+    store.insert(spotifyId, entry);
+    return store;
+}
+
+QJsonObject SpotifyTrackResolver::withoutMatch(QJsonObject store, const QString &spotifyId,
+                                               bool reject)
+{
+    if (!store.contains(spotifyId))
+        return store;
+    QStringList rejected = rejectedIdsIn(store, spotifyId);
+    const QString videoId = store.value(spotifyId).toObject().value(QStringLiteral("v")).toString();
+    if (reject && !videoId.isEmpty() && !rejected.contains(videoId))
+        rejected.append(videoId);
+    while (rejected.size() > kMaxRejectedIds)
+        rejected.removeFirst();
+
+    if (rejected.isEmpty())
+        store.remove(spotifyId);
+    else
+        store.insert(spotifyId, QJsonObject{{QStringLiteral("x"), QJsonArray::fromStringList(rejected)}});
+    return store;
+}
+
+QVector<YtSearchCandidate> SpotifyTrackResolver::withoutRejected(
+    const QVector<YtSearchCandidate> &candidates, const QStringList &rejected)
+{
+    QVector<YtSearchCandidate> kept;
+    for (const YtSearchCandidate &candidate : candidates) {
+        if (!rejected.contains(candidate.videoId))
+            kept.append(candidate);
+    }
+    return kept;
+}
+
+SpotifyTrackResolver::Match SpotifyTrackResolver::cachedMatch(const QString &spotifyId,
+                                                              int expectedSec)
+{
+    const QJsonObject store = loadMatches();
+    bool mismatched = false;
+    const Match match = lookupMatch(store, spotifyId, expectedSec, &mismatched);
+    if (mismatched)
+        saveMatches(withoutMatch(store, spotifyId, true));
+    return match;
 }
 
 void SpotifyTrackResolver::rememberMatch(const QString &spotifyId, const Match &match)
 {
     if (spotifyId.isEmpty() || match.videoId.isEmpty())
         return;
-    QJsonObject matches = loadMatches();
-    matches.insert(spotifyId, QJsonObject{{QStringLiteral("v"), match.videoId},
-                                          {QStringLiteral("t"), match.videoTitle}});
-    saveMatches(matches);
+    saveMatches(withMatch(loadMatches(), spotifyId, match));
 }
 
 void SpotifyTrackResolver::forgetMatch(const QString &spotifyId)
 {
-    QJsonObject matches = loadMatches();
-    if (!matches.contains(spotifyId))
+    const QJsonObject store = loadMatches();
+    if (!store.contains(spotifyId))
         return;
-    matches.remove(spotifyId);
-    saveMatches(matches);
+    saveMatches(withoutMatch(store, spotifyId, false));
+}
+
+QString SpotifyTrackResolver::rejectMatch(const QString &spotifyId)
+{
+    const QJsonObject store = loadMatches();
+    const QString videoId = store.value(spotifyId).toObject().value(QStringLiteral("v")).toString();
+    if (videoId.isEmpty())
+        return {};
+    saveMatches(withoutMatch(store, spotifyId, true));
+    return videoId;
+}
+
+QStringList SpotifyTrackResolver::rejectedIds(const QString &spotifyId)
+{
+    return rejectedIdsIn(loadMatches(), spotifyId);
 }
 
 void SpotifyTrackResolver::fetchMeta(const QString &spotifyId, QObject *context,

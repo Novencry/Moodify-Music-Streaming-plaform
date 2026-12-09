@@ -26,36 +26,36 @@ void computeVariant(const Track &track, TrackVariant &variant, QString &badge)
         return;
     }
 
-    static const QRegularExpression liveWord(QStringLiteral(R"(\blive\b)"));
+    static thread_local const QRegularExpression liveWord(QStringLiteral(R"(\blive\b)"));
     const auto liveMatch = liveWord.match(title);
     if (liveMatch.hasMatch() && liveMatch.capturedStart() > 0) {
         finish(TrackVariant::Live, QStringLiteral("Live"));
         return;
     }
 
-    static const QRegularExpression remixWord(QStringLiteral(R"(\bremix\b)"));
+    static thread_local const QRegularExpression remixWord(QStringLiteral(R"(\bremix\b)"));
     if (remixWord.match(title).hasMatch()) {
         finish(TrackVariant::Remix, QStringLiteral("Remix"));
         return;
     }
 
-    static const QRegularExpression coverWord(QStringLiteral(R"(\bcover\b)"));
+    static thread_local const QRegularExpression coverWord(QStringLiteral(R"(\bcover\b)"));
     if (coverWord.match(title).hasMatch()) {
         finish(TrackVariant::Cover, QStringLiteral("Cover"));
         return;
     }
 
-    static const QRegularExpression acousticWord(QStringLiteral(R"(\bacoustic\b)"));
+    static thread_local const QRegularExpression acousticWord(QStringLiteral(R"(\bacoustic\b)"));
     if (acousticWord.match(title).hasMatch()) {
         finish(TrackVariant::Acoustic, QStringLiteral("Acoustic"));
         return;
     }
 
-    static const QRegularExpression otherWord(
+    static thread_local const QRegularExpression otherWord(
         QStringLiteral(R"(\b(karaoke|instrumental|nightcore|sped\s*up|slowed(?:\s*\+\s*reverb)?|reverb|lo-?fi|8d)\b)"));
     const auto otherMatch = otherWord.match(title);
     if (otherMatch.hasMatch()) {
-        static const QRegularExpression keyword(
+        static thread_local const QRegularExpression keyword(
             QStringLiteral(R"(\b(karaoke|instrumental|nightcore|sped\s*up|slowed(?:\s*\+\s*reverb)?|reverb|lo-?fi|8d)\b)"),
             QRegularExpression::CaseInsensitiveOption);
         const auto match = keyword.match(track.title);
@@ -98,8 +98,8 @@ QString originalTrackTitle(const Track &track)
 {
     QString title = track.title;
 
-    static const QRegularExpression bracketed(QStringLiteral(R"([\[(][^\]\)]*[\]\)])"));
-    static const QRegularExpression noiseWord(
+    static thread_local const QRegularExpression bracketed(QStringLiteral(R"([\[(][^\]\)]*[\]\)])"));
+    static thread_local const QRegularExpression noiseWord(
         QStringLiteral(R"(\b(official|music\s*video|lyric|video|audio|visualizer|live|cover|remix|acoustic|karaoke|instrumental|hd|hq|4k|explicit|remaster|performance|nightcore|sped|slowed|reverb|lo-?fi|8d|mv|topic)\b)"),
         QRegularExpression::CaseInsensitiveOption);
     QString cleaned;
@@ -115,10 +115,10 @@ QString originalTrackTitle(const Track &track)
     cleaned += title.mid(last);
     title = cleaned;
 
-    static const QRegularExpression officialTail(QStringLiteral(R"(\s*-\s*official\b.*$)"),
+    static thread_local const QRegularExpression officialTail(QStringLiteral(R"(\s*-\s*official\b.*$)"),
                                                   QRegularExpression::CaseInsensitiveOption);
     title.remove(officialTail);
-    static const QRegularExpression coverByTail(QStringLiteral(R"(\s+cover\s+by\s+.*$)"),
+    static thread_local const QRegularExpression coverByTail(QStringLiteral(R"(\s+cover\s+by\s+.*$)"),
                                                   QRegularExpression::CaseInsensitiveOption);
     title.remove(coverByTail);
     const int pipe = title.indexOf(QStringLiteral(" | "));
@@ -147,10 +147,20 @@ bool isOfficialLabelTrack(const Track &track)
     return false;
 }
 
+QString defaultCoverKey(const Track &track)
+{
+    const QString base = track.album.isEmpty() ? track.title : track.album;
+    const QString artist = track.artist.simplified().toLower();
+    if (artist.isEmpty())
+        return base;
+    return base + kCoverKeyArtistSeparator + artist;
+}
+
 void ensureDisplayData(Track &track)
 {
-    if (track.coverKey.isEmpty())
-        track.coverKey = track.album.isEmpty() ? track.title : track.album;
+    const QString albumOnlyKey = track.album.isEmpty() ? track.title : track.album;
+    if (track.coverKey.isEmpty() || track.coverKey == albumOnlyKey)
+        track.coverKey = defaultCoverKey(track);
     if (!track.color1.isValid() || !track.color2.isValid()) {
         const uint seed = uint(qHash(track.coverKey));
         track.color1 = QColor::fromHsv(int(seed % 360), 150, 190);

@@ -28,6 +28,7 @@ class FullscreenPlayer : public QWidget
     Q_OBJECT
 public:
     explicit FullscreenPlayer(QWidget *parent = nullptr);
+    ~FullscreenPlayer() override;
 
 signals:
     void closeRequested();
@@ -57,6 +58,8 @@ private:
     void refreshBackground();
     void updateSmoothTimer();
     void updateBlobTimer();
+    // Inhibits Windows display sleep while fullscreen is visible.
+    void setDisplayAwake(bool awake);
     // ivLyrics-style idle chrome: transport/top bar fade out after a
     // few seconds without mouse movement and return on any movement.
     void pokeChrome();
@@ -90,6 +93,7 @@ private:
     LyricsPage *m_lyrics = nullptr;
     bool m_seeking = false;
     bool m_playing = false;
+    bool m_displayAwake = false;
 
 
 

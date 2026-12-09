@@ -1,6 +1,8 @@
 #include "MainWindow.h"
 
 #include "LibrarySidebar.h"
+#include "LocalLibrary.h"
+#include "ModalDialog.h"
 #include "Navigation.h"
 #include "NotificationService.h"
 #include "NowPlayingPanel.h"
@@ -260,13 +262,29 @@ std::vector<std::string> sanitizedLaunchArguments(int argc, char *argv[])
 
 }
 
+// Processes started by an agent session (Claude Code sets CLAUDECODE) run
+// with AppData redirected into the agent's package, which splits SQLite's
+// db/-wal/-shm set between two folders and corrupted the real library.
+// Such launches, or an explicit MOODIFY_PROFILE, get their own data
+// folder, settings key and single-instance pipe.
+QString dataProfile()
+{
+    QString profile = qEnvironmentVariable("MOODIFY_PROFILE");
+    if (profile.isEmpty() && qEnvironmentVariableIsSet("CLAUDECODE"))
+        profile = QStringLiteral("agent");
+    profile.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9_-]")), QString());
+    return profile;
+}
+
 QString singleInstanceServerName()
 {
     QString user = qEnvironmentVariable("USERNAME");
     if (user.isEmpty())
         user = QStringLiteral("user");
     user.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9]")), QStringLiteral("_"));
-    return QStringLiteral("moodify-musicplayer-%1").arg(user);
+    const QString profile = dataProfile();
+    return profile.isEmpty() ? QStringLiteral("moodify-musicplayer-%1").arg(user)
+                             : QStringLiteral("moodify-musicplayer-%1-%2").arg(user, profile);
 }
 
 int main(int argc, char *argv[])
@@ -297,7 +315,10 @@ int main(int argc, char *argv[])
     QApplication app(argc, argv);
 
 
-    QApplication::setApplicationName(QStringLiteral("MusicPlayer"));
+    const QString profile = dataProfile();
+    QApplication::setApplicationName(profile.isEmpty()
+                                         ? QStringLiteral("MusicPlayer")
+                                         : QStringLiteral("MusicPlayer-") + profile);
     QApplication::setOrganizationName(QStringLiteral("MusicPlayer"));
     QGuiApplication::setApplicationDisplayName(QStringLiteral("Moodify"));
     QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/m.png")));
@@ -349,6 +370,11 @@ int main(int argc, char *argv[])
 
     MainWindow window;
     window.show();
+    if (const QString notice = LocalLibrary::instance()->recoveryNotice(); !notice.isEmpty()) {
+        QTimer::singleShot(0, &window, [&window, notice] {
+            ModalDialog::inform(&window, QObject::tr("Library repaired"), notice);
+        });
+    }
 
     // Fresh launch from a Windows toast click
     // (--notification-id=<base64url id> in our own arguments; the

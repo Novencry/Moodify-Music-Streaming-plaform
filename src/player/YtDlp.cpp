@@ -13,10 +13,13 @@
 #include <QDateTime>
 #include <QHash>
 #include <QList>
+#include <QMetaObject>
+#include <QMutex>
 #include <QPair>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QRunnable>
+#include <QSet>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QThreadPool>
@@ -38,6 +41,10 @@ namespace {
 // duplicate yt-dlp process writing the same output file.
 struct DownloadEntry {
     bool video = false;
+    // True when any requester wants the file for actual playback
+    // (not just prefetch): the finished download then counts as
+    // played for the cache cycle. Waiters OR their flag in.
+    bool forPlayback = false;
     QList<QPair<YtDlp *, Track>> audioWaiters;
     QList<QPair<YtDlp *, Track>> videoWaiters;
 };
@@ -66,6 +73,26 @@ void rememberResolvedVideoId(const QString &query, const QString &videoId)
     if (ids.size() > 1000)
         ids.clear();
     ids.insert(query, videoId);
+}
+
+// Cache-cycle "played" set: video ids whose cached file has actually
+// been played this session (prefetches do not count). Shared across
+// instances like the tables above; guarded because the startup prune
+// runs on the pool while notePlayed() runs on the GUI thread.
+QSet<QString> &playedCacheIds()
+{
+    static QSet<QString> ids;
+    return ids;
+}
+QMutex &playedCacheMutex()
+{
+    static QMutex mutex;
+    return mutex;
+}
+void resetPlayedCacheIds()
+{
+    const QMutexLocker locker(&playedCacheMutex());
+    playedCacheIds().clear();
 }
 
 // Retire a still-running process WITHOUT destroying it while running:
@@ -182,13 +209,16 @@ void YtDlp::pruneCache() {
 
 void YtDlp::pruneCacheImpl() {
     // The download cache otherwise grows without bound: every played or
-    // prefetched track (audio and video) lands here permanently. Keep at
-    // most ~1 GiB, evicting least-recently-modified files first. Called at
-    // construction (startup, when nothing is downloading) and before each
-    // new download, so a long session cannot exceed the cap by more than
-    // the downloads already in flight.
-    constexpr qint64 kMaxCacheBytes = 1024LL * 1024 * 1024;
-
+    // prefetched track (audio and video) lands here permanently. It is
+    // a cycle with an 800 MiB hard cap: once the cache grows past the
+    // cap the whole cache is cleared and refilling starts over (the
+    // same restart happens when every cached song has been played —
+    // see notePlayed()). Files locked by a playing track survive the
+    // clear (the OS refuses the removal) and simply start the new
+    // cycle as its first entries. Called at construction (startup,
+    // when nothing is downloading) and before each new download, so a
+    // long session cannot exceed the cap by more than the downloads
+    // already in flight.
     QFileInfoList entries = QDir(cacheDir()).entryInfoList(QDir::Files);
     qint64 total = 0;
     for (const QFileInfo &info : std::as_const(entries))
@@ -196,25 +226,64 @@ void YtDlp::pruneCacheImpl() {
     if (total <= kMaxCacheBytes)
         return;
 
-    std::sort(entries.begin(), entries.end(),
-              [](const QFileInfo &a, const QFileInfo &b) {
-                  return a.lastModified() < b.lastModified();
-              });
+    const int removedCount = clearCache();
+    resetPlayedCacheIds();
+    qInfo() << "YtDlp cache cycle: cleared" << removedCount << "files ("
+            << (total / (1024 * 1024)) << "MiB over the "
+            << (kMaxCacheBytes / (1024 * 1024)) << "MiB cap); refilling";
+}
 
-    qint64 removedBytes = 0;
-    int removedCount = 0;
-    for (const QFileInfo &info : std::as_const(entries)) {
-        if (total <= kMaxCacheBytes)
-            break;
-        if (QFile::remove(info.absoluteFilePath())) {
-            total -= info.size();
-            removedBytes += info.size();
-            ++removedCount;
-        }
+QString YtDlp::cacheIdForFileName(const QString &fileName)
+{
+    const int dot = fileName.indexOf(QLatin1Char('.'));
+    return dot > 0 ? fileName.left(dot) : fileName;
+}
+
+bool YtDlp::allCacheFilesPlayed(const QStringList &fileNames,
+                                const QStringList &playedIds)
+{
+    if (fileNames.isEmpty())
+        return false;
+    const QSet<QString> played(playedIds.cbegin(), playedIds.cend());
+    for (const QString &fileName : fileNames) {
+        if (!played.contains(cacheIdForFileName(fileName)))
+            return false;
     }
-    if (removedCount > 0)
-        qInfo() << "YtDlp cache pruned:" << removedCount << "files,"
-                << (removedBytes / (1024 * 1024)) << "MiB removed";
+    return true;
+}
+
+void YtDlp::notePlayed(const QString &videoId)
+{
+    if (videoId.isEmpty() || !QCoreApplication::instance())
+        return;
+    {
+        const QMutexLocker locker(&playedCacheMutex());
+        playedCacheIds().insert(videoId);
+    }
+    // Defer the clear-all evaluation one event-loop turn: callers
+    // reach us from the cache-hit/download-finish path right before
+    // emitting audioReady, and the player opens the file from that
+    // signal — clearing synchronously here could delete the file it
+    // is about to open. One turn later playback has it locked (and
+    // locked files survive a clear anyway).
+    QTimer::singleShot(0, this, [this] {
+        QStringList fileNames;
+        QStringList played;
+        {
+            const QMutexLocker locker(&playedCacheMutex());
+            played = playedCacheIds().values();
+        }
+        const QFileInfoList entries = QDir(cacheDir()).entryInfoList(QDir::Files);
+        fileNames.reserve(entries.size());
+        for (const QFileInfo &info : entries)
+            fileNames.append(info.fileName());
+        if (!allCacheFilesPlayed(fileNames, played))
+            return;
+        const int removed = clearCache();
+        resetPlayedCacheIds();
+        qInfo() << "YtDlp cache cycle: every cached song has been played;"
+                << "cleared" << removed << "files and restarted the cache";
+    });
 }
 
 QString YtDlp::findExecutable() {
@@ -318,7 +387,22 @@ QString YtDlp::findCachedFile(const QString &id) {
     return {};
 }
 
+void YtDlp::cancelSearch() {
+    ++m_searchGeneration;
+    if (m_searchProcess) {
+        retireProcess(m_searchProcess);
+        m_searchProcess = nullptr;
+    }
+}
+
 void YtDlp::search(const QString &query, int maxResults) {
+    // An empty search is a cancellation, not a search: never spawn a
+    // yt-dlp for blank text, and never emit a stale result for it.
+    if (query.trimmed().isEmpty()) {
+        cancelSearch();
+        return;
+    }
+
     const QString exe = executable();
     if (exe.isEmpty()) {
         emit searchFailed(tr("yt-dlp was not found. Install it (winget install yt-dlp.yt-dlp) "
@@ -326,6 +410,7 @@ void YtDlp::search(const QString &query, int maxResults) {
         return;
     }
 
+    const quint64 generation = ++m_searchGeneration;
     if (m_searchProcess) {
         retireProcess(m_searchProcess);
         m_searchProcess = nullptr;
@@ -334,29 +419,71 @@ void YtDlp::search(const QString &query, int maxResults) {
     auto *process = new QProcess(this);
     m_searchProcess = process;
 
-    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart) {
-            if (m_searchProcess == process)
-                m_searchProcess = nullptr;
-            emit searchFailed(tr("Could not start yt-dlp: %1").arg(process->errorString()));
-            process->deleteLater();
-        }
-    });
+    // Settled-once guard: errorOccurred(FailedToStart) and finished
+    // must not both run (and both deleteLater the same captured
+    // process) — the first one disconnects us and owns the deletion.
+    auto settled = std::make_shared<bool>(false);
+    connect(process, &QProcess::errorOccurred, this,
+            [this, process, generation, settled](QProcess::ProcessError error) {
+                if (error == QProcess::FailedToStart && !*settled) {
+                    *settled = true;
+                    if (generation == m_searchGeneration) {
+                        if (m_searchProcess == process)
+                            m_searchProcess = nullptr;
+                        emit searchFailed(
+                            tr("Could not start yt-dlp: %1").arg(process->errorString()));
+                    }
+                    process->disconnect(this);
+                    process->deleteLater();
+                }
+            });
 
-    connect(process, &QProcess::finished, this, [this, process](int code, QProcess::ExitStatus status) {
-        const QByteArray out = process->readAllStandardOutput();
-        const QByteArray err = process->readAllStandardError();
-        if (m_searchProcess == process)
-            m_searchProcess = nullptr;
-        process->deleteLater();
+    connect(process, &QProcess::finished, this,
+            [this, process, generation, settled](int code, QProcess::ExitStatus status) {
+                if (*settled)
+                    return;
+                *settled = true;
+                const QByteArray out = process->readAllStandardOutput();
+                const QByteArray err = process->readAllStandardError();
+                if (m_searchProcess == process)
+                    m_searchProcess = nullptr;
+                process->disconnect(this);
+                process->deleteLater();
 
-        if (status != QProcess::NormalExit || code != 0) {
-            emit searchFailed(tr("YouTube search failed: %1")
-                                  .arg(QString::fromUtf8(err).trimmed().right(400)));
-            return;
-        }
-        parseSearchOutput(out);
-    });
+                if (generation != m_searchGeneration)
+                    return; // superseded/cancelled while yt-dlp was running
+
+                if (status != QProcess::NormalExit || code != 0) {
+                    emit searchFailed(tr("YouTube search failed: %1")
+                                          .arg(QString::fromUtf8(err).trimmed().right(400)));
+                    return;
+                }
+                // Parse on the thread pool: a `--dump-single-json`
+                // payload (thumbnails and all, up to 60 entries) is
+                // the heaviest JSON parse in the app, and doing it on
+                // the GUI thread froze typing for its whole duration.
+                // The generation is re-checked on the GUI thread
+                // before emitting, so a search superseded while its
+                // parse was queued can never deliver stale results.
+                QThreadPool::globalInstance()->start([this, generation, out] {
+                    QVector<Track> tracks;
+                    QString error;
+                    const bool ok = parseSearchJson(out, tracks, error);
+                    QMetaObject::invokeMethod(
+                        this,
+                        [this, generation, ok, error, tracks] {
+                            if (generation != m_searchGeneration)
+                                return;
+                            if (!ok) {
+                                emit searchFailed(
+                                    tr("Unexpected output from yt-dlp: %1").arg(error));
+                            } else {
+                                emit searchFinished(tracks);
+                            }
+                        },
+                        Qt::QueuedConnection);
+                });
+            });
 
     process->start(exe, {"--flat-playlist", "--dump-single-json", "--no-warnings",
                          QStringLiteral("ytsearch%1:%2").arg(maxResults).arg(query)});
@@ -370,19 +497,23 @@ void YtDlp::search(const QString &query, int maxResults) {
     disablePowerThrottlingForProcess(process->processId());
 }
 
-void YtDlp::parseSearchOutput(const QByteArray &json) {
+bool YtDlp::parseSearchJson(const QByteArray &json, QVector<Track> &tracks, QString &error) {
     QJsonParseError parseError{};
     const QJsonDocument doc = QJsonDocument::fromJson(json, &parseError);
     if (doc.isNull() || !doc.isObject()) {
-        emit searchFailed(tr("Unexpected output from yt-dlp: %1").arg(parseError.errorString()));
-        return;
+        error = parseError.errorString();
+        tracks.clear();
+        return false;
     }
 
     const QJsonArray entries = doc.object().value("entries").toArray();
-    QVector<Track> tracks;
+    tracks.clear();
     tracks.reserve(entries.size());
 
-    static const QRegularExpression topicSuffix("\\s*-\\s*Topic$");
+    // thread_local: this parser runs on thread-pool workers (several
+    // YtDlp instances parse in parallel), so each thread compiles and
+    // uses its own copy instead of sharing one regex across threads.
+    static thread_local const QRegularExpression topicSuffix("\\s*-\\s*Topic$");
     for (const QJsonValue &value : entries) {
         const QJsonObject object = value.toObject();
         const QString id = object.value("id").toString();
@@ -416,7 +547,8 @@ void YtDlp::parseSearchOutput(const QByteArray &json) {
         tracks.push_back(track);
     }
 
-    emit searchFinished(tracks);
+    error.clear();
+    return true;
 }
 
 namespace {
@@ -486,19 +618,28 @@ void YtDlp::fetchAudio(const Track &track, bool prefetch) {
         return;
     }
 
-    downloadVideo(track, track.id);
+    downloadVideo(track, track.id, false, !prefetch);
 }
 
 void YtDlp::resolveSpotifyAudio(const Track &track, bool prefetch) {
+    // Replay/prefetch of a track resolved earlier in this session:
+    // go straight to the download (which itself hits the file cache
+    // when present) instead of paying for a second lookup.
+    if (const QString cachedId = resolvedVideoIds().value(track.searchQuery());
+        !cachedId.isEmpty() && !SpotifyTrackResolver::rejectedIds(track.id).contains(cachedId)) {
+        startDownload(track, cachedId, QString(), QString(), !prefetch);
+        return;
+    }
+
     const QString spotifyId = track.id;
     if (!SpotifyTrackResolver::isTrackId(spotifyId)) {
         searchYouTube(track, track.searchQuery(), track.durationSec, prefetch, {});
         return;
     }
 
-    const SpotifyTrackResolver::Match cached = SpotifyTrackResolver::cachedMatch(spotifyId);
+    const SpotifyTrackResolver::Match cached = SpotifyTrackResolver::cachedMatch(spotifyId, track.durationSec);
     if (!cached.videoId.isEmpty()) {
-        startDownload(track, cached.videoId, cached.videoTitle, spotifyId);
+        startDownload(track, cached.videoId, cached.videoTitle, spotifyId, !prefetch);
         return;
     }
 
@@ -562,6 +703,10 @@ void YtDlp::searchYouTube(const Track &track, const QString &query, int expected
                     candidates.append({id, object.value("title").toString(),
                                        object.value("duration").toDouble()});
                 }
+                if (!rememberAs.isEmpty()) {
+                    candidates = SpotifyTrackResolver::withoutRejected(
+                        candidates, SpotifyTrackResolver::rejectedIds(rememberAs));
+                }
                 if (candidates.isEmpty()) {
                     emit audioFailed(track, tr("No YouTube match found for \"%1\".")
                                                 .arg(track.searchQuery()));
@@ -590,13 +735,17 @@ void YtDlp::searchYouTube(const Track &track, const QString &query, int expected
                 }
 
                 const QString videoTitle = match.title;
+                rememberResolvedVideoId(track.searchQuery(), videoId);
                 if (!rememberAs.isEmpty())
-                    SpotifyTrackResolver::rememberMatch(rememberAs, {videoId, videoTitle});
-                startDownload(track, videoId, videoTitle, rememberAs);
+                    SpotifyTrackResolver::rememberMatch(
+                        rememberAs, {videoId, videoTitle, int(match.durationSec)});
+                startDownload(track, videoId, videoTitle, rememberAs, !prefetch);
             });
 
+    const int rejected =
+        rememberAs.isEmpty() ? 0 : int(SpotifyTrackResolver::rejectedIds(rememberAs).size());
     process->start(executable(), {"--flat-playlist", "--dump-single-json", "--no-warnings",
-                                  QStringLiteral("ytsearch3:%1").arg(query)});
+                                  QStringLiteral("ytsearch%1:%2").arg(3 + rejected).arg(query)});
     QTimer::singleShot(60000, process, [process] {
         if (process->state() == QProcess::Running)
             process->kill();
@@ -605,7 +754,7 @@ void YtDlp::searchYouTube(const Track &track, const QString &query, int expected
 }
 
 void YtDlp::startDownload(const Track &track, const QString &videoId, const QString &videoTitle,
-                          const QString &spotifyId) {
+                          const QString &spotifyId, bool forPlayback) {
     Track resolved = track;
     resolved.id = videoId;
     resolved.source = TrackSource::YouTube;
@@ -615,7 +764,7 @@ void YtDlp::startDownload(const Track &track, const QString &videoId, const QStr
         resolved.artworkUrl = QStringLiteral("https://i.ytimg.com/vi/%1/mqdefault.jpg").arg(videoId);
 
     emit audioProgress(tr("Downloading \"%1\"…").arg(resolved.title));
-    downloadVideo(resolved, videoId, false, spotifyId);
+    downloadVideo(resolved, videoId, false, forPlayback, spotifyId);
 }
 
 void YtDlp::fetchVideo(const Track &track) {
@@ -634,7 +783,7 @@ void YtDlp::fetchVideo(const Track &track) {
             if (resolved.artworkUrl.isEmpty())
                 resolved.artworkUrl = QStringLiteral("https://i.ytimg.com/vi/%1/hqdefault.jpg").arg(cachedId);
             emit audioProgress(tr("Downloading music video \"%1\"…").arg(resolved.title));
-            downloadVideo(resolved, cachedId, true);
+            downloadVideo(resolved, cachedId, true, true);
             return;
         }
 
@@ -693,7 +842,7 @@ void YtDlp::fetchVideo(const Track &track) {
                         resolved.artworkUrl = QStringLiteral("https://i.ytimg.com/vi/%1/hqdefault.jpg").arg(videoId);
 
                     emit audioProgress(tr("Downloading music video \"%1\"…").arg(resolved.title));
-                    downloadVideo(resolved, videoId, true);
+                    downloadVideo(resolved, videoId, true, true);
                 });
 
         process->start(exe, {"--flat-playlist", "--dump-single-json", "--no-warnings",
@@ -706,13 +855,15 @@ void YtDlp::fetchVideo(const Track &track) {
         return;
     }
 
-    downloadVideo(track, track.id, true);
+    downloadVideo(track, track.id, true, true);
 }
 
 void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video,
-                          const QString &spotifyId) {
+                          bool forPlayback, const QString &spotifyId) {
     const QString cached = video ? findVideoFile(videoId) : findCachedFile(videoId);
     if (!cached.isEmpty()) {
+        if (forPlayback)
+            notePlayed(videoId);
         Track ready = track;
         ready.localFile = cached;
         if (video)
@@ -727,6 +878,8 @@ void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video
     // second yt-dlp writing the same output file.
     const QString key = downloadKey(videoId, video);
     if (auto it = inFlightDownloads().find(key); it != inFlightDownloads().end()) {
+        if (forPlayback)
+            it->forPlayback = true;
         (video ? it->videoWaiters : it->audioWaiters).append(qMakePair(this, track));
         return;
     }
@@ -750,6 +903,7 @@ void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video
     {
         DownloadEntry entry;
         entry.video = video;
+        entry.forPlayback = forPlayback;
         inFlightDownloads().insert(key, entry);
     }
     // Inactivity watchdog: a download that produces no stdout for 120 s
@@ -887,6 +1041,8 @@ void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video
                     else
                         waiter.first->audioReady(waiterReady, path);
                 }
+                if (entry.forPlayback)
+                    notePlayed(videoId);
             });
 
     QStringList args;

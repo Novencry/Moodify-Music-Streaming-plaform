@@ -3,7 +3,9 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QLocale>
 #include <QSet>
 #include <QSqlDatabase>
 #include <QSqlError>
@@ -11,6 +13,64 @@
 #include <QStandardPaths>
 
 namespace moodify {
+
+namespace {
+
+enum class Health { Healthy, Damaged, Unknown };
+
+bool isCorruptionError(const QSqlError &error)
+{
+    // SQLITE_CORRUPT (11) and SQLITE_NOTADB (26), including extended codes.
+    const int code = error.nativeErrorCode().toInt();
+    return (code & 0xff) == 11 || (code & 0xff) == 26;
+}
+
+// Read-only, so closing it can never checkpoint a damaged WAL into the
+// main file. Unknown (cannot open, locked) never counts as damaged: only
+// a proven corruption may move the user's files.
+Health checkHealth(const QString &path)
+{
+    const QString name =
+        QStringLiteral("moodify-check-%1").arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
+    Health health = Health::Unknown;
+    {
+        QSqlDatabase database = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), name);
+        database.setDatabaseName(path);
+        database.setConnectOptions(QStringLiteral("QSQLITE_OPEN_READONLY"));
+        if (database.open()) {
+            QSqlQuery query(database);
+            if (query.exec(QStringLiteral("PRAGMA quick_check"))) {
+                QStringList problems;
+                while (query.next())
+                    problems << query.value(0).toString();
+                if (isCorruptionError(query.lastError()))
+                    health = Health::Damaged;
+                else if (problems == QStringList{QStringLiteral("ok")})
+                    health = Health::Healthy;
+                else if (!problems.isEmpty())
+                    health = Health::Damaged;
+            } else if (isCorruptionError(query.lastError())) {
+                health = Health::Damaged;
+            }
+        }
+        database.close();
+    }
+    QSqlDatabase::removeDatabase(name);
+    return health;
+}
+
+QStringList tableColumns(QSqlDatabase database, const QString &schema, const QString &table)
+{
+    QStringList columns;
+    QSqlQuery query(database);
+    if (query.exec(QStringLiteral("PRAGMA %1.table_info(%2)").arg(schema, table))) {
+        while (query.next())
+            columns << query.value(1).toString();
+    }
+    return columns;
+}
+
+} // namespace
 
 LocalLibrary *LocalLibrary::instance()
 {
@@ -58,6 +118,8 @@ bool LocalLibrary::openDatabase()
 {
     const QString path = databasePath();
     QDir().mkpath(QFileInfo(path).absolutePath());
+    if (QFileInfo::exists(path))
+        recoverIfDamaged(path);
 
     QSqlDatabase database = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"),
                                                       m_connectionName);
@@ -105,6 +167,7 @@ bool LocalLibrary::openDatabase()
             " duration_sec INTEGER,"
             " source INTEGER,"
             " local_file TEXT,"
+            " added_at INTEGER NOT NULL DEFAULT 0,"
             " PRIMARY KEY (playlist_id, position))"),
         QStringLiteral(
             "CREATE TABLE IF NOT EXISTS liked_tracks ("
@@ -151,6 +214,18 @@ bool LocalLibrary::openDatabase()
             migrate.exec(QStringLiteral(
                 "ALTER TABLE playlists ADD COLUMN cover_url TEXT NOT NULL DEFAULT ''"));
         }
+
+        QSet<QString> trackColumns;
+        QSqlQuery trackInfo(db());
+        if (trackInfo.exec(QStringLiteral("PRAGMA table_info(playlist_tracks)"))) {
+            while (trackInfo.next())
+                trackColumns.insert(trackInfo.value(1).toString());
+        }
+        if (!trackColumns.contains(QStringLiteral("added_at"))) {
+            QSqlQuery migrate(db());
+            migrate.exec(QStringLiteral(
+                "ALTER TABLE playlist_tracks ADD COLUMN added_at INTEGER NOT NULL DEFAULT 0"));
+        }
     }
 
     // After the migrations: an old playlists table has no folder_id until
@@ -162,7 +237,118 @@ bool LocalLibrary::openDatabase()
         qWarning() << "LocalLibrary: folder index setup failed:" << index.lastError().text();
         return false;
     }
+
+    if (!m_salvageSource.isEmpty()) {
+        const int recovered = salvageFrom(m_salvageSource);
+        m_recoveryNotice = tr("Your library database was damaged, so Moodify rebuilt it and "
+                              "recovered %n item(s) from it. Some playlists or songs may be "
+                              "missing. The damaged file was kept as %1.",
+                              nullptr, recovered)
+                               .arg(QDir::toNativeSeparators(m_salvageSource));
+        m_salvageSource.clear();
+    }
     return true;
+}
+
+void LocalLibrary::recoverIfDamaged(const QString &path)
+{
+    if (checkHealth(path) != Health::Damaged)
+        return;
+
+    const QString aside = path + QStringLiteral(".damaged-")
+        + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
+    qWarning() << "LocalLibrary: database is damaged, recovering" << path;
+
+    // A WAL out of step with the main file is the usual cause, and the main
+    // file is then intact up to its last checkpoint. The ".wal" names keep
+    // SQLite from pairing the set-aside journal with anything again.
+    const QString walPath = path + QStringLiteral("-wal");
+    const bool hadWal = QFileInfo::exists(walPath);
+    for (const QString &suffix : {QStringLiteral("-wal"), QStringLiteral("-shm")}) {
+        const QString journal = path + suffix;
+        if (QFileInfo::exists(journal)
+            && !QFile::rename(journal, aside + QLatin1Char('.') + suffix.mid(1))) {
+            qWarning() << "LocalLibrary: could not set aside" << journal
+                       << "(is another Moodify running?)";
+            return;
+        }
+    }
+
+    if (hadWal && checkHealth(path) == Health::Healthy) {
+        const QString savedAt = QFileInfo(path).lastModified().toString(
+            QStringLiteral("d MMM yyyy, HH:mm"));
+        m_recoveryNotice =
+            tr("Your library database was damaged, so Moodify restored it from its last "
+               "saved state (%1). Changes made after that may be missing. The damaged "
+               "journal was kept as %2.")
+                .arg(savedAt, QDir::toNativeSeparators(aside + QStringLiteral(".wal")));
+        qWarning() << "LocalLibrary: restored from the main file saved at" << savedAt;
+        return;
+    }
+
+    if (!QFile::rename(path, aside)) {
+        qWarning() << "LocalLibrary: could not set aside the damaged database" << path;
+        return;
+    }
+    m_salvageSource = aside;
+}
+
+// Copies every readable row of the damaged file into the fresh database:
+// the whole table at once when possible, else row by row past bad pages.
+int LocalLibrary::salvageFrom(const QString &damagedPath)
+{
+    QSqlQuery attach(db());
+    attach.prepare(QStringLiteral("ATTACH DATABASE ? AS damaged"));
+    attach.addBindValue(damagedPath);
+    if (!attach.exec()) {
+        qWarning() << "LocalLibrary: could not open the damaged copy:"
+                   << attach.lastError().text();
+        return 0;
+    }
+
+    constexpr int kMaxRowidGap = 1000;
+    int recovered = 0;
+    db().transaction();
+    for (const QString &table : {QStringLiteral("folders"), QStringLiteral("playlists"),
+                                 QStringLiteral("playlist_tracks"),
+                                 QStringLiteral("liked_tracks")}) {
+        const QStringList damagedColumns = tableColumns(db(), QStringLiteral("damaged"), table);
+        QStringList columns;
+        for (const QString &column : tableColumns(db(), QStringLiteral("main"), table)) {
+            if (damagedColumns.contains(column))
+                columns << column;
+        }
+        if (columns.isEmpty())
+            continue;
+        const QString list = columns.join(QStringLiteral(", "));
+        const QString copy = QStringLiteral("INSERT OR IGNORE INTO main.%1 (%2) SELECT %2 FROM "
+                                            "damaged.%1")
+                                 .arg(table, list);
+
+        QSqlQuery whole(db());
+        if (whole.exec(copy)) {
+            recovered += qMax(0, whole.numRowsAffected());
+            continue;
+        }
+        QSqlQuery single(db());
+        single.prepare(copy + QStringLiteral(" WHERE rowid = ?"));
+        int gap = 0;
+        for (qint64 rowid = 1; gap < kMaxRowidGap; ++rowid) {
+            single.bindValue(0, rowid);
+            if (single.exec() && single.numRowsAffected() > 0) {
+                ++recovered;
+                gap = 0;
+            } else {
+                ++gap;
+            }
+        }
+    }
+    db().commit();
+
+    QSqlQuery detach(db());
+    detach.exec(QStringLiteral("DETACH DATABASE damaged"));
+    qWarning() << "LocalLibrary: salvaged" << recovered << "rows from" << damagedPath;
+    return recovered;
 }
 
 bool LocalLibrary::touchPlaylist(int playlistId)
@@ -235,7 +421,7 @@ QVector<Track> LocalLibrary::tracks(int playlistId) const
     QSqlQuery query(db());
     query.prepare(QStringLiteral(
         "SELECT external_id, title, artist, album, artwork_url, cover_key,"
-        " color1, color2, duration_sec, source, local_file"
+        " color1, color2, duration_sec, source, local_file, added_at"
         " FROM playlist_tracks WHERE playlist_id = ? ORDER BY position ASC"));
     query.addBindValue(playlistId);
     if (!query.exec()) {
@@ -257,6 +443,11 @@ QVector<Track> LocalLibrary::tracks(int playlistId) const
         track.durationSec = query.value(8).toInt();
         track.source = static_cast<TrackSource>(query.value(9).toInt());
         track.localFile = query.value(10).toString();
+        const qint64 addedAt = query.value(11).toLongLong();
+        if (addedAt > 0) {
+            track.dateAdded = QLocale().toString(QDateTime::fromMSecsSinceEpoch(addedAt).date(),
+                                                 QStringLiteral("d MMM yyyy"));
+        }
         ensureDisplayData(track);
         result.append(track);
     }
@@ -570,13 +761,14 @@ bool bindAndInsertTrack(QSqlQuery &insert, int playlistId, int position, const T
     insert.addBindValue(stored.durationSec);
     insert.addBindValue(int(stored.source));
     insert.addBindValue(stored.localFile);
+    insert.addBindValue(QDateTime::currentMSecsSinceEpoch());
     return insert.exec();
 }
 
 const QString kInsertTrackSql = QStringLiteral(
     "INSERT INTO playlist_tracks (playlist_id, position, external_id, title,"
     " artist, album, artwork_url, cover_key, color1, color2, duration_sec,"
-    " source, local_file) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+    " source, local_file, added_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
 
 } // namespace
 

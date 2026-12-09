@@ -9,6 +9,7 @@
 
 class CoverWidget;
 class LyricLine;
+class WaveLoaderWidget;
 class QGraphicsOpacityEffect;
 class QLabel;
 class QMouseEvent;
@@ -51,6 +52,15 @@ private:
     int estimatedPositionMs() const;
     void applyLineStyle(int index);
     void animateLine(int index);
+    // Interlude (instrumental gap) handling: the playhead is past the
+    // current line's vocal end and the next line is still seconds
+    // away. A single WaveLoaderWidget is moved into the lyric flow
+    // at that gap (intro = before line 0, outro = after the last
+    // line) and scrolled to center, like an active line.
+    bool interludeAfterAt(int positionMs, int activeLine, int &afterIndex) const;
+    int vocalEndEstimate(int lineIndex, int nextStartMs) const;
+    void updateInterlude(int positionMs, int activeLine);
+    void scrollToCenter(QWidget *widget);
     int lyricFontSize() const;
     void updateWordTimer();
     // ivLyrics-style immersive backdrop (page mode only; the embedded
@@ -104,6 +114,12 @@ private:
     bool m_embedded = false;
     int m_activeLine = -1;
     int m_appliedFontSize = 0;
+    // The one interlude loader, reinserted at whichever gap the
+    // playhead is in; m_interludeAfter is the line it follows (-1 =
+    // intro, before the first line), valid while m_inInterlude.
+    WaveLoaderWidget *m_interludeLoader = nullptr;
+    bool m_inInterlude = false;
+    int m_interludeAfter = -1;
 
     // Backdrop state (unused when embedded).
     QPixmap m_bgCurrent;

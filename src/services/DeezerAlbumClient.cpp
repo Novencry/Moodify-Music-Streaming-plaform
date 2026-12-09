@@ -3,10 +3,12 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMetaObject>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QRegularExpression>
+#include <QThreadPool>
 #include <QUrl>
 #include <QUrlQuery>
 
@@ -118,9 +120,14 @@ void DeezerAlbumClient::fetchAlbumTracks(const QString &albumTitle, const QStrin
     m_pendingTracks.clear();
     const quint64 generation = ++m_generation;
     if (m_currentReply) {
-        m_currentReply->abort();
-        m_currentReply->deleteLater();
+        // Disconnect first (see SpotifyClient::cancelSearch): the
+        // cancelled reply's finished lambda captures the raw reply
+        // and must not run after our deferred deletion destroys it.
+        QNetworkReply *reply = m_currentReply;
         m_currentReply = nullptr;
+        reply->disconnect(this);
+        reply->abort();
+        reply->deleteLater();
     }
 
     if (!m_network) {
@@ -364,15 +371,44 @@ void DeezerAlbumClient::fail(const QString &error)
     emit albumFetchFailed(m_albumTitle, error);
 }
 
+void DeezerAlbumClient::cancelSearch()
+{
+    ++m_searchGeneration;
+    if (m_searchReply) {
+        // Disconnect-first (see fetchAlbumTracks): the aborted
+        // reply's finished lambda captures the raw pointer and must
+        // not deleteLater()/read it after our deletion lands.
+        QNetworkReply *reply = m_searchReply;
+        m_searchReply = nullptr;
+        reply->disconnect(this);
+        reply->abort();
+        reply->deleteLater();
+    }
+    if (m_currentReply) {
+        QNetworkReply *reply = m_currentReply;
+        m_currentReply = nullptr;
+        reply->disconnect(this);
+        reply->abort();
+        reply->deleteLater();
+    }
+}
+
 void DeezerAlbumClient::searchTracks(const QString &query, int limit)
 {
     const quint64 generation = ++m_searchGeneration;
     if (m_searchReply) {
-        m_searchReply->abort();
-        m_searchReply->deleteLater();
+        // Disconnect-first supersede (see cancelSearch).
+        QNetworkReply *reply = m_searchReply;
         m_searchReply = nullptr;
+        reply->disconnect(this);
+        reply->abort();
+        reply->deleteLater();
     }
-    if (!m_network || query.trimmed().isEmpty()) {
+    if (query.trimmed().isEmpty()) {
+        emit trackSearchFailed(QStringLiteral("Empty search query."));
+        return;
+    }
+    if (!m_network) {
         emit trackSearchFailed(QStringLiteral("Network manager unavailable."));
         return;
     }
@@ -386,55 +422,75 @@ void DeezerAlbumClient::searchTracks(const QString &query, int limit)
     QNetworkReply *reply = m_network->get(makeRequest(url));
     m_searchReply = reply;
     connect(reply, &QNetworkReply::finished, this, [this, reply, generation] {
-        reply->deleteLater();
-        if (generation != m_searchGeneration)
-            return;
         if (m_searchReply == reply)
             m_searchReply = nullptr;
-        if (reply->error() != QNetworkReply::NoError) {
-            emit trackSearchFailed(reply->errorString());
+        if (generation != m_searchGeneration) {
+            reply->deleteLater();
             return;
         }
-        const QJsonArray data =
-            QJsonDocument::fromJson(reply->readAll()).object()
-                .value(QStringLiteral("data"))
-                .toArray();
-        QVector<Track> tracks;
-        tracks.reserve(data.size());
-        for (const QJsonValue &value : data) {
-            const QJsonObject item = value.toObject();
-            Track track;
-            // Same convention as the album path: Spotify-sourced, so
-            // playback resolves via yt-dlp search instead of the
-            // 30-second Deezer preview stream.
-            track.source = TrackSource::Spotify;
-            track.id = QStringLiteral("deezer:%1")
-                           .arg(item.value(QStringLiteral("id")).toVariant().toString());
-            track.albumId = track.id;
-            track.title = item.value(QStringLiteral("title")).toString().trimmed();
-            track.artist =
-                item.value(QStringLiteral("artist"))
-                    .toObject()
-                    .value(QStringLiteral("name"))
-                    .toString()
-                    .trimmed();
-            const QJsonObject album = item.value(QStringLiteral("album")).toObject();
-            track.album = album.value(QStringLiteral("title")).toString().trimmed();
-            track.artworkUrl = album.value(QStringLiteral("cover_big")).toString();
-            if (track.artworkUrl.isEmpty())
-                track.artworkUrl =
+        // Snapshot off the reply before scheduling its deletion, then
+        // parse on the thread pool (see SpotifyClient::searchRequest).
+        const QNetworkReply::NetworkError networkError = reply->error();
+        const QString errorString = reply->errorString();
+        const QByteArray payload =
+            networkError == QNetworkReply::NoError ? reply->readAll() : QByteArray();
+        reply->deleteLater();
+        if (networkError != QNetworkReply::NoError) {
+            emit trackSearchFailed(errorString);
+            return;
+        }
+        QThreadPool::globalInstance()->start([this, generation, payload] {
+            const QJsonArray data =
+                QJsonDocument::fromJson(payload).object()
+                    .value(QStringLiteral("data"))
+                    .toArray();
+            QVector<Track> tracks;
+            tracks.reserve(data.size());
+            for (const QJsonValue &value : data) {
+                const QJsonObject item = value.toObject();
+                Track track;
+                // Same convention as the album path: Spotify-sourced, so
+                // playback resolves via yt-dlp search instead of the
+                // 30-second Deezer preview stream.
+                track.source = TrackSource::Spotify;
+                track.id = QStringLiteral("deezer:%1")
+                               .arg(item.value(QStringLiteral("id")).toVariant().toString());
+                track.albumId = track.id;
+                track.title = item.value(QStringLiteral("title")).toString().trimmed();
+                track.artist =
                     item.value(QStringLiteral("artist"))
                         .toObject()
-                        .value(QStringLiteral("picture_big"))
-                        .toString();
-            track.durationSec = item.value(QStringLiteral("duration")).toInt();
-            track.explicitFlag = item.value(QStringLiteral("explicit_lyrics")).toBool();
-            if (track.title.isEmpty())
-                continue;
-            ensureDisplayData(track);
-            tracks.append(track);
-        }
-        emit trackSearchLoaded(tracks);
+                        .value(QStringLiteral("name"))
+                        .toString()
+                        .trimmed();
+                const QJsonObject album = item.value(QStringLiteral("album")).toObject();
+                track.album = album.value(QStringLiteral("title")).toString().trimmed();
+                track.artworkUrl = album.value(QStringLiteral("cover_big")).toString();
+                if (track.artworkUrl.isEmpty())
+                    track.artworkUrl =
+                        item.value(QStringLiteral("artist"))
+                            .toObject()
+                            .value(QStringLiteral("picture_big"))
+                            .toString();
+                track.durationSec = item.value(QStringLiteral("duration")).toInt();
+                track.explicitFlag = item.value(QStringLiteral("explicit_lyrics")).toBool();
+                if (track.title.isEmpty())
+                    continue;
+                // Display enrichment (regex variant classification)
+                // stays on the GUI thread in the queued emit below.
+                tracks.append(track);
+            }
+            QMetaObject::invokeMethod(
+                this,
+                [this, generation, tracks]() mutable {
+                    if (generation != m_searchGeneration)
+                        return; // superseded while parsing
+                    for (Track &track : tracks)
+                        ensureDisplayData(track);
+                    emit trackSearchLoaded(tracks);
+                },
+                Qt::QueuedConnection);
+        });
     });
 }
 

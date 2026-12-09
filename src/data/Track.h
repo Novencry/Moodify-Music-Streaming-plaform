@@ -81,3 +81,9 @@ bool isOfficialLabelTrack(const Track &track);
 // tracks that came from a backend, so every page can render artwork
 // without special cases.
 void ensureDisplayData(Track &track);
+
+// Separates the album (or title) from the artist in a cover key, so two
+// albums that share a name do not share artwork. Text after it is not
+// shown on placeholder covers.
+inline constexpr QChar kCoverKeyArtistSeparator{0x1F};
+QString defaultCoverKey(const Track &track);

@@ -53,6 +53,9 @@ void CoverWidget::setCover(const QPixmap &cover)
     m_cover = cover;
     m_scaledCover = QPixmap();
     m_scaledForSize = QSize();
+    m_liveScaledCover = QPixmap();
+    m_liveScaledForSize = QSize();
+    m_liveCacheKey = 0;
     m_coverFade = 0.35;
     if (m_coverFadeAnimation)
         m_coverFadeAnimation->start();
@@ -66,6 +69,9 @@ void CoverWidget::setCover(const QString &key, const QColor &color1, const QColo
     m_cover = Theme::cover(key, color1, color2, qMax(64, qMax(width(), height())));
     m_scaledCover = QPixmap();
     m_scaledForSize = QSize();
+    m_liveScaledCover = QPixmap();
+    m_liveScaledForSize = QSize();
+    m_liveCacheKey = 0;
     m_coverFade = 0.35;
     if (m_coverFadeAnimation)
         m_coverFadeAnimation->start();
@@ -119,16 +125,24 @@ void CoverWidget::paintEvent(QPaintEvent *)
         if (!live.isNull()) {
             // Center-crop like the snapshot path below; drawing straight
             // into rect() would stretch landscape thumbnails into the
-            // square widget.
+            // square widget. Cached per (source cacheKey, bucket):
+            // paint runs per hover-animation frame, and re-scaling
+            // smoothly every frame was pure GUI-thread waste.
             const auto bucket = [](int value) { return qMax(16, qCeil(value / 16) * 16); };
             const QSize bucketSize(bucket(width()), bucket(height()));
-            const QPixmap scaled = live.scaled(bucketSize, Qt::KeepAspectRatioByExpanding,
-                                               Qt::SmoothTransformation);
+            const qint64 cacheKey = live.cacheKey();
+            if (m_liveScaledCover.isNull() || m_liveScaledForSize != bucketSize
+                || m_liveCacheKey != cacheKey) {
+                m_liveScaledCover = live.scaled(bucketSize, Qt::KeepAspectRatioByExpanding,
+                                                Qt::SmoothTransformation);
+                m_liveScaledForSize = bucketSize;
+                m_liveCacheKey = cacheKey;
+            }
             painter.save();
             painter.setOpacity(m_coverFade);
-            painter.drawPixmap(rect().center() - QPoint(scaled.width() / 2,
-                                                        scaled.height() / 2),
-                               scaled);
+            painter.drawPixmap(rect().center() - QPoint(m_liveScaledCover.width() / 2,
+                                                        m_liveScaledCover.height() / 2),
+                               m_liveScaledCover);
             painter.restore();
             drewLiveArtwork = true;
         } else {

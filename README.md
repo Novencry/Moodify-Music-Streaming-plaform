@@ -1,9 +1,9 @@
 # Moodify: `azu` branch
 
-This branch is upstream Moodify **v3.0.8** plus a full review, bug fixes, new features and build-time style checks. The fixes were re-checked one by one against 3.0.6; the small 3.0.7 and 3.0.8 changes were merged in on top.
+This branch is upstream Moodify **v3.0.9** plus a full review, bug fixes, new features and build-time style checks. The fixes were re-checked one by one against 3.0.6; the small 3.0.7 and 3.0.8 changes were merged in on top, then everything was ported onto 3.0.9.
 - **Upstream README:** [README.upstream.md](README.upstream.md).
 - **Upstream code:** branch `main`, which this branch never pushes to.
-- **Compare with upstream:** `git diff v3.0.8 azu`.
+- **Compare with upstream:** `git diff v3.0.9 azu-3.0.9`.
 
 **Contents**
 - [Changelog](#changelog)
@@ -14,6 +14,25 @@ This branch is upstream Moodify **v3.0.8** plus a full review, bug fixes, new fe
 
 # Changelog
 Newest first. Each entry is one round of work on this branch, with its upstream base.
+
+## 2026-12-09: ported onto 3.0.9; Spotify import fixed (damaged library)
+- **Upstream base:** 3.0.9 (branch `azu-3.0.9`).
+- **Why "Import from Spotify" stopped working:** the Spotify side was fine. The local library database was damaged: a build launched from a Claude session runs with redirected AppData, so `moodify.db` and its `-wal` journal ended up in two different folders and went out of step. Every playlist read and the import's track insert then failed with "database disk image is malformed".
+- **Library self-repair:** on start, a read-only check finds a damaged database. A bad journal is set aside and the last saved state is used; if the main file is damaged too, the library is rebuilt from every readable row. The app tells you once what happened and where the damaged files were kept.
+- **Agent launches are isolated:** a build started from a Claude session (or with `MOODIFY_PROFILE` set) uses its own data folder, settings and single-instance pipe, so it can never touch your real library again.
+- **Date added:** local playlist songs record when they were added (old databases are migrated; older songs show no date).
+- **Wrong Spotify matches:** "Wrong song? Find another match" in the song menu forgets the YouTube match and never picks that video for the song again; saved matches whose length is off are dropped.
+- **Search Artists row:** shows real artists, not YouTube channel names ("- Topic", VEVO, labels, lyric channels).
+- **Imported artist names:** non-breaking spaces from Spotify's page are normalised.
+- **Build script:** parallel builds no longer overwrite each other's temporary batch file.
+- **Dropped, 3.0.9 already has it:** audio cache cleanup and "Clear cache" (3.0.9 cycles the cache at 800 MB); search-popup black corners (3.0.9 made the popup a child overlay); safe chart-request teardown. Toast click ids: both fixed it; ours (base64url, tested) is kept.
+- **Your library:** restored from the last intact copy (3 playlists, 232 songs, integrity check ok). The damaged file is kept next to it as `moodify.db.damaged-20261209-080815`. The Start menu shortcuts now open the real build output instead of a stale manual copy that no build refreshed.
+- **Checked:** build and all 15 test suites green (3 new from upstream, 2 new here). The import ran against a copy of the damaged library: repaired to 3 playlists and 232 songs, then all 40 songs of the test playlist imported. The 3.0.9 build starts cleanly in the isolated profile. **Checked in the running app by you:** playlists back and Spotify import working. Not checked by eye: the repair message, the new menu item, the Artists row, the date column.
+
+## 2026-12-08: same-name albums get their own cover
+- **Upstream base:** 3.0.8.
+- **Artwork:** the cover key now includes the artist, so two albums with the same name no longer share one cover. Keys saved by older builds (liked songs, playlists, history) are upgraded when they load. Placeholder covers still show only the album's initials.
+- **Checked:** build and all 10 test suites green (new `locallibrary` test for same-name albums); app starts. Not checked by eye in the running app with two real same-name albums.
 
 ## 2026-12-08: review fixes and to-do items
 - **Upstream base:** 3.0.8.
@@ -72,8 +91,8 @@ Newest first. Each entry is one round of work on this branch, with its upstream 
 # Code review
 
 ## Current state
-- **Base:** upstream tag `v3.0.8` (from `Sica777/Moodify-Music-Streaming-plaform`). The fixes were ported and re-checked on 3.0.6, then rebased onto 3.0.8.
-- **Our work:** this branch (`azu`), one commit on top of `v3.0.8`.
+- **Base:** upstream tag `v3.0.9` (from `Novencry/Moodify-Music-Streaming-plaform`). The fixes were ported and re-checked on 3.0.6, rebased onto 3.0.8, then merged with 3.0.9.
+- **Our work:** this branch (`azu`); the latest commit merges upstream `v3.0.9`.
 - **Build checks:**
   - the full build passes;
   - the style lint (12 rules) passes;
@@ -276,13 +295,9 @@ Open items from the to-do list, now fixed:
 - **Don't accept the in-app update.** It replaces this build with stock upstream.
 
 ## Not fixed yet
-- **Audio cache:** it's never cleaned up, and there's no "clear cache" option. That's a feature decision.
-- **Artwork:** two albums with the same name share one cover. The cache key ignores the artist.
-- **Settings:** some options may still not be wired up. Check crossfade, normalize, quality and language against 3.0.8.
-- **Search:** the Artists row shows YouTube channel names.
-- **Date added:** it isn't stored for local playlist tracks. Adding it needs a database column.
-- **Keyboard:** 4 of the 16 Settings toggles are still skipped by Tab.
-- **Matches saved earlier:** a wrong match already in `spotify-matches.json` stays until that entry is cleared.
+- **Settings:** normalize volume does nothing when ffmpeg is missing, and the crossfade slider allows 0 s (which plays as 0.2 s). Fixes are ready in a separate worktree and still need review. Crossfade, quality and language do take effect.
+- **Streaming quality:** a song already in the cache keeps the quality it was downloaded at.
+- **Keyboard:** the 4 Settings toggles Tab skips are the hidden developer-mode rows. That is intended.
 
 ## Your decisions
 - **Leading silence.** Many YouTube audio files start with 0.4 to 0.9 s of silence, which is the gap after Next. Trimming it makes songs start instantly, but it shifts seek positions and song lengths. Yes or no?

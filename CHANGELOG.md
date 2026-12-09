@@ -6,6 +6,111 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
+## [3.0.9] - 2026-12-07
+
+### Fixed
+- **Notifications are clickable everywhere**: bell-popover rows
+  already navigated on click, but Windows toast clicks silently
+  did nothing for chart notifications — their ids can contain
+  spaces, which split the toast launch argument so
+  activation-by-id never matched. Toast launch ids are now
+  percent-encoded (and decoded on both the fresh-launch and
+  single-instance forwarded paths), so clicking a toast opens
+  its item in the running app. Also hardened the popover row
+  release handler, which called the base class after its callback
+  had already destroyed the popup.
+- **Crash while searching**: superseding or cancelling a provider
+  search (Spotify/Deezer/Jamendo/yt-dlp) aborted the reply/process
+  and scheduled its deletion without disconnecting the finished
+  handlers that capture the raw pointer — when the aborted
+  operation later finished, those handlers called `deleteLater()`
+  (and read the object) after the deferred deletion had already
+  destroyed it, faulting inside `QObject::deleteLater()`. All
+  search cancellations/supersessions now disconnect first and own
+  the deletion exactly once (yt-dlp search also gained a
+  settled-once guard across its error/finished pair).
+- **Typing froze (and the app could crash) while searching**: the
+  whole search path ran on the GUI thread — every provider's JSON
+  was parsed inline, results were merged with an O(n²) scan, and
+  each provider finish tore down and rebuilt the entire results
+  widget tree, pre-scaling artwork and re-running regexes during
+  paint. Keystrokes queued behind those rebuilds felt lost.
+- **Stale results after clearing the search**: clearing the query
+  left in-flight provider searches running; their finishes compared
+  the cleared stored query against the cleared current query (""
+  == "") and could resurrect the just-deleted results. Clearing now
+  cancels every provider search and stops all search timers, and
+  every result handler drops finishes that arrive on an empty query.
+- **Cover art re-scaled on every repaint** (including every
+  hover-animation frame) and artwork smooth-scales ran on the GUI
+  thread in the middle of paint passes.
+- **Couldn't type while the search-history dropdown was open**: the
+  popup window (`Qt::Popup` without `WA_ShowWithoutActivating`)
+  grabbed keyboard focus on show, so keystrokes went to the popup
+  instead of the search bar (and the bar's FocusOut then hid the
+  dropdown, leaving it unfocused entirely). The popup now shows
+  without activating (like `QCompleter`'s), the bar reclaims focus
+  after show, focus inside the dropdown no longer counts as leaving
+  the bar, and any key that still lands on the popup/list is
+  forwarded to the search bar.
+- **Dark/light theme toggle stuttered**: applying the stylesheet
+  itself is ~30 ms, but the repaint burst after it could regenerate
+  whole caches mid-frame — the icon, placeholder-cover, avatar and
+  font pixmap caches used clear-all eviction, and every icon pixmap
+  miss re-parsed its SVG. All four caches now trim gradually, and
+  parsed SVG renderers are cached per icon/ink.
+
+### Changed
+- **Search bar caret stays visible while the history dropdown is
+  open**: the dropdown is now an overlay panel inside the main
+  window instead of a separate top-level popup window. A separate
+  popup window stole OS activation on show (despite
+  `WA_ShowWithoutActivating`), which hid the bar's blinking text
+  caret and sent keystrokes to the popup. As a child overlay with
+  every widget `NoFocus`, it can never take focus: the caret
+  stays visible in the bar and typing lands there directly while
+  the dropdown is open (outside clicks close the panel via an
+  application-level filter, replacing the popup auto-hide).
+- **Search is multi-threaded**: yt-dlp/Spotify/Deezer/Jamendo JSON
+  parsing runs on the thread pool (sized to all cores) behind
+  per-search generations, so superseded work is dropped instead of
+  emitted; the SearchPage merge, "Originals only" dedup and
+  artist/album card data are prepared on the pool (hash-set dedup)
+  with only widget construction left on the GUI thread, and the
+  carousel/secondary sections build one event-loop turn after the
+  primary songs content so typing stays responsive between batches.
+  Artwork's common 48px/160px scales are pre-generated on the decode
+  worker. Each provider gained a `cancelSearch()` and yt-dlp search
+  gained a pure, thread-safe `parseSearchJson()` (covered by the new
+  `searchparse` test suite, including concurrent-parse tests).
+- **Fullscreen keeps the display awake**: while the fullscreen
+  player is open, Windows display sleep/idle timeout is inhibited
+  (`ES_DISPLAY_REQUIRED`); the inhibition is released when
+  fullscreen closes.
+- **Cover art is cached persistently, by popularity**: decoded
+  covers are now also written to a disk cache
+  (`CacheLocation/artwork`, one file per cover+URL, pruned
+  oldest-first past 256 MiB), so frequently seen artwork loads
+  locally on later launches instead of being refetched every
+  start. In memory, eviction now drops the least-accessed cover
+  rather than the oldest-inserted one, keeping often-seen art
+  resident.
+- **Download cache now cycles at 800 MB**: the audio/video download
+  cache has an 800 MiB hard cap. Reaching the cap — or playing every
+  song currently in the cache — clears the whole cache (the track
+  playing right now is locked by the player and simply becomes the
+  first entry of the new cycle) and caching starts over from empty,
+  instead of the cache growing without bound or trimming single
+  files. Prefetching next tracks does not count as playing them.
+- **Interlude waiting animation in lyrics**: during instrumental
+  gaps in synced lyrics (intros, breaks between lines once the
+  vocals end, and outros of at least 3 s) the four-block wave loader
+  from Uiverse (`WaveLoaderWidget`, by JkHuger) now plays in place
+  in the lyric flow and scrolls to center — in both the Lyrics page
+  and the Fullscreen player's embedded lyrics. Songs without lyrics
+  still show the plain "Lyrics not available" placeholder, and
+  ordinary short pauses between lines show no loader.
+
 ## [3.0.8] - 2026-12-07
 
 ### Fixed

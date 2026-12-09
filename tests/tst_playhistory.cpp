@@ -64,7 +64,8 @@ private slots:
         QCOMPARE(parsed.at(0).title, QStringLiteral("One"));
         QCOMPARE(parsed.at(1).title, QStringLiteral("Two"));
         // Display data is filled in at parse time (cover key fallback).
-        QCOMPARE(parsed.at(0).coverKey, QStringLiteral("One"));
+        QCOMPARE(parsed.at(0).coverKey, defaultCoverKey(parsed.at(0)));
+        QVERIFY(parsed.at(0).coverKey.startsWith(QStringLiteral("One")));
     }
 
     void parseCapsAtMaxItems()

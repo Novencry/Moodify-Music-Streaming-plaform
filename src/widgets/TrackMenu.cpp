@@ -4,6 +4,7 @@
 #include "ModalDialog.h"
 #include "Navigation.h"
 #include "PlayerController.h"
+#include "SpotifyTrackResolver.h"
 #include "Theme.h"
 
 #include <QApplication>
@@ -15,6 +16,45 @@
 
 using namespace moodify;
 namespace TrackMenus {
+
+namespace {
+
+// Forgets the cached YouTube match for a Spotify track and never picks that
+// video for it again. Queue entries (and the playing track) carry the file
+// the old match produced in localFile; those are cleared so the next load
+// resolves again, and the playing track is restarted.
+void rematchSpotifyTrack(const Track &track)
+{
+    SpotifyTrackResolver::rejectMatch(track.id);
+
+    auto *player = PlayerController::instance();
+    auto isTarget = [&track](const Track &t) {
+        return t.source == TrackSource::Spotify && t.id == track.id;
+    };
+
+    QVector<Track> queue = player->queue();
+    bool queueChanged = false;
+    for (Track &queued : queue) {
+        if (isTarget(queued) && !queued.localFile.isEmpty()) {
+            queued.localFile.clear();
+            queueChanged = true;
+        }
+    }
+
+    if (player->hasTrack() && isTarget(player->currentTrack())) {
+        Track current = player->currentTrack();
+        current.localFile.clear();
+        emit player->statusChanged(QStringLiteral("Finding another match..."));
+        player->playTrack(current, queue);
+        return;
+    }
+
+    if (queueChanged)
+        player->setQueue(queue);
+    emit player->statusChanged(QStringLiteral("Another match will be used next time"));
+}
+
+}
 
 void show(QWidget *parent, const Track &track, const QPoint &globalPosition, int queueIndex,
           int localPlaylistId)
@@ -134,6 +174,13 @@ void show(QWidget *parent, const Track &track, const QPoint &globalPosition, int
         QApplication::clipboard()->setText(link);
         emit PlayerController::instance()->statusChanged(QStringLiteral("Link copied"));
     });
+
+    if (track.source == TrackSource::Spotify && SpotifyTrackResolver::isTrackId(track.id)) {
+        QAction *rematchAction = menu->addAction(QStringLiteral("Wrong song? Find another match"));
+        QObject::connect(rematchAction, &QAction::triggered, menu, [track] {
+            rematchSpotifyTrack(track);
+        });
+    }
 
     menu->popup(globalPosition);
 }
