@@ -1,13 +1,18 @@
 #include "MainWindow.h"
 
+#include "AppContext.h"
+#include "ArtworkCache.h"
+#include "Backend.h"
 #include "LibrarySidebar.h"
 #include "Navigation.h"
 #include "NowPlayingPanel.h"
 #include "PlayerBar.h"
 #include "PlayerController.h"
 #include "SampleData.h"
+#include "SavedLibrary.h"
 #include "Theme.h"
 #include "Track.h"
+#include "TrackRegistry.h"
 
 #include <QApplication>
 #include <QDateTime>
@@ -307,7 +312,20 @@ int main(int argc, char *argv[])
         || qEnvironmentVariableIsSet("SPOTIFYCLONE_SCREENSHOT");
     const QString instanceServerName = singleInstanceServerName();
 
-    MainWindow window;
+    // Explicit service bundle for the widget tree. The remaining
+    // singletons still own their instances; this is the migration seam
+    // (see AppContext.h and docs/ARCHITECTURE.md).
+    AppContext context{
+        *Backend::instance(),
+        *PlayerController::instance(),
+        *Navigation::instance(),
+        *ArtworkCache::instance(),
+        *TrackRegistry::instance(),
+        SampleData::instance(),
+        *SavedLibrary::instance(),
+    };
+
+    MainWindow window(context);
     window.show();
 
     // Fresh launch from a Windows toast click

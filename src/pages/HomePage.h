@@ -11,13 +11,15 @@ class QHBoxLayout;
 class QLabel;
 class QPushButton;
 
-
+namespace moodify {
+struct AppContext;
+}
 
 class HomePage : public QWidget
 {
     Q_OBJECT
 public:
-    explicit HomePage(QWidget *parent = nullptr);
+    explicit HomePage(moodify::AppContext &context, QWidget *parent = nullptr);
 
 
     void setRecentTracks(const QVector<Track> &tracks);
@@ -41,6 +43,7 @@ private:
                          const QString &category);
     void applyFilter(const QString &filter);
 
+    moodify::AppContext &m_context;
     QVector<Section> m_sections;
     QWidget *m_quickPicksSection = nullptr;
     QGridLayout *m_quickPicksGrid = nullptr;

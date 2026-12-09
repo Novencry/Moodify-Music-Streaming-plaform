@@ -1,5 +1,6 @@
 #include "HomePage.h"
 
+#include "AppContext.h"
 #include "CardActions.h"
 #include "CardFactory.h"
 #include "ArtworkCache.h"
@@ -18,8 +19,9 @@
 #include <QSet>
 #include <QVBoxLayout>
 
-HomePage::HomePage(QWidget *parent)
+HomePage::HomePage(moodify::AppContext &context, QWidget *parent)
     : QWidget(parent)
+    , m_context(context)
 {
     auto *root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
@@ -156,7 +158,7 @@ void HomePage::refreshQuickPicks()
     const int shown = qMin(8, pool.size());
     for (int i = 0; i < shown; ++i) {
         const Track &track = pool.at(i);
-        moodify::ArtworkCache::instance()->requestArtwork(track);
+        m_context.artworkCache.requestArtwork(track);
 
         CardData card;
         card.title = track.title;
@@ -325,7 +327,7 @@ void HomePage::setChartTracks(const QList<moodify::ChartTrack> &tracks,
         ensureDisplayData(track);
         m_chartPlayList.append(track);
     }
-    TrackRegistry::instance()->remember(m_chartPlayList);
+    m_context.trackRegistry.remember(m_chartPlayList);
 
     // Album-style cards (square cover, title, artist) in chart order.
     for (const Track &track : m_chartPlayList) {
@@ -341,10 +343,10 @@ void HomePage::setChartTracks(const QList<moodify::ChartTrack> &tracks,
         auto *cardWidget = new MediaCardWidget(m_countrySection);
         cardWidget->setData(card);
         connect(cardWidget, &MediaCardWidget::activated, this, [this, track] {
-            moodify::PlayerController::instance()->playTrack(track, m_chartPlayList);
+            m_context.playerController.playTrack(track, m_chartPlayList);
         });
         connect(cardWidget, &MediaCardWidget::playRequested, this, [this, track] {
-            moodify::PlayerController::instance()->playTrack(track, m_chartPlayList);
+            m_context.playerController.playTrack(track, m_chartPlayList);
         });
         m_countryRow->addWidget(cardWidget);
     }

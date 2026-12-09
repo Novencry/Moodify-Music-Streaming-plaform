@@ -110,15 +110,21 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1
 powershell -ExecutionPolicy Bypass -File scripts\run.ps1
 ```
 
+`build.ps1` wraps the CMake presets. Pass `-Preset debug` (or `relwithdebinfo`)
+to build into `build\debug` / `build\relwithdebinfo`; the default `release`
+preset keeps the usual `build\` output.
+
 Manual CMake build (from an x64 Native Tools Command Prompt for VS 2022):
 
 ```bat
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=C:/Qt/6.8.0/msvc2022_64
-cmake --build build
+set QTDIR=C:\Qt\6.8.0\msvc2022_64
+cmake --preset release
+cmake --build --preset release
+ctest --preset release
 build\Moodify.exe
 ```
 
-`windeployqt` runs automatically post-build to copy the Qt runtime next to `build\Moodify.exe`.
+`windeployqt` runs automatically post-build to copy the Qt runtime next to `build\Moodify.exe`. Presets and contribution workflow (tests, formatting, verified third-party binaries) are documented in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 To rebuild the installer (`dist/Moodify-Setup.exe`, ~175 MB with bundled FFmpeg/`yt-dlp`) — NSIS is looked up in `$env:MAKENSIS`, `PATH`, then `C:\Users\denze\tools\nsis\makensis.exe`:
 

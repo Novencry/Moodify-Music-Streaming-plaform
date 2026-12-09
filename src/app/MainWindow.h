@@ -35,6 +35,7 @@ namespace moodify {
 class CountryChartsManager;
 class MediaControls;
 class MiniPlayer;
+struct AppContext;
 struct NotificationItem;
 class WindowsToastNotifier;
 } // namespace moodify
@@ -45,7 +46,7 @@ class MainWindow : public QMainWindow, public QAbstractNativeEventFilter
 {
     Q_OBJECT
 public:
-    explicit MainWindow(QWidget *parent = nullptr);
+    explicit MainWindow(moodify::AppContext &context, QWidget *parent = nullptr);
     ~MainWindow() override;
 
     // Activates a notification by id (Windows toast click, delivered
@@ -133,6 +134,7 @@ private:
     void updateResizeCursor(Qt::Edges edges);
     void clearResizeCursor();
 
+    moodify::AppContext &m_context;
     TitleBar *m_titleBar = nullptr;
     LibrarySidebar *m_sidebar = nullptr;
     QSplitter *m_splitter = nullptr;

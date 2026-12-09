@@ -1,13 +1,12 @@
-build/
-build-fix2/
-build-fixcheck/
-build-verify/
+# Throwaway build trees: build/, build-check/, build-fix2/, build-verify/, ...
+build*/
 out/
 dist/stage/
 # Release binaries are distributed via GitHub Releases, not committed
 # (make-setup.ps1 still writes the installer to dist/ locally).
 dist/*.exe
 /assets/tools/*.exe
+/assets/tools/tools.lock.json
 .vs/
 *.user
 *.log

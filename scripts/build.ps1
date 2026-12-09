@@ -1,5 +1,16 @@
-# Builds the project with MSVC + Ninja. Run from anywhere:
+# Builds the project with MSVC + Ninja via CMake presets. Run from anywhere:
 #   powershell -ExecutionPolicy Bypass -File scripts\build.ps1
+#   powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Preset debug
+#
+# Presets (CMakePresets.json): debug, release, relwithdebinfo. Release is
+# the default and keeps the historical build\ output path; the other
+# presets use build\<preset>\.
+
+[CmdletBinding()]
+param(
+    [ValidateSet('debug', 'release', 'relwithdebinfo')]
+    [string]$Preset = 'release'
+)
 
 $ErrorActionPreference = 'Stop'
 
@@ -8,7 +19,11 @@ $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' +
             [Environment]::GetEnvironmentVariable('Path', 'User')
 
 $root = Split-Path -Parent $PSScriptRoot
-$buildDir = Join-Path $root 'build'
+$buildDir = if ($Preset -eq 'release') {
+    Join-Path $root 'build'
+} else {
+    Join-Path $root "build\$Preset"
+}
 
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 if (-not (Test-Path $vswhere)) {
@@ -26,6 +41,9 @@ if (-not (Test-Path $vcvars)) {
 }
 
 # Find a Qt 6 MSVC kit: $env:QTDIR wins, otherwise newest C:\Qt\6.*\msvc2022_64.
+# The presets read QTDIR (CMakePresets.json: CMAKE_PREFIX_PATH = $env{QTDIR}),
+# so exporting the discovered path keeps manual CMake builds consistent with
+# the script.
 $qtPath = $env:QTDIR
 if (-not $qtPath -or -not (Test-Path (Join-Path $qtPath 'lib\cmake\Qt6'))) {
     $qtPath = Get-ChildItem -Path 'C:\Qt' -Directory -ErrorAction SilentlyContinue |
@@ -42,15 +60,19 @@ if (-not $qtPath) {
 
 Write-Host "Qt:    $qtPath"
 Write-Host "MSVC:  $vsPath"
+Write-Host "Preset: $Preset"
+
+$env:QTDIR = $qtPath
 
 $batch = Join-Path $env:TEMP 'musicplayer-build.cmd'
 @"
 @echo off
 call "$vcvars" >nul
 if errorlevel 1 exit /b 1
-cmake -S "$root" -B "$buildDir" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$qtPath"
+cd /d "$root"
+cmake --preset $Preset
 if errorlevel 1 exit /b 1
-cmake --build "$buildDir"
+cmake --build --preset $Preset
 "@ | Set-Content -Path $batch -Encoding ASCII
 
 try {

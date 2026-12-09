@@ -1,0 +1,474 @@
+#include "MainWindow.h"
+
+#include "ArtistPage.h"
+#include "Backend.h"
+#include "DeezerAlbumClient.h"
+#include "EqualizerPage.h"
+#include "FullscreenPlayer.h"
+#include "HomePage.h"
+#include "LocalLibrary.h"
+#include "LyricsPage.h"
+#include "MiniPlayer.h"
+#include "ModalDialog.h"
+#include "NowPlayingPanel.h"
+#include "Player.h"
+#include "PlayerBar.h"
+#include "PlayerController.h"
+#include "PlaylistPage.h"
+#include "ProfilePage.h"
+#include "SampleData.h"
+#include "SearchPage.h"
+#include "SettingsPage.h"
+#include "SpotifyClient.h"
+#include "Theme.h"
+#include "TitleBar.h"
+#include "TrackRegistry.h"
+
+#include <QColor>
+#include <QDebug>
+#include <QSet>
+#include <QStackedWidget>
+#include <QWidget>
+
+using namespace moodify;
+void MainWindow::navigateTo(QWidget *page)
+{
+    if (!page || page == m_currentPage)
+        return;
+
+    while (m_history.size() > m_historyIndex + 1)
+        m_history.removeLast();
+    // Don't append consecutive duplicates (re-opening the current section),
+    // and cap the history: permanent pages are never pruned from it, so
+    // without a cap it grew by one entry per navigation forever.
+    if (m_history.isEmpty() || m_history.last() != page)
+        m_history.append(page);
+    m_historyIndex = m_history.size() - 1;
+    while (m_history.size() > 50) {
+        m_history.removeFirst();
+        --m_historyIndex;
+    }
+
+    if (m_stack->indexOf(page) < 0)
+        m_stack->addWidget(page);
+    m_stack->setCurrentWidget(page);
+    m_currentPage = page;
+    pruneDynamicPages();
+    updateNavButtons();
+}
+
+void MainWindow::pruneDynamicPages()
+{
+
+
+    const QSet<QWidget *> permanent{m_homePage, m_searchPage, m_settingsPage,
+                                    m_profilePage, m_lyricsPage, m_eqPage};
+    while (m_stack->count() > 8) {
+        QWidget *victim = nullptr;
+        for (int i = 0; i < m_stack->count(); ++i) {
+            QWidget *candidate = m_stack->widget(i);
+            if (!permanent.contains(candidate) && candidate != m_currentPage) {
+                victim = candidate;
+                break;
+            }
+        }
+        if (!victim)
+            break;
+        m_stack->removeWidget(victim);
+        const int historyIndex = m_history.indexOf(victim);
+        if (historyIndex >= 0) {
+            m_history.removeAt(historyIndex);
+            if (historyIndex < m_historyIndex)
+                --m_historyIndex;
+        }
+        victim->deleteLater();
+    }
+}
+
+void MainWindow::goBack()
+{
+    if (m_historyIndex <= 0)
+        return;
+    --m_historyIndex;
+    m_currentPage = m_history.at(m_historyIndex);
+    m_stack->setCurrentWidget(m_currentPage);
+    updateNavButtons();
+}
+
+void MainWindow::goForward()
+{
+    if (m_historyIndex < 0 || m_historyIndex >= m_history.size() - 1)
+        return;
+    ++m_historyIndex;
+    m_currentPage = m_history.at(m_historyIndex);
+    m_stack->setCurrentWidget(m_currentPage);
+    updateNavButtons();
+}
+
+void MainWindow::updateNavButtons()
+{
+    m_titleBar->setBackEnabled(m_historyIndex > 0);
+    m_titleBar->setForwardEnabled(m_historyIndex >= 0 && m_historyIndex < m_history.size() - 1);
+    if (m_playerBar)
+        m_playerBar->setLyricsActive(m_currentPage == m_lyricsPage);
+
+    if (m_pageFadeAnimation) {
+        m_pageFadeAnimation->stop();
+        m_pageFade->setEnabled(true);
+        m_pageFade->setOpacity(0.2);
+        m_pageFadeAnimation->setStartValue(0.2);
+        m_pageFadeAnimation->setEndValue(1.0);
+        m_pageFadeAnimation->start();
+    }
+}
+
+void MainWindow::openHome()
+{
+    navigateTo(m_homePage);
+}
+
+void MainWindow::openPlaylist(int playlistId)
+{
+    const PlaylistInfo *playlist = SampleData::instance().playlistById(playlistId);
+    if (!playlist)
+        return;
+    navigateTo(new PlaylistPage(*playlist, this));
+}
+
+void MainWindow::openAlbum(const QString &albumTitle)
+{
+
+
+
+
+
+    const QVector<Track> tracks = TrackRegistry::instance()->tracksByAlbum(albumTitle);
+    m_pendingAlbumTitle = albumTitle;
+    m_pendingAlbumArtist = tracks.isEmpty() ? QString() : tracks.first().artist;
+    m_pendingAlbumNavigate = tracks.isEmpty();
+
+
+    QString spotifyAlbumId;
+    for (const Track &track : tracks) {
+        const QString &candidate = track.albumId;
+        bool usable = candidate.size() == 22 && !candidate.startsWith(QStringLiteral("MPREb"));
+        if (usable) {
+            for (const QChar ch : candidate) {
+                if (!ch.isLetterOrNumber()) {
+                    usable = false;
+                    break;
+                }
+            }
+        }
+        if (usable) {
+            spotifyAlbumId = candidate;
+            break;
+        }
+    }
+    m_pendingAlbumId = spotifyAlbumId;
+    if (!tracks.isEmpty()) {
+        AlbumInfo album;
+        album.title = albumTitle;
+        album.artist = tracks.first().artist;
+        album.year = tracks.first().year > 0 ? tracks.first().year : 2025;
+        album.color1 = tracks.first().color1.isValid() ? tracks.first().color1 : QColor("#1DB954");
+        album.color2 = tracks.first().color2.isValid() ? tracks.first().color2 : QColor("#14532D");
+        album.tracks = tracks;
+        auto *page = new PlaylistPage(album, this);
+        m_pendingAlbumPage = page;
+        navigateTo(page);
+    }
+    beginAlbumFetch();
+}
+
+void MainWindow::beginAlbumFetch()
+{
+    SpotifyClient *spotify = Backend::instance()->spotify();
+    if (spotify && spotify->isAuthenticated() && !m_pendingAlbumId.isEmpty()) {
+        m_pendingAlbumStage = 0;
+        spotify->fetchAlbumTracks(m_pendingAlbumId);
+    } else {
+
+
+        m_pendingAlbumStage = 1;
+        m_pendingAlbumId.clear();
+        Backend::instance()->deezerAlbumClient()->fetchAlbumTracks(m_pendingAlbumTitle,
+                                                                   m_pendingAlbumArtist);
+    }
+}
+
+void MainWindow::applyFetchedAlbumTracks(const QString &title, const QString &artist,
+                                         const QVector<Track> &tracks)
+{
+    if (tracks.isEmpty())
+        return;
+    TrackRegistry::instance()->remember(tracks);
+    if (!m_pendingAlbumPage.isNull()) {
+
+
+        if (tracks.size() > m_pendingAlbumPage->trackCount()
+            || tracks.size() == m_pendingAlbumPage->trackCount())
+            m_pendingAlbumPage->setTracks(tracks);
+    } else if (m_pendingAlbumNavigate) {
+        AlbumInfo album;
+        album.title = title;
+        album.artist = artist;
+        album.year = tracks.first().year > 0 ? tracks.first().year : 2025;
+        album.color1 = tracks.first().color1.isValid() ? tracks.first().color1
+                                                       : QColor("#1DB954");
+        album.color2 = tracks.first().color2.isValid() ? tracks.first().color2
+                                                       : QColor("#14532D");
+        album.tracks = tracks;
+        navigateTo(new PlaylistPage(album, this));
+    }
+    qInfo() << "Album fetch applied:" << tracks.size() << "tracks for" << title
+            << "(stage" << m_pendingAlbumStage << ")";
+    clearPendingAlbum();
+}
+
+void MainWindow::clearPendingAlbum()
+{
+    m_pendingAlbumTitle.clear();
+    m_pendingAlbumArtist.clear();
+    m_pendingAlbumId.clear();
+    m_pendingAlbumPage = nullptr;
+    m_pendingAlbumNavigate = false;
+    m_pendingAlbumStage = 99;
+}
+
+void MainWindow::openArtist(const QString &artistName)
+{
+    if (const ArtistInfo *artist = SampleData::instance().artistByName(artistName)) {
+        navigateTo(new ArtistPage(*artist, {}, this));
+        return;
+    }
+
+
+    const QVector<Track> tracks = TrackRegistry::instance()->tracksByArtist(artistName);
+    if (tracks.isEmpty())
+        return;
+    ArtistInfo info;
+    info.name = artistName;
+    info.bio = QStringLiteral("Artist found in your search results.");
+    info.monthlyListeners = 0;
+    info.verified = false;
+    info.color1 = tracks.first().color1.isValid() ? tracks.first().color1 : QColor("#1DB954");
+    info.color2 = tracks.first().color2.isValid() ? tracks.first().color2 : QColor("#14532D");
+    navigateTo(new ArtistPage(info, tracks, this));
+}
+
+void MainWindow::openLocalPlaylist(int playlistId)
+{
+    const QVector<LocalPlaylist> playlists = LocalLibrary::instance()->playlists();
+    const LocalPlaylist *found = nullptr;
+    for (const LocalPlaylist &playlist : playlists) {
+        if (playlist.id == playlistId) {
+            found = &playlist;
+            break;
+        }
+    }
+    if (!found)
+        return;
+
+    PlaylistInfo info;
+    info.id = playlistId;
+    info.title = found->name;
+    info.description = QStringLiteral("Local playlist");
+    info.creator = QStringLiteral("You");
+    const uint seed = uint(qHash(found->name));
+    info.color1 = QColor::fromHsv(int(seed % 360), 150, 190);
+    info.color2 = QColor::fromHsv(int((seed / 7) % 360), 170, 110);
+    info.tracks = LocalLibrary::instance()->tracks(playlistId);
+    if (!info.tracks.isEmpty() && info.tracks.first().color1.isValid()) {
+        info.color1 = info.tracks.first().color1;
+        info.color2 = info.tracks.first().color2;
+    }
+
+    auto *page = new PlaylistPage(info, this);
+    page->setLocalPlaylistId(playlistId);
+    connect(LocalLibrary::instance(), &LocalLibrary::libraryChanged, page,
+            [page, playlistId] {
+                page->setTracks(LocalLibrary::instance()->tracks(playlistId));
+            });
+    navigateTo(page);
+}
+
+void MainWindow::openLikedSongs()
+{
+    // Local likes only: the tracks persisted in LocalLibrary on this
+    // device (heart button / "Save to Liked Songs"), as full Track
+    // records so YouTube/local likes show too — not just catalog
+    // matches. No demo/placeholder liked songs are substituted when the
+    // list is empty. Spotify saved tracks live in their own playlist
+    // (openSpotifyLikedSongs); routing this entry to Spotify whenever
+    // authenticated is what made local likes appear to disappear.
+    PlaylistInfo liked;
+    liked.title = QStringLiteral("Liked Songs");
+    liked.description = QStringLiteral("Songs you've liked on this device.");
+    liked.creator = QStringLiteral("You");
+    liked.tracks = LocalLibrary::instance()->likedTracks();
+    liked.color1 = !liked.tracks.isEmpty() && liked.tracks.first().color1.isValid()
+                       ? liked.tracks.first().color1
+                       : Theme::accent();
+    liked.color2 = !liked.tracks.isEmpty() && liked.tracks.first().color2.isValid()
+                       ? liked.tracks.first().color2
+                       : Theme::accent().darker(150);
+    navigateTo(new PlaylistPage(liked, this));
+}
+
+void MainWindow::openSpotifyLikedSongs()
+{
+    // Spotify saved tracks, kept separate from the local Liked Songs
+    // above. The sidebar entry only exists while connected; this guard
+    // covers stale navigation/card opens after sign-out.
+    SpotifyClient *spotify = Backend::instance()->spotify();
+    if (!spotify->isAuthenticated()) {
+        ModalDialog::inform(
+            this, tr("Spotify Liked Songs"),
+            tr("Connect your Spotify account in Settings to see your Spotify "
+               "liked songs here.\n\nYour local Liked Songs are always "
+               "available in the sidebar."));
+        return;
+    }
+    m_pendingLikedSongsOpen = true;
+    spotify->fetchSavedTracks();
+}
+
+void MainWindow::openLyrics()
+{
+
+    if (m_currentPage == m_lyricsPage) {
+        closeLyrics();
+        return;
+    }
+    LyricsPage *lyrics = ensureLyricsPage();
+    if (PlayerController::instance()->hasTrack())
+        lyrics->setTrack(PlayerController::instance()->currentTrack());
+    navigateTo(lyrics);
+    lyrics->setFocus();
+}
+
+void MainWindow::closeLyrics()
+{
+    if (m_currentPage != m_lyricsPage)
+        return;
+    if (m_historyIndex > 0)
+        goBack();
+    else
+        openHome();
+}
+
+void MainWindow::openEqualizer()
+{
+    // The equalizer is a page in the main content stack (like Lyrics):
+    // clicking its button while it's open navigates back.
+    if (m_eqPage && m_currentPage == m_eqPage) {
+        closeEqualizer();
+        return;
+    }
+    EqualizerPage *page = ensureEqualizerPage();
+    Player *player = Backend::instance()->player();
+    page->setState(player->eqEnabled(), player->preampDb(), player->eqGains());
+    navigateTo(page);
+    // The button's checked state means "EQ on", and a click toggles it —
+    // resync it with the player's actual EQ state.
+    m_playerBar->setEqualizerActive(player->eqEnabled());
+}
+
+void MainWindow::closeEqualizer()
+{
+    if (m_currentPage != m_eqPage)
+        return;
+    if (m_historyIndex > 0)
+        goBack();
+    else
+        openHome();
+}
+
+void MainWindow::openProfile()
+{
+    ProfilePage *page = ensureProfilePage();
+    navigateTo(page);
+    // Refresh the account name (the startup profileLoaded may have
+    // fired before this page existed).
+    SpotifyClient *spotify = Backend::instance()->spotify();
+    if (spotify->isAuthenticated())
+        spotify->fetchProfile();
+}
+
+void MainWindow::openSettings()
+{
+    navigateTo(ensureSettingsPage());
+}
+
+void MainWindow::setRightPanelVisible(bool visible)
+{
+    m_rightPanel->setVisible(visible);
+}
+
+void MainWindow::toggleFullscreen()
+{
+    clearResizeCursor();
+
+    if (!m_fullscreenPlayer) {
+        m_fullscreenPlayer = new FullscreenPlayer(this);
+        connect(m_fullscreenPlayer, &FullscreenPlayer::closeRequested, this, [this] {
+            m_fullscreenPlayer->hide();
+            if (isFullScreen())
+                showNormal();
+        });
+        connect(m_fullscreenPlayer, &FullscreenPlayer::minimizeRequested, this,
+                [this] { showMinimized(); });
+        connect(m_fullscreenPlayer, &FullscreenPlayer::expandRequested, this, [this] {
+            if (isFullScreen())
+                showMaximized();
+            else
+                showFullScreen();
+        });
+    }
+
+    if (m_fullscreenPlayer->isVisible()) {
+        m_fullscreenPlayer->hide();
+        if (isFullScreen())
+            showNormal();
+        return;
+    }
+
+    m_fullscreenPlayer->setGeometry(rect());
+    m_fullscreenPlayer->show();
+    m_fullscreenPlayer->raise();
+    m_fullscreenPlayer->setFocus();
+    showFullScreen();
+}
+
+void MainWindow::toggleMiniPlayer()
+{
+    if (!m_miniPlayer) {
+        // Deliberately parentless: a parented top-level is an *owned*
+        // window, and Windows/Qt hide owned windows together with
+        // their owner — minimizing Moodify to the tray (hide())
+        // would take the mini-player down with it, defeating its
+        // purpose. Lifetime is manual (see ~MainWindow).
+        m_miniPlayer = new MiniPlayer();
+        connect(m_miniPlayer, &MiniPlayer::restoreRequested, this, [this] {
+            if (m_miniPlayer)
+                m_miniPlayer->hide();
+            m_playerBar->setMiniPlayerActive(false);
+            showNormal();
+            raise();
+            activateWindow();
+        });
+        connect(m_miniPlayer, &MiniPlayer::miniClosed, this, [this] {
+            m_playerBar->setMiniPlayerActive(false);
+        });
+    }
+
+    if (m_miniPlayer->isVisible()) {
+        m_miniPlayer->hide();
+        m_playerBar->setMiniPlayerActive(false);
+        return;
+    }
+
+    m_miniPlayer->showAnimated();
+    m_playerBar->setMiniPlayerActive(true);
+}

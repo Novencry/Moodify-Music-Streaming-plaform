@@ -11,6 +11,11 @@ on:
 permissions:
   contents: write
 
+env:
+  QT_VERSION: 6.8.0
+  QT_KIT: win64_msvc2022_64
+  QT_MODULES: qtmultimedia
+
 jobs:
   release:
     runs-on: windows-2022
@@ -33,45 +38,48 @@ jobs:
 
       # Direct aqt install with the pinned interpreter by absolute
       # path (see build.yml).
-      - name: Install Qt 6.8 (MSVC 2022)
-        id: qt
+      - name: Cache Qt
+        id: qt-cache
+        uses: actions/cache@v4
+        with:
+          path: C:\Qt\${{ env.QT_VERSION }}\${{ env.QT_KIT }}
+          key: qt-${{ runner.os }}-${{ env.QT_VERSION }}-${{ env.QT_KIT }}-${{ env.QT_MODULES }}-v1
+
+      - name: Install Qt (cache miss)
+        if: steps.qt-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           $py = "${{ steps.python.outputs.python-path }}"
           & $py --version
           & $py -m pip install --upgrade aqtinstall
           if ($LASTEXITCODE -ne 0) { throw "pip install aqtinstall failed" }
-          & $py -m aqt install-qt windows desktop 6.8.0 win64_msvc2022_64 -m qtmultimedia --outputdir C:\Qt
+          & $py -m aqt install-qt windows desktop $env:QT_VERSION $env:QT_KIT -m $env:QT_MODULES --outputdir C:\Qt
           if ($LASTEXITCODE -ne 0) { throw "aqt install-qt failed" }
-          echo "qtPath=C:\Qt\6.8.0\msvc2022_64" >> $env:GITHUB_OUTPUT
 
       - name: Set up MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
 
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="${{ steps.qt.outputs.qtPath }}"
+        shell: pwsh
+        env:
+          QTDIR: C:\Qt\${{ env.QT_VERSION }}\${{ env.QT_KIT }}
+        run: cmake --preset release
 
       - name: Build
-        run: cmake --build build
+        run: cmake --build --preset release
 
       - name: Unit tests
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --preset release
 
       - name: Install NSIS
         run: choco install nsis -y --no-progress
 
       # make-setup.ps1 prefers vendored copies in assets\tools\ and
-      # falls back to PATH; fetch pinned-from-upstream copies here so
-      # the release installer is self-contained.
-      - name: Fetch bundled yt-dlp and ffmpeg
+      # falls back to PATH; fetch pinned, checksum-verified copies here
+      # so the release installer is self-contained and reproducible.
+      - name: Fetch and verify bundled yt-dlp and FFmpeg
         shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force assets\tools | Out-Null
-          Invoke-WebRequest https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe -OutFile assets\tools\yt-dlp.exe
-          Invoke-WebRequest https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip -OutFile $env:TEMP\ffmpeg.zip
-          Expand-Archive $env:TEMP\ffmpeg.zip -DestinationPath $env:TEMP\ffmpeg -Force
-          $ffmpeg = (Get-ChildItem $env:TEMP\ffmpeg -Recurse -Filter ffmpeg.exe | Select-Object -First 1).FullName
-          Copy-Item $ffmpeg assets\tools\ffmpeg.exe
+        run: ./scripts/fetch-tools.ps1
 
       - name: Package installer (dist\Moodify-Setup.exe)
         shell: pwsh

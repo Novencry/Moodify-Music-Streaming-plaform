@@ -42,6 +42,27 @@ function Find-Makensis {
     throw "makensis.exe not found. Install NSIS (https://nsis.sourceforge.io) or extract the portable zip to C:\Users\denze\tools\nsis, or pass -Makensis <path>."
 }
 
+# Verify a vendored tool against the hashes that scripts\fetch-tools.ps1
+# recorded. Tools installed system-wide (PATH fallbacks) are not checked:
+# they are not the bits this installer ships.
+function Assert-VendoredTool([string]$Path) {
+    $name = Split-Path $Path -Leaf
+    $lockPath = Join-Path $root "assets\tools\tools.lock.json"
+    if (-not (Test-Path $lockPath)) {
+        Write-Warning "No tools.lock.json; cannot verify $name. Run scripts\fetch-tools.ps1 to download verified copies."
+        return
+    }
+    $lock = Get-Content -Path $lockPath -Raw | ConvertFrom-Json
+    $entry = $lock.PSObject.Properties[$name]
+    if (-not $entry -or -not $entry.Value.sha256) { return }
+    $expected = [string]$entry.Value.sha256
+    $actual = (Get-FileHash -Path $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($actual -ne $expected.ToLowerInvariant()) {
+        throw "Checksum mismatch for $name (expected $expected, got $actual). Re-run scripts\fetch-tools.ps1."
+    }
+    Write-Host "Verified $name (SHA-256 $actual)" -ForegroundColor Green
+}
+
 function Invoke-Build {
     $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
     if (-not (Test-Path $vswhere)) { throw "vswhere.exe not found; cannot locate the MSVC environment." }
@@ -107,6 +128,7 @@ else {
     if ($ffmpegCmd) { $ffmpegExe = $ffmpegCmd.Source }
 }
 if ($ffmpegExe) {
+    if ($ffmpegExe -eq $vendoredFfmpeg) { Assert-VendoredTool $ffmpegExe }
     Copy-Item $ffmpegExe $stageDir
     Write-Host "Staged ffmpeg.exe from $ffmpegExe" -ForegroundColor Cyan
 }
@@ -128,6 +150,9 @@ if (-not $ytdlpExe) {
     if ($ytdlpCmd) { $ytdlpExe = $ytdlpCmd.Source }
 }
 if ($ytdlpExe) {
+    if ($ytdlpExe -eq (Join-Path $root "assets\tools\yt-dlp.exe")) {
+        Assert-VendoredTool $ytdlpExe
+    }
     Copy-Item $ytdlpExe $stageDir
     Write-Host "Staged yt-dlp.exe from $ytdlpExe" -ForegroundColor Cyan
 }
