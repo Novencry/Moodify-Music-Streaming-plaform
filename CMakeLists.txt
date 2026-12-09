@@ -144,6 +144,8 @@ qt_add_executable(MusicPlayer WIN32
 
     # Playback & yt-dlp engine
     src/player/Player.cpp
+    src/player/DspEngine.cpp
+    src/player/DspEngine.h
     src/player/Player.h
     src/player/PlayerController.cpp
     src/player/PlayerController.h
@@ -298,6 +300,8 @@ qt_add_executable(MusicPlayerSelfTest
     tools/selftest.cpp
     src/data/Track.h
     src/player/Player.cpp
+    src/player/DspEngine.cpp
+    src/player/DspEngine.h
     src/player/Player.h
     src/player/SpotifyTrackResolver.cpp
     src/player/SpotifyTrackResolver.h

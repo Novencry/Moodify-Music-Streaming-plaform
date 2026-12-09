@@ -135,6 +135,9 @@ private:
 
     Qt::Edges resizeEdgesAt(const QPoint &globalPos) const;
     bool applyNativeRoundedCorners(bool round);
+    // Gives the frameless window the native sizing frame styles so Windows
+    // snaps it to screen halves and quarters on drag (see nativeEvent).
+    void enableNativeSnap();
 
 
     void updateResizeCursor(Qt::Edges edges);

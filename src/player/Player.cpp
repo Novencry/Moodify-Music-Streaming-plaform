@@ -5,15 +5,12 @@
 #include <QAudioFormat>
 #include <QAudioOutput>
 #include <QVideoSink>
-#include <QAudioSink>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
-#include <QIODevice>
 #include <QMediaDevices>
 #include <QProcess>
-#include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTimer>
@@ -36,9 +33,10 @@
 namespace moodify {
 namespace {
 
-constexpr int kDspSampleRate = 48000;
-constexpr int kDspChannels = 2;
-constexpr int kBytesPerFrame = kDspChannels * sizeof(float);
+constexpr int kDspSampleRate = DspEngine::kSampleRate;
+constexpr int kDspChannels = DspEngine::kChannels;
+constexpr int kBytesPerFrame = DspEngine::kBytesPerFrame;
+static_assert(Player::kBandCount == DspMix::kBandCount);
 constexpr double kPi = 3.14159265358979323846;
 
 const std::array<int, Player::kBandCount> kBandFreqs{
@@ -91,42 +89,6 @@ void disablePowerThrottlingForProcess(qint64 pid)
 
 const std::array<int, Player::kBandCount> &Player::bandFrequencies() {
     return kBandFreqs;
-}
-
-void Player::Biquad::configurePeaking(double freq, double sampleRate, double q, double gainDb) {
-    if (std::abs(gainDb) < 0.05) {
-        b0 = 1.0;
-        b1 = 0.0;
-        b2 = 0.0;
-        a1 = 0.0;
-        a2 = 0.0;
-        return;
-    }
-    const double a = std::pow(10.0, gainDb / 40.0);
-    const double w0 = 2.0 * kPi * freq / sampleRate;
-    const double cosW = std::cos(w0);
-    const double alpha = std::sin(w0) / (2.0 * q);
-    const double a0 = 1.0 + alpha / a;
-
-    b0 = (1.0 + alpha * a) / a0;
-    b1 = (-2.0 * cosW) / a0;
-    b2 = (1.0 - alpha * a) / a0;
-    a1 = (-2.0 * cosW) / a0;
-    a2 = (1.0 - alpha / a) / a0;
-}
-
-inline float Player::Biquad::processLeft(float x) {
-    const double y = b0 * x + z1L;
-    z1L = b1 * x - a1 * y + z2L;
-    z2L = b2 * x - a2 * y;
-    return static_cast<float>(y);
-}
-
-inline float Player::Biquad::processRight(float x) {
-    const double y = b0 * x + z1R;
-    z1R = b1 * x - a1 * y + z2R;
-    z2R = b2 * x - a2 * y;
-    return static_cast<float>(y);
 }
 
 QString Player::ffmpegExecutable() {
@@ -222,9 +184,41 @@ Player::Player(QObject *parent) : QObject(parent), m_smoothBands(kBandCount, 0.0
                     emit errorOccurred(err);
             });
 
-    m_pumpTimer = new QTimer(this);
-    m_pumpTimer->setInterval(12);
-    connect(m_pumpTimer, &QTimer::timeout, this, &Player::pumpDsp);
+    m_engine = DspEngine::create();
+    connect(m_engine, &DspEngine::progressed, this, [this](quint16 generation) {
+        if (isCurrentDsp(generation))
+            emit positionChanged(position());
+    });
+    connect(m_engine, &DspEngine::durationProbed, this, [this](quint16 generation, qint64 ms) {
+        if (!isCurrentDsp(generation))
+            return;
+        m_dspDurationMs = ms;
+        emit durationChanged(ms);
+    });
+    connect(m_engine, &DspEngine::metricsSamples, this,
+            [this](quint16 generation, const QByteArray &pcm) {
+                if (isCurrentDsp(generation))
+                    processFftAndBeat(reinterpret_cast<const float *>(pcm.constData()),
+                                      int(pcm.size() / kBytesPerFrame), kDspChannels,
+                                      kDspSampleRate);
+            });
+    connect(m_engine, &DspEngine::finished, this,
+            [this](quint16 generation, const QString &error) {
+                if (!isCurrentDsp(generation))
+                    return;
+                stopDspPipeline();
+                m_usingDsp = false;
+                if (error.isEmpty())
+                    emit mediaStatusChanged(QMediaPlayer::EndOfMedia);
+                else
+                    emit errorOccurred(error);
+            });
+    connect(m_engine, &DspEngine::sinkFailed, this, [this](quint16 generation) {
+        if (!isCurrentDsp(generation) || m_currentPath.isEmpty())
+            return;
+        qWarning() << "Audio sink failed, restarting DSP pipeline at" << position() << "ms";
+        startDspPipeline(m_currentPath, position(), m_dspState == QMediaPlayer::PausedState);
+    });
 
     // Stall watchdog: if the position stops advancing while the state
     // is Playing (wedged WMF pipeline, lost audio device), restart
@@ -272,13 +266,7 @@ Player::Player(QObject *parent) : QObject(parent), m_smoothBands(kBandCount, 0.0
     connect(m_dspRestartTimer, &QTimer::timeout, this, [this] {
         if (!m_usingDsp || m_currentPath.isEmpty() || state() == QMediaPlayer::StoppedState)
             return;
-        const qint64 posMs = position();
-        const bool paused = (state() == QMediaPlayer::PausedState);
-        startDspPipeline(m_currentPath, posMs);
-        if (paused && m_audioSink) {
-            m_audioSink->suspend();
-            m_dspState = QMediaPlayer::PausedState;
-        }
+        startDspPipeline(m_currentPath, position(), state() == QMediaPlayer::PausedState);
     });
 
 
@@ -299,11 +287,43 @@ Player::Player(QObject *parent) : QObject(parent), m_smoothBands(kBandCount, 0.0
     m_preampDb = settings.value(QStringLiteral("eq/preamp"), 0.0).toDouble();
     for (int i = 0; i < kBandCount; ++i)
         m_eqGainsDb[i] = settings.value(QStringLiteral("eq/band%1").arg(i), 0.0).toDouble();
-    updateEqCoefficients();
+    pushDspMix();
 }
 
 Player::~Player() {
     stopDspPipeline();
+    m_engine->shutdown();
+}
+
+bool Player::isCurrentDsp(quint16 generation) const {
+    return m_dspRunning && generation == m_dspGeneration;
+}
+
+void Player::setSpectrumVisible(bool visible) {
+    m_spectrumVisible = visible;
+    m_engine->setMetricsWanted(visible);
+}
+
+bool Player::reroutePipeline(bool wasDsp) {
+    const bool wantDsp = shouldUseDspPipeline();
+    if (m_currentPath.isEmpty() || state() == QMediaPlayer::StoppedState || wasDsp == wantDsp)
+        return false;
+    const qint64 posMs = position();
+    const bool paused = state() == QMediaPlayer::PausedState;
+    if (wantDsp) {
+        m_player->stop();
+        startDspPipeline(m_currentPath, posMs, paused);
+    } else {
+        stopDspPipeline();
+        m_usingDsp = false;
+        m_player->setSource(sourceUrl(m_currentPath));
+        m_player->setPosition(posMs);
+        if (paused)
+            m_player->pause();
+        else
+            m_player->play();
+    }
+    return true;
 }
 
 bool Player::shouldUseDspPipeline() const {
@@ -330,9 +350,16 @@ bool Player::shouldUseDspPipeline() const {
     return false;
 }
 
-void Player::updateEqCoefficients() {
+void Player::pushDspMix() {
+    DspMix mix;
+    mix.gain = m_bitPerfect ? 1.0f : m_volumePercent / 100.0f;
+    mix.applyEq = !m_systemEq;
+    mix.preampGain = m_systemEq ? 1.0 : std::pow(10.0, m_preampDb / 20.0);
+    mix.crossfade = m_crossfadeEnabled;
+    mix.crossfadeMs = m_crossfadeDurationMs;
     for (int i = 0; i < kBandCount; ++i)
-        m_biquads[i].configurePeaking(kBandFreqs[i], kDspSampleRate, 1.41, m_eqGainsDb[i]);
+        mix.eq[i].configurePeaking(kBandFreqs[i], kDspSampleRate, 1.41, m_eqGainsDb[i]);
+    m_engine->setMix(mix);
 }
 
 void Player::saveAudioSettings()
@@ -363,39 +390,17 @@ void Player::setEqualizer(bool enabled, double preampDb,
     m_preampDb = std::clamp(preampDb, -12.0, 12.0);
     for (int i = 0; i < kBandCount; ++i)
         m_eqGainsDb[i] = std::clamp(gainsDb[i], -12.0, 12.0);
-    updateEqCoefficients();
+    pushDspMix();
 
     if (m_eqSaveTimer)
         m_eqSaveTimer->start();
-
-    const bool wantDsp = shouldUseDspPipeline();
-    if (!m_currentPath.isEmpty() && state() != QMediaPlayer::StoppedState && wasDsp != wantDsp) {
-        const qint64 posMs = position();
-        const bool paused = (state() == QMediaPlayer::PausedState);
-        if (wantDsp) {
-            m_player->stop();
-            startDspPipeline(m_currentPath, posMs);
-            if (paused && m_audioSink) {
-                m_audioSink->suspend();
-                m_dspState = QMediaPlayer::PausedState;
-                emit stateChanged(m_dspState);
-            }
-        } else {
-            stopDspPipeline();
-            m_usingDsp = false;
-            m_player->setSource(sourceUrl(m_currentPath));
-            m_player->setPosition(posMs);
-            if (paused)
-                m_player->pause();
-            else
-                m_player->play();
-        }
-    }
+    reroutePipeline(wasDsp);
 }
 
 void Player::setCrossfade(bool enabled, int durationMs) {
     m_crossfadeEnabled = enabled;
     m_crossfadeDurationMs = qBound(200, durationMs, 30000);
+    pushDspMix();
 }
 
 void Player::setLoudnessTarget(double lufs) {
@@ -418,26 +423,7 @@ void Player::setEbuR128(bool enabled) {
     m_ebuR128 = enabled;
     if (m_eqSaveTimer)
         m_eqSaveTimer->start();
-    const bool wantDsp = shouldUseDspPipeline();
-    if (!m_currentPath.isEmpty() && state() != QMediaPlayer::StoppedState && wasDsp != wantDsp) {
-        const qint64 posMs = position();
-        const bool paused = (state() == QMediaPlayer::PausedState);
-        if (wantDsp) {
-            m_player->stop();
-            startDspPipeline(m_currentPath, posMs);
-            if (paused && m_audioSink) {
-                m_audioSink->suspend();
-                m_dspState = QMediaPlayer::PausedState;
-                emit stateChanged(m_dspState);
-            }
-        } else {
-            stopDspPipeline();
-            m_usingDsp = false;
-            m_player->setSource(sourceUrl(m_currentPath));
-            m_player->setPosition(posMs);
-            if (paused) m_player->pause(); else m_player->play();
-        }
-    }
+    reroutePipeline(wasDsp);
 }
 
 void Player::playFileVideo(const QString &path) {
@@ -542,15 +528,13 @@ void Player::finishCrossfade() {
 
 void Player::togglePause() {
     if (m_usingDsp) {
-        if (!m_audioSink)
+        if (!m_dspRunning)
             return;
         if (m_dspState == QMediaPlayer::PlayingState) {
-            m_audioSink->suspend();
-            m_pumpTimer->stop();
+            m_engine->setPaused(true);
             m_dspState = QMediaPlayer::PausedState;
         } else if (m_dspState == QMediaPlayer::PausedState) {
-            m_audioSink->resume();
-            m_pumpTimer->start();
+            m_engine->setPaused(false);
             m_dspState = QMediaPlayer::PlayingState;
         }
         emit stateChanged(m_dspState);
@@ -577,14 +561,7 @@ void Player::seek(int ms) {
     if (m_usingDsp) {
         if (m_currentPath.isEmpty())
             return;
-        const bool paused = (m_dspState == QMediaPlayer::PausedState);
-        startDspPipeline(m_currentPath, qMax(0, ms));
-        if (paused && m_audioSink) {
-            m_audioSink->suspend();
-            m_pumpTimer->stop();
-            m_dspState = QMediaPlayer::PausedState;
-            emit stateChanged(m_dspState);
-        }
+        startDspPipeline(m_currentPath, qMax(0, ms), m_dspState == QMediaPlayer::PausedState);
         return;
     }
     m_player->setPosition(ms);
@@ -596,18 +573,7 @@ void Player::setBitPerfect(bool enabled) {
     m_bitPerfect = enabled;
     if (m_eqSaveTimer)
         m_eqSaveTimer->start();
-    const bool wantDsp = shouldUseDspPipeline();
-    if (!m_currentPath.isEmpty() && state() != QMediaPlayer::StoppedState && wasDsp != wantDsp) {
-        const qint64 posMs = position();
-        const bool paused = (state() == QMediaPlayer::PausedState);
-        if (wantDsp) {
-            m_player->stop(); startDspPipeline(m_currentPath, posMs);
-            if (paused && m_audioSink) { m_audioSink->suspend(); m_dspState=QMediaPlayer::PausedState; emit stateChanged(m_dspState); }
-        } else {
-            stopDspPipeline(); m_usingDsp=false; m_player->setSource(sourceUrl(m_currentPath)); m_player->setPosition(posMs);
-            if (paused) m_player->pause(); else m_player->play();
-        }
-    }
+    reroutePipeline(wasDsp);
     setVolume(m_volumePercent);
 }
 
@@ -619,28 +585,18 @@ void Player::setPitch(double semitones) {
     m_pitchSemitones = clamped;
     if (m_eqSaveTimer)
         m_eqSaveTimer->start();
-    const bool wantDsp = shouldUseDspPipeline();
-    if (!m_currentPath.isEmpty() && state() != QMediaPlayer::StoppedState && wasDsp != wantDsp) {
-        const qint64 posMs = position(); const bool paused = (state()==QMediaPlayer::PausedState);
-        if (wantDsp) { m_player->stop(); startDspPipeline(m_currentPath, posMs); if (paused && m_audioSink) { m_audioSink->suspend(); m_dspState=QMediaPlayer::PausedState; emit stateChanged(m_dspState);} }
-        else { stopDspPipeline(); m_usingDsp=false; m_player->setSource(sourceUrl(m_currentPath)); m_player->setPosition(posMs); if(paused)m_player->pause(); else m_player->play(); }
-    } else if (m_usingDsp && !m_currentPath.isEmpty()) {
+    if (!reroutePipeline(wasDsp) && m_usingDsp && !m_currentPath.isEmpty())
         scheduleDspRestart(); // coalesce rapid slider steps
-    }
 }
 
 void Player::setSystemEq(bool enabled) {
     if (m_systemEq == enabled) return;
     const bool wasDsp = m_usingDsp;
     m_systemEq = enabled;
+    pushDspMix();
     if (m_eqSaveTimer)
         m_eqSaveTimer->start();
-    const bool wantDsp = shouldUseDspPipeline();
-    if (!m_currentPath.isEmpty() && state()!=QMediaPlayer::StoppedState && wasDsp!=wantDsp) {
-        const qint64 posMs=position(); const bool paused=(state()==QMediaPlayer::PausedState);
-        if (wantDsp) { m_player->stop(); startDspPipeline(m_currentPath,posMs); if(paused&&m_audioSink){m_audioSink->suspend();m_dspState=QMediaPlayer::PausedState;} }
-        else { stopDspPipeline(); m_usingDsp=false; m_player->setSource(sourceUrl(m_currentPath)); m_player->setPosition(posMs); if(paused)m_player->pause(); else m_player->play(); }
-    }
+    reroutePipeline(wasDsp);
 }
 
 void Player::setSpatialAudio(bool enabled) {
@@ -650,14 +606,8 @@ void Player::setSpatialAudio(bool enabled) {
     m_spatialAudio = enabled;
     if (m_eqSaveTimer)
         m_eqSaveTimer->start();
-    const bool wantDsp = shouldUseDspPipeline();
-    if (!m_currentPath.isEmpty() && state()!=QMediaPlayer::StoppedState && wasDsp!=wantDsp) {
-        const qint64 posMs=position(); const bool paused=(state()==QMediaPlayer::PausedState);
-        if (wantDsp) { m_player->stop(); startDspPipeline(m_currentPath,posMs); if(paused&&m_audioSink){m_audioSink->suspend();m_dspState=QMediaPlayer::PausedState;} }
-        else { stopDspPipeline(); m_usingDsp=false; m_player->setSource(sourceUrl(m_currentPath)); m_player->setPosition(posMs); if(paused)m_player->pause(); else m_player->play(); }
-    } else if (m_usingDsp && !m_currentPath.isEmpty()) {
+    if (!reroutePipeline(wasDsp) && m_usingDsp && !m_currentPath.isEmpty())
         scheduleDspRestart(); // coalesce rapid toggle/slider steps
-    }
 }
 
 void Player::setAudioOutputDevice(const QAudioDevice &) {
@@ -698,17 +648,10 @@ void Player::applyDefaultAudioOutput() {
 
 
 
-    if (m_audioSink && m_sinkDeviceId != deviceId && m_usingDsp
+    if (m_dspRunning && m_sinkDeviceId != deviceId && m_usingDsp
         && !m_currentPath.isEmpty()) {
         m_applyingOutputChange = true;
-        const qint64 posMs = position();
-        const bool paused = state() == QMediaPlayer::PausedState;
-        stopDspPipeline();
-        startDspPipeline(m_currentPath, posMs);
-        if (paused && m_audioSink) {
-            m_audioSink->suspend();
-            m_dspState = QMediaPlayer::PausedState;
-        }
+        startDspPipeline(m_currentPath, position(), state() == QMediaPlayer::PausedState);
         m_applyingOutputChange = false;
         changed = true;
     }
@@ -754,11 +697,7 @@ void Player::setVolume(int percent) {
     m_volumePercent = qBound(0, percent, 100);
     const float f = m_bitPerfect ? 1.0f : (m_volumePercent / 100.0f);
     m_audio->setVolume(f);
-    // The DSP sink stays at unity: pumpDsp() now applies the (smoothed)
-    // gain from m_volumePercent per sample, so changes take effect on
-    // the next chunk written instead of after the buffered audio drains.
-    if (m_audioSink)
-        m_audioSink->setVolume(1.0f);
+    pushDspMix();
 }
 
 void Player::setPlaybackRate(double rate) {
@@ -773,7 +712,8 @@ QMediaPlayer::PlaybackState Player::state() const {
 
 qint64 Player::position() const {
     if (m_usingDsp)
-        return m_dspBaseMs + (m_dspSamplesPlayed * 1000LL) / kDspSampleRate;
+        return m_dspBaseMs
+            + qMax<qint64>(0, m_engine->framesPlayed(m_dspGeneration)) * 1000LL / kDspSampleRate;
     return m_player->position();
 }
 
@@ -783,110 +723,16 @@ qint64 Player::duration() const {
     return m_player->duration();
 }
 
-void Player::startDspPipeline(const QString &path, qint64 startMs) {
+void Player::startDspPipeline(const QString &path, qint64 startMs, bool paused) {
     stopDspPipeline();
     m_usingDsp = true;
-    // A fresh track (startMs == 0) fades in over the crossfade window
-    // in pumpDsp(); pipeline restarts for seek/EQ changes must not.
-    m_dspFadeInActive = m_crossfadeEnabled && startMs <= 0;
+    m_dspRunning = true;
     m_dspBaseMs = startMs;
-    m_dspSamplesPlayed = 0;
-    m_ffmpegEof = false;
-    m_ffmpegError.clear();
-    m_ffmpegStderr.clear();
-    // Reset per track: without this the first track's duration stuck
-    // for every later DSP track (progress/bar and remaining time all
-    // reported e.g. 173s regardless of the actual song length).
-    m_dspDurationMs = 0;
-    m_dspDurationProbed = false;
-    m_pcmRemainder.clear();
-    for (Biquad &b : m_biquads)
-        b.resetState();
-
-    if (m_dspDurationMs <= 0 && m_track.durationSec > 0)
-        m_dspDurationMs = qint64(m_track.durationSec) * 1000LL;
+    // Seeded per track from metadata; ffmpeg's probed duration overrides it.
+    m_dspDurationMs = m_track.durationSec > 0 ? qint64(m_track.durationSec) * 1000LL : 0;
     if (m_dspDurationMs > 0)
         emit durationChanged(m_dspDurationMs);
-    else
-        probeDurationAsync(path);
-
-    QAudioFormat fmt;
-    fmt.setSampleRate(kDspSampleRate);
-    fmt.setChannelCount(kDspChannels);
-    fmt.setSampleFormat(QAudioFormat::Float);
-
-    {
-        const QAudioDevice device = QMediaDevices::defaultAudioOutput();
-        m_audioSink = device.isNull() ? new QAudioSink(fmt, this)
-                                      : new QAudioSink(device, fmt, this);
-        m_sinkDeviceId = device.isNull() ? QByteArray() : device.id();
-    }
-    // 250ms of buffer. A deeper buffer tolerates longer UI-thread
-    // stalls (the pump runs on the UI thread), but the pump keeps the
-    // sink full and queued samples carry the gain baked in at write
-    // time (see pumpDsp), so buffer depth == volume/mute response
-    // delay. 250ms keeps slider/mute changes feeling immediate while
-    // still riding out brief hitches (device enumeration, artwork).
-    m_audioSink->setBufferSize(kDspSampleRate / 4 * kBytesPerFrame);
-    // Volume is applied per-sample in pumpDsp(); the sink stays at unity.
-    m_audioSink->setVolume(1.0f);
-    m_dspGain = m_bitPerfect ? 1.0f : m_volumePercent / 100.0f;
-    m_sinkIo = m_audioSink->start();
-    // Recover from audio-device loss mid-track (e.g. HDMI monitor
-    // powering down): restart the pipeline at the current position
-    // instead of pumping into a dead sink forever.
-    connect(m_audioSink, &QAudioSink::stateChanged, this,
-            [this](QAudio::State sinkState) {
-                if (m_usingDsp && sinkState == QAudio::IdleState && m_audioSink
-                    && m_audioSink->error() != QAudio::NoError
-                    && m_dspState == QMediaPlayer::PlayingState
-                    && !m_currentPath.isEmpty()) {
-                    qWarning() << "Audio sink error, restarting DSP pipeline at"
-                               << position() << "ms";
-                    startDspPipeline(m_currentPath, position());
-                }
-            });
-
-    m_ffmpeg = new QProcess(this);
-    connect(m_ffmpeg, &QProcess::readyReadStandardError, this, [this]() {
-        // The probed file duration is authoritative and overrides the
-        // metadata estimate seeded above (which may describe a
-        // different release of the song).
-        if (!m_ffmpeg)
-            return;
-        const QString err = QString::fromUtf8(m_ffmpeg->readAllStandardError());
-        m_ffmpegStderr = (m_ffmpegStderr + err).right(400);
-        if (m_dspDurationProbed)
-            return;
-        static const QRegularExpression durRe(
-            QStringLiteral(R"(Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?))"));
-        const QRegularExpressionMatch m = durRe.match(err);
-        if (m.hasMatch()) {
-            const qint64 hrs = m.captured(1).toLongLong();
-            const qint64 mins = m.captured(2).toLongLong();
-            const double secs = m.captured(3).toDouble();
-            m_dspDurationMs = (hrs * 3600 + mins * 60) * 1000LL + qRound64(secs * 1000.0);
-            m_dspDurationProbed = true;
-            emit durationChanged(m_dspDurationMs);
-        }
-    });
-    connect(m_ffmpeg, &QProcess::readyReadStandardOutput, this, &Player::pumpDsp);
-    connect(m_ffmpeg, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
-        m_ffmpegEof = true;
-        if (status == QProcess::NormalExit && code == 0)
-            return;
-        const QString detail =
-            (m_ffmpegStderr + QString::fromUtf8(m_ffmpeg->readAllStandardError())).trimmed().right(300);
-        m_ffmpegError = tr("Playback failed: %1")
-                            .arg(detail.isEmpty() ? tr("ffmpeg exited with code %1").arg(code)
-                                                  : detail);
-    });
-    connect(m_ffmpeg, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
-        if (error != QProcess::FailedToStart)
-            return;
-        m_ffmpegEof = true;
-        m_ffmpegError = tr("Could not start ffmpeg: %1").arg(m_ffmpeg->errorString());
-    });
+    m_dspGeneration = m_dspGeneration == 0xFFFF ? 1 : quint16(m_dspGeneration + 1);
 
     QStringList args;
     args << QStringLiteral("-nostdin") << QStringLiteral("-hide_banner") << QStringLiteral("-loglevel") << QStringLiteral("info");
@@ -911,169 +757,34 @@ void Player::startDspPipeline(const QString &path, qint64 startMs) {
          << QStringLiteral("f32le") << QStringLiteral("-ac") << QString::number(kDspChannels)
          << QStringLiteral("-ar") << QString::number(kDspSampleRate) << QStringLiteral("pipe:1");
 
-    m_ffmpeg->start(ffmpegExecutable(), args);
-    // The decode child must not be EcoQoS-throttled either: spawned from
-    // a background (tray/unfocused) Moodify it would crawl, starving
-    // pumpDsp() and freezing the track-end transition.
-    disablePowerThrottlingForProcess(m_ffmpeg->processId());
-    m_dspState = QMediaPlayer::PlayingState;
+    DspEngine::Start start;
+    start.generation = m_dspGeneration;
+    start.program = ffmpegExecutable();
+    start.args = args;
+    start.device = QMediaDevices::defaultAudioOutput();
+    start.baseMs = startMs;
+    start.durationHintMs = m_dspDurationMs;
+    // DSP crossfade is sequential: a fresh track fades in; restarts for
+    // seek/EQ changes must not.
+    start.fadeIn = m_crossfadeEnabled && startMs <= 0;
+    start.paused = paused;
+    m_sinkDeviceId = start.device.isNull() ? QByteArray() : start.device.id();
+    m_engine->start(start);
+
+    m_dspState = paused ? QMediaPlayer::PausedState : QMediaPlayer::PlayingState;
     emit stateChanged(m_dspState);
     emit positionChanged(m_dspBaseMs);
-    m_pumpTimer->start();
 }
 
 void Player::stopDspPipeline() {
-    if (m_pumpTimer)
-        m_pumpTimer->stop();
-
-    if (m_ffmpeg) {
-        // No waitForFinished: this runs on the UI thread on every DSP
-        // seek/track change, and blocking here froze scrubbing for up
-        // to 400 ms. kill() (TerminateProcess) ends the child
-        // promptly. A still-exiting QProcess must not be deleted while
-        // Running (its destructor would block in waitForFinished), so
-        // deletion waits for finished(); startDspPipeline always
-        // creates a fresh QProcess, so the dying one is unreachable.
-        QProcess *dying = m_ffmpeg;
-        m_ffmpeg = nullptr;
-        dying->disconnect(this);
-        if (dying->state() == QProcess::NotRunning) {
-            dying->deleteLater();
-        } else {
-            connect(dying, &QProcess::finished, dying, &QObject::deleteLater);
-            dying->kill();
-        }
-    }
-
-    if (m_audioSink) {
-        m_audioSink->stop();
-        m_audioSink->deleteLater();
-        m_audioSink = nullptr;
+    if (m_dspRunning) {
+        m_engine->stop();
+        m_dspRunning = false;
         m_sinkDeviceId.clear();
     }
-    m_sinkIo = nullptr;
-    m_pcmRemainder.clear();
-
     if (m_usingDsp && m_dspState != QMediaPlayer::StoppedState) {
         m_dspState = QMediaPlayer::StoppedState;
         emit stateChanged(m_dspState);
-    }
-}
-
-void Player::probeDurationAsync(const QString &path) {
-    Q_UNUSED(path);
-
-}
-
-void Player::pumpDsp() {
-    if (!m_usingDsp || !m_audioSink || !m_sinkIo)
-        return;
-
-    const qsizetype freeBytes = m_audioSink->bytesFree();
-    if (freeBytes >= kBytesPerFrame) {
-        const qsizetype alignedFree = (freeBytes / kBytesPerFrame) * kBytesPerFrame;
-        // Reused scratch buffer (member) instead of a fresh QByteArray
-        // allocation per 12 ms pump tick.
-        QByteArray &chunk = m_pcmChunk;
-        chunk.clear();
-
-        if (!m_pcmRemainder.isEmpty()) {
-            const qsizetype take = qMin<qsizetype>(m_pcmRemainder.size(), alignedFree);
-            chunk = m_pcmRemainder.left(take);
-            m_pcmRemainder.remove(0, take);
-        }
-
-        if (m_ffmpeg && chunk.size() < alignedFree) {
-            const qsizetype need = alignedFree - chunk.size();
-            const QByteArray fresh = m_ffmpeg->read(need);
-            if (!fresh.isEmpty())
-                chunk.append(fresh);
-        }
-
-        const qsizetype usable = (chunk.size() / kBytesPerFrame) * kBytesPerFrame;
-        if (usable < chunk.size()) {
-            m_pcmRemainder.prepend(chunk.mid(usable));
-            chunk.truncate(usable);
-        }
-
-        if (!chunk.isEmpty()) {
-            const int frames = int(chunk.size() / kBytesPerFrame);
-            float *samples = reinterpret_cast<float *>(chunk.data());
-            // Bake volume into the samples here rather than via
-            // QAudioSink::setVolume: already-queued samples would keep
-            // the old gain until the sink buffer drains (up to a buffer
-            // of delay). Smooth toward the target over a few chunks so
-            // fast slider drags don't produce zipper noise.
-            const float gainTarget = m_bitPerfect ? 1.0f : m_volumePercent / 100.0f;
-            m_dspGain += (gainTarget - m_dspGain) * 0.5f;
-            if (!m_preampGainValid || m_cachedPreampGainDb != m_preampDb) {
-                m_cachedPreampGain = std::pow(10.0, m_preampDb / 20.0);
-                m_cachedPreampGainDb = m_preampDb;
-                m_preampGainValid = true;
-            }
-            double preampGain = (m_systemEq ? 1.0 : m_cachedPreampGain) * m_dspGain;
-            if (m_crossfadeEnabled && m_crossfadeDurationMs > 0) {
-                // Sequential DSP crossfade: ramp the head of a fresh
-                // track in, and the tail of the outgoing track out,
-                // over the crossfade window (per chunk — smooth
-                // enough at the 12 ms pump cadence).
-                double fadeMul = 1.0;
-                const qint64 playedMs = (m_dspSamplesPlayed * 1000LL) / kDspSampleRate;
-                if (m_dspFadeInActive && playedMs < m_crossfadeDurationMs)
-                    fadeMul = qMin(fadeMul, double(playedMs) / double(m_crossfadeDurationMs));
-                const qint64 durMs = m_dspDurationMs > 0
-                    ? m_dspDurationMs
-                    : qint64(m_track.durationSec) * 1000LL;
-                if (durMs > m_crossfadeDurationMs) {
-                    const qint64 remainMs = durMs - (m_dspBaseMs + playedMs);
-                    if (remainMs >= 0 && remainMs < m_crossfadeDurationMs)
-                        fadeMul = qMin(fadeMul, double(remainMs) / double(m_crossfadeDurationMs));
-                }
-                preampGain *= fadeMul;
-            }
-
-            for (int f = 0; f < frames; ++f) {
-                float l = static_cast<float>(samples[f * 2] * preampGain);
-                float r = static_cast<float>(samples[f * 2 + 1] * preampGain);
-                if (!m_systemEq) {
-                    for (int b = 0; b < kBandCount; ++b) {
-                        l = m_biquads[b].processLeft(l);
-                        r = m_biquads[b].processRight(r);
-                    }
-                }
-                samples[f * 2] = std::clamp(l, -1.0f, 1.0f);
-                samples[f * 2 + 1] = std::clamp(r, -1.0f, 1.0f);
-            }
-
-            if (m_sinkIo->write(chunk) < 0) {
-                qWarning() << "Audio sink write failed, restarting DSP pipeline";
-                startDspPipeline(m_currentPath, position());
-                return;
-            }
-            m_dspSamplesPlayed += frames;
-            processFftAndBeat(samples, frames, kDspChannels, kDspSampleRate);
-            // Throttle UI-facing position to 10 Hz: the pump runs every
-            // 12 ms, and fanning positionChanged out to every listener
-            // at ~83 Hz (in DSP mode) was pure churn — the widgets'
-            // smoothTick interpolation already fills the gaps.
-            const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
-            if (nowMs - m_lastDspPositionEmitMs >= 100) {
-                m_lastDspPositionEmitMs = nowMs;
-                emit positionChanged(position());
-            }
-        }
-    }
-
-    if (m_ffmpegEof && m_pcmRemainder.isEmpty() && (!m_ffmpeg || m_ffmpeg->bytesAvailable() == 0)) {
-        if (m_audioSink->bytesFree() >= m_audioSink->bufferSize() - kBytesPerFrame * 8) {
-            const QString error = m_ffmpegError;
-            stopDspPipeline();
-            m_usingDsp = false;
-            if (error.isEmpty())
-                emit mediaStatusChanged(QMediaPlayer::EndOfMedia);
-            else
-                emit errorOccurred(error);
-        }
     }
 }
 

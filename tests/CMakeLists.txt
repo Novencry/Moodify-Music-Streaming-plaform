@@ -166,6 +166,8 @@ qt_add_executable(tst_ytdlpquality
     ${CMAKE_SOURCE_DIR}/src/player/YtDlp.cpp
     ${CMAKE_SOURCE_DIR}/src/player/YtDlp.h
     ${CMAKE_SOURCE_DIR}/src/player/Player.cpp
+    ${CMAKE_SOURCE_DIR}/src/player/DspEngine.cpp
+    ${CMAKE_SOURCE_DIR}/src/player/DspEngine.h
     ${CMAKE_SOURCE_DIR}/src/player/Player.h
     ${CMAKE_SOURCE_DIR}/src/player/SpotifyTrackResolver.cpp
     ${CMAKE_SOURCE_DIR}/src/player/SpotifyTrackResolver.h
@@ -189,6 +191,8 @@ qt_add_executable(tst_searchparse
     ${CMAKE_SOURCE_DIR}/src/player/SpotifyTrackResolver.cpp
     ${CMAKE_SOURCE_DIR}/src/player/SpotifyTrackResolver.h
     ${CMAKE_SOURCE_DIR}/src/player/Player.cpp
+    ${CMAKE_SOURCE_DIR}/src/player/DspEngine.cpp
+    ${CMAKE_SOURCE_DIR}/src/player/DspEngine.h
     ${CMAKE_SOURCE_DIR}/src/player/Player.h
     ${CMAKE_SOURCE_DIR}/src/data/Track.cpp
     ${CMAKE_SOURCE_DIR}/src/data/Track.h
@@ -260,6 +264,8 @@ qt_add_executable(tst_cachecycle
     ${CMAKE_SOURCE_DIR}/src/player/SpotifyTrackResolver.cpp
     ${CMAKE_SOURCE_DIR}/src/player/SpotifyTrackResolver.h
     ${CMAKE_SOURCE_DIR}/src/player/Player.cpp
+    ${CMAKE_SOURCE_DIR}/src/player/DspEngine.cpp
+    ${CMAKE_SOURCE_DIR}/src/player/DspEngine.h
     ${CMAKE_SOURCE_DIR}/src/player/Player.h
     ${CMAKE_SOURCE_DIR}/src/data/Track.cpp
     ${CMAKE_SOURCE_DIR}/src/data/Track.h
@@ -271,6 +277,26 @@ moodify_apply_warning_options(tst_cachecycle)
 moodify_copy_test_runtime(tst_cachecycle)
 add_test(NAME cachecycle COMMAND tst_cachecycle)
 
+# DspEngine: the audio thread keeps the sink fed while the UI thread is
+# blocked (resize drags), and reports end of stream. Needs ffmpeg and an
+# audio output device; skips without them.
+qt_add_executable(tst_dspengine
+    tst_dspengine.cpp
+    ${CMAKE_SOURCE_DIR}/src/player/Player.cpp
+    ${CMAKE_SOURCE_DIR}/src/player/Player.h
+    ${CMAKE_SOURCE_DIR}/src/player/DspEngine.cpp
+    ${CMAKE_SOURCE_DIR}/src/player/DspEngine.h
+    ${CMAKE_SOURCE_DIR}/src/data/Track.cpp
+    ${CMAKE_SOURCE_DIR}/src/data/Track.h
+)
+target_include_directories(tst_dspengine PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/player ${CMAKE_SOURCE_DIR}/src/data)
+target_link_libraries(tst_dspengine PRIVATE Qt6::Test Qt6::Gui Qt6::Multimedia)
+moodify_apply_warning_options(tst_dspengine)
+moodify_copy_test_runtime(tst_dspengine)
+add_test(NAME dspengine COMMAND tst_dspengine)
+set_tests_properties(dspengine PROPERTIES TIMEOUT 120)
+
 # SpotifyTrackResolver match cache: forget, rejected ids, duration check,
 # old-format file compatibility (AppData redirected via test mode).
 qt_add_executable(tst_spotifymatches
@@ -280,6 +306,8 @@ qt_add_executable(tst_spotifymatches
     ${CMAKE_SOURCE_DIR}/src/player/YtDlp.cpp
     ${CMAKE_SOURCE_DIR}/src/player/YtDlp.h
     ${CMAKE_SOURCE_DIR}/src/player/Player.cpp
+    ${CMAKE_SOURCE_DIR}/src/player/DspEngine.cpp
+    ${CMAKE_SOURCE_DIR}/src/player/DspEngine.h
     ${CMAKE_SOURCE_DIR}/src/player/Player.h
     ${CMAKE_SOURCE_DIR}/src/data/Track.cpp
     ${CMAKE_SOURCE_DIR}/src/data/Track.h

@@ -15,6 +15,15 @@ This branch is upstream Moodify **v3.0.9** plus a full review, bug fixes, new fe
 # Changelog
 Newest first. Each entry is one round of work on this branch, with its upstream base.
 
+## 2026-12-09: window snap; no audio stutter while resizing
+- **Upstream base:** 3.0.9.
+- **Snap to halves and quarters:** drag the window by its title bar to a screen edge or corner and Windows fits it to the left or right half, or to a quarter (top-left, top-right, bottom-left, bottom-right). Dragging to the top maximizes it, and dragging a maximized window away restores it. The window is still frameless: it now carries the Windows sizing frame styles with the frame itself hidden, so this is Windows' own snap.
+- **Where it can't fit:** a screen edge that touches another monitor is not an edge for the mouse, so the cursor crosses over instead of snapping (true for every app). A snap target narrower than the window's 1080 x 680 minimum (for example a quarter of a portrait 1440-wide screen) gets the minimum size instead.
+- **Music stuttered while resizing:** with normalize, EQ, pitch or spatial on, playback runs through ffmpeg, and the code that fed its audio to the speakers ran on the UI thread. A resize drag keeps that thread busy, so the sound card ran dry. That feeding now runs on its own audio thread. A brief gap also used to restart the whole pipeline; now only a real device error does.
+- **Cleanup:** the seven copies of "switch between the normal player and the ffmpeg pipeline" are one function now.
+- **New test:** `dspengine` blocks the UI thread for 800 ms and checks the audio kept flowing (it fed 0 ms with the old design and passes with the new one), and that a song plays to its end.
+- **Checked:** build and all 17 test suites green. In the running app: real mouse drags snapped to the left half (1280 x 1392), top-left and bottom-left quarters (1280 x 696), a top half on the portrait screen, and maximize (client exactly the work area, nothing clipped). Edge resizing still works. Not checked by ear: playback in the app during a resize drag.
+
 ## 2026-12-09: Settings that said one thing and did another
 - **Upstream base:** 3.0.9.
 - **Normalize volume:** it only works through ffmpeg. Without ffmpeg the setting was saved but did nothing. Now the toggle and the volume level are greyed out, with a tooltip saying ffmpeg is needed. With ffmpeg installed nothing changes.
@@ -303,6 +312,7 @@ Open items from the to-do list, now fixed:
 - **Don't accept the in-app update.** It replaces this build with stock upstream.
 
 ## Not fixed yet
+- **Narrow window layout:** the window can't go below 1080 x 680, so snap targets smaller than that (quarters of a portrait screen) don't fit. Needs a compact layout that collapses the side panels.
 - **Streaming quality:** a song already in the cache keeps the quality it was downloaded at.
 
 ## Your decisions

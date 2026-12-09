@@ -198,6 +198,7 @@ void MainWindow::setupUi()
     setWindowFlag(Qt::FramelessWindowHint);
     setMinimumSize(1080, 680);
     resize(1440, 900);
+    enableNativeSnap();
 
 
 
@@ -971,6 +972,8 @@ void MainWindow::restoreFromTray()
 void MainWindow::changeEvent(QEvent *event)
 {
     QMainWindow::changeEvent(event);
+    if (event->type() == QEvent::WindowStateChange && !isFullScreen())
+        enableNativeSnap();
 
 
 
@@ -1857,6 +1860,22 @@ bool MainWindow::applyNativeRoundedCorners(bool round)
 #endif
 }
 
+void MainWindow::enableNativeSnap()
+{
+#ifdef Q_OS_WIN
+    const HWND hwnd = reinterpret_cast<HWND>(winId());
+    const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    const LONG_PTR snapStyle =
+        style | WS_THICKFRAME | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
+    if (snapStyle == style)
+        return;
+    SetWindowLongPtrW(hwnd, GWL_STYLE, snapStyle);
+    SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                 SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
+                     | SWP_NOOWNERZORDER);
+#endif
+}
+
 Qt::Edges MainWindow::resizeEdgesAt(const QPoint &globalPos) const
 {
     if (!isVisible() || isMaximized() || isFullScreen())
@@ -2093,6 +2112,21 @@ bool MainWindow::nativeEvent(const QByteArray &eventType, void *message, qintptr
 #ifdef Q_OS_WIN
     if (eventType == QByteArrayLiteral("windows_generic_MSG")) {
         MSG *msg = static_cast<MSG *>(message);
+        if (msg->message == WM_NCCALCSIZE) {
+            // The whole window is client area: the sizing frame added by
+            // enableNativeSnap() stays invisible. Maximized, Windows hangs
+            // that frame off the monitor, so the client is the work area.
+            if (msg->wParam == TRUE && IsZoomed(msg->hwnd)) {
+                auto *params = reinterpret_cast<NCCALCSIZE_PARAMS *>(msg->lParam);
+                MONITORINFO monitor{};
+                monitor.cbSize = sizeof(monitor);
+                if (GetMonitorInfoW(MonitorFromWindow(msg->hwnd, MONITOR_DEFAULTTONEAREST),
+                                    &monitor))
+                    params->rgrc[0] = monitor.rcWork;
+            }
+            *result = 0;
+            return true;
+        }
         if (msg->message == WM_NCHITTEST && !isMaximized() && !isFullScreen()) {
             RECT windowRect;
             GetWindowRect(reinterpret_cast<HWND>(winId()), &windowRect);

@@ -9,6 +9,7 @@
 
 #include <array>
 
+#include "DspEngine.h"
 #include "Track.h"
 
 
@@ -16,9 +17,6 @@
 class QAudioBuffer;
 class QAudioBufferOutput;
 class QAudioOutput;
-class QAudioSink;
-class QIODevice;
-class QProcess;
 class QVideoSink;
 class QTimer;
 class QMediaDevices;
@@ -95,7 +93,7 @@ public:
     bool usingDsp() const { return m_usingDsp; }
     // Spectrum FFT work (audioMetrics) only runs while the EQ page is
     // visible; it has no other consumer.
-    void setSpectrumVisible(bool visible) { m_spectrumVisible = visible; }
+    void setSpectrumVisible(bool visible);
     bool spectrumVisible() const { return m_spectrumVisible; }
 
 signals:
@@ -107,16 +105,12 @@ signals:
     void audioMetrics(qreal energy, qreal bassPulse, const QVector<qreal> &bands);
 
 private:
-    struct Biquad {
-        double b0 = 1.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0;
-        double z1L = 0.0, z2L = 0.0, z1R = 0.0, z2R = 0.0;
-        void resetState() { z1L = z2L = z1R = z2R = 0.0; }
-        void configurePeaking(double freq, double sampleRate, double q, double gainDb);
-        inline float processLeft(float x);
-        inline float processRight(float x);
-    };
-
     bool shouldUseDspPipeline() const;
+    // Moves the current source between the native player and the DSP
+    // pipeline when a setting changed which one it needs. False when no
+    // move was needed.
+    bool reroutePipeline(bool wasDsp);
+    bool isCurrentDsp(quint16 generation) const;
 
 
 
@@ -126,15 +120,13 @@ private:
     void updatePowerThrottlingExemption(bool force = false);
     void watchdogTick();
     void restartPlaybackAt(qint64 posMs);
-    void startDspPipeline(const QString &path, qint64 startMs);
+    void startDspPipeline(const QString &path, qint64 startMs, bool paused = false);
     void stopDspPipeline();
-    void pumpDsp();
-    void updateEqCoefficients();
+    void pushDspMix();
     void saveAudioSettings();
     void scheduleDspRestart();
     void processFftAndBeat(const float *interleaved, int frameCount, int channels, int sampleRate);
     void onAudioBufferReceived(const QAudioBuffer &buffer);
-    void probeDurationAsync(const QString &path);
     void crossfadeTo(const QString &path);
     void onFadeTick();
     void finishCrossfade();
@@ -154,18 +146,12 @@ private:
     int m_volumePercent = 40;
 
 
-    QProcess *m_ffmpeg = nullptr;
-    QAudioSink *m_audioSink = nullptr;
+    DspEngine *m_engine = nullptr;
+    quint16 m_dspGeneration = 0;
+    bool m_dspRunning = false;
     QByteArray m_sinkDeviceId;
-    QIODevice *m_sinkIo = nullptr;
-    QTimer *m_pumpTimer = nullptr;
-    QByteArray m_pcmRemainder;
     QMediaPlayer::PlaybackState m_dspState = QMediaPlayer::StoppedState;
     bool m_usingDsp = false;
-    bool m_ffmpegEof = false;
-    QString m_ffmpegError;
-    QString m_ffmpegStderr;
-    bool m_dspDurationProbed = false;
     QTimer *m_watchdogTimer = nullptr;
     bool m_powerExemptPlaying = false;
     bool m_powerExemptRequested = false;
@@ -178,21 +164,10 @@ private:
     int m_endTicks = 0;
     qint64 m_endTickPosMs = -1;
     qint64 m_dspBaseMs = 0;
-    qint64 m_dspSamplesPlayed = 0;
     qint64 m_dspDurationMs = 0;
-    // Smoothed volume gain applied per-sample in pumpDsp() (the sink
-    // itself is held at unity), so the target from m_volumePercent
-    // takes effect on the next chunk written instead of after the
-    // sink's queued buffer drains.
-    float m_dspGain = 0.4f;
 
 
     bool m_crossfadeEnabled = false;
-    // DSP-mode crossfade is sequential (the native path overlaps two
-    // players): fade the tail of the outgoing track out and the head
-    // of the incoming one in, which works with the FFmpeg pipeline
-    // that normalization/EQ require. Set per pipeline start.
-    bool m_dspFadeInActive = false;
     double m_loudnessTarget = -23.0;
     bool m_ebuR128 = false;
     bool m_bitPerfect = false;
@@ -212,7 +187,6 @@ private:
     bool m_eqEnabled = false;
     double m_preampDb = 0.0;
     std::array<double, kBandCount> m_eqGainsDb{};
-    std::array<Biquad, kBandCount> m_biquads;
 
 
     double m_bassLp1 = 0.0;
@@ -223,11 +197,6 @@ private:
     QVector<qreal> m_smoothBands;
     qint64 m_lastMetricsEmitMs = 0;
     bool m_spectrumVisible = false;
-    qint64 m_lastDspPositionEmitMs = 0;
-    QByteArray m_pcmChunk;
-    double m_cachedPreampGain = 1.0;
-    double m_cachedPreampGainDb = 0.0;
-    bool m_preampGainValid = false;
     int m_goertzelSampleRate = -1;
     int m_goertzelN = -1;
     std::array<double, kBandCount> m_goertzelCoeffs{};
