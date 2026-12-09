@@ -5,7 +5,7 @@ and Deezer catalogs, local files, lyrics, an FFmpeg DSP chain (10-band EQ,
 loudnorm, crossfade, pitch/spatial), and a local-first library — no account
 required for most features.
 
-**Current release: v3.3.0.** Highlights:
+**Current release: v3.4.0.** Highlights:
 
 - **Radio & Play Next** from every track/artist/album menu.
 - **Downloads & offline mode**: per-playlist downloads, a Downloaded view,
@@ -26,14 +26,27 @@ required for most features.
   the highest streamed quality. **Local tag editing** for MP3/FLAC files.
 - **Accessibility**: font scaling, a high-contrast theme, screen-reader
   announcements, and a customizable keyboard-shortcuts editor.
-- **Prompt player** (describe a vibe, get a queue — fully local) and
-  opt-in **DJ announcements** (spoken when built with `MOODIFY_TTS`).
+- **DJ session (Spotify-style, local)**: press the DJ button for a
+  session built as short thematic sets — On repeat, Throwbacks, artist
+  deep dives, New discoveries, Liked rewind, time-of-day vibe — each
+  opened by a spoken intro grounded in your listening stats. Press DJ
+  again to hard-reset to the next set (the theme earns a skip; themes
+  skipped three times drop out). Spoken via the OS voice when built
+  with `MOODIFY_TTS`, with the line shown as status text otherwise.
+- **Free Spotify-style plumbing, no paid services**: yt-dlp streams
+  the best audio your quality setting allows into the local cache
+  (the next three queued tracks prefetch silently), and Automatic
+  quality adapts the bitrate tier to measured download bandwidth.
+  Plays, skips, and likes stay in a local SQLite store and feed three
+  on-device recommendation signals: history co-occurrence, text-token
+  matching, and FFmpeg-extracted audio features (energy, brightness,
+  tempo) for cold-start discovery of never-played songs.
 - **Optional cloud AI (Groq free tier, BYOK)**: with your own free
-  Groq API key (Settings → Developer), the prompt player is parsed by
-  a Groq model, DJ lines for a queue are generated in one batched
-  request, and Discover Weekly gets one AI rerank per weekly refresh.
-  Cloud-only (no local model endpoint); every feature falls back to
-  its local logic when AI is off, unconfigured, or rate-limited.
+  Groq API key (Settings → Developer), DJ set intros are generated in
+  batched requests prefetched per upcoming set, and Discover Weekly
+  gets one AI rerank per weekly refresh. Cloud-only (no local model
+  endpoint); every feature falls back to its local logic when AI is
+  off, unconfigured, or rate-limited.
 
 - **Changelog:** [CHANGELOG.md](CHANGELOG.md) · **Contributing/build:** [CONTRIBUTING.md](CONTRIBUTING.md) · **Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - **Upstream README:** [README.upstream.md](README.upstream.md) (the original project this fork builds on).

@@ -34,8 +34,13 @@ private slots:
             return YtDlp::pickCachedAudio(files, id, YtDlp::qualityTier(quality));
         };
 
-        // Automatic and Very High share the top tier.
-        QCOMPARE(YtDlp::qualityTier(0), YtDlp::qualityTier(4));
+        // Automatic follows measured bandwidth (unmeasured starts at High).
+        QCOMPARE(YtDlp::qualityTier(0), YtDlp::adaptiveTierForBandwidth(YtDlp::measuredBandwidthBps()));
+        QCOMPARE(YtDlp::adaptiveTierForBandwidth(0), 3);
+        QCOMPARE(YtDlp::adaptiveTierForBandwidth(500 * 1024), 1);
+        QCOMPARE(YtDlp::adaptiveTierForBandwidth(1.5 * 1024 * 1024), 2);
+        QCOMPARE(YtDlp::adaptiveTierForBandwidth(4 * 1024 * 1024), 3);
+        QCOMPARE(YtDlp::adaptiveTierForBandwidth(20 * 1024 * 1024), 4);
         // New downloads carry their tier in the name.
         QCOMPARE(YtDlp::audioFileTag(2), QStringLiteral("q2"));
 

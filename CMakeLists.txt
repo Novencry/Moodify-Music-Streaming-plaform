@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(MusicPlayer VERSION 3.3.0 LANGUAGES CXX)
+project(MusicPlayer VERSION 3.4.0 LANGUAGES CXX)
 
 # Default to Release so a bare `cmake -S . -B build` is never an
 # unoptimized accidental build.
@@ -21,10 +21,10 @@ include(CTest)
 option(MOODIFY_ARCH_MODULES "Build ArchModuleManager (needs Qt Qml)" OFF)
 option(MOODIFY_BUILD_TESTS "Build the QtTest unit tests in tests/" ${BUILD_TESTING})
 option(MOODIFY_USE_COMPILER_CACHE "Use sccache/ccache when available" OFF)
-# Optional DJ narration via Qt TextToSpeech (OS speech engines). Off by
-# default: the Qt install must include the TextToSpeech module, and DJ
-# lines are shown as status text when speech is unavailable.
-option(MOODIFY_TTS "Enable spoken DJ narration (Qt TextToSpeech)" OFF)
+# DJ narration via Qt TextToSpeech (OS speech engines). ON by default but
+# auto-detected: when the Qt install lacks the TextToSpeech module the
+# build falls back to text-only DJ lines with a warning, never an error.
+option(MOODIFY_TTS "Enable spoken DJ narration when Qt TextToSpeech is available" ON)
 # Always-on anonymous diagnostics endpoint (crash/performance reports).
 # Empty = reports queue locally in <app-data>/diagnostics-outbox and are
 # sent once an endpoint is configured (this, the
@@ -67,7 +67,12 @@ endfunction()
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Multimedia Network Svg Sql LinguistTools)
 if(MOODIFY_TTS)
-    find_package(Qt6 REQUIRED COMPONENTS TextToSpeech)
+    find_package(Qt6 COMPONENTS TextToSpeech QUIET)
+    if(NOT Qt6TextToSpeech_FOUND)
+        message(WARNING "MOODIFY_TTS is ON but the Qt TextToSpeech module was not found; "
+                        "DJ narration will be text-only. Install it with: "
+                        "aqt install-qt windows desktop <version> win64_msvc2022_64 -m qtspeech")
+    endif()
 endif()
 if(MOODIFY_ARCH_MODULES)
     find_package(Qt6 REQUIRED COMPONENTS Qml)
@@ -243,6 +248,8 @@ add_library(moodify_core STATIC
     src/services/ZipArchive.h
     src/services/ArtworkCache.cpp
     src/services/ArtworkCache.h
+    src/services/AudioFeatures.cpp
+    src/services/AudioFeatures.h
     src/services/CountryChartClient.cpp
     src/services/CountryChartClient.h
     src/services/CountryChartsManager.cpp
@@ -257,8 +264,6 @@ add_library(moodify_core STATIC
     src/services/DiagnosticsReporter.h
     src/services/DjNarration.cpp
     src/services/DjNarration.h
-    src/services/PromptPlaylist.cpp
-    src/services/PromptPlaylist.h
     src/services/JamendoClient.cpp
     src/services/JamendoClient.h
     src/services/LocalLibrary.cpp
@@ -294,6 +299,8 @@ add_library(moodify_core STATIC
     src/services/NotificationService.h
     src/services/PersonalMixes.cpp
     src/services/PersonalMixes.h
+    src/services/DjSession.cpp
+    src/services/DjSession.h
     src/services/PodcastClient.cpp
     src/services/PodcastClient.h
     src/services/PodcastRss.cpp
@@ -337,7 +344,7 @@ target_link_libraries(moodify_core PUBLIC
     Qt6::Sql
 )
 
-if(MOODIFY_TTS)
+if(MOODIFY_TTS AND Qt6TextToSpeech_FOUND)
     target_compile_definitions(moodify_core PUBLIC MOODIFY_TTS=1)
     target_link_libraries(moodify_core PUBLIC Qt6::TextToSpeech)
 endif()

@@ -19,6 +19,9 @@
 #include <QJsonObject>
 #include <QPushButton>
 #include <QSettings>
+#ifdef MOODIFY_TTS
+#include <QTextToSpeech>
+#endif
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QToolButton>
@@ -158,6 +161,19 @@ private slots:
         QVERIFY(!snapshot.value(QStringLiteral("logTail"))
                      .toString()
                      .contains(QDir::homePath()));
+    }
+
+    void ttsEngineBecomesReady()
+    {
+#ifdef MOODIFY_TTS
+        if (QTextToSpeech::availableEngines().isEmpty())
+            QSKIP("no speech engines installed");
+        QTextToSpeech speech;
+        QTRY_VERIFY_WITH_TIMEOUT(speech.state() == QTextToSpeech::Ready, 8000);
+        QVERIFY(!speech.availableVoices().isEmpty());
+#else
+        QSKIP("built without MOODIFY_TTS (Qt TextToSpeech not found at configure time)");
+#endif
     }
 
     void playerBarExposesAccessibleNames()

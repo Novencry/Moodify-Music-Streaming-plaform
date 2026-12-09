@@ -200,6 +200,14 @@ bool LocalLibrary::openDatabase()
             " created_at INTEGER NOT NULL,"
             " PRIMARY KEY (kind, key))"),
         QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS audio_features ("
+            " track_key TEXT PRIMARY KEY,"
+            " energy REAL NOT NULL DEFAULT 0,"
+            " tempo_bpm REAL NOT NULL DEFAULT 0,"
+            " centroid_hz REAL NOT NULL DEFAULT 0,"
+            " zero_crossing_rate REAL NOT NULL DEFAULT 0,"
+            " analyzed_at INTEGER NOT NULL DEFAULT 0)"),
+        QStringLiteral(
             "CREATE TABLE IF NOT EXISTS podcast_subscriptions ("
             " feed_url TEXT PRIMARY KEY, title TEXT, artwork_url TEXT,"
             " auto_download INTEGER NOT NULL DEFAULT 0,"
@@ -1186,6 +1194,71 @@ QStringList LocalLibrary::tasteFeedbackKeys(TasteFeedbackKind kind) const
     if (query.exec()) {
         while (query.next())
             result.append(query.value(0).toString());
+    }
+    return result;
+}
+
+bool LocalLibrary::setAudioFeatures(const QString &key, const AudioFeatures &features)
+{
+    if (!m_available || key.isEmpty() || !features.isValid())
+        return false;
+    QSqlQuery query(db());
+    query.prepare(QStringLiteral(
+        "INSERT INTO audio_features (track_key, energy, tempo_bpm, centroid_hz,"
+        " zero_crossing_rate, analyzed_at) VALUES (?, ?, ?, ?, ?, ?)"
+        " ON CONFLICT(track_key) DO UPDATE SET energy = excluded.energy,"
+        " tempo_bpm = excluded.tempo_bpm, centroid_hz = excluded.centroid_hz,"
+        " zero_crossing_rate = excluded.zero_crossing_rate,"
+        " analyzed_at = excluded.analyzed_at"));
+    query.addBindValue(key);
+    query.addBindValue(features.energy);
+    query.addBindValue(features.tempoBpm);
+    query.addBindValue(features.centroidHz);
+    query.addBindValue(features.zeroCrossingRate);
+    query.addBindValue(QDateTime::currentDateTime().toSecsSinceEpoch());
+    if (!query.exec()) {
+        qWarning() << "LocalLibrary: setAudioFeatures failed:" << query.lastError().text();
+        return false;
+    }
+    return true;
+}
+
+AudioFeatures LocalLibrary::audioFeatures(const QString &key) const
+{
+    AudioFeatures features;
+    if (!m_available || key.isEmpty())
+        return features;
+    QSqlQuery query(db());
+    query.prepare(QStringLiteral(
+        "SELECT energy, tempo_bpm, centroid_hz, zero_crossing_rate"
+        " FROM audio_features WHERE track_key = ?"));
+    query.addBindValue(key);
+    if (query.exec() && query.next()) {
+        features.energy = query.value(0).toDouble();
+        features.tempoBpm = query.value(1).toDouble();
+        features.centroidHz = query.value(2).toDouble();
+        features.zeroCrossingRate = query.value(3).toDouble();
+    }
+    return features;
+}
+
+QHash<QString, AudioFeatures> LocalLibrary::allAudioFeatures() const
+{
+    QHash<QString, AudioFeatures> result;
+    if (!m_available)
+        return result;
+    QSqlQuery query(db());
+    if (query.exec(QStringLiteral(
+            "SELECT track_key, energy, tempo_bpm, centroid_hz, zero_crossing_rate"
+            " FROM audio_features WHERE centroid_hz > 0"))) {
+        while (query.next()) {
+            AudioFeatures features;
+            features.energy = query.value(1).toDouble();
+            features.tempoBpm = query.value(2).toDouble();
+            features.centroidHz = query.value(3).toDouble();
+            features.zeroCrossingRate = query.value(4).toDouble();
+            result.insert(query.value(0).toString(), features);
+        }
     }
     return result;
 }

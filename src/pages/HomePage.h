@@ -33,6 +33,13 @@ public:
     // or 2-letter code used for the section heading.
     void setChartTracks(const QList<moodify::ChartTrack> &tracks, const QString &country);
 
+    // Reflects DJ-session state on the top-bar DJ button (checked while
+    // a session is playing; clicking it starts/skips sets).
+    void setDjActive(bool active);
+
+signals:
+    void djButtonClicked();
+
 protected:
     void resizeEvent(QResizeEvent *event) override;
     void showEvent(QShowEvent *event) override;
@@ -54,9 +61,6 @@ private:
     void refreshReleaseRadar();
     QWidget *makePersonalizedRow(const QString &titleText, QWidget **sectionOut,
                                  QHBoxLayout **rowOut);
-    QWidget *makePromptRow();
-    void playPrompt();
-    void focusPromptSection();
     void refreshPersonalizedSections();
     // Hidden + banned-artist preferences for filtering home rows.
     moodify::RadioPreferences tastePreferences() const;
@@ -87,15 +91,10 @@ private:
     QHBoxLayout *m_mixesRow = nullptr;
     QWidget *m_smartSection = nullptr;
     QHBoxLayout *m_smartRow = nullptr;
-    QWidget *m_promptSection = nullptr;
-    QLineEdit *m_promptEdit = nullptr;
     bool m_personalizedBuilt = false;
     bool m_discoverFetchInFlight = false;
-    // Cloud AI (Groq) pending state: prompt plan + Discover rerank. Ids
-    // guard against stale replies after the user submits/refreshes again.
-    quint64 m_aiPromptRequestId = 0;
-    QString m_pendingPrompt;
-    moodify::PersonalizationInputs m_pendingPromptInputs;
+    // Cloud AI (Groq) pending state: Discover rerank. The id guards
+    // against stale replies after a refresh.
     quint64 m_aiRerankRequestId = 0;
     bool m_aiRerankInFlight = false;
     QVector<Track> m_pendingRerankTracks;
@@ -104,8 +103,5 @@ private:
     QPushButton *m_allButton = nullptr;
     QPushButton *m_musicButton = nullptr;
     QPushButton *m_podcastsButton = nullptr;
-    QPushButton *m_promptButton = nullptr;
     QPushButton *m_djButton = nullptr;
-    QScrollArea *m_scroll = nullptr;
-    QWidget *m_content = nullptr;
 };

@@ -52,6 +52,7 @@
 #include <QApplication>
 #include <QCloseEvent>
 #include <QDateTime>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QCursor>
@@ -206,6 +207,7 @@ MainWindow::MainWindow(moodify::AppContext &context, QWidget *parent)
                 m_homePage->setChartTracks(tracks, m_countryCharts->country());
                 m_sidebar->setChartTracks(tracks);
             });
+    connect(m_homePage, &HomePage::djButtonClicked, this, [this] { toggleDjSession(); });
     markPhase("country charts attach");
     m_sidebar->setSavedAlbums(m_context.savedLibrary.albums());
     m_sidebar->setSavedArtists(m_context.savedLibrary.artists());
@@ -215,6 +217,7 @@ MainWindow::MainWindow(moodify::AppContext &context, QWidget *parent)
     navigateTo(m_homePage);
     restoreSpotifySession();
     restoreUiState();
+    restoreDjSession();
     updateBackdrop();
     markPhase("navigate + restore + backdrop");
 
@@ -358,6 +361,313 @@ WrappedPage *MainWindow::ensureWrappedPage()
     return m_wrappedPage;
 }
 
+
+namespace {
+
+QHash<QString, int> loadDjThemeSkips()
+{
+    QHash<QString, int> skips;
+    const QJsonObject object =
+        QJsonDocument::fromJson(QSettings().value(QStringLiteral("moodify/djThemeSkips")).toString().toUtf8()).object();
+    for (auto it = object.constBegin(); it != object.constEnd(); ++it)
+        skips.insert(it.key(), it.value().toInt());
+    return skips;
+}
+
+void saveDjThemeSkips(const QHash<QString, int> &skips)
+{
+    QJsonObject object;
+    for (auto it = skips.constBegin(); it != skips.constEnd(); ++it)
+        object.insert(it.key(), it.value());
+    QSettings().setValue(QStringLiteral("moodify/djThemeSkips"),
+                         QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Compact)));
+    QSettings().sync();
+}
+
+QJsonObject djTrackToJson(const Track &track)
+{
+    QJsonObject object;
+    object.insert(QStringLiteral("id"), track.id);
+    object.insert(QStringLiteral("title"), track.title);
+    object.insert(QStringLiteral("artist"), track.artist);
+    object.insert(QStringLiteral("album"), track.album);
+    object.insert(QStringLiteral("albumId"), track.albumId);
+    object.insert(QStringLiteral("genre"), track.genre);
+    object.insert(QStringLiteral("durationSec"), track.durationSec);
+    object.insert(QStringLiteral("artworkUrl"), track.artworkUrl);
+    object.insert(QStringLiteral("localFile"), track.localFile);
+    object.insert(QStringLiteral("year"), track.year);
+    object.insert(QStringLiteral("source"), static_cast<int>(track.source));
+    return object;
+}
+
+Track djTrackFromJson(const QJsonObject &object)
+{
+    Track track;
+    track.id = object.value(QStringLiteral("id")).toString();
+    track.title = object.value(QStringLiteral("title")).toString();
+    track.artist = object.value(QStringLiteral("artist")).toString();
+    track.album = object.value(QStringLiteral("album")).toString();
+    track.albumId = object.value(QStringLiteral("albumId")).toString();
+    track.genre = object.value(QStringLiteral("genre")).toString();
+    track.durationSec = object.value(QStringLiteral("durationSec")).toInt();
+    track.artworkUrl = object.value(QStringLiteral("artworkUrl")).toString();
+    track.localFile = object.value(QStringLiteral("localFile")).toString();
+    track.year = object.value(QStringLiteral("year")).toInt();
+    track.source = static_cast<TrackSource>(object.value(QStringLiteral("source")).toInt());
+    ensureDisplayData(track);
+    return track;
+}
+
+} // namespace
+
+void MainWindow::toggleDjSession()
+{
+    if (m_djSessionActive)
+        advanceDjSet();
+    else
+        startDjSession();
+}
+
+void MainWindow::startDjSession()
+{
+    // Starting a session is the opt-in; per-track lines stay gated by
+    // the same setting for when the session ends.
+    QSettings().setValue(QStringLiteral("moodify/settings/djAnnouncements"), true);
+    QSettings().sync();
+
+    m_djInputs = moodify::gatherPersonalizationInputs(m_context);
+    m_djThemeSkips = loadDjThemeSkips();
+    moodify::DjSessionInputs sessionInputs;
+    sessionInputs.personal = m_djInputs;
+    sessionInputs.themeSkips = m_djThemeSkips;
+    m_djSets = moodify::buildDjSets(sessionInputs);
+    if (m_djSets.isEmpty()) {
+        emit m_context.playerController.statusChanged(
+            tr("DJ: play some songs first so I can learn your taste"));
+        return;
+    }
+
+    m_djSessionActive = true;
+    m_djSetIndex = 0;
+    m_djUsedKeys.clear();
+    QVector<Track> allTracks;
+    for (const moodify::DjSet &set : m_djSets) {
+        for (const Track &track : set.tracks) {
+            m_djUsedKeys.insert(trackKey(track));
+            allTracks.append(track);
+        }
+    }
+    if (m_homePage)
+        m_homePage->setDjActive(true);
+    m_context.playerController.playTrack(allTracks.first(), allTracks);
+    persistDjSession();
+    speakDjIntro(m_djSets.first());
+}
+
+void MainWindow::stopDjSession()
+{
+    if (!m_djSessionActive)
+        return;
+    m_djSessionActive = false;
+    m_djSets.clear();
+    m_djUsedKeys.clear();
+    m_djSetIndex = -1;
+    if (m_homePage)
+        m_homePage->setDjActive(false);
+    persistDjSession();
+}
+
+void MainWindow::buildMoreDjSets()
+{
+    m_djInputs = moodify::gatherPersonalizationInputs(m_context);
+    moodify::DjSessionInputs sessionInputs;
+    sessionInputs.personal = m_djInputs;
+    sessionInputs.themeSkips = m_djThemeSkips;
+    sessionInputs.excludeKeys = m_djUsedKeys;
+    for (const moodify::DjSet &set : moodify::buildDjSets(sessionInputs)) {
+        for (const Track &track : set.tracks)
+            m_djUsedKeys.insert(trackKey(track));
+        m_djSets.append(set);
+    }
+}
+
+void MainWindow::advanceDjSet()
+{
+    if (!m_djSessionActive || m_djSetIndex < 0 || m_djSetIndex >= m_djSets.size())
+        return;
+
+    // Hard reset: log a skip against the current theme, cut the rest of
+    // the set, and drop straight into the next set's intro.
+    const QString skippedTag = m_djSets.at(m_djSetIndex).reasonTag;
+    m_djThemeSkips[skippedTag] += 1;
+    saveDjThemeSkips(m_djThemeSkips);
+
+    int nextIndex = m_djSetIndex + 1;
+    if (nextIndex >= m_djSets.size()) {
+        buildMoreDjSets();
+        if (nextIndex >= m_djSets.size()) {
+            stopDjSession();
+            emit m_context.playerController.statusChanged(tr("DJ: that's the last set for now"));
+            return;
+        }
+    }
+
+    PlayerController *controller = &m_context.playerController;
+    const QVector<Track> queue = controller->queue();
+    const int current = controller->currentIndex();
+    QVector<Track> newQueue = queue.mid(0, qMax(0, current + 1));
+    QSet<QString> seen;
+    for (const Track &track : newQueue)
+        seen.insert(trackKey(track));
+    for (int i = nextIndex; i < m_djSets.size(); ++i) {
+        for (const Track &track : m_djSets.at(i).tracks) {
+            if (!seen.contains(trackKey(track))) {
+                seen.insert(trackKey(track));
+                newQueue.append(track);
+            }
+        }
+    }
+    controller->setQueue(newQueue);
+    m_djSetIndex = nextIndex;
+    controller->playTrack(m_djSets.at(nextIndex).tracks.first(), newQueue);
+    persistDjSession();
+    speakDjIntro(m_djSets.at(nextIndex));
+}
+
+void MainWindow::speakDjIntro(const moodify::DjSet &set)
+{
+    if (set.tracks.isEmpty())
+        return;
+    QString line = m_aiDjLines.value(trackKey(set.tracks.first()));
+    if (line.isEmpty()) {
+        line = moodify::djSetIntro(set, m_djInputs,
+                                   QDateTime::currentDateTime().time().hour());
+    }
+    m_djGreeted = true;
+    emit m_context.playerController.statusChanged(line);
+    // Warm the cache for the sets after this one (one batched free-tier
+    // call); the template above remains the instant fallback.
+    prefetchDjSetLines();
+    if (!moodify::DjSpeaker::speakLine(line))
+        return;
+    // Duck playback under the voice, restore after the line should end.
+    if (auto *player = m_context.backend.existingPlayer()) {
+        const int volume = m_context.playerController.volume();
+        player->setVolume(qMax(5, volume * 35 / 100));
+        const int words = line.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts).size();
+        const int restoreMs = qBound(1800, words * 380, 7000);
+        QTimer::singleShot(restoreMs, this, [this] {
+            if (auto *current = m_context.backend.existingPlayer())
+                current->setVolume(m_context.playerController.volume());
+        });
+    }
+}
+
+void MainWindow::prefetchDjSetLines()
+{
+    auto *ai = m_context.backend.ai();
+    if (!ai || !ai->isConfigured() || m_aiDjRequestInFlight || !m_djSessionActive)
+        return;
+
+    QVector<Track> candidates;
+    QSet<QString> seen;
+    for (int i = qMax(0, m_djSetIndex + 1); i < m_djSets.size(); ++i) {
+        const moodify::DjSet &set = m_djSets.at(i);
+        if (set.tracks.isEmpty())
+            continue;
+        const Track &first = set.tracks.first();
+        const QString key = trackKey(first);
+        if (seen.contains(key) || m_aiDjLines.contains(key) || m_aiDjRequestedKeys.contains(key))
+            continue;
+        seen.insert(key);
+        candidates.append(first);
+    }
+    if (candidates.isEmpty())
+        return;
+    for (const Track &candidate : candidates)
+        m_aiDjRequestedKeys.insert(trackKey(candidate));
+    if (m_aiDjRequestedKeys.size() > 500)
+        m_aiDjRequestedKeys.clear();
+    const quint64 requestId =
+        ai->requestDjLines(candidates, QDateTime::currentDateTime().time().hour());
+    if (requestId != 0) {
+        m_aiDjRequestId = requestId;
+        m_aiDjRequestInFlight = true;
+    }
+}
+
+void MainWindow::persistDjSession()
+{
+    QJsonObject root;
+    root.insert(QStringLiteral("active"), m_djSessionActive);
+    root.insert(QStringLiteral("setIndex"), m_djSetIndex);
+    QJsonArray sets;
+    if (m_djSessionActive) {
+        for (const moodify::DjSet &set : m_djSets) {
+            QJsonObject setObject;
+            setObject.insert(QStringLiteral("name"), set.name);
+            setObject.insert(QStringLiteral("reasonTag"), set.reasonTag);
+            QJsonArray tracks;
+            for (const Track &track : set.tracks)
+                tracks.append(djTrackToJson(track));
+            setObject.insert(QStringLiteral("tracks"), tracks);
+            sets.append(setObject);
+        }
+    }
+    root.insert(QStringLiteral("sets"), sets);
+    QJsonArray usedKeys;
+    if (m_djSessionActive) {
+        for (const QString &key : m_djUsedKeys)
+            usedKeys.append(key);
+    }
+    root.insert(QStringLiteral("usedKeys"), usedKeys);
+    QSettings().setValue(QStringLiteral("moodify/djSession"),
+                         QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact)));
+    QSettings().sync();
+}
+
+void MainWindow::restoreDjSession()
+{
+    const QJsonObject root = QJsonDocument::fromJson(
+        QSettings().value(QStringLiteral("moodify/djSession")).toString().toUtf8())
+                                 .object();
+    if (!root.value(QStringLiteral("active")).toBool())
+        return;
+
+    QVector<moodify::DjSet> sets;
+    for (const QJsonValue &setValue : root.value(QStringLiteral("sets")).toArray()) {
+        const QJsonObject setObject = setValue.toObject();
+        moodify::DjSet set;
+        set.name = setObject.value(QStringLiteral("name")).toString();
+        set.reasonTag = setObject.value(QStringLiteral("reasonTag")).toString();
+        for (const QJsonValue &trackValue : setObject.value(QStringLiteral("tracks")).toArray()) {
+            const Track track = djTrackFromJson(trackValue.toObject());
+            if (!track.title.isEmpty())
+                set.tracks.append(track);
+        }
+        if (!set.tracks.isEmpty())
+            sets.append(set);
+    }
+    if (sets.isEmpty())
+        return;
+
+    m_djSets = sets;
+    m_djSetIndex = qBound(0, root.value(QStringLiteral("setIndex")).toInt(), sets.size() - 1);
+    m_djUsedKeys.clear();
+    for (const QJsonValue &keyValue : root.value(QStringLiteral("usedKeys")).toArray())
+        m_djUsedKeys.insert(keyValue.toString());
+    for (const moodify::DjSet &set : sets) {
+        for (const Track &track : set.tracks)
+            m_djUsedKeys.insert(trackKey(track));
+    }
+    m_djThemeSkips = loadDjThemeSkips();
+    m_djInputs = moodify::gatherPersonalizationInputs(m_context);
+    m_djSessionActive = true;
+    if (m_homePage)
+        m_homePage->setDjActive(true);
+}
+
 PodcastsPage *MainWindow::ensurePodcastsPage()
 {
     if (!m_podcastsPage)
@@ -389,6 +699,9 @@ SettingsPage *MainWindow::ensureSettingsPage()
             applyAnnouncementsEnabled();
             if (m_sidebar)
                 m_sidebar->refreshLibraryItems();
+            if (m_djSessionActive
+                && !QSettings().value(QStringLiteral("moodify/settings/djAnnouncements"), false).toBool())
+                stopDjSession();
         });
     }
     return m_settingsPage;
@@ -625,6 +938,31 @@ void MainWindow::connectSignals()
 
     connect(&m_context.playerController, &PlayerController::trackChanged, this,
             [this](const Track &) { regenerateBackdrop(); });
+    connect(&m_context.playerController, &PlayerController::trackChanged, this,
+            [this](const Track &track) {
+                if (!m_djSessionActive)
+                    return;
+                const QString key = trackKey(track);
+                for (int i = m_djSetIndex + 1; i < m_djSets.size(); ++i) {
+                    const moodify::DjSet &set = m_djSets.at(i);
+                    if (!set.tracks.isEmpty() && trackKey(set.tracks.first()) == key) {
+                        m_djSetIndex = i;
+                        persistDjSession();
+                        speakDjIntro(set);
+                        return;
+                    }
+                }
+                // Manual play / autoplay takeover: end the session quietly.
+                bool inSession = false;
+                for (const moodify::DjSet &set : m_djSets) {
+                    for (const Track &queued : set.tracks) {
+                        if (trackKey(queued) == key)
+                            inSession = true;
+                    }
+                }
+                if (!inSession)
+                    stopDjSession();
+            });
     connect(&m_context.playerController, &PlayerController::trackSettled, this,
             [this](const Track &) { applyTrackTheme(); });
     // Optional DJ intro lines (Settings -> Playback): shown as a status
@@ -667,6 +1005,8 @@ void MainWindow::connectSignals()
     }
     connect(&m_context.playerController, &PlayerController::trackSettled, this,
             [this](const Track &track) {
+                if (m_djSessionActive)
+                    return;
                 if (!QSettings().value(QStringLiteral("moodify/settings/djAnnouncements"), false)
                          .toBool())
                     return;

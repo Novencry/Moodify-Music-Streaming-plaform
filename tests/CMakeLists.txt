@@ -16,7 +16,7 @@ function(moodify_copy_test_runtime target)
     if(WIN32)
         foreach(_lib IN ITEMS
                 Qt6::Core Qt6::Gui Qt6::Test Qt6::Widgets
-                Qt6::Network Qt6::Svg Qt6::Sql Qt6::Multimedia)
+                Qt6::Network Qt6::Svg Qt6::Sql Qt6::Multimedia Qt6::TextToSpeech)
             if(TARGET ${_lib})
                 add_custom_command(TARGET ${target} POST_BUILD
                     COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -162,10 +162,10 @@ moodify_add_test(personalization SOURCES tst_personalization.cpp SQLITE)
 # restore into test-mode app data) + playlist share codec.
 moodify_add_test(backup SOURCES tst_backup.cpp SQLITE)
 
-# Prompt playlist parsing + DJ line generation (pure logic).
+# DJ session sets/intros, DJ lines, and audio-feature analysis (pure logic).
 moodify_add_test(ai SOURCES tst_ai.cpp)
 
-# Cloud AI (Groq) response/plan/DJ/rerank parsing (pure logic, no network).
+# Cloud AI (Groq) response/DJ/rerank parsing (pure logic, no network).
 moodify_add_test(aiclient SOURCES tst_aiclient.cpp)
 
 # Theme font scale / high contrast, shortcut persistence, accessible

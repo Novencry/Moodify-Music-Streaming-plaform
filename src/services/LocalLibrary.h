@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AudioFeatures.h"
 #include "Track.h"
 
 #include <QHash>
@@ -160,6 +161,13 @@ public:
     bool setTasteFeedback(TasteFeedbackKind kind, const QString &key, bool on);
     bool hasTasteFeedback(TasteFeedbackKind kind, const QString &key) const;
     QStringList tasteFeedbackKeys(TasteFeedbackKind kind) const;
+
+    // Locally computed audio features per track key (cold-start signal
+    // for recommendations; see AudioFeatures). Invalid (all-zero) when
+    // the track has not been analyzed yet.
+    bool setAudioFeatures(const QString &key, const AudioFeatures &features);
+    AudioFeatures audioFeatures(const QString &key) const;
+    QHash<QString, AudioFeatures> allAudioFeatures() const;
 
     // Podcast subscriptions + episodes (RSS). Episodes keep their
     // downloaded file and resume position across refreshes.

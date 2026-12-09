@@ -3,6 +3,7 @@
 #include <QPair>
 
 #include <algorithm>
+#include <cmath>
 
 #include <QDateTime>
 #include <QJsonDocument>
@@ -92,6 +93,162 @@ QSet<QString> topArtistKeys(const QVector<TopArtist> &artists)
     return keys;
 }
 
+// --- Local recommendation signals (no paid services) -------------------
+// Three free, on-device signals complement the rule-based scoring:
+//   * audio-feature profile: loudness/brightness/tempo the listener's
+//     favorites share, matched against locally analyzed tracks — this
+//     is the cold-start path for songs with zero plays;
+//   * history co-occurrence: tracks repeatedly played next to anchors
+//     (recent favorites / liked songs) — a tiny local collaborative
+//     filter over the user's own sequence history;
+//   * text tokens: artist/genre/album/title words from favorites,
+//     matched against candidates (a poor-man's text embedding).
+struct TasteProfile {
+    bool valid = false;
+    double energy = 0;
+    double logCentroid = 0;
+    double logTempo = 0;
+    bool hasTempo = false;
+    double zeroCrossingRate = 0;
+    QHash<QString, int> coOccurrence; // track key -> plays next to an anchor
+    QHash<QString, int> textTokens; // token -> favorite-track count
+    int textTokenTracks = 0;
+};
+
+QSet<QString> textTokensOf(const Track &track)
+{
+    static const QSet<QString> kStopWords = {
+        QStringLiteral("the"), QStringLiteral("and"), QStringLiteral("feat"),
+        QStringLiteral("ft"), QStringLiteral("with"), QStringLiteral("for")};
+    QSet<QString> tokens;
+    const QString text = norm(track.artist + QLatin1Char(' ') + track.genre + QLatin1Char(' ')
+                              + track.album + QLatin1Char(' ') + track.title);
+    QString current;
+    const auto flush = [&tokens, &current] {
+        if (current.size() >= 3 && !kStopWords.contains(current))
+            tokens.insert(current);
+        current.clear();
+    };
+    for (const QChar ch : text) {
+        if (ch.isLetterOrNumber())
+            current += ch;
+        else
+            flush();
+    }
+    flush();
+    return tokens;
+}
+
+TasteProfile buildTasteProfile(const PersonalizationInputs &inputs)
+{
+    TasteProfile profile;
+    QSet<QString> anchors;
+    for (const TopTrack &entry : inputs.topTracks30d)
+        anchors.insert(trackKey(entry.track));
+    for (const QString &key : inputs.prefs.likedTrackKeys)
+        anchors.insert(key);
+
+    double energySum = 0;
+    double centroidSum = 0;
+    double tempoSum = 0;
+    double tempoWeight = 0;
+    double zcrSum = 0;
+    double featureWeight = 0;
+    const auto addFeatures = [&](const QString &key, double weight) {
+        const auto it = inputs.audioFeatures.constFind(key);
+        if (it == inputs.audioFeatures.constEnd() || !it->isValid() || weight <= 0)
+            return;
+        energySum += it->energy * weight;
+        centroidSum += std::log2(qMax(1.0, it->centroidHz)) * weight;
+        zcrSum += it->zeroCrossingRate * weight;
+        if (it->tempoBpm > 0) {
+            tempoSum += std::log2(it->tempoBpm) * weight;
+            tempoWeight += weight;
+        }
+        featureWeight += weight;
+    };
+    for (const TopTrack &entry : inputs.topTracksAllTime)
+        addFeatures(trackKey(entry.track), qMin(50, entry.plays));
+    for (const Track &track : inputs.libraryTracks) {
+        if (inputs.prefs.likedTrackKeys.contains(trackKey(track)))
+            addFeatures(trackKey(track), 6.0);
+    }
+    if (featureWeight > 0) {
+        profile.valid = true;
+        profile.energy = energySum / featureWeight;
+        profile.logCentroid = centroidSum / featureWeight;
+        profile.zeroCrossingRate = zcrSum / featureWeight;
+        if (tempoWeight > 0) {
+            profile.hasTempo = true;
+            profile.logTempo = tempoSum / tempoWeight;
+        }
+    }
+
+    // Adjacent plays in history (newest first): a neighbor of an anchor
+    // earns co-occurrence credit.
+    for (int i = 0; i + 1 < inputs.history.size(); ++i) {
+        const QString a = trackKey(inputs.history.at(i));
+        const QString b = trackKey(inputs.history.at(i + 1));
+        if (a == b)
+            continue;
+        if (anchors.contains(a) && !anchors.contains(b))
+            profile.coOccurrence[b] += 1;
+        else if (anchors.contains(b) && !anchors.contains(a))
+            profile.coOccurrence[a] += 1;
+    }
+
+    const auto addTokens = [&profile](const Track &track) {
+        for (const QString &token : textTokensOf(track))
+            profile.textTokens[token] += 1;
+        profile.textTokenTracks += 1;
+    };
+    for (const TopTrack &entry : inputs.topTracks30d)
+        addTokens(entry.track);
+    for (const Track &track : inputs.libraryTracks) {
+        if (inputs.prefs.likedTrackKeys.contains(trackKey(track)))
+            addTokens(track);
+    }
+    return profile;
+}
+
+int profileBonus(const Track &candidate, const PersonalizationInputs &inputs,
+                 const TasteProfile &profile)
+{
+    int bonus = 0;
+    const QString key = trackKey(candidate);
+
+    const auto featureIt = inputs.audioFeatures.constFind(key);
+    if (profile.valid && featureIt != inputs.audioFeatures.constEnd() && featureIt->isValid()) {
+        const AudioFeatures &features = featureIt.value();
+        const double dEnergy = std::abs(features.energy - profile.energy) * 2.0;
+        const double dCentroid =
+            std::abs(std::log2(qMax(1.0, features.centroidHz)) - profile.logCentroid) * 0.8;
+        double dTempo = 0.0;
+        if (profile.hasTempo && features.tempoBpm > 0) {
+            const double diff = std::abs(std::log2(features.tempoBpm) - profile.logTempo);
+            // Octave equivalence: 70 and 140 BPM are the same groove.
+            dTempo = std::abs(diff - std::round(diff)) * 1.6;
+        }
+        const double dZcr = std::abs(features.zeroCrossingRate - profile.zeroCrossingRate) * 4.0;
+        const double distance =
+            std::sqrt(dEnergy * dEnergy + dCentroid * dCentroid + dTempo * dTempo + dZcr * dZcr);
+        const double similarity = 1.0 / (1.0 + 2.0 * distance);
+        bonus += static_cast<int>(std::round(similarity * 35.0));
+    }
+
+    bonus += qMin(25, profile.coOccurrence.value(key, 0) * 9);
+
+    if (profile.textTokenTracks > 0) {
+        int overlap = 0;
+        for (const QString &token : textTokensOf(candidate)) {
+            if (profile.textTokens.value(token, 0) > 0)
+                overlap += 1;
+        }
+        bonus += qMin(24, overlap * 6);
+    }
+    return qMin(bonus, 70);
+}
+
 } // namespace
 
 QVector<Track> applyAiRerank(const QVector<Track> &tracks, const QVector<int> &indices)
@@ -158,6 +315,7 @@ GeneratedPlaylist buildDiscoverWeekly(const PersonalizationInputs &inputs, int l
         if (!heardKeys.contains(key) && !libraryKeys.contains(key))
             catalogOnlyKeys.insert(key);
     }
+    const TasteProfile profile = buildTasteProfile(inputs);
     QVector<QPair<Track, int>> scored;
     int rank = 0;
     for (const Track &candidate : candidatePool(inputs)) {
@@ -178,6 +336,7 @@ GeneratedPlaylist buildDiscoverWeekly(const PersonalizationInputs &inputs, int l
         score += inputs.prefs.bonusByKey.value(trackKey(candidate), 0);
         if (candidate.durationSec >= 150 && candidate.durationSec <= 300)
             score += 12;
+        score += profileBonus(candidate, inputs, profile);
         scored.append({candidate, score});
     }
     pickGreedy(scored, result.tracks, limit);
@@ -277,6 +436,7 @@ GeneratedPlaylist buildDaylist(const PersonalizationInputs &inputs, int hourOfDa
     QSet<QString> historyKeys;
     for (const Track &track : inputs.history)
         historyKeys.insert(trackKey(track));
+    const TasteProfile profile = buildTasteProfile(inputs);
     QVector<QPair<Track, int>> scored;
     int rank = 0;
     for (const Track &candidate : candidatePool(inputs)) {
@@ -306,6 +466,7 @@ GeneratedPlaylist buildDaylist(const PersonalizationInputs &inputs, int hourOfDa
         if (inputs.prefs.likedTrackKeys.contains(trackKey(candidate)))
             score += 10;
         score += inputs.prefs.bonusByKey.value(trackKey(candidate), 0);
+        score += profileBonus(candidate, inputs, profile);
         scored.append({candidate, score});
     }
     pickGreedy(scored, result.tracks, limit);

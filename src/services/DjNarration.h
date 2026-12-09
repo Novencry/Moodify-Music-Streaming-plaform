@@ -15,10 +15,11 @@ namespace moodify {
 QString djLineFor(const Track &track, const QVector<TopTrack> &topTracks, int hourOfDay,
                   bool firstOfSession);
 
-// Speaks a DJ line via ONNX-free OS TTS when built with MOODIFY_TTS
-// (Qt TextToSpeech); a no-op stub otherwise.
+// Speaks a DJ line via OS TTS when built with MOODIFY_TTS (Qt
+// TextToSpeech); a no-op stub otherwise. Returns true when the line
+// will actually be spoken (so callers can duck playback volume).
 namespace DjSpeaker {
-void speakLine(const QString &line);
+bool speakLine(const QString &line);
 } // namespace DjSpeaker
 
 } // namespace moodify

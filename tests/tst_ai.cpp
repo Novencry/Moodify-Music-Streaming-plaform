@@ -1,7 +1,10 @@
+#include "AudioFeatures.h"
 #include "DjNarration.h"
-#include "PromptPlaylist.h"
+#include "DjSession.h"
 
 #include <QtTest>
+
+#include <cmath>
 
 using namespace moodify;
 
@@ -33,6 +36,16 @@ PersonalizationInputs fixtureInputs()
     return inputs;
 }
 
+QVector<float> sineSignal(double frequencyHz, double seconds, int sampleRate = 22050,
+                          double amplitude = 0.5)
+{
+    QVector<float> samples(static_cast<int>(seconds * sampleRate));
+    const double step = 2.0 * 3.14159265358979323846 * frequencyHz / sampleRate;
+    for (int i = 0; i < samples.size(); ++i)
+        samples[i] = static_cast<float>(amplitude * std::sin(step * i));
+    return samples;
+}
+
 } // namespace
 
 class TestAiFeatures : public QObject
@@ -40,59 +53,144 @@ class TestAiFeatures : public QObject
     Q_OBJECT
 
 private slots:
-    void promptMoodMatching()
+    void djSetsAreThematicAndDeduped()
     {
-        const PersonalizationInputs inputs = fixtureInputs();
-
-        const QVector<Track> rainy = buildPromptPlaylist(
-            QStringLiteral("something for a rainy drive"), inputs, 10);
-        QVERIFY(!rainy.isEmpty());
-        QCOMPARE(rainy.first().title, QStringLiteral("Rainy Window"));
-
-        const QVector<Track> gym = buildPromptPlaylist(QStringLiteral("gym energy"), inputs, 10);
-        QCOMPARE(gym.first().title, QStringLiteral("Beast Mode"));
-
-        const QVector<Track> focus = buildPromptPlaylist(QStringLiteral("focus study"), inputs, 10);
-        QCOMPARE(focus.first().title, QStringLiteral("Quiet Focus"));
-    }
-
-    void promptPrefersLibraryOverCatalogGenreMatches()
-    {
-        // Regression: demo-catalog genre matches used to outrank the
-        // user's own (playable) library tracks and then fail to resolve.
         PersonalizationInputs inputs;
         inputs.nowSecs = 1736500000;
-        const Track catalogHit = makeTrack("Catalog Pop", "Nova Lane", QStringLiteral("pop"));
-        const Track libraryTrack = makeTrack("My Song", "Rick Astley", QStringLiteral("rock"));
-        inputs.catalogTracks = {catalogHit};
-        inputs.libraryTracks = {libraryTrack};
+        const Track rainy = makeTrack("Rainy Window", "Nova Lane", QStringLiteral("soul ballad"));
+        const Track highway = makeTrack("Highway Run", "Echo Harbor", QStringLiteral("upbeat rock"));
+        const Track beast = makeTrack("Beast Mode", "Iron Wake", QStringLiteral("metal electronic"));
+        const Track oldFavorite = makeTrack("Old Favorite", "Nova Lane");
+        const Track ancient = makeTrack("Ancient One", "Echo Harbor");
+        const Track golden = makeTrack("Golden Oldie", "Iron Wake");
+        const Track deepCut = makeTrack("Nova Deep Cut", "Nova Lane");
 
-        const QVector<Track> happy = buildPromptPlaylist(QStringLiteral("happy"), inputs, 10);
-        QCOMPARE(happy.size(), 2);
-        QCOMPARE(happy.first().title, QStringLiteral("My Song"));
+        const auto top = [](const Track &track, int plays, qint64 lastPlayed) {
+            TopTrack entry;
+            entry.track = track;
+            entry.plays = plays;
+            entry.listenedSec = plays * 120;
+            entry.lastPlayed = lastPlayed;
+            return entry;
+        };
+        inputs.topTracks30d = {top(rainy, 30, inputs.nowSecs - 86400),
+                               top(highway, 12, inputs.nowSecs - 2 * 86400),
+                               top(beast, 8, inputs.nowSecs - 3 * 86400)};
+        inputs.topTracksAllTime = {top(rainy, 30, inputs.nowSecs - 86400),
+                                   top(oldFavorite, 9, inputs.nowSecs - 90 * 86400),
+                                   top(ancient, 20, inputs.nowSecs - 120 * 86400),
+                                   top(golden, 15, inputs.nowSecs - 80 * 86400)};
+        inputs.topArtists30d = {{QStringLiteral("Nova Lane"), 30, 3600},
+                                {QStringLiteral("Echo Harbor"), 12, 1440}};
+        inputs.history = {rainy, highway};
+        inputs.libraryTracks = {rainy, highway, beast, oldFavorite, ancient, golden, deepCut};
+        inputs.catalogTracks = inputs.libraryTracks;
+
+        DjSessionInputs sessionInputs;
+        sessionInputs.personal = inputs;
+        const QVector<DjSet> sets = buildDjSets(sessionInputs);
+        QVERIFY(!sets.isEmpty());
+
+        QSet<QString> seen;
+        for (const DjSet &set : sets) {
+            QVERIFY(set.tracks.size() >= 2);
+            QVERIFY(set.tracks.size() <= 4);
+            QVERIFY(!set.reasonTag.isEmpty());
+            for (const Track &track : set.tracks) {
+                QVERIFY(!seen.contains(trackKey(track)));
+                seen.insert(trackKey(track));
+            }
+        }
+        // The on-repeat set leads with the most-played recent track.
+        QCOMPARE(sets.first().reasonTag, QStringLiteral("on_repeat"));
+        QCOMPARE(sets.first().tracks.first().title, QStringLiteral("Rainy Window"));
     }
 
-    void promptArtistMentionAndGenre()
-    {
-        const PersonalizationInputs inputs = fixtureInputs();
-
-        const QVector<Track> byArtist =
-            buildPromptPlaylist(QStringLiteral("play me some Echo Harbor"), inputs, 10);
-        QCOMPARE(byArtist.first().artist, QStringLiteral("Echo Harbor"));
-
-        const QVector<Track> byGenre =
-            buildPromptPlaylist(QStringLiteral("put on some metal"), inputs, 10);
-        QCOMPARE(byGenre.first().genre, QStringLiteral("metal electronic"));
-    }
-
-    void promptRespectsBannedArtists()
+    void djSkipPenaltyDropsTheme()
     {
         PersonalizationInputs inputs = fixtureInputs();
-        inputs.prefs.bannedArtistKeys.insert(QStringLiteral("nova lane"));
-        const QVector<Track> rainy = buildPromptPlaylist(
-            QStringLiteral("something for a rainy drive"), inputs, 10);
-        for (const Track &track : rainy)
-            QVERIFY(track.artist != QStringLiteral("Nova Lane"));
+        inputs.topTracks30d = {TopTrack{makeTrack("Rainy Window", "Nova Lane"), 30, 3600,
+                                        inputs.nowSecs - 86400},
+                               TopTrack{makeTrack("Highway Run", "Echo Harbor"), 12, 1440,
+                                        inputs.nowSecs - 2 * 86400},
+                               TopTrack{makeTrack("Beast Mode", "Iron Wake"), 8, 960,
+                                        inputs.nowSecs - 3 * 86400}};
+        DjSessionInputs sessionInputs;
+        sessionInputs.personal = inputs;
+        sessionInputs.themeSkips.insert(QStringLiteral("on_repeat"), 3);
+        const QVector<DjSet> sets = buildDjSets(sessionInputs);
+        for (const DjSet &set : sets)
+            QVERIFY(set.reasonTag != QStringLiteral("on_repeat"));
+    }
+
+    void djSetIntroIsGrounded()
+    {
+        PersonalizationInputs inputs = fixtureInputs();
+        inputs.topTracks30d = {TopTrack{makeTrack("Rainy Window", "Nova Lane"), 42, 5040,
+                                        inputs.nowSecs - 86400}};
+        DjSet set;
+        set.name = QStringLiteral("On repeat");
+        set.reasonTag = QStringLiteral("on_repeat");
+        set.tracks = {makeTrack("Rainy Window", "Nova Lane")};
+        const QString line = djSetIntro(set, inputs, 20);
+        QVERIFY(line.contains(QStringLiteral("Good evening")));
+        QVERIFY(line.contains(QStringLiteral("Rainy Window")));
+        QVERIFY(line.contains(QStringLiteral("42")));
+    }
+
+    void audioFeaturesFromSyntheticSignal()
+    {
+        const AudioFeatures tone = computeAudioFeatures(sineSignal(440.0, 4.0), 22050);
+        QVERIFY(tone.isValid());
+        QVERIFY(tone.energy > 0.3 && tone.energy < 0.41);
+        QVERIFY(tone.centroidHz > 380 && tone.centroidHz < 500);
+        QVERIFY(tone.zeroCrossingRate > 0.03 && tone.zeroCrossingRate < 0.05);
+
+        const AudioFeatures silence =
+            computeAudioFeatures(QVector<float>(22050, 0.0f), 22050);
+        QVERIFY(!silence.isValid());
+        QVERIFY(!computeAudioFeatures({}, 22050).isValid());
+    }
+
+    void audioFeatureProfileRanksMatchingDiscoveries()
+    {
+        PersonalizationInputs inputs;
+        inputs.nowSecs = 1736500000;
+        const Track anchor = makeTrack(QStringLiteral("Anchor"), QStringLiteral("Nova Lane"),
+                                       QStringLiteral("electronic"));
+        const Track match = makeTrack(QStringLiteral("Different"), QStringLiteral("Someone Else"),
+                                      QStringLiteral("jazz"));
+        const Track mismatch = makeTrack(QStringLiteral("Other"), QStringLiteral("Another Act"),
+                                         QStringLiteral("folk"));
+
+        TopTrack entry;
+        entry.track = anchor;
+        entry.plays = 20;
+        entry.listenedSec = 4000;
+        entry.lastPlayed = inputs.nowSecs - 86400;
+        inputs.topTracksAllTime = {entry};
+        inputs.topTracks30d = {entry};
+        inputs.history = {anchor};
+        inputs.libraryTracks = {anchor, match, mismatch};
+        inputs.catalogTracks = {match, mismatch};
+
+        AudioFeatures favorite;
+        favorite.energy = 0.8;
+        favorite.tempoBpm = 140;
+        favorite.centroidHz = 4000;
+        favorite.zeroCrossingRate = 0.12;
+        inputs.audioFeatures.insert(trackKey(anchor), favorite);
+        inputs.audioFeatures.insert(trackKey(match), favorite);
+        AudioFeatures foreign;
+        foreign.energy = 0.1;
+        foreign.tempoBpm = 60;
+        foreign.centroidHz = 500;
+        foreign.zeroCrossingRate = 0.01;
+        inputs.audioFeatures.insert(trackKey(mismatch), foreign);
+
+        const GeneratedPlaylist weekly = buildDiscoverWeekly(inputs, 2);
+        QCOMPARE(weekly.tracks.size(), 2);
+        QCOMPARE(weekly.tracks.first().title, QStringLiteral("Different"));
     }
 
     void djLinesArePersonalized()

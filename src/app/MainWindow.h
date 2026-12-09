@@ -10,6 +10,7 @@
 #include <QVector>
 
 #include "Backend.h"
+#include "DjSession.h"
 #include "Track.h"
 
 class EqualizerPage;
@@ -120,6 +121,17 @@ private:
     void syncCompactPanels();
     void toggleFullscreen();
     void toggleMiniPlayer();
+    // Spotify-style DJ session: thematic sets with spoken intros.
+    // toggleDjSession() starts it or hard-resets to the next set.
+    void toggleDjSession();
+    void startDjSession();
+    void stopDjSession();
+    void advanceDjSet();
+    void buildMoreDjSets();
+    void speakDjIntro(const moodify::DjSet &set);
+    void prefetchDjSetLines();
+    void persistDjSession();
+    void restoreDjSession();
     void restoreSpotifySession();
 
 
@@ -214,6 +226,12 @@ private:
     qreal m_backdropFadeProgress = 1.0;
     bool m_minimizedToTray = false;
     bool m_djGreeted = false;
+    bool m_djSessionActive = false;
+    QVector<moodify::DjSet> m_djSets;
+    int m_djSetIndex = -1;
+    QSet<QString> m_djUsedKeys;
+    moodify::PersonalizationInputs m_djInputs;
+    QHash<QString, int> m_djThemeSkips;
     // Cloud AI (Groq) DJ lines: one batched request per queue, cached by
     // track key; template djLineFor() remains the per-track fallback.
     QHash<QString, QString> m_aiDjLines;

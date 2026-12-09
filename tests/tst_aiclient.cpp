@@ -1,5 +1,5 @@
 #include "AiClient.h"
-#include "PromptPlaylist.h"
+#include "PersonalMixes.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -19,20 +19,6 @@ Track makeTrack(const QString &title, const QString &artist, const QString &genr
     track.genre = genre;
     track.durationSec = 200;
     return track;
-}
-
-PersonalizationInputs fixtureInputs()
-{
-    PersonalizationInputs inputs;
-    inputs.nowSecs = 1736500000;
-    inputs.catalogTracks = {
-        makeTrack("Rainy Window", "Nova Lane", QStringLiteral("soul ballad")),
-        makeTrack("Highway Run", "Echo Harbor", QStringLiteral("upbeat rock")),
-        makeTrack("Beast Mode", "Iron Wake", QStringLiteral("metal electronic")),
-        makeTrack("Quiet Focus", "Paper Planes", QStringLiteral("ambient lofi")),
-    };
-    inputs.libraryTracks = inputs.catalogTracks;
-    return inputs;
 }
 
 QByteArray groqPayload(const QString &content)
@@ -73,23 +59,6 @@ private slots:
         QVERIFY(AiClient::endpointUrl().startsWith(QStringLiteral("https://api.groq.com/")));
         QVERIFY(!AiClient::endpointUrl().contains(QStringLiteral("127.0.0.1")));
         QVERIFY(!AiClient::endpointUrl().contains(QStringLiteral("localhost")));
-    }
-
-    void cloudPromptPlanMergesIntoLocalBuilder()
-    {
-        const PromptPlan plan = AiClient::parsePromptPlan(QStringLiteral(
-            "{\"genres\":[\"Electronic\",\"electronic\",\" Jazz \"],"
-            "\"artists\":[\"Iron Wake\"]}"));
-        QCOMPARE(plan.genreKeywords.size(), 2);
-        QCOMPARE(plan.artists.size(), 1);
-
-        const PersonalizationInputs inputs = fixtureInputs();
-        const QVector<Track> planned =
-            buildPromptPlaylist(QStringLiteral("zzz qqq"), inputs, plan, 10);
-        QVERIFY(!planned.isEmpty());
-        QCOMPARE(planned.first().title, QStringLiteral("Beast Mode"));
-
-        QVERIFY(AiClient::parsePromptPlan(QStringLiteral("not json")).isEmpty());
     }
 
     void cloudDjLinesParseByIndexAndKey()

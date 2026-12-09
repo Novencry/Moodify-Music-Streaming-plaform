@@ -78,7 +78,7 @@ public:
     UpdateChecker *updateChecker() const { return m_updateChecker; }
     NotificationService *notifications() const { return m_notifications; }
     ScrobbleClient *scrobbler() const { return m_scrobbler; }
-    // Groq cloud AI (prompt plans, DJ lines, mix reranking; lazy
+    // Groq cloud AI (DJ lines, mix reranking; lazy
     // configuration from QSettings/SecureTokenStore in its ctor).
     AiClient *ai() const { return m_ai; }
     QNetworkAccessManager *network() const { return m_network; }

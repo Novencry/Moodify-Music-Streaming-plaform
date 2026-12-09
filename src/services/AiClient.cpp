@@ -96,8 +96,6 @@ void AiClient::reloadConfig()
 QString AiClient::opName(Op op)
 {
     switch (op) {
-    case Op::PromptPlan:
-        return QStringLiteral("prompt-plan");
     case Op::DjLines:
         return QStringLiteral("dj-lines");
     case Op::Rerank:
@@ -172,16 +170,6 @@ quint64 AiClient::startRequest(Op op, const QString &system, const QString &user
         }
 
         switch (op) {
-        case Op::PromptPlan: {
-            const PromptPlan plan = parsePromptPlan(content);
-            if (plan.isEmpty()) {
-                emit aiRequestFailed(id, opName(op),
-                                     QStringLiteral("Could not parse the AI prompt plan."));
-                return;
-            }
-            emit promptPlanReady(id, plan);
-            return;
-        }
         case Op::DjLines: {
             // The candidate tracks are re-derived by the caller from the
             // queue indices embedded in the reply; parseDjLines needs the
@@ -224,20 +212,6 @@ quint64 AiClient::startRequest(Op op, const QString &system, const QString &user
         }
     });
     return id;
-}
-
-quint64 AiClient::requestPromptPlan(const QString &prompt)
-{
-    return startRequest(
-        Op::PromptPlan,
-        QStringLiteral("You parse music playlist prompts into keywords. Reply with JSON only, "
-                       "no markdown fences, in exactly this shape: "
-                       "{\"genres\":[\"rock\"],\"moods\":[\"upbeat\"],\"artists\":[\"...\"],"
-                       "\"exclude\":[\"...\"]}. Use short lowercase genre/mood keywords that "
-                       "would match track genre text (e.g. rock, lofi, soul, electronic). "
-                       "List at most 8 genres, 6 moods and 4 artists. Only include artists "
-                       "the user actually named or clearly implied."),
-        QStringLiteral("Prompt: %1").arg(prompt.simplified()), 512, 0.2);
 }
 
 quint64 AiClient::requestDjLines(const QVector<Track> &tracks, int hourOfDay)
@@ -409,25 +383,6 @@ bool AiClient::jsonObjectFromContent(const QString &content, QJsonObject *out)
     if (out)
         *out = document.object();
     return true;
-}
-
-PromptPlan AiClient::parsePromptPlan(const QString &content)
-{
-    PromptPlan plan;
-    QJsonObject object;
-    if (!jsonObjectFromContent(content, &object))
-        return plan;
-    const QStringList genreKeys = {QStringLiteral("genres"), QStringLiteral("genreKeywords"),
-                                   QStringLiteral("keywords"), QStringLiteral("moods")};
-    for (const QString &key : genreKeys) {
-        for (const QString &token : sanitizedTokens(object.value(key), true, 12)) {
-            if (!plan.genreKeywords.contains(token)
-                && static_cast<int>(plan.genreKeywords.size()) < 12)
-                plan.genreKeywords.append(token);
-        }
-    }
-    plan.artists = sanitizedTokens(object.value(QStringLiteral("artists")), false, 4);
-    return plan;
 }
 
 QHash<QString, QString> AiClient::parseDjLines(const QString &content,

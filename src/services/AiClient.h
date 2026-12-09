@@ -1,6 +1,5 @@
 #pragma once
 
-#include "PromptPlaylist.h"
 #include "Track.h"
 
 #include <QHash>
@@ -24,7 +23,7 @@ namespace moodify {
 //
 // All requests are asynchronous with a per-request id so callers can
 // supersede/ignore stale replies; every operation has a local fallback in
-// the caller (keyword prompt matching, template DJ lines, rule-based
+// the caller (template DJ lines, rule-based
 // personal mixes), so failures, timeouts and free-tier 429s degrade to
 // today's behaviour instead of breaking playback.
 class AiClient : public QObject
@@ -47,7 +46,6 @@ public:
     // High-level operations. Each returns a request id (> 0) to match
     // against the reply signals, or 0 when not configured (callers check
     // isConfigured() first and use their local fallback).
-    quint64 requestPromptPlan(const QString &prompt);
     quint64 requestDjLines(const QVector<Track> &tracks, int hourOfDay);
     quint64 requestRerank(const QString &mixName, const QVector<Track> &candidates);
 
@@ -59,7 +57,6 @@ public:
     // Pure helpers (unit-tested, no network).
     static QString contentFromResponse(const QByteArray &payload, QString *error = nullptr);
     static bool jsonObjectFromContent(const QString &content, QJsonObject *out);
-    static PromptPlan parsePromptPlan(const QString &content);
     static QHash<QString, QString> parseDjLines(const QString &content,
                                                 const QVector<Track> &tracks);
     static QVector<int> parseRerankIndices(const QString &content, int candidateCount);
@@ -67,13 +64,12 @@ public:
                                         const QString &user, int maxTokens, double temperature);
 
 signals:
-    void promptPlanReady(quint64 requestId, const moodify::PromptPlan &plan);
     void djLinesReady(quint64 requestId, const QHash<QString, QString> &lines);
     void rerankReady(quint64 requestId, const QVector<int> &indices);
     void aiRequestFailed(quint64 requestId, const QString &operation, const QString &error);
 
 private:
-    enum class Op { PromptPlan, DjLines, Rerank };
+    enum class Op { DjLines, Rerank };
 
     static QString opName(Op op);
     quint64 startRequest(Op op, const QString &system, const QString &user, int maxTokens,
@@ -89,4 +85,3 @@ private:
 
 } // namespace moodify
 
-Q_DECLARE_METATYPE(moodify::PromptPlan)

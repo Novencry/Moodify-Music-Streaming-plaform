@@ -79,6 +79,14 @@ public:
     // reused when its tier is at least the current setting's; untagged
     // files from older builds are always reused. Pure for unit tests.
     static int qualityTier(int qualityIndex);
+
+    // Adaptive bitrate for Automatic quality: maps a measured download
+    // bandwidth (bytes/sec, 0 = unmeasured) to a tier 1–4. The estimator
+    // feeds on yt-dlp's own progress speeds (EMA in the download
+    // handler); step-downs apply immediately, step-ups as the EMA and
+    // subsequent downloads prove the headroom. Pure for unit tests.
+    static int adaptiveTierForBandwidth(double bytesPerSec);
+    static double measuredBandwidthBps();
     static QString audioFileTag(int tier);
     static QString pickCachedAudio(const QStringList &fileNames, const QString &id,
                                    int minTier);

@@ -9,7 +9,7 @@ on:
 env:
   QT_VERSION: 6.8.0
   QT_KIT: win64_msvc2022_64
-  QT_MODULES: qtmultimedia
+  QT_MODULES: qtmultimedia,qtspeech
 
 jobs:
   build-and-test:
@@ -63,7 +63,7 @@ jobs:
           & $py --version
           & $py -m pip install --upgrade aqtinstall
           if ($LASTEXITCODE -ne 0) { throw "pip install aqtinstall failed" }
-          & $py -m aqt install-qt windows desktop $env:QT_VERSION $env:QT_KIT -m $env:QT_MODULES --outputdir C:\Qt
+          & $py -m aqt install-qt windows desktop $env:QT_VERSION $env:QT_KIT -m qtmultimedia qtspeech --outputdir C:\Qt
           if ($LASTEXITCODE -ne 0) { throw "aqt install-qt failed" }
 
       - name: Set up MSVC environment
@@ -124,7 +124,7 @@ jobs:
           $py = "${{ steps.python.outputs.python-path }}"
           & $py -m pip install --upgrade aqtinstall
           if ($LASTEXITCODE -ne 0) { throw "pip install aqtinstall failed" }
-          & $py -m aqt install-qt windows desktop $env:QT_VERSION $env:QT_KIT -m $env:QT_MODULES --outputdir C:\Qt
+          & $py -m aqt install-qt windows desktop $env:QT_VERSION $env:QT_KIT -m qtmultimedia qtspeech --outputdir C:\Qt
           if ($LASTEXITCODE -ne 0) { throw "aqt install-qt failed" }
 
       - name: Set up MSVC environment

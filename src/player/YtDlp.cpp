@@ -365,7 +365,40 @@ QString YtDlp::findVideoFile(const QString &id) {
 int YtDlp::qualityTier(int qualityIndex)
 {
     const int index = qBound(0, qualityIndex, 4);
-    return index == 0 ? 4 : index;
+    return index == 0 ? adaptiveTierForBandwidth(measuredBandwidthBps()) : index;
+}
+
+namespace {
+
+std::atomic<double> g_bandwidthBps{0.0};
+
+void noteDownloadSpeed(double bytesPerSec)
+{
+    if (bytesPerSec <= 0)
+        return;
+    double current = g_bandwidthBps.load();
+    const double next = current <= 0 ? bytesPerSec : current * 0.65 + bytesPerSec * 0.35;
+    g_bandwidthBps.store(next);
+}
+
+} // namespace
+
+int YtDlp::adaptiveTierForBandwidth(double bytesPerSec)
+{
+    if (bytesPerSec <= 0)
+        return 3; // unmeasured: High is a sane first download
+    if (bytesPerSec < 700 * 1024)
+        return 1;
+    if (bytesPerSec < 2.5 * 1024 * 1024)
+        return 2;
+    if (bytesPerSec < 6.0 * 1024 * 1024)
+        return 3;
+    return 4;
+}
+
+double YtDlp::measuredBandwidthBps()
+{
+    return g_bandwidthBps.load();
 }
 
 QString YtDlp::audioFileTag(int tier)
@@ -905,7 +938,10 @@ void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video
     // next song without a restart.
     const int quality =
         QSettings().value(QStringLiteral("moodify/settings/streamingQuality"), 4).toInt();
-    const int tier = qualityTier(quality);
+    // Automatic quality adapts to measured bandwidth (see qualityTier).
+    const int effectiveQuality =
+        quality == 0 ? adaptiveTierForBandwidth(measuredBandwidthBps()) : quality;
+    const int tier = qualityTier(effectiveQuality);
     const QString cached = video ? findVideoFile(videoId) : findCachedFile(videoId, tier);
     if (!cached.isEmpty()) {
         if (forPlayback)
@@ -1015,6 +1051,24 @@ void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video
                         emit audioProgress(tr("Downloading… %1%").arg(percent));
                     }
                 }
+                // Adaptive bitrate input: yt-dlp reports its measured
+                // speed in the same progress lines ("at 1.23MiB/s").
+                static const QRegularExpression speedRe(
+                    QStringLiteral("\\]\\s+\\d+(?:\\.\\d+)?%[^\\n]*?\\bat\\s+([0-9]+(?:\\.[0-9]+)?)\\s*(B|KiB|MiB|GiB)/s"));
+                const QString speedTail = QString::fromUtf8(buffer->right(4096));
+                auto speedIt = speedRe.globalMatch(speedTail);
+                QRegularExpressionMatch lastSpeed;
+                while (speedIt.hasNext())
+                    lastSpeed = speedIt.next();
+                if (lastSpeed.hasMatch()) {
+                    const double value = lastSpeed.captured(1).toDouble();
+                    const QString unit = lastSpeed.captured(2);
+                    const double multiplier = unit == QLatin1String("KiB")   ? 1024.0
+                        : unit == QLatin1String("MiB")                       ? 1024.0 * 1024.0
+                        : unit == QLatin1String("GiB")                       ? 1024.0 * 1024.0 * 1024.0
+                                                                             : 1.0;
+                    noteDownloadSpeed(value * multiplier);
+                }
             });
 
     connect(process, &QProcess::finished, this,
@@ -1116,7 +1170,7 @@ void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video
                         "/best[height<=720][vcodec^=avc]"
              << "--merge-output-format" << "mp4";
     } else {
-        args << "-f" << audioFormatForQuality(quality);
+        args << "-f" << audioFormatForQuality(effectiveQuality);
     }
     args << "--no-playlist"
          << "--no-warnings"

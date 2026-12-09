@@ -535,6 +535,41 @@ private slots:
         QVERIFY(!tracks.last().dateAdded.isEmpty());
     }
 
+    void audioFeaturesRoundTrip()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        LocalLibrary library(dir.path() + QStringLiteral("/moodify.db"));
+        QVERIFY(library.available());
+
+        const QString key = QStringLiteral("Nova Lane|Rainy Window");
+        QVERIFY(!library.audioFeatures(key).isValid());
+
+        AudioFeatures features;
+        features.energy = 0.62;
+        features.tempoBpm = 118.5;
+        features.centroidHz = 2340.0;
+        features.zeroCrossingRate = 0.084;
+        QVERIFY(library.setAudioFeatures(key, features));
+
+        const AudioFeatures stored = library.audioFeatures(key);
+        QVERIFY(stored.isValid());
+        QVERIFY(qAbs(stored.energy - 0.62) < 1e-9);
+        QVERIFY(qAbs(stored.tempoBpm - 118.5) < 1e-9);
+        QVERIFY(qAbs(stored.centroidHz - 2340.0) < 1e-9);
+        QVERIFY(qAbs(stored.zeroCrossingRate - 0.084) < 1e-9);
+
+        // Re-analysis replaces in place rather than duplicating the row.
+        features.tempoBpm = 121.0;
+        QVERIFY(library.setAudioFeatures(key, features));
+        QCOMPARE(library.allAudioFeatures().size(), 1);
+        QVERIFY(qAbs(library.audioFeatures(key).tempoBpm - 121.0) < 1e-9);
+
+        // Invalid features are never stored.
+        QVERIFY(!library.setAudioFeatures(QStringLiteral("Nobody|Nothing"), AudioFeatures()));
+        QCOMPARE(library.allAudioFeatures().size(), 1);
+    }
+
     void healthyDatabaseIsLeftAlone()
     {
         QTemporaryDir dir;

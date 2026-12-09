@@ -6,10 +6,10 @@
 #include "CardFactory.h"
 #include "ArtworkCache.h"
 #include "Backend.h"
+#include "DjSession.h"
 #include "LocalLibrary.h"
 #include "NotificationService.h"
 #include "PersonalMixes.h"
-#include "PromptPlaylist.h"
 #include "RecommendationClient.h"
 #include "PlayerController.h"
 #include "QuickPickCard.h"
@@ -42,60 +42,6 @@
 namespace {
 constexpr int kContentSideMargins = 48;
 
-// Gathers every input the personalization builders need from the live
-// services (stats windows, history, library, catalog, taste prefs).
-moodify::PersonalizationInputs gatherPersonalizationInputs(moodify::AppContext &context)
-{
-    moodify::PersonalizationInputs inputs;
-    inputs.nowSecs = QDateTime::currentDateTime().toSecsSinceEpoch();
-
-    moodify::ListeningStats *stats = context.playerController.listeningStats();
-    if (stats) {
-        inputs.topTracksAllTime = stats->topTracks(200, 0);
-        inputs.topTracks30d = stats->topTracks(100, inputs.nowSecs - 30 * 86400);
-        inputs.topArtists30d = stats->topArtists(20, inputs.nowSecs - 30 * 86400);
-    }
-    inputs.history = context.playerController.playHistory();
-
-    inputs.libraryTracks = context.localLibrary.likedTracks();
-    for (const moodify::LocalPlaylist &playlist : context.localLibrary.playlists()) {
-        if (inputs.libraryTracks.size() >= 400)
-            break;
-        for (const Track &track : context.localLibrary.tracks(playlist.id)) {
-            if (inputs.libraryTracks.size() >= 400)
-                break;
-            inputs.libraryTracks.append(track);
-        }
-    }
-    inputs.catalogTracks = context.sampleData.tracks();
-
-    moodify::LocalLibrary &library = context.localLibrary;
-    const auto keySet = [&library](moodify::TasteFeedbackKind kind) {
-        const QStringList keys = library.tasteFeedbackKeys(kind);
-        return QSet<QString>(keys.begin(), keys.end());
-    };
-    inputs.prefs.hiddenTrackKeys = keySet(moodify::TasteFeedbackKind::Hide);
-    inputs.prefs.dislikedTrackKeys = keySet(moodify::TasteFeedbackKind::Dislike);
-    inputs.prefs.bannedArtistKeys = keySet(moodify::TasteFeedbackKind::BanArtist);
-    for (const Track &liked : library.likedTracks())
-        inputs.prefs.likedTrackKeys.insert(trackKey(liked));
-    inputs.prefs.offlineOnly =
-        QSettings().value(QStringLiteral("moodify/offlineOnly"), false).toBool();
-
-    if (stats) {
-        QVector<Track> pool = inputs.history;
-        for (const moodify::TopTrack &entry : inputs.topTracksAllTime)
-            pool.append(entry.track);
-        pool += inputs.libraryTracks;
-        pool += inputs.catalogTracks;
-        const QVector<int> bonuses = stats->scoringBonuses(pool);
-        for (int i = 0; i < pool.size() && i < bonuses.size(); ++i) {
-            if (bonuses.at(i) != 0)
-                inputs.prefs.bonusByKey.insert(trackKey(pool.at(i)), bonuses.at(i));
-        }
-    }
-    return inputs;
-}
 } // namespace
 
 HomePage::HomePage(moodify::AppContext &context, QWidget *parent)
@@ -132,32 +78,15 @@ HomePage::HomePage(moodify::AppContext &context, QWidget *parent)
     filterLayout->addWidget(m_podcastsButton);
     filterLayout->addStretch(1);
 
-    // Dedicated entry points for the two AI-ish features: prompt player
-    // (scrolls to and focuses the prompt input) and DJ announcements
-    // (direct toggle, mirrored in Settings -> Playback).
-    m_promptButton = new QPushButton(tr("Prompt player"), filterBar);
-    m_promptButton->setObjectName(QStringLiteral("OutlinePill"));
-    m_promptButton->setIcon(Theme::icon(QStringLiteral("sparkles"), Theme::green(), 16));
-    m_promptButton->setCursor(Qt::PointingHandCursor);
-    m_promptButton->setAccessibleName(QStringLiteral("Prompt player"));
-    m_promptButton->setToolTip(tr("Describe a vibe and play a matching queue"));
-    filterLayout->addWidget(m_promptButton);
-    connect(m_promptButton, &QPushButton::clicked, this, [this] { focusPromptSection(); });
-
     m_djButton = new QPushButton(tr("DJ"), filterBar);
     m_djButton->setObjectName(QStringLiteral("OutlinePill"));
     m_djButton->setIcon(Theme::icon(QStringLiteral("mic"), Theme::green(), 16));
     m_djButton->setCursor(Qt::PointingHandCursor);
     m_djButton->setCheckable(true);
     m_djButton->setAccessibleName(QStringLiteral("DJ announcements"));
-    m_djButton->setToolTip(tr("DJ intro lines between tracks"));
-    m_djButton->setChecked(
-        QSettings().value(QStringLiteral("moodify/settings/djAnnouncements"), false).toBool());
+    m_djButton->setToolTip(tr("DJ session: thematic sets with spoken intros — click again to skip to the next set"));
     filterLayout->addWidget(m_djButton);
-    connect(m_djButton, &QPushButton::toggled, this, [](bool on) {
-        QSettings().setValue(QStringLiteral("moodify/settings/djAnnouncements"), on);
-        QSettings().sync();
-    });
+    connect(m_djButton, &QPushButton::clicked, this, [this] { emit djButtonClicked(); });
 
     root->addWidget(filterBar);
 
@@ -168,14 +97,12 @@ HomePage::HomePage(moodify::AppContext &context, QWidget *parent)
     });
 
     auto *scroll = new QScrollArea(this);
-    m_scroll = scroll;
     Theme::installSmoothScrolling(scroll);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 
     auto *content = new QWidget(scroll);
-    m_content = content;
     auto *contentLayout = new QVBoxLayout(content);
     contentLayout->setContentsMargins(kContentSideMargins / 2, 8, kContentSideMargins / 2, 24);
     contentLayout->setSpacing(26);
@@ -183,8 +110,7 @@ HomePage::HomePage(moodify::AppContext &context, QWidget *parent)
     // Home shows only real data: shuffled Quick Picks (recent + chart),
     // the user's recent listening, and the live Top 50 chart.
     // Personalized rows lead: what to play next for *you* first, then
-    // recent listening, quick picks, smart playlists, the chart, and
-    // finally the prompt input (also reachable via the top-bar button).
+    // recent listening, quick picks, smart playlists, and the chart.
     contentLayout->addWidget(
         makePersonalizedRow(QStringLiteral("Made for you"), &m_mixesSection, &m_mixesRow));
     contentLayout->addWidget(makeReleaseRadarRow());
@@ -193,7 +119,6 @@ HomePage::HomePage(moodify::AppContext &context, QWidget *parent)
     contentLayout->addWidget(makePersonalizedRow(QStringLiteral("Smart playlists"), &m_smartSection,
                                                  &m_smartRow));
     contentLayout->addWidget(makeCountryTopRow());
-    contentLayout->addWidget(makePromptRow());
 
     m_emptyLabel = new QLabel(content);
     m_emptyLabel->setObjectName(QStringLiteral("SmallMuted"));
@@ -252,31 +177,10 @@ HomePage::HomePage(moodify::AppContext &context, QWidget *parent)
                 qInfo() << "Discover Weekly recommendations failed:" << error;
             });
 
-    // Cloud AI (Groq, BYOK): prompt plans and Discover Weekly reranking.
-    // Replies are matched by request id; anything stale, failed or
-    // unconfigured falls back to the local builders in playPrompt() /
-    // refreshPersonalizedSections().
+    // Cloud AI (Groq, BYOK): Discover Weekly reranking. Replies are
+    // matched by request id; anything stale, failed or unconfigured
+    // falls back to the local builders in refreshPersonalizedSections().
     if (auto *ai = m_context.backend.ai()) {
-        connect(ai, &moodify::AiClient::promptPlanReady, this,
-                [this](quint64 requestId, const moodify::PromptPlan &plan) {
-                    if (requestId != m_aiPromptRequestId)
-                        return;
-                    m_aiPromptRequestId = 0;
-                    QVector<Track> tracks = moodify::buildPromptPlaylist(
-                        m_pendingPrompt, m_pendingPromptInputs, plan, 30);
-                    if (tracks.isEmpty()) {
-                        tracks = moodify::buildPromptPlaylist(m_pendingPrompt,
-                                                              m_pendingPromptInputs, 30);
-                    }
-                    if (tracks.isEmpty()) {
-                        emit m_context.playerController.statusChanged(
-                            tr("No songs matched that prompt"));
-                        return;
-                    }
-                    m_context.playerController.playTrack(tracks.first(), tracks);
-                    emit m_context.playerController.statusChanged(
-                        tr("Prompt (cloud AI): %1").arg(m_pendingPrompt));
-                });
         connect(ai, &moodify::AiClient::rerankReady, this,
                 [this](quint64 requestId, const QVector<int> &indices) {
                     if (requestId != m_aiRerankRequestId)
@@ -318,21 +222,7 @@ HomePage::HomePage(moodify::AppContext &context, QWidget *parent)
                 });
         connect(ai, &moodify::AiClient::aiRequestFailed, this,
                 [this](quint64 requestId, const QString &operation, const QString &error) {
-                    if (operation == QLatin1String("prompt-plan")
-                        && requestId == m_aiPromptRequestId) {
-                        m_aiPromptRequestId = 0;
-                        qInfo() << "Cloud AI prompt plan failed, using local matching:" << error;
-                        QVector<Track> tracks = moodify::buildPromptPlaylist(
-                            m_pendingPrompt, m_pendingPromptInputs, 30);
-                        if (tracks.isEmpty()) {
-                            emit m_context.playerController.statusChanged(
-                                tr("No songs matched that prompt"));
-                            return;
-                        }
-                        m_context.playerController.playTrack(tracks.first(), tracks);
-                        emit m_context.playerController.statusChanged(
-                            tr("Prompt: %1").arg(m_pendingPrompt));
-                    } else if (operation == QLatin1String("rerank")
+                    if (operation == QLatin1String("rerank")
                                && requestId == m_aiRerankRequestId) {
                         m_aiRerankRequestId = 0;
                         m_aiRerankInFlight = false;
@@ -788,105 +678,10 @@ QWidget *HomePage::makePersonalizedRow(const QString &titleText, QWidget **secti
     return section;
 }
 
-QWidget *HomePage::makePromptRow()
-{
-    auto *section = new QWidget(this);
-    auto *layout = new QVBoxLayout(section);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(10);
-
-    auto *title = new QLabel(tr("Prompt player"), section);
-    title->setObjectName(QStringLiteral("SectionTitle"));
-    layout->addWidget(title);
-
-    auto *row = new QHBoxLayout;
-    m_promptEdit = new QLineEdit(section);
-    m_promptEdit->setObjectName(QStringLiteral("PromptPlayerEdit"));
-    m_promptEdit->setPlaceholderText(tr("Describe a vibe — e.g. something for a rainy drive"));
-    m_promptEdit->setClearButtonEnabled(true);
-    m_promptEdit->setFixedHeight(40);
-    row->addWidget(m_promptEdit, 1);
-    auto *playButton = new QPushButton(tr("Play"), section);
-    playButton->setObjectName(QStringLiteral("GreenPill"));
-    playButton->setAccessibleName(QStringLiteral("Play prompt"));
-    playButton->setIcon(Theme::icon(QStringLiteral("sparkles"), Qt::black, 16));
-    playButton->setCursor(Qt::PointingHandCursor);
-    playButton->setFixedHeight(40);
-    row->addWidget(playButton);
-    layout->addLayout(row);
-
-    connect(playButton, &QPushButton::clicked, this, [this] { playPrompt(); });
-    connect(m_promptEdit, &QLineEdit::returnPressed, this, [this] { playPrompt(); });
-
-    section->hide();
-    m_promptSection = section;
-    m_sections.append({section, QStringLiteral("music")});
-    return section;
-}
-
-void HomePage::focusPromptSection()
-{
-    // Using the button is the opt-in: re-enable the section even if it
-    // was turned off in Settings, then reveal and focus the input.
-    QSettings().setValue(QStringLiteral("moodify/settings/promptPlayer"), true);
-    QSettings().sync();
-    if (m_allButton)
-        m_allButton->setChecked(true);
-    applyFilter(QStringLiteral("All"));
-    if (m_promptSection)
-        setSectionHasContent(m_promptSection, true);
-    if (m_scroll && m_content && m_promptSection) {
-        const int y = m_promptSection->mapTo(m_content, QPoint(0, 0)).y();
-        m_scroll->verticalScrollBar()->setValue(qMax(0, y - 16));
-    }
-    if (m_promptEdit) {
-        m_promptEdit->setFocus();
-        m_promptEdit->selectAll();
-    }
-}
-
-void HomePage::playPrompt()
-{
-    const QString prompt = m_promptEdit ? m_promptEdit->text().trimmed() : QString();
-    if (prompt.isEmpty())
-        return;
-    const moodify::PersonalizationInputs inputs = gatherPersonalizationInputs(m_context);
-
-    // Cloud AI first when configured: the reply drives the same local
-    // builder via a PromptPlan (see the promptPlanReady handler in the
-    // constructor); failures fall back to the local keyword profiles.
-    if (auto *ai = m_context.backend.ai(); ai && ai->isConfigured()) {
-        m_pendingPrompt = prompt;
-        m_pendingPromptInputs = inputs;
-        const quint64 requestId = ai->requestPromptPlan(prompt);
-        if (requestId != 0) {
-            m_aiPromptRequestId = requestId;
-            emit m_context.playerController.statusChanged(
-                tr("Cloud AI is reading your prompt…"));
-            return;
-        }
-    }
-
-    const QVector<Track> tracks = moodify::buildPromptPlaylist(prompt, inputs, 30);
-    if (tracks.isEmpty()) {
-        emit m_context.playerController.statusChanged(
-            tr("No songs matched that prompt"));
-        return;
-    }
-    m_context.playerController.playTrack(tracks.first(), tracks);
-    emit m_context.playerController.statusChanged(tr("Prompt: %1").arg(prompt));
-}
-
 void HomePage::refreshPersonalizedSections()
 {
     if (!m_mixesRow || !m_mixesSection || !m_smartRow || !m_smartSection)
         return;
-    if (m_promptSection) {
-        setSectionHasContent(
-            m_promptSection,
-            QSettings().value(QStringLiteral("moodify/settings/promptPlayer"), true).toBool());
-    }
-
     const qint64 now = QDateTime::currentDateTime().toSecsSinceEpoch();
     const QVector<moodify::SmartPlaylist> stored = m_context.localLibrary.smartPlaylists();
     const auto findStored = [&stored](const QString &name, const QString &kind)
@@ -913,7 +708,7 @@ void HomePage::refreshPersonalizedSections()
             return;
     }
 
-    const moodify::PersonalizationInputs inputs = gatherPersonalizationInputs(m_context);
+    const moodify::PersonalizationInputs inputs = moodify::gatherPersonalizationInputs(m_context);
     const int hour = QDateTime::fromSecsSinceEpoch(now).time().hour();
     const moodify::SmartPlaylist *storedDiscover =
         findStored(QStringLiteral("Discover Weekly"), QStringLiteral("discover-weekly"));
@@ -1062,6 +857,14 @@ void HomePage::refreshPersonalizedSections()
         m_discoverFetchInFlight = true;
         m_context.backend.recommendations()->fetchRecommendations(seedArtists, seedGenres,
                                                                   int(now));
+    }
+}
+
+void HomePage::setDjActive(bool active)
+{
+    if (m_djButton) {
+        const QSignalBlocker blocker(m_djButton);
+        m_djButton->setChecked(active);
     }
 }
 

@@ -415,10 +415,6 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
                  tr("When your queue ends, keep playing more songs of the same genre as the last song"), true,
                  QStringLiteral("radio continue recommendations"),
                  QStringLiteral("moodify/settings/autoplay"));
-    addToggleRow(tr("Prompt player"),
-                 tr("Describe a vibe on the Home page and get a matching queue (local, no network)"),
-                 true, QStringLiteral("prompt vibe mood playlist ai generate"),
-                 QStringLiteral("moodify/settings/promptPlayer"));
     addToggleRow(tr("DJ announcements"),
                  tr("A short spoken-style intro line for each track (text, or voice when built with speech)"),
                  false, QStringLiteral("dj narration announce voice speech intro"),
@@ -675,13 +671,13 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
            tr("Free developer key from jamendo.com — enables Jamendo search results"),
            jamendoIdEdit, QStringLiteral("jamendo client id api key free catalog"), true);
 
-    // Cloud AI (Groq free tier, BYOK): prompt parsing, DJ intro lines and
-    // Discover Weekly reranking. Cloud-only — there is no local-model
-    // endpoint. Every feature keeps its local logic as fallback.
+    // Cloud AI (Groq free tier, BYOK): DJ intro lines and Discover
+    // Weekly reranking. Cloud-only — there is no local-model endpoint.
+    // Every feature keeps its local logic as fallback.
     addSection(tr("Cloud AI (Groq free tier)"), true);
     auto *aiToggle = addToggleRow(
         tr("Use Groq cloud AI"),
-        tr("Enhance the prompt player, DJ announcements and Discover Weekly with a free-tier "
+        tr("Enhance DJ set intros and Discover Weekly with a free-tier "
            "Groq model (your own API key; local logic remains the fallback)"),
         false, QStringLiteral("groq cloud ai artificial intelligence free tier api key gpt-oss"),
         QStringLiteral("moodify/ai/enabled"), true);

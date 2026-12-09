@@ -88,7 +88,7 @@ if (-not $qtVersion) {
 }
 
 Log "Installing Qt $qtVersion (MSVC 2022 64-bit) + Qt Multimedia"
-& $python -m aqt install-qt windows desktop $qtVersion win64_msvc2022_64 -m qtmultimedia -O C:\Qt *>&1 |
+& $python -m aqt install-qt windows desktop $qtVersion win64_msvc2022_64 -m qtmultimedia qtspeech -O C:\Qt *>&1 |
     Out-File -FilePath $log -Append -Encoding utf8
 Log "aqt finished (exit $LASTEXITCODE)"
 

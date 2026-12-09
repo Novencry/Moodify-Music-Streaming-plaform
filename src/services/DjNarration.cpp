@@ -52,19 +52,50 @@ QString djLineFor(const Track &track, const QVector<TopTrack> &topTracks, int ho
 
 namespace DjSpeaker {
 
-void speakLine(const QString &line)
+bool speakLine(const QString &line)
 {
 #ifdef MOODIFY_TTS
+    if (line.isEmpty())
+        return false;
     // Leaked on purpose: creating/destroying QTextToSpeech per line is
     // wasteful, and the engine lives for the app's lifetime.
-    static auto *speech = [] {
-        auto *engine = new QTextToSpeech;
-        return engine;
-    }();
-    if (speech->state() == QTextToSpeech::Ready)
+    static auto *speech = new QTextToSpeech;
+    static QString pendingLine;
+    static bool hooked = false;
+    static bool warnedUnavailable = false;
+    if (speech->state() == QTextToSpeech::Ready) {
+        qInfo() << "DJ:" << line;
         speech->say(line);
+        return true;
+    }
+    if (QTextToSpeech::availableEngines().isEmpty()) {
+        if (!warnedUnavailable) {
+            warnedUnavailable = true;
+            qWarning() << "DJ narration unavailable: no speech engines installed";
+        }
+        return false;
+    }
+    // Engine still loading (first use): speak once it becomes Ready
+    // instead of silently dropping the line.
+    pendingLine = line;
+    if (!hooked) {
+        hooked = true;
+        QObject::connect(speech, &QTextToSpeech::stateChanged, speech,
+                         [eng = speech](QTextToSpeech::State state) {
+                             if (state == QTextToSpeech::Ready && !pendingLine.isEmpty()) {
+                                 qInfo() << "DJ:" << pendingLine;
+                                 eng->say(pendingLine);
+                                 pendingLine.clear();
+                             } else if (state == QTextToSpeech::Error && !warnedUnavailable) {
+                                 warnedUnavailable = true;
+                                 qWarning() << "DJ narration: speech engine failed to start";
+                             }
+                         });
+    }
+    return true; // queued: pending until the engine reports Ready
 #else
     Q_UNUSED(line);
+    return false;
 #endif
 }
 

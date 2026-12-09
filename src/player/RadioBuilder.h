@@ -26,8 +26,8 @@ struct RadioPreferences {
 // eligibility rules (offline + duration) on top via RadioPreferences.
 bool tasteEligible(const Track &track, const RadioPreferences &prefs);
 
-// Pure radio-queue builders shared by track/artist/album radio, prompt
-// playlists, and personal mixes: filter by taste preferences, score
+// Pure radio-queue builders shared by track/artist/album radio and
+// personal mixes: filter by taste preferences, score
 // candidates against the seed (same artist/album/genre, liked, stats
 // bonus, duration sweet spot), then greedily pick with artist-diversity
 // penalties — the same shaping autoplay uses at queue end. No I/O, no

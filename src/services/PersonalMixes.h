@@ -1,9 +1,11 @@
 #pragma once
 
+#include "AudioFeatures.h"
 #include "ListeningStats.h"
 #include "RadioBuilder.h"
 #include "Track.h"
 
+#include <QHash>
 #include <QString>
 #include <QVector>
 
@@ -19,6 +21,9 @@ struct PersonalizationInputs {
     QVector<Track> history; // newest first (play-history order)
     QVector<Track> libraryTracks; // liked + playlist tracks
     QVector<Track> catalogTracks; // sample/registry catalog
+    // Locally computed audio features by track key (cold-start signal:
+    // unheard tracks can match the listener's loud/bright/fast profile).
+    QHash<QString, AudioFeatures> audioFeatures;
     RadioPreferences prefs;
     qint64 nowSecs = 0;
 };

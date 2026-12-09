@@ -6,6 +6,45 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
+## [3.4.0] - 2026-12-09
+
+### Added
+- **Spotify-style DJ session**: pressing DJ on Home starts a session of
+  short thematic sets (On repeat, Throwbacks, artist deep dives, New
+  discoveries, Liked rewind, time-of-day vibe), each opened by a spoken
+  intro grounded in your real stats. Pressing DJ again hard-resets:
+  the rest of the set is cut, a skip is logged against its theme, and
+  the next set starts immediately (themes skipped three times drop
+  out). Optional Groq free-tier lines are prefetched per upcoming set;
+  local templates are the instant fallback. The active session is
+  persisted across restarts.
+- **Adaptive streaming (Automatic quality)**: the bitrate tier now
+  follows measured download bandwidth (EMA over yt-dlp's reported
+  speeds) instead of always taking the top tier, so weak connections
+  step down before they stall and strong ones step back up. The next
+  three queued tracks continue to prefetch silently into the cache.
+- **Local audio features**: energy, spectral centroid, tempo, and
+  zero-crossing rate are extracted on-device with FFmpeg for local
+  files and stored per track. Discover Weekly and Daylist now also
+  score candidates by audio-profile similarity (the cold-start signal
+  for never-played songs), history co-occurrence (tracks played next
+  to your anchors), and artist/genre/album/title text tokens — all
+  free and local, no paid services.
+
+### Removed
+- **Prompt player**: the Home prompt row and top-bar button, the
+  prompt-player setting, the `PromptPlaylist` service, and the
+  AiClient prompt-plan operation are gone. The DJ session replaces it.
+
+### Fixed
+- **DJ narration is audible now**: builds previously shipped with the
+  speech code compiled out (the Qt TextToSpeech module wasn't installed
+  in CI or requested by presets, so `speakLine()` was a no-op stub and
+  DJ lines only appeared as text). CMake now auto-detects the module
+  (non-fatal fallback to text-only), presets enable it, CI/setup
+  install `qtspeech`, and the speaker queues a line until the engine
+  reports Ready instead of dropping it.
+
 ## [3.3.0] - 2026-12-09
 
 ### Added
