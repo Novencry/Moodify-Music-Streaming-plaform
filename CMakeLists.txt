@@ -30,6 +30,11 @@ option(MOODIFY_TTS "Enable spoken DJ narration when Qt TextToSpeech is available
 # sent once an endpoint is configured (this, the
 # MOODIFY_DIAGNOSTICS_ENDPOINT env var, or moodify/diagnostics/endpoint).
 set(MOODIFY_DIAGNOSTICS_URL "" CACHE STRING "Diagnostics report endpoint URL (empty = queue locally)")
+# Optional shared secret baked alongside the diagnostics URL: sent as a
+# Bearer header so the receiving shim (e.g. worker/ Cloudflare Worker
+# filing GitHub issues) can reject strangers. Extractable from the
+# binary like the Groq key — treat as a shared, rotatable secret.
+set(MOODIFY_DIAGNOSTICS_TOKEN "" CACHE STRING "Diagnostics endpoint shared secret (Bearer header)")
 # Optional baked-in Groq API key for release builds. WARNING: a key
 # compiled into the shipped binary is extractable by anyone with the
 # installer, so this must be a dedicated shared/free-tier key whose
@@ -358,6 +363,10 @@ endif()
 
 if(MOODIFY_DIAGNOSTICS_URL)
     target_compile_definitions(moodify_core PRIVATE MOODIFY_DIAGNOSTICS_URL=\"${MOODIFY_DIAGNOSTICS_URL}\")
+endif()
+
+if(MOODIFY_DIAGNOSTICS_TOKEN)
+    target_compile_definitions(moodify_core PRIVATE MOODIFY_DIAGNOSTICS_TOKEN="${MOODIFY_DIAGNOSTICS_TOKEN}")
 endif()
 
 if(MOODIFY_GROQ_API_KEY)

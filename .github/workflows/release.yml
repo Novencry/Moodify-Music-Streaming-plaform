@@ -25,6 +25,10 @@ env:
   # when Groq revokes/limits it. A user's own Settings key always
   # overrides the baked one at runtime.
   MOODIFY_GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+  # Diagnostics ingest (worker/README.md): empty secrets = reports
+  # queue locally in the installed app, nothing is sent.
+  MOODIFY_DIAGNOSTICS_URL: ${{ secrets.DIAGNOSTICS_ENDPOINT_URL }}
+  MOODIFY_DIAGNOSTICS_TOKEN: ${{ secrets.DIAGNOSTICS_SHARED_SECRET }}
 
 jobs:
   release:
@@ -74,7 +78,7 @@ jobs:
         env:
           QTDIR: C:\Qt\${{ env.QT_VERSION }}\msvc2022_64
         run: |
-          cmake --preset release "-DMOODIFY_GROQ_API_KEY=$env:MOODIFY_GROQ_API_KEY"
+          cmake --preset release "-DMOODIFY_GROQ_API_KEY=$env:MOODIFY_GROQ_API_KEY" "-DMOODIFY_DIAGNOSTICS_URL=$env:MOODIFY_DIAGNOSTICS_URL" "-DMOODIFY_DIAGNOSTICS_TOKEN=$env:MOODIFY_DIAGNOSTICS_TOKEN"
           if ($LASTEXITCODE -ne 0) { throw "cmake configure failed" }
 
       - name: Build

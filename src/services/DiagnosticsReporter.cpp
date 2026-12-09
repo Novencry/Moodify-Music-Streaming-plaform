@@ -205,6 +205,11 @@ void DiagnosticsReporter::postReport(const QString &endpoint, const QByteArray &
 {
     QNetworkRequest request{QUrl(endpoint)};
     request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+#ifdef MOODIFY_DIAGNOSTICS_TOKEN
+    // Shared-secret gate for public shims (worker/): the receiving
+    // worker checks this header before filing a GitHub issue.
+    request.setRawHeader("Authorization", "Bearer " MOODIFY_DIAGNOSTICS_TOKEN);
+#endif
     auto *owned = new QByteArray(payload);
     auto *buffer = new QBuffer(owned);
     QNetworkReply *reply = m_network->post(request, buffer);
