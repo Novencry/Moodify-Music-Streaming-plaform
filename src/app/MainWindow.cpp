@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 
 #include "AiClient.h"
+#include "RecommendationClient.h"
 #include "AlbumClient.h"
 #include "AppContext.h"
 #include "ArtistPage.h"
@@ -81,6 +82,8 @@
 #include <QVBoxLayout>
 #include <QImage>
 #include <QMetaObject>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QThreadPool>
 #include <algorithm>
 #include <QElapsedTimer>
@@ -491,6 +494,10 @@ void MainWindow::startDjSession()
     m_context.playerController.playTrack(allTracks.first(), allTracks);
     persistDjSession();
     speakDjIntro(m_djSets.first());
+    // API sets (Deezer/iTunes related radio + AI-curated picks) arrive
+    // async and extend the session queue behind the local sets.
+    requestDjApiSets();
+    requestDjAiDataset();
 }
 
 void MainWindow::stopDjSession()
@@ -501,6 +508,13 @@ void MainWindow::stopDjSession()
     m_djSets.clear();
     m_djUsedKeys.clear();
     m_djSetIndex = -1;
+    // Invalidate any in-flight API/AI set requests and resolutions.
+    ++m_djApiGeneration;
+    ++m_djAiGeneration;
+    m_djApiInFlight = false;
+    m_djAiRequestInFlight = false;
+    m_djAiPending = 0;
+    m_djAiResolved.clear();
     if (m_djShuffleWasOn) {
         m_djShuffleWasOn = false;
         if (!m_context.playerController.shuffleEnabled())
@@ -527,6 +541,8 @@ void MainWindow::buildMoreDjSets()
             m_djUsedKeys.insert(trackKey(track));
         m_djSets.append(set);
     }
+    requestDjApiSets();
+    requestDjAiDataset();
 }
 
 void MainWindow::advanceDjSet()
@@ -643,6 +659,207 @@ void MainWindow::prefetchDjSetLines()
         m_aiDjRequestId = requestId;
         m_aiDjRequestInFlight = true;
     }
+}
+
+bool MainWindow::appendDjApiSet(const QVector<Track> &candidates, const QString &name,
+                                const QString &reasonTag)
+{
+    if (!m_djSessionActive)
+        return false;
+    QVector<Track> picked;
+    QSet<QString> seen;
+    for (const Track &candidate : candidates) {
+        if (picked.size() >= 5)
+            break;
+        if (candidate.title.trimmed().isEmpty())
+            continue;
+        if (!moodify::tasteEligible(candidate, m_djInputs.prefs))
+            continue;
+        if (candidate.durationSec > 0
+            && (candidate.durationSec < 45 || candidate.durationSec > 900))
+            continue;
+        const QString key = trackKey(candidate);
+        if (seen.contains(key) || m_djUsedKeys.contains(key))
+            continue;
+        seen.insert(key);
+        picked.append(candidate);
+    }
+    if (picked.size() < 3)
+        return false;
+    m_djSets.append({name, reasonTag, picked});
+    for (const Track &track : picked) {
+        m_djUsedKeys.insert(trackKey(track));
+        m_context.playerController.addToQueue(track);
+    }
+    persistDjSession();
+    qInfo() << "DJ: appended API set" << name << "with" << picked.size() << "tracks";
+    return true;
+}
+
+void MainWindow::requestDjApiSets()
+{
+    if (!m_djSessionActive || m_djApiInFlight)
+        return;
+    QStringList seedArtists;
+    for (const moodify::TopArtist &artist : m_djInputs.topArtists30d) {
+        if (!seedArtists.contains(artist.name, Qt::CaseInsensitive))
+            seedArtists.append(artist.name);
+        if (seedArtists.size() >= 3)
+            break;
+    }
+    if (seedArtists.isEmpty()) {
+        for (const Track &track : m_djInputs.history) {
+            if (!track.artist.isEmpty()
+                && !seedArtists.contains(track.artist, Qt::CaseInsensitive))
+                seedArtists.append(track.artist);
+            if (seedArtists.size() >= 3)
+                break;
+        }
+    }
+    QStringList seedGenres;
+    for (const moodify::TopTrack &entry : m_djInputs.topTracks30d) {
+        const QString genre = entry.track.genre.trimmed();
+        if (!genre.isEmpty() && !seedGenres.contains(genre, Qt::CaseInsensitive))
+            seedGenres.append(genre);
+        if (seedGenres.size() >= 2)
+            break;
+    }
+    if (seedArtists.isEmpty() && seedGenres.isEmpty())
+        return;
+    const int generation = ++m_djApiGeneration;
+    m_djApiInFlight = true;
+    m_context.backend.recommendations()->fetchRecommendations(seedArtists, seedGenres,
+                                                              generation);
+}
+
+void MainWindow::requestDjAiDataset()
+{
+    auto *ai = m_context.backend.ai();
+    if (!ai || !ai->isConfigured() || m_djAiRequestInFlight || !m_djSessionActive)
+        return;
+
+    const auto describe = [](const QVector<Track> &tracks, int cap) {
+        QStringList parts;
+        for (const Track &track : tracks) {
+            if (static_cast<int>(parts.size()) >= cap)
+                break;
+            parts.append(QStringLiteral("\"%1\" by %2").arg(track.title, track.artist));
+        }
+        return parts.join(QStringLiteral("; "));
+    };
+
+    QStringList lines;
+    QStringList artists;
+    for (const moodify::TopArtist &top : m_djInputs.topArtists30d) {
+        artists.append(top.name);
+        if (artists.size() >= 3)
+            break;
+    }
+    if (!artists.isEmpty())
+        lines.append(tr("Favorite artists: %1").arg(artists.join(QStringLiteral(", "))));
+    QVector<Track> recent;
+    for (const moodify::TopTrack &entry : m_djInputs.topTracks30d)
+        recent.append(entry.track);
+    if (!recent.isEmpty())
+        lines.append(tr("On repeat lately: %1").arg(describe(recent, 8)));
+    QVector<Track> loved;
+    for (const Track &track : m_djInputs.libraryTracks) {
+        if (m_djInputs.prefs.likedTrackKeys.contains(trackKey(track)))
+            loved.append(track);
+    }
+    if (!loved.isEmpty())
+        lines.append(tr("Liked songs: %1").arg(describe(loved, 5)));
+    QStringList genres;
+    for (const Track &track : recent) {
+        const QString genre = track.genre.trimmed();
+        if (!genre.isEmpty() && !genres.contains(genre, Qt::CaseInsensitive))
+            genres.append(genre);
+        if (genres.size() >= 4)
+            break;
+    }
+    if (!genres.isEmpty())
+        lines.append(tr("Genres they love: %1").arg(genres.join(QStringLiteral(", "))));
+    if (m_countryCharts && !m_countryCharts->tracks().isEmpty()) {
+        QStringList chartTitles;
+        for (const moodify::ChartTrack &chart : m_countryCharts->tracks()) {
+            chartTitles.append(QStringLiteral("\"%1\" by %2").arg(chart.title, chart.artist));
+            if (chartTitles.size() >= 5)
+                break;
+        }
+        lines.append(tr("Now topping the charts in %1: %2")
+                         .arg(m_countryCharts->country(), chartTitles.join(QStringLiteral("; "))));
+    }
+    const QString context = lines.join(QLatin1Char('\n'));
+    if (context.trimmed().isEmpty())
+        return;
+
+    ++m_djAiGeneration;
+    const quint64 requestId = ai->requestDjSetDataset(context);
+    if (requestId == 0)
+        return;
+    m_djAiRequestId = requestId;
+    m_djAiRequestInFlight = true;
+}
+
+void MainWindow::resolveDjAiDataset(const QVector<Track> &candidates)
+{
+    m_djAiResolved.clear();
+    m_djAiPending = 0;
+    if (candidates.isEmpty())
+        return;
+    QNetworkAccessManager *network = m_context.backend.network();
+    if (!network)
+        return;
+
+    const int generation = m_djAiGeneration;
+    const int cap = qMin(candidates.size(), 12);
+    for (int i = 0; i < cap; ++i) {
+        const Track candidate = candidates.at(i);
+        const QString term = candidate.artist + QLatin1Char(' ') + candidate.title;
+        const QUrl url(QStringLiteral("https://itunes.apple.com/search?term=")
+                       + QUrl::toPercentEncoding(term)
+                       + QStringLiteral("&media=music&entity=song&limit=1"));
+        QNetworkRequest request(url);
+        request.setHeader(QNetworkRequest::UserAgentHeader,
+                          QStringLiteral("Moodify/1.0 (Windows)"));
+        request.setTransferTimeout(10000);
+        QNetworkReply *reply = network->get(request);
+        ++m_djAiPending;
+        connect(reply, &QNetworkReply::finished, this, [this, reply, generation] {
+            reply->deleteLater();
+            if (generation != m_djAiGeneration || m_djAiPending <= 0)
+                return;
+            if (reply->error() == QNetworkReply::NoError) {
+                const QJsonObject object =
+                    QJsonDocument::fromJson(reply->readAll()).object();
+                const QVector<Track> results = moodify::RecommendationClient::
+                    parseItunesSearchResults(object.value(QStringLiteral("results")).toArray());
+                if (!results.isEmpty())
+                    m_djAiResolved.append(results.first());
+            }
+            if (--m_djAiPending == 0)
+                finishDjAiResolve(generation);
+        });
+    }
+    // One slow reply must not strand the set forever.
+    QTimer::singleShot(20000, this, [this, generation] {
+        if (generation == m_djAiGeneration && m_djAiPending > 0)
+            finishDjAiResolve(generation);
+    });
+}
+
+void MainWindow::finishDjAiResolve(int generation)
+{
+    if (generation != m_djAiGeneration) {
+        m_djAiPending = 0;
+        m_djAiResolved.clear();
+        return;
+    }
+    m_djAiPending = 0;
+    const QVector<Track> resolved = m_djAiResolved;
+    m_djAiResolved.clear();
+    if (m_djSessionActive)
+        appendDjApiSet(resolved, tr("AI picks"), QStringLiteral("api_ai_picks"));
 }
 
 void MainWindow::persistDjSession()
@@ -1029,6 +1246,43 @@ void MainWindow::connectSignals()
         // The DJ voice: Groq neural speech when Cloud AI is configured,
         // OS voices otherwise (see DjSpeaker).
         moodify::DjSpeaker::setSpeechClient(ai);
+        // AI-curated dataset: Groq picks songs, iTunes Search resolves
+        // them into validated tracks (resolveDjAiDataset).
+        connect(ai, &moodify::AiClient::djDatasetReady, this,
+                [this](quint64 requestId, const QVector<Track> &tracks) {
+                    if (requestId != m_djAiRequestId)
+                        return;
+                    m_djAiRequestInFlight = false;
+                    if (!m_djSessionActive)
+                        return;
+                    resolveDjAiDataset(tracks);
+                });
+        connect(ai, &moodify::AiClient::aiRequestFailed, this,
+                [this](quint64 requestId, const QString &operation, const QString &error) {
+                    if (operation == QLatin1String("dj-dataset") && requestId == m_djAiRequestId) {
+                        m_djAiRequestInFlight = false;
+                        qInfo() << "AI DJ dataset failed:" << error;
+                    }
+                });
+        // Deezer/iTunes related radio sets (keyless recommendation APIs).
+        connect(m_context.backend.recommendations(),
+                &moodify::RecommendationClient::recommendationsReady, this,
+                [this](int generation, const QVector<Track> &tracks) {
+                    if (generation != m_djApiGeneration)
+                        return;
+                    m_djApiInFlight = false;
+                    if (m_djSessionActive)
+                        appendDjApiSet(tracks, tr("Related radio"),
+                                       QStringLiteral("api_related"));
+                });
+        connect(m_context.backend.recommendations(),
+                &moodify::RecommendationClient::recommendationsFailed, this,
+                [this](int generation, const QString &error) {
+                    if (generation != m_djApiGeneration)
+                        return;
+                    m_djApiInFlight = false;
+                    qInfo() << "DJ related-radio fetch failed:" << error;
+                });
         connect(ai, &moodify::AiClient::djLinesReady, this,
                 [this](quint64 requestId, const QHash<QString, QString> &lines) {
                     if (requestId != m_aiDjRequestId)

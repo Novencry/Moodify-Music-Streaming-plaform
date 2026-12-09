@@ -47,6 +47,10 @@ public:
     // against the reply signals, or 0 when not configured (callers check
     // isConfigured() first and use their local fallback).
     quint64 requestDjLines(const QVector<Track> &tracks, int hourOfDay);
+    // AI-curated song dataset for a DJ set: the model returns real song
+    // picks (title/artist only) seeded by the caller's taste context;
+    // the caller resolves/validates them against a catalog API.
+    quint64 requestDjSetDataset(const QString &seedContext);
     quint64 requestRerank(const QString &mixName, const QVector<Track> &candidates);
     // Neural speech synthesis (Groq audio speech API, Orpheus voice):
     // async; speechReady carries the WAV bytes. Returns 0 when not
@@ -77,6 +81,7 @@ public:
     static bool jsonObjectFromContent(const QString &content, QJsonObject *out);
     static QHash<QString, QString> parseDjLines(const QString &content,
                                                 const QVector<Track> &tracks);
+    static QVector<Track> parseDjSetDataset(const QString &content);
     static QVector<int> parseRerankIndices(const QString &content, int candidateCount);
     static QJsonObject buildRequestBody(const QString &model, const QString &system,
                                         const QString &user, int maxTokens, double temperature);
@@ -85,10 +90,11 @@ signals:
     void djLinesReady(quint64 requestId, const QHash<QString, QString> &lines);
     void rerankReady(quint64 requestId, const QVector<int> &indices);
     void speechReady(quint64 requestId, const QByteArray &wavData);
+    void djDatasetReady(quint64 requestId, const QVector<Track> &tracks);
     void aiRequestFailed(quint64 requestId, const QString &operation, const QString &error);
 
 private:
-    enum class Op { DjLines, Rerank, Speech };
+    enum class Op { DjLines, Rerank, Speech, DjDataset };
 
     static QString opName(Op op);
     quint64 startRequest(Op op, const QString &system, const QString &user, int maxTokens,

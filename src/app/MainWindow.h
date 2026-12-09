@@ -133,6 +133,15 @@ private:
     void buildMoreDjSets();
     void speakDjIntro(const moodify::DjSet &set);
     void prefetchDjSetLines();
+    // API-sourced DJ sets: Deezer/iTunes related radio and a
+    // Groq-curated dataset resolved via iTunes Search. Both arrive
+    // async and append to the live session queue.
+    void requestDjApiSets();
+    void requestDjAiDataset();
+    void resolveDjAiDataset(const QVector<Track> &candidates);
+    void finishDjAiResolve(int generation);
+    bool appendDjApiSet(const QVector<Track> &candidates, const QString &name,
+                        const QString &reasonTag);
     void persistDjSession();
     void restoreDjSession();
     void restoreSpotifySession();
@@ -237,6 +246,13 @@ private:
     QHash<QString, int> m_djThemeSkips;
     quint64 m_djDuckGeneration = 0; // stale duck-restore timers no-op
     bool m_djShuffleWasOn = false; // shuffle paused for the session, restored on stop
+    int m_djApiGeneration = 0; // stale Deezer/iTunes replies are dropped
+    bool m_djApiInFlight = false;
+    quint64 m_djAiRequestId = 0;
+    bool m_djAiRequestInFlight = false;
+    int m_djAiGeneration = 0;
+    int m_djAiPending = 0; // iTunes resolutions outstanding
+    QVector<Track> m_djAiResolved; // validated AI picks awaiting set assembly
     // Cloud AI (Groq) DJ lines: one batched request per queue, cached by
     // track key; template djLineFor() remains the per-track fallback.
     QHash<QString, QString> m_aiDjLines;

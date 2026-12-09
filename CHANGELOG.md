@@ -6,6 +6,21 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
+## [3.4.4] - 2026-12-09
+
+### Added
+- **API-sourced DJ sets**: sessions now also pull sets from external
+  music APIs alongside the local ones. **Related radio** comes from
+  the keyless Deezer artist-radio + iTunes genre search
+  (`RecommendationClient`) seeded by your top artists/genres, and
+  **AI picks** are curated by the Groq model from your taste context
+  (favorite artists, on-repeat/liked songs, genres, current chart
+  toppers) and validated/resolved against the iTunes Search API —
+  hallucinated picks that don't resolve are dropped. Both arrive
+  asynchronously via generation-guarded requests and append to the
+  live session queue (taste filters and session dedupe apply, as
+  with every other set).
+
 ## [3.4.3] - 2026-12-09
 
 ### Added

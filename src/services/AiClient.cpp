@@ -7,6 +7,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QSet>
 #include <QSettings>
 #include <QUrl>
 
@@ -158,6 +159,8 @@ QString AiClient::opName(Op op)
         return QStringLiteral("rerank");
     case Op::Speech:
         return QStringLiteral("speech");
+    case Op::DjDataset:
+        return QStringLiteral("dj-dataset");
     }
     return QStringLiteral("ai");
 }
@@ -265,6 +268,16 @@ quint64 AiClient::startRequest(Op op, const QString &system, const QString &user
                 return;
             }
             emit rerankReady(id, indices);
+            return;
+        }
+        case Op::DjDataset: {
+            const QVector<Track> tracks = parseDjSetDataset(content);
+            if (tracks.isEmpty()) {
+                emit aiRequestFailed(id, opName(op),
+                                     QStringLiteral("Could not parse the AI song dataset."));
+                return;
+            }
+            emit djDatasetReady(id, tracks);
             return;
         }
         }
@@ -434,6 +447,23 @@ quint64 AiClient::requestSpeech(const QString &text)
     return id;
 }
 
+quint64 AiClient::requestDjSetDataset(const QString &seedContext)
+{
+    if (!isConfigured() || seedContext.trimmed().isEmpty())
+        return 0;
+    return startRequest(
+        Op::DjDataset,
+        QStringLiteral("You are a music curator for a radio DJ. Reply with JSON only, no "
+                       "markdown fences, in exactly this shape: "
+                       "{\"tracks\":[{\"title\":\"...\",\"artist\":\"...\"}]}. "
+                       "Suggest 10 real, commercially released songs this listener will "
+                       "plausibly love based on the seed context: a mix of similar "
+                       "artists, forgotten favorites in their genres, and current hits "
+                       "that fit their taste. Do not simply repeat the seed tracks. "
+                       "Use exact song titles and artist names as commonly credited."),
+        seedContext, 700, 0.7);
+}
+
 QString AiClient::contentFromResponse(const QByteArray &payload, QString *error)
 {
     if (error)
@@ -542,6 +572,32 @@ QHash<QString, QString> AiClient::parseDjLines(const QString &content,
         }
     }
     return lines;
+}
+
+QVector<Track> AiClient::parseDjSetDataset(const QString &content)
+{
+    QJsonObject object;
+    if (!jsonObjectFromContent(content, &object))
+        return {};
+    QVector<Track> tracks;
+    QSet<QString> seen;
+    for (const QJsonValue &value : object.value(QStringLiteral("tracks")).toArray()) {
+        if (static_cast<int>(tracks.size()) >= 24)
+            break;
+        const QJsonObject item = value.toObject();
+        Track track;
+        track.title = item.value(QStringLiteral("title")).toString().trimmed();
+        track.artist = item.value(QStringLiteral("artist")).toString().trimmed();
+        if (track.title.isEmpty() || track.artist.isEmpty())
+            continue;
+        const QString key = track.artist.toLower() + QLatin1Char('|')
+            + track.title.toLower();
+        if (seen.contains(key))
+            continue;
+        seen.insert(key);
+        tracks.append(track);
+    }
+    return tracks;
 }
 
 QVector<int> AiClient::parseRerankIndices(const QString &content, int candidateCount)

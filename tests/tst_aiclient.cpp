@@ -140,6 +140,31 @@ private slots:
         QCOMPARE(client.requestSpeech(QStringLiteral("hello")), quint64(0));
         QCOMPARE(client.requestSpeech(QString()), quint64(0));
         QCOMPARE(client.requestDjLines({makeTrack("One", "Alpha")}, 20), quint64(0));
+        QCOMPARE(client.requestDjSetDataset(QStringLiteral("Favorite artists: Alpha")),
+                 quint64(0));
+    }
+
+    void djDatasetParsing()
+    {
+        const QVector<Track> tracks = AiClient::parseDjSetDataset(QStringLiteral(
+            "{\"tracks\":[{\"title\":\"One\",\"artist\":\"Alpha\"},"
+            "{\"title\":\"One\",\"artist\":\"alpha\"},"
+            "{\"title\":\"\",\"artist\":\"Beta\"},"
+            "{\"title\":\"Two\"},"
+            "{\"title\":\"Three\",\"artist\":\"Gamma\"}]}"));
+        QCOMPARE(tracks.size(), 2);
+        QCOMPARE(tracks.at(0).title, QStringLiteral("One"));
+        QCOMPARE(tracks.at(1).artist, QStringLiteral("Gamma"));
+
+        QVERIFY(AiClient::parseDjSetDataset(QStringLiteral("not json")).isEmpty());
+        QVERIFY(AiClient::parseDjSetDataset(QStringLiteral("{}")).isEmpty());
+
+        QStringList items;
+        for (int i = 0; i < 30; ++i)
+            items.append(QStringLiteral("{\"title\":\"T%1\",\"artist\":\"A%1\"}").arg(i));
+        const QVector<Track> capped = AiClient::parseDjSetDataset(
+            QStringLiteral("{\"tracks\":[%1]}").arg(items.join(QLatin1Char(','))));
+        QCOMPARE(capped.size(), 24);
     }
 
     void cloudRequestBodyShape()
