@@ -94,6 +94,24 @@ QSet<QString> topArtistKeys(const QVector<TopArtist> &artists)
 
 } // namespace
 
+QVector<Track> applyAiRerank(const QVector<Track> &tracks, const QVector<int> &indices)
+{
+    QVector<Track> result;
+    result.reserve(tracks.size());
+    QSet<int> used;
+    for (const int index : indices) {
+        if (index < 0 || index >= tracks.size() || used.contains(index))
+            continue;
+        used.insert(index);
+        result.append(tracks.at(index));
+    }
+    for (int i = 0; i < tracks.size(); ++i) {
+        if (!used.contains(i))
+            result.append(tracks.at(i));
+    }
+    return result;
+}
+
 QString smartRuleToParams(const SmartRule &rule)
 {
     QJsonObject object;
@@ -128,6 +146,18 @@ GeneratedPlaylist buildDiscoverWeekly(const PersonalizationInputs &inputs, int l
         heardKeys.insert(trackKey(entry.track));
 
     const QSet<QString> topArtists = topArtistKeys(inputs.topArtists30d);
+    QSet<QString> libraryKeys;
+    for (const Track &track : inputs.libraryTracks)
+        libraryKeys.insert(trackKey(track));
+    // Demo-catalog-only tracks (the built-in sample catalog) often don't
+    // resolve to anything playable: rank them last behind any track the
+    // user has actually heard, liked, or where real API results exist.
+    QSet<QString> catalogOnlyKeys;
+    for (const Track &track : inputs.catalogTracks) {
+        const QString key = trackKey(track);
+        if (!heardKeys.contains(key) && !libraryKeys.contains(key))
+            catalogOnlyKeys.insert(key);
+    }
     QVector<QPair<Track, int>> scored;
     int rank = 0;
     for (const Track &candidate : candidatePool(inputs)) {
@@ -137,8 +167,14 @@ GeneratedPlaylist buildDiscoverWeekly(const PersonalizationInputs &inputs, int l
         int score = qMax(0, 15 - candidateRank);
         if (topArtists.contains(norm(candidate.artist)))
             score += 40;
+        // Own-library tracks are playable; catalog-only discovery is
+        // the fallback, not the lead.
         if (inputs.prefs.likedTrackKeys.contains(trackKey(candidate)))
             score += 10;
+        if (libraryKeys.contains(trackKey(candidate)))
+            score += 25;
+        if (catalogOnlyKeys.contains(trackKey(candidate)))
+            score -= 30;
         score += inputs.prefs.bonusByKey.value(trackKey(candidate), 0);
         if (candidate.durationSec >= 150 && candidate.durationSec <= 300)
             score += 12;
@@ -235,6 +271,12 @@ GeneratedPlaylist buildDaylist(const PersonalizationInputs &inputs, int hourOfDa
                     QStringLiteral("sleep"), QStringLiteral("lofi")};
 
     const QSet<QString> topArtists = topArtistKeys(inputs.topArtists30d);
+    QSet<QString> libraryKeys;
+    for (const Track &track : inputs.libraryTracks)
+        libraryKeys.insert(trackKey(track));
+    QSet<QString> historyKeys;
+    for (const Track &track : inputs.history)
+        historyKeys.insert(trackKey(track));
     QVector<QPair<Track, int>> scored;
     int rank = 0;
     for (const Track &candidate : candidatePool(inputs)) {
@@ -250,6 +292,17 @@ GeneratedPlaylist buildDaylist(const PersonalizationInputs &inputs, int hourOfDa
         }
         if (topArtists.contains(norm(candidate.artist)))
             score += 20;
+        // Own history/library tracks are playable; catalog keyword
+        // matches alone must not outrank them.
+        int sourceBonus = 0;
+        if (historyKeys.contains(trackKey(candidate)))
+            sourceBonus += 20;
+        if (libraryKeys.contains(trackKey(candidate)))
+            sourceBonus += 30;
+        score += qMin(sourceBonus, 35);
+        if (!historyKeys.contains(trackKey(candidate))
+            && !libraryKeys.contains(trackKey(candidate)))
+            score -= 20; // catalog-only: demo entries often don't resolve
         if (inputs.prefs.likedTrackKeys.contains(trackKey(candidate)))
             score += 10;
         score += inputs.prefs.bonusByKey.value(trackKey(candidate), 0);

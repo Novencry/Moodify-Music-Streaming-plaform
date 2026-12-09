@@ -220,9 +220,6 @@ PlayerBar::PlayerBar(moodify::AppContext &context, QWidget *parent)
     lyrics->setCheckable(true);
     m_lyricsButton = lyrics;
     QToolButton *queue = makeButton(QStringLiteral("queue"), QStringLiteral("Queue"), 17);
-    m_videoButton = makeButton(QStringLiteral("video"), QStringLiteral("Music video"), 17);
-    m_videoButton->setCheckable(true);
-    m_videoButton->setEnabled(false);
     QToolButton *device = makeButton(QStringLiteral("device"), QStringLiteral("Connect to a device"), 17);
     QMenu *deviceMenu = new QMenu(device);
     deviceMenu->addAction(QStringLiteral("This computer"))->setCheckable(true);
@@ -259,7 +256,6 @@ PlayerBar::PlayerBar(moodify::AppContext &context, QWidget *parent)
     rightLayout->addWidget(nowPlaying);
     rightLayout->addWidget(lyrics);
     rightLayout->addWidget(queue);
-    rightLayout->addWidget(m_videoButton);
     rightLayout->addWidget(device);
     rightLayout->addSpacing(6);
     rightLayout->addWidget(m_mute);
@@ -298,13 +294,7 @@ PlayerBar::PlayerBar(moodify::AppContext &context, QWidget *parent)
     connect(player, &PlayerController::shuffleChanged, this, &PlayerBar::updateShuffle);
     connect(player, &PlayerController::repeatChanged, this, &PlayerBar::updateRepeat);
     connect(player, &PlayerController::volumeChanged, this, &PlayerBar::updateVolume);
-    connect(m_videoButton, &QToolButton::clicked, this, [this](bool on) {
-        m_context.playerController.setVideoMode(on);
-    });
-    connect(player, &PlayerController::videoModeChanged, this, [this](bool active) {
-        const QSignalBlocker blocker(m_videoButton);
-        m_videoButton->setChecked(active);
-    });
+
     connect(player, &PlayerController::statusChanged, this, [this](const QString &status) {
         m_artist->setText(status.isEmpty() ? m_track.artist : status);
         if (m_loader)
@@ -506,13 +496,7 @@ void PlayerBar::updateTrack(const Track &track)
         tr("Now playing: %1 by %2").arg(track.title, track.artist));
     QAccessibleEvent announceEvent(m_title, QAccessible::NameChanged);
     QAccessible::updateAccessibility(&announceEvent);
-    if (m_videoButton) {
-        // Video is only available for streamed (YouTube) tracks; local
-        // files and Spotify-sourced tracks stay audio-only.
-        m_videoButton->setEnabled(track.source == TrackSource::YouTube
-                                  && (track.localFile.isEmpty()
-                                      || track.localFile.contains(QStringLiteral(".video."))));
-    }
+
     m_cover->setCover(track.coverKey, track.color1, track.color2);
     m_targetPositionMs = 0;
     m_durationMs = qint64(track.durationSec) * 1000;

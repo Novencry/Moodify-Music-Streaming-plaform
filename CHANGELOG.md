@@ -6,6 +6,40 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
+## [3.2.2] - 2026-12-09
+
+### Fixed
+- **Podcasts page layout**: subscriptions and episodes now sit in cards
+  on a scrollable column (text was washed out on the backdrop), the
+  subscription list sizes to its content, episode lists cap at the
+  newest 200 with a playing marker, and row spacing is readable.
+- **Removed the player-bar/mini-player video toggle buttons**: nothing
+  in the UI switches playback into music-video mode anymore — the
+  audio stream (highest available quality per Settings) is always what
+  plays. Music-video tracks still show video in the Now Playing /
+  fullscreen surfaces via the existing auto-video path.
+- **Prompt player actually plays**: personalized queues preferred
+  demo-catalog genre matches (which fail to resolve) over your own
+  library/history tracks; own tracks now outrank catalog-only ones in
+  prompt/mix scoring, and Discover Weekly additionally pulls real
+  recommendations from Deezer radio and iTunes search seeded by your
+  top artists/genres.
+- **First-playback cache race**: the 800 MB cache cycle could delete
+  the just-downloaded file before the player opened it on a fresh
+  (single-file) cache; the just-played file now survives the cycle.
+- **Cover art disappearing**: covers reverted to placeholder gradients
+  after cache eviction; widgets now keep the last loaded artwork, and
+  artwork decoding runs on a dedicated pool so slow networks/search
+  bursts don't starve visible covers.
+- **Lyrics backdrop crash**: the lyrics backdrop worker created a
+  `QPixmap` off the GUI thread (a known QtCore crash vector matching
+  the reported crash offset); backdrop generation is now QImage-only
+  on workers, and local crash dumps are enabled for the installed app.
+- **Home page reorganized**: Made for You leads, with dedicated
+  **Prompt player** and **DJ** toggle buttons in the top bar; the
+  share-link/profile-edit prompts now use the themed in-app dialogs
+  instead of plain system dialogs.
+
 ## [3.2.1] - 2026-12-09
 
 ### Fixed

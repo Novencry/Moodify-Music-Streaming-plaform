@@ -13,7 +13,6 @@
 
 #include <QFile>
 #include <QFileDialog>
-#include <QInputDialog>
 #include <QFileInfo>
 #include <QLineEdit>
 #include <QListWidget>
@@ -326,9 +325,9 @@ void LibrarySidebar::importSharedPlaylistFile()
 void LibrarySidebar::importSharedPlaylistLink()
 {
     bool ok = false;
-    const QString link = QInputDialog::getText(
-        this, tr("Import from share link"), tr("Paste a moodify:// playlist link:"), QLineEdit::Normal,
-        QString(), &ok);
+    const QString link = ModalDialog::getText(
+        this, tr("Import from share link"), tr("Paste a moodify:// playlist link:"), QString(),
+        tr("Import"), &ok);
     if (!ok || link.trimmed().isEmpty())
         return;
     moodify::SharedPlaylist shared;

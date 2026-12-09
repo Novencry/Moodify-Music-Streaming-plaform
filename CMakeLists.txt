@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(MusicPlayer VERSION 3.2.1 LANGUAGES CXX)
+project(MusicPlayer VERSION 3.2.2 LANGUAGES CXX)
 
 # Default to Release so a bare `cmake -S . -B build` is never an
 # unoptimized accidental build.
@@ -231,6 +231,8 @@ add_library(moodify_core STATIC
     src/player/YtDlp.h
 
     # Metadata, streaming, lyrics & desktop services
+    src/services/AiClient.cpp
+    src/services/AiClient.h
     src/services/AlbumClient.cpp
     src/services/AlbumClient.h
     src/services/BackupService.cpp
@@ -296,6 +298,8 @@ add_library(moodify_core STATIC
     src/services/PodcastClient.h
     src/services/PodcastRss.cpp
     src/services/PodcastRss.h
+    src/services/RecommendationClient.cpp
+    src/services/RecommendationClient.h
     src/services/ReleaseRadar.cpp
     src/services/ReleaseRadar.h
     src/services/WrappedStats.cpp

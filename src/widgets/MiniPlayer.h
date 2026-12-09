@@ -50,7 +50,6 @@ private:
     AppContext &m_context;
     CoverWidget *m_cover = nullptr;
     VideoSurfaceWidget *m_videoSurface = nullptr;
-    QToolButton *m_videoButton = nullptr;
     bool m_sinkConnected = false;
     QLabel *m_title = nullptr;
     QLabel *m_artist = nullptr;

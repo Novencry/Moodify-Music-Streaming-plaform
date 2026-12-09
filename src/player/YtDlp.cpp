@@ -266,7 +266,7 @@ void YtDlp::notePlayed(const QString &videoId)
     // signal — clearing synchronously here could delete the file it
     // is about to open. One turn later playback has it locked (and
     // locked files survive a clear anyway).
-    QTimer::singleShot(0, this, [this] {
+    QTimer::singleShot(0, this, [this, videoId] {
         QStringList fileNames;
         QStringList played;
         {
@@ -279,7 +279,18 @@ void YtDlp::notePlayed(const QString &videoId)
             fileNames.append(info.fileName());
         if (!allCacheFilesPlayed(fileNames, played))
             return;
-        const int removed = clearCache();
+        // Keep the just-played file: QMediaPlayer opens it asynchronously,
+        // so one event-loop turn later it may still not hold the file
+        // open — deleting it here made first-ever playback fail with
+        // "No such file or directory" on a fresh (single-file) cache.
+        // It simply starts the new cycle as its first entry.
+        int removed = 0;
+        for (const QFileInfo &info : entries) {
+            if (cacheIdForFileName(info.fileName()) == videoId)
+                continue;
+            if (QFile::remove(info.absoluteFilePath()))
+                ++removed;
+        }
         resetPlayedCacheIds();
         qInfo() << "YtDlp cache cycle: every cached song has been played;"
                 << "cleared" << removed << "files and restarted the cache";

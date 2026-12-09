@@ -115,12 +115,64 @@ bool sharedPlaylistFromJson(const QByteArray &json, SharedPlaylist *out, QString
     return true;
 }
 
+namespace {
+
+// Compact v2 link payload: tuple arrays instead of per-track objects,
+// no artwork URLs (re-resolved from title/artist on import), zlib
+// compressed before base64url. Legacy v1 links (base64 of the full
+// JSON file format) still decode via sharedPlaylistFromJson().
+QByteArray sharedPlaylistToLinkJson(const SharedPlaylist &playlist)
+{
+    QJsonObject root;
+    root.insert(QStringLiteral("v"), 2);
+    root.insert(QStringLiteral("t"), playlist.title);
+    QJsonArray tracks;
+    for (const SharedPlaylistTrack &track : playlist.tracks) {
+        tracks.append(QJsonArray{track.source, track.id, track.title, track.artist,
+                                 track.album, track.durationSec});
+    }
+    root.insert(QStringLiteral("tr"), tracks);
+    return QJsonDocument(root).toJson(QJsonDocument::Compact);
+}
+
+bool sharedPlaylistFromLinkJson(const QByteArray &json, SharedPlaylist *out, QString *error)
+{
+    const QJsonDocument document = QJsonDocument::fromJson(json);
+    if (!document.isObject())
+        return fail(error, QStringLiteral("not a playlist link"));
+    const QJsonObject root = document.object();
+    if (root.value(QStringLiteral("v")).toInt() != 2)
+        return fail(error, QStringLiteral("unsupported playlist link version"));
+
+    SharedPlaylist playlist;
+    playlist.title = root.value(QStringLiteral("t")).toString();
+    for (const QJsonValue &value : root.value(QStringLiteral("tr")).toArray()) {
+        const QJsonArray fields = value.toArray();
+        if (fields.size() < 4)
+            continue;
+        SharedPlaylistTrack track;
+        track.source = fields.at(0).toString();
+        track.id = fields.at(1).toString();
+        track.title = fields.at(2).toString();
+        track.artist = fields.at(3).toString();
+        if (fields.size() > 4)
+            track.album = fields.at(4).toString();
+        if (fields.size() > 5)
+            track.durationSec = fields.at(5).toInt();
+        if (!track.title.isEmpty())
+            playlist.tracks.append(track);
+    }
+    *out = playlist;
+    return true;
+}
+
+} // namespace
+
 QString encodeShareLink(const SharedPlaylist &playlist)
 {
-    const QString payload = QString::fromUtf8(sharedPlaylistToJson(playlist));
-    const QString encoded = payload.toUtf8()
-                                .toBase64(QByteArray::Base64UrlEncoding
-                                          | QByteArray::OmitTrailingEquals);
+    const QByteArray compressed = qCompress(sharedPlaylistToLinkJson(playlist), 9);
+    const QString encoded = compressed.toBase64(QByteArray::Base64UrlEncoding
+                                                | QByteArray::OmitTrailingEquals);
     return QString(kLinkPrefix) + encoded;
 }
 
@@ -134,7 +186,14 @@ bool decodeShareLink(const QString &link, SharedPlaylist *out, QString *error)
         QByteArray::Base64UrlEncoding | QByteArray::AbortOnBase64DecodingErrors);
     if (decoded.decodingStatus != QByteArray::Base64DecodingStatus::Ok)
         return fail(error, QStringLiteral("corrupt playlist link"));
-    return sharedPlaylistFromJson(decoded.decoded, out, error);
+
+    QByteArray json = qUncompress(decoded.decoded);
+    if (json.isEmpty())
+        json = decoded.decoded; // legacy v1: uncompressed JSON payload
+    const QJsonDocument document = QJsonDocument::fromJson(json);
+    if (document.isObject() && document.object().contains(QStringLiteral("tr")))
+        return sharedPlaylistFromLinkJson(json, out, error);
+    return sharedPlaylistFromJson(json, out, error);
 }
 
 } // namespace moodify

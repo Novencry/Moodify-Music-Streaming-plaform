@@ -79,6 +79,12 @@ bool eligibleAll(const Track &track, const RadioPreferences &prefs)
 QVector<Track> buildPromptPlaylist(const QString &prompt, const PersonalizationInputs &inputs,
                                    int limit)
 {
+    return buildPromptPlaylist(prompt, inputs, PromptPlan{}, limit);
+}
+
+QVector<Track> buildPromptPlaylist(const QString &prompt, const PersonalizationInputs &inputs,
+                                   const PromptPlan &externalPlan, int limit)
+{
     const QString lowered = norm(prompt);
 
     QStringList genreKeywords;
@@ -92,6 +98,21 @@ QVector<Track> buildPromptPlaylist(const QString &prompt, const PersonalizationI
                 break;
             }
         }
+    }
+
+    // Externally supplied plan (cloud AI): its keywords are boosts on
+    // top of the local profiles, never a replacement for eligibility.
+    QSet<QString> externalArtists;
+    for (const QString &keyword : externalPlan.genreKeywords) {
+        const QString normalized = norm(keyword);
+        if (!normalized.isEmpty() && normalized.size() <= 60
+            && !genreKeywords.contains(normalized))
+            genreKeywords.append(normalized);
+    }
+    for (const QString &artist : externalPlan.artists) {
+        const QString normalized = norm(artist);
+        if (!normalized.isEmpty())
+            externalArtists.insert(normalized);
     }
 
     // Candidate pool (same gathering order as the mix builders).
@@ -143,6 +164,16 @@ QVector<Track> buildPromptPlaylist(const QString &prompt, const PersonalizationI
     for (const TopArtist &artist : inputs.topArtists30d)
         topArtists.insert(norm(artist.name));
 
+    // Playability beats genre matching: tracks from the user's own
+    // history/library resolve and play, while catalog-only matches may
+    // not exist on any backend (demo catalog entries in particular).
+    QSet<QString> historyKeys;
+    for (const Track &track : inputs.history)
+        historyKeys.insert(trackKey(track));
+    QSet<QString> libraryKeys;
+    for (const Track &track : inputs.libraryTracks)
+        libraryKeys.insert(trackKey(track));
+
     struct Scored {
         Track track;
         int score = 0;
@@ -163,12 +194,23 @@ QVector<Track> buildPromptPlaylist(const QString &prompt, const PersonalizationI
         }
         if (score > 60)
             score = 60;
-        // A named artist in the prompt is the strongest signal there is.
+        // A named artist in the prompt is the strongest signal there is;
+        // an artist from the external (cloud AI) plan counts the same way.
         const QString artistNorm = norm(candidate.artist);
-        if (!artistNorm.isEmpty() && lowered.contains(artistNorm))
+        if (!artistNorm.isEmpty()
+            && (lowered.contains(artistNorm) || externalArtists.contains(artistNorm)))
             score += 60;
         if (topArtists.contains(artistNorm))
             score += 20;
+        int sourceBonus = 0;
+        if (historyKeys.contains(trackKey(candidate)))
+            sourceBonus += 20;
+        if (libraryKeys.contains(trackKey(candidate)))
+            sourceBonus += 30;
+        score += qMin(sourceBonus, 35);
+        if (!historyKeys.contains(trackKey(candidate))
+            && !libraryKeys.contains(trackKey(candidate)))
+            score -= 20; // catalog-only demo tracks often don't resolve
         if (inputs.prefs.likedTrackKeys.contains(trackKey(candidate)))
             score += 10;
         score += inputs.prefs.bonusByKey.value(trackKey(candidate), 0);

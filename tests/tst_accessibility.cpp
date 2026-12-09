@@ -180,7 +180,9 @@ private slots:
                 foundPlayPause = true;
         }
         QVERIFY2(named >= 5, "player bar buttons should carry accessible names");
-        QVERIFY(foundVideoToggle);
+        // Playback is audio-only from the bar: no button may switch the
+        // stream to a music video.
+        QVERIFY(!foundVideoToggle);
         QVERIFY(foundPlayPause);
     }
 };

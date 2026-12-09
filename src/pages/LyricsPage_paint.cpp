@@ -122,14 +122,17 @@ void LyricsPage::refreshBackground()
     if (qMax(backdropSize.width(), backdropSize.height()) > 480)
         backdropSize.scale(480, 480, Qt::KeepAspectRatio);
     const quint64 generation = ++m_bgGeneration;
-    const QPixmap art = Theme::coverFor(m_track, 320);
+    const QImage art = Theme::coverFor(m_track, 320).toImage();
 
+    // QPixmap::fromImage must stay on the GUI thread (creating pixmaps
+    // on pool threads is a known QtCore crash vector): the worker only
+    // scales QImages, conversion happens in the queued GUI callback.
     QThreadPool::globalInstance()->start([art, backdropSize, generation, this] {
         const QImage full = Theme::artworkBackdrop(art, backdropSize);
-        const QPixmap pixmap = full.isNull() ? QPixmap() : QPixmap::fromImage(full);
         QMetaObject::invokeMethod(
             this,
-            [this, generation, pixmap] {
+            [this, generation, full] {
+                const QPixmap pixmap = full.isNull() ? QPixmap() : QPixmap::fromImage(full);
                 if (generation != m_bgGeneration)
                     return;
                 if (pixmap.isNull()) {

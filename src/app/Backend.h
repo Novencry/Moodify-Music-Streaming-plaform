@@ -16,6 +16,7 @@ class LyricsClient;
 class LyricaClient;
 class MetadataClient;
 class PodcastClient;
+class RecommendationClient;
 class AlbumClient;
 class CountryChartClient;
 class DeezerAlbumClient;
@@ -26,6 +27,7 @@ class JamendoClient;
 class UpdateChecker;
 class NotificationService;
 class ScrobbleClient;
+class AiClient;
 
 
 struct RemotePlaylist {
@@ -66,6 +68,9 @@ public:
     PodcastClient *podcasts();
     // Always-on anonymous diagnostics (lazy, like discord()).
     DiagnosticsReporter *diagnostics();
+    // Keyless recommendation feeds (Deezer radio / iTunes search) for
+    // Discover Weekly (lazy, like discord()).
+    RecommendationClient *recommendations();
     CountryChartClient *countryChart() const { return m_countryChart; }
     AlbumClient *albumClient() const { return m_albumClient; }
     DeezerAlbumClient *deezerAlbumClient() const { return m_deezerAlbumClient; }
@@ -73,6 +78,9 @@ public:
     UpdateChecker *updateChecker() const { return m_updateChecker; }
     NotificationService *notifications() const { return m_notifications; }
     ScrobbleClient *scrobbler() const { return m_scrobbler; }
+    // Groq cloud AI (prompt plans, DJ lines, mix reranking; lazy
+    // configuration from QSettings/SecureTokenStore in its ctor).
+    AiClient *ai() const { return m_ai; }
     QNetworkAccessManager *network() const { return m_network; }
 
 private:
@@ -90,6 +98,7 @@ private:
     DownloadManager *m_downloads = nullptr;
     PodcastClient *m_podcasts = nullptr;
     DiagnosticsReporter *m_diagnostics = nullptr;
+    RecommendationClient *m_recommendations = nullptr;
     CountryChartClient *m_countryChart = nullptr;
     AlbumClient *m_albumClient = nullptr;
     DeezerAlbumClient *m_deezerAlbumClient = nullptr;
@@ -97,6 +106,7 @@ private:
     UpdateChecker *m_updateChecker = nullptr;
     NotificationService *m_notifications = nullptr;
     ScrobbleClient *m_scrobbler = nullptr;
+    AiClient *m_ai = nullptr;
 };
 
 } // namespace moodify

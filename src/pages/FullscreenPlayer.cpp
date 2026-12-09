@@ -636,7 +636,7 @@ void FullscreenPlayer::refreshBackground()
     if (qMax(backdropSize.width(), backdropSize.height()) > 480)
         backdropSize.scale(480, 480, Qt::KeepAspectRatio);
     const quint64 generation = ++m_bgGeneration;
-    const QPixmap art = Theme::coverFor(m_track, 320);
+    const QImage art = Theme::coverFor(m_track, 320).toImage();
 
     // Blurred artwork with baked shade, generated off the UI thread
     // (Theme::artworkBackdrop). The drifting colour blobs are painted

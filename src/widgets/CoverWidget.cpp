@@ -147,6 +147,12 @@ void CoverWidget::paintEvent(QPaintEvent *)
                                m_liveScaledCover);
             painter.restore();
             drewLiveArtwork = true;
+            // Promote the live artwork to the snapshot paint: if the
+            // cache later evicts this key (least-accessed, after
+            // minutes of browsing), the widget must keep showing the
+            // real cover instead of reverting to the placeholder
+            // gradient captured at setCover() time.
+            m_cover = live;
         } else {
             m_context.artworkCache.ensureArtwork(m_coverKey);
         }

@@ -41,6 +41,7 @@ private:
     QListWidget *m_subscriptionsList = nullptr;
     QListWidget *m_episodesList = nullptr;
     QCheckBox *m_autoDownloadBox = nullptr;
+    QLabel *m_episodesTitle = nullptr;
     QLabel *m_statusLabel = nullptr;
     QTimer *m_resumeTimer = nullptr;
     QVector<moodify::PodcastEpisode> m_currentEpisodes;

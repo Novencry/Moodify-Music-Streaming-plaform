@@ -15,7 +15,7 @@
 
 #include <QFrame>
 #include <QHBoxLayout>
-#include <QInputDialog>
+#include "ModalDialog.h"
 #include <QLabel>
 #include <QLocale>
 #include <QPushButton>
@@ -393,15 +393,16 @@ void ProfilePage::editProfile()
 {
     UserProfile *profile = &m_context.userProfile;
     bool ok = false;
-    const QString name = QInputDialog::getText(this, QStringLiteral("Edit profile"),
-                                               QStringLiteral("Display name"),
-                                               QLineEdit::Normal, profile->localName(), &ok);
+    const QString name = ModalDialog::getText(this, QStringLiteral("Edit profile"),
+                                              QStringLiteral("Display name"),
+                                              profile->localName(), QStringLiteral("OK"), &ok);
     if (!ok)
         return;
     profile->setDisplayName(name);
 
-    const QString bio = QInputDialog::getMultiLineText(this, QStringLiteral("Edit profile"),
-                                                       QStringLiteral("Bio"), profile->bio(), &ok);
+    const QString bio = ModalDialog::getMultiLineText(this, QStringLiteral("Edit profile"),
+                                                      QStringLiteral("Bio"), profile->bio(),
+                                                      QStringLiteral("OK"), &ok);
     if (!ok)
         return;
     profile->setBio(bio);

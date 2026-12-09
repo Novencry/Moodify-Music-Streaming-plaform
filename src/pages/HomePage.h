@@ -12,6 +12,7 @@ class QHBoxLayout;
 class QLabel;
 class QLineEdit;
 class QPushButton;
+class QScrollArea;
 
 namespace moodify {
 struct AppContext;
@@ -54,6 +55,7 @@ private:
                                  QHBoxLayout **rowOut);
     QWidget *makePromptRow();
     void playPrompt();
+    void focusPromptSection();
     void refreshPersonalizedSections();
     // Hidden + banned-artist preferences for filtering home rows.
     moodify::RadioPreferences tastePreferences() const;
@@ -87,8 +89,13 @@ private:
     QWidget *m_promptSection = nullptr;
     QLineEdit *m_promptEdit = nullptr;
     bool m_personalizedBuilt = false;
+    bool m_discoverFetchInFlight = false;
     QLabel *m_countryTitle = nullptr;
     QPushButton *m_allButton = nullptr;
     QPushButton *m_musicButton = nullptr;
     QPushButton *m_podcastsButton = nullptr;
+    QPushButton *m_promptButton = nullptr;
+    QPushButton *m_djButton = nullptr;
+    QScrollArea *m_scroll = nullptr;
+    QWidget *m_content = nullptr;
 };

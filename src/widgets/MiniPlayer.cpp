@@ -89,10 +89,6 @@ MiniPlayer::MiniPlayer(AppContext &context, QWidget *parent)
     QToolButton *next = makeButton(QStringLiteral("next"), QStringLiteral("Next"));
     root->addWidget(next);
 
-    m_videoButton = makeButton(QStringLiteral("video"), QStringLiteral("Music video"));
-    m_videoButton->setCheckable(true);
-    root->addWidget(m_videoButton);
-
     QToolButton *restore = makeButton(QStringLiteral("maximize"), QStringLiteral("Open Moodify"));
     root->addWidget(restore);
 
@@ -108,9 +104,6 @@ MiniPlayer::MiniPlayer(AppContext &context, QWidget *parent)
         hide();
     });
 
-    connect(m_videoButton, &QToolButton::clicked, this, [this] {
-        m_context.playerController.setVideoMode(!m_context.playerController.videoMode());
-    });
     connect(player, &PlayerController::videoModeChanged, this,
             [this](bool active) { setVideoActive(active); });
 
@@ -161,10 +154,7 @@ void MiniPlayer::setVideoActive(bool active)
 {
     if (m_videoSurface)
         m_videoSurface->setVisible(active);
-    if (m_videoButton) {
-        const QSignalBlocker blocker(m_videoButton);
-        m_videoButton->setChecked(active);
-    }
+
     if (active && !m_sinkConnected) {
         if (auto *sink = m_context.backend.player()->videoSink()) {
             connect(sink, &QVideoSink::videoFrameChanged, this,

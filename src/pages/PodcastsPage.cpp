@@ -8,12 +8,14 @@
 
 #include <QCheckBox>
 #include <QDateTime>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QLocale>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QShowEvent>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -53,12 +55,26 @@ PodcastsPage::PodcastsPage(moodify::AppContext &context, QWidget *parent)
     , m_context(context)
 {
     auto *root = new QVBoxLayout(this);
-    root->setContentsMargins(24, 16, 24, 16);
-    root->setSpacing(12);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(0);
+
+    // Scrollable column of cards, like Profile/Settings: bare widgets on
+    // the blurred backdrop washed the muted labels out to unreadability.
+    auto *scroll = new QScrollArea(this);
+    Theme::installSmoothScrolling(scroll);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto *content = new QWidget(scroll);
+    auto *column = new QVBoxLayout(content);
+    column->setContentsMargins(24, 16, 24, 24);
+    column->setSpacing(16);
+    scroll->setWidget(content);
+    root->addWidget(scroll);
 
     auto *title = new QLabel(tr("Podcasts"), this);
     title->setObjectName(QStringLiteral("SectionTitle"));
-    root->addWidget(title);
+    column->addWidget(title);
 
     auto *subscribeRow = new QHBoxLayout;
     m_urlEdit = new QLineEdit(this);
@@ -73,43 +89,55 @@ PodcastsPage::PodcastsPage(moodify::AppContext &context, QWidget *parent)
     refreshButton->setObjectName(QStringLiteral("OutlinePill"));
     refreshButton->setCursor(Qt::PointingHandCursor);
     subscribeRow->addWidget(refreshButton);
-    root->addLayout(subscribeRow);
+    column->addLayout(subscribeRow);
 
-    auto *subscriptionsTitle = new QLabel(tr("Subscriptions"), this);
+    auto *subsCard = new QFrame(content);
+    subsCard->setObjectName(QStringLiteral("Card"));
+    auto *subsLayout = new QVBoxLayout(subsCard);
+    subsLayout->setContentsMargins(16, 14, 16, 14);
+    subsLayout->setSpacing(10);
+    auto *subscriptionsTitle = new QLabel(tr("Subscriptions"), subsCard);
     subscriptionsTitle->setObjectName(QStringLiteral("MutedLabel"));
-    root->addWidget(subscriptionsTitle);
-    m_subscriptionsList = new QListWidget(this);
-    m_subscriptionsList->setFixedHeight(110);
-    root->addWidget(m_subscriptionsList);
-
+    subsLayout->addWidget(subscriptionsTitle);
+    m_subscriptionsList = new QListWidget(subsCard);
+    m_subscriptionsList->setMinimumHeight(52);
+    m_subscriptionsList->setAlternatingRowColors(true);
+    subsLayout->addWidget(m_subscriptionsList);
     auto *subscriptionActions = new QHBoxLayout;
-    m_autoDownloadBox = new QCheckBox(tr("Automatically download new episodes"), this);
+    m_autoDownloadBox = new QCheckBox(tr("Automatically download new episodes"), subsCard);
     subscriptionActions->addWidget(m_autoDownloadBox);
     subscriptionActions->addStretch(1);
-    auto *removeButton = new QPushButton(tr("Unsubscribe"), this);
+    auto *removeButton = new QPushButton(tr("Unsubscribe"), subsCard);
     removeButton->setObjectName(QStringLiteral("OutlinePill"));
     removeButton->setCursor(Qt::PointingHandCursor);
     subscriptionActions->addWidget(removeButton);
-    root->addLayout(subscriptionActions);
+    subsLayout->addLayout(subscriptionActions);
+    column->addWidget(subsCard);
 
-    auto *episodesTitle = new QLabel(tr("Episodes"), this);
-    episodesTitle->setObjectName(QStringLiteral("MutedLabel"));
-    root->addWidget(episodesTitle);
-    m_episodesList = new QListWidget(this);
-    root->addWidget(m_episodesList, 1);
-
+    auto *episodesCard = new QFrame(content);
+    episodesCard->setObjectName(QStringLiteral("Card"));
+    auto *episodesLayout = new QVBoxLayout(episodesCard);
+    episodesLayout->setContentsMargins(16, 14, 16, 14);
+    episodesLayout->setSpacing(10);
+    m_episodesTitle = new QLabel(tr("Episodes"), episodesCard);
+    m_episodesTitle->setObjectName(QStringLiteral("MutedLabel"));
+    episodesLayout->addWidget(m_episodesTitle);
+    m_episodesList = new QListWidget(episodesCard);
+    m_episodesList->setMinimumHeight(220);
+    m_episodesList->setAlternatingRowColors(true);
+    episodesLayout->addWidget(m_episodesList, 1);
     auto *episodeActions = new QHBoxLayout;
-    auto *downloadButton = new QPushButton(tr("Download selected episode"), this);
+    auto *downloadButton = new QPushButton(tr("Download selected episode"), episodesCard);
     downloadButton->setObjectName(QStringLiteral("OutlinePill"));
     downloadButton->setCursor(Qt::PointingHandCursor);
     episodeActions->addWidget(downloadButton);
     episodeActions->addStretch(1);
-    root->addLayout(episodeActions);
-
-    m_statusLabel = new QLabel(this);
+    episodesLayout->addLayout(episodeActions);
+    m_statusLabel = new QLabel(episodesCard);
     m_statusLabel->setObjectName(QStringLiteral("MutedLabel"));
     m_statusLabel->setWordWrap(true);
-    root->addWidget(m_statusLabel);
+    episodesLayout->addWidget(m_statusLabel);
+    column->addWidget(episodesCard, 1);
 
     connect(subscribeButton, &QPushButton::clicked, this, [this] {
         const QString url = m_urlEdit->text().trimmed();
@@ -197,6 +225,7 @@ PodcastsPage::PodcastsPage(moodify::AppContext &context, QWidget *parent)
                     m_currentGuid.clear();
                     m_currentFeedUrl.clear();
                     m_lastPositionMs = 0;
+                    reloadEpisodes();
                 }
             });
 
@@ -227,6 +256,10 @@ void PodcastsPage::reloadSubscriptions()
     }
     if (m_subscriptionsList->currentItem() == nullptr && m_subscriptionsList->count() > 0)
         m_subscriptionsList->setCurrentRow(0);
+    // Grow with the subscription count instead of a fixed tall box with
+    // mostly empty space under a single feed.
+    m_subscriptionsList->setFixedHeight(
+        qBound(36, m_subscriptionsList->count() * 38 + 4, 200));
     reloadEpisodes();
 }
 
@@ -245,13 +278,37 @@ void PodcastsPage::reloadEpisodes()
         }
     }
     m_currentEpisodes = m_context.localLibrary.podcastEpisodes(feedUrl);
+    if (m_episodesTitle) {
+        m_episodesTitle->setText(m_currentEpisodes.isEmpty()
+                                     ? tr("Episodes")
+                                     : tr("Episodes (%1)").arg(m_currentEpisodes.size()));
+    }
+    // Show the newest 200 only: feeds like daily shows accumulate
+    // thousands of episodes, and materializing all of them as widgets
+    // made opening a subscription sluggish.
+    constexpr int kMaxShownEpisodes = 200;
+    int shown = 0;
     for (const moodify::PodcastEpisode &episode : m_currentEpisodes) {
+        if (shown >= kMaxShownEpisodes)
+            break;
         const QString subtitle = episodeSubtitle(episode);
+        const QString titleText = episode.guid == m_currentGuid
+            ? QStringLiteral("▶ ") + episode.title
+            : episode.title;
         auto *item = new QListWidgetItem(
-            subtitle.isEmpty() ? episode.title
-                               : QStringLiteral("%1\n%2").arg(episode.title, subtitle),
+            subtitle.isEmpty() ? titleText
+                               : QStringLiteral("%1\n%2").arg(titleText, subtitle),
             m_episodesList);
         item->setData(Qt::UserRole, episode.guid);
+        item->setSizeHint(QSize(0, 54));
+        ++shown;
+    }
+    if (m_currentEpisodes.size() > kMaxShownEpisodes) {
+        auto *more = new QListWidgetItem(
+            tr("Showing the latest %1 of %2 episodes").arg(kMaxShownEpisodes).arg(m_currentEpisodes.size()),
+            m_episodesList);
+        more->setFlags(Qt::NoItemFlags);
+        more->setSizeHint(QSize(0, 36));
     }
 }
 
@@ -317,6 +374,7 @@ void PodcastsPage::playEpisode(const moodify::PodcastEpisode &episode)
     m_currentFeedUrl = episode.feedUrl;
     m_currentGuid = episode.guid;
     m_lastPositionMs = episode.resumeMs;
+    reloadEpisodes(); // move the playing marker onto this episode
     m_context.playerController.playTrackAtPosition(episodeTrack(episode), queue, episode.resumeMs);
     m_statusLabel->setText(tr("Playing: %1").arg(episode.title));
 }

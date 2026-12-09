@@ -170,6 +170,19 @@ void applyStartPage(MainWindow &window)
             PlayerController::instance()->playTrack(track, SampleData::instance().tracks());
             panel->showQueueView();
         }
+    } else if (kind == QLatin1String("prompt")) {
+        if (auto *edit = window.findChild<QLineEdit *>(QStringLiteral("PromptPlayerEdit"))) {
+            edit->setText(argument);
+        }
+        for (QPushButton *button : window.findChildren<QPushButton *>()) {
+            if (button->accessibleName() == QStringLiteral("Play prompt")) {
+                button->click();
+                break;
+            }
+        }
+    } else if (kind == QLatin1String("podcasts")) {
+        if (auto *sidebar = window.findChild<LibrarySidebar *>())
+            emit sidebar->openPodcastsRequested();
     } else if (kind == QLatin1String("liked")) {
         if (auto *sidebar = window.findChild<LibrarySidebar *>())
             emit sidebar->openLikedSongsRequested();

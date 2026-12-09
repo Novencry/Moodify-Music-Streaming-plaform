@@ -136,14 +136,14 @@ QPixmap coverFor(const Track &track, int size)
                  track.color2.isValid() ? track.color2 : QColor(0x53, 0x53, 0x53), size);
 }
 
-QImage artworkBackdrop(const QPixmap &art, const QSize &targetSize)
+QImage artworkBackdrop(const QImage &art, const QSize &targetSize)
 {
     if (art.isNull() || targetSize.isEmpty())
         return QImage();
 
     // Multi-pass smoothing: repeated halving-ish downscales blur far
     // better than a single scaled() and stays cheap at backdrop sizes.
-    QImage small = art.toImage().scaledToWidth(96, Qt::SmoothTransformation);
+    QImage small = art.scaledToWidth(96, Qt::SmoothTransformation);
     small = small.scaledToWidth(32, Qt::SmoothTransformation);
     small = small.scaledToWidth(12, Qt::SmoothTransformation);
     QImage full = small.scaled(targetSize, Qt::KeepAspectRatioByExpanding,

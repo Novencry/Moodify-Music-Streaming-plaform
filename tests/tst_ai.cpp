@@ -56,6 +56,22 @@ private slots:
         QCOMPARE(focus.first().title, QStringLiteral("Quiet Focus"));
     }
 
+    void promptPrefersLibraryOverCatalogGenreMatches()
+    {
+        // Regression: demo-catalog genre matches used to outrank the
+        // user's own (playable) library tracks and then fail to resolve.
+        PersonalizationInputs inputs;
+        inputs.nowSecs = 1736500000;
+        const Track catalogHit = makeTrack("Catalog Pop", "Nova Lane", QStringLiteral("pop"));
+        const Track libraryTrack = makeTrack("My Song", "Rick Astley", QStringLiteral("rock"));
+        inputs.catalogTracks = {catalogHit};
+        inputs.libraryTracks = {libraryTrack};
+
+        const QVector<Track> happy = buildPromptPlaylist(QStringLiteral("happy"), inputs, 10);
+        QCOMPARE(happy.size(), 2);
+        QCOMPARE(happy.first().title, QStringLiteral("My Song"));
+    }
+
     void promptArtistMentionAndGenre()
     {
         const PersonalizationInputs inputs = fixtureInputs();

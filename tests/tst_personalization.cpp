@@ -1,7 +1,10 @@
 #include "LocalLibrary.h"
 #include "PersonalMixes.h"
+#include "RecommendationClient.h"
 #include "WrappedStats.h"
 
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -159,6 +162,39 @@ private slots:
         QVERIFY(personalMixIsStale(QStringLiteral("daily-mix"), kNow - 2 * 3600, kNow)
                 == (QDateTime::fromSecsSinceEpoch(kNow - 2 * 3600).date()
                     != QDateTime::fromSecsSinceEpoch(kNow).date()));
+    }
+
+    void recommendationParsers()
+    {
+        const QJsonDocument deezerDoc = QJsonDocument::fromJson(QByteArrayLiteral(
+            "{\"data\":[{\"id\":3135556,\"title\":\"One More Time\",\"duration\":320,"
+            "\"artist\":{\"name\":\"Daft Punk\"},"
+            "\"album\":{\"title\":\"Discovery\",\"cover_medium\":\"https://cdn.example.com/cover.jpg\"}},"
+            "{\"id\":2,\"title\":\"\",\"artist\":{\"name\":\"X\"}}]}"));
+        const QVector<Track> radio =
+            RecommendationClient::parseDeezerRadioTracks(deezerDoc.object().value(QStringLiteral("data")).toArray());
+        QCOMPARE(radio.size(), 1);
+        QCOMPARE(radio.first().id, QStringLiteral("deezer_3135556"));
+        QCOMPARE(radio.first().title, QStringLiteral("One More Time"));
+        QCOMPARE(radio.first().artist, QStringLiteral("Daft Punk"));
+        QCOMPARE(radio.first().album, QStringLiteral("Discovery"));
+        QCOMPARE(radio.first().durationSec, 320);
+        QCOMPARE(radio.first().artworkUrl, QStringLiteral("https://cdn.example.com/cover.jpg"));
+
+        const QJsonDocument itunesDoc = QJsonDocument::fromJson(QByteArrayLiteral(
+            "{\"results\":["
+            "{\"wrapperType\":\"track\",\"kind\":\"song\",\"trackId\":123,\"trackName\":\"Levitating\","
+            "\"artistName\":\"Dua Lipa\",\"collectionName\":\"Future Nostalgia\",\"trackTimeMillis\":203000,"
+            "\"artworkUrl100\":\"https://cdn.example.com/100x100bb.jpg\",\"primaryGenreName\":\"Pop\"},"
+            "{\"wrapperType\":\"collection\",\"trackName\":\"Not a song\"}]}"));
+        const QVector<Track> songs =
+            RecommendationClient::parseItunesSearchResults(itunesDoc.object().value(QStringLiteral("results")).toArray());
+        QCOMPARE(songs.size(), 1);
+        QCOMPARE(songs.first().id, QStringLiteral("itunes_123"));
+        QCOMPARE(songs.first().artist, QStringLiteral("Dua Lipa"));
+        QCOMPARE(songs.first().durationSec, 203);
+        QCOMPARE(songs.first().genre, QStringLiteral("Pop"));
+        QVERIFY(songs.first().artworkUrl.contains(QStringLiteral("600x600bb.jpg")));
     }
 
     void wrappedAggregatesGenres()

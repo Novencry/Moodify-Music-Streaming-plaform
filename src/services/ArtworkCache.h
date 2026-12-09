@@ -9,6 +9,7 @@
 #include <QPixmap>
 #include <QPointer>
 #include <QSet>
+#include <QThreadPool>
 #include <QVector>
 
 
@@ -76,6 +77,9 @@ private:
                              const QHash<int, QImage> &variants, bool persist);
 
     QNetworkAccessManager *m_network = nullptr;
+    // Dedicated decode pool: artwork decoding must not queue behind
+    // search-preparation and other global-pool work on slow machines.
+    QThreadPool m_decodePool;
     QHash<QString, QPixmap> m_artwork;
     QHash<QString, QPixmap> m_scaled;
     // Worker-thread pre-scaled square QImages ("key|size") for the

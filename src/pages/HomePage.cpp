@@ -9,6 +9,7 @@
 #include "NotificationService.h"
 #include "PersonalMixes.h"
 #include "PromptPlaylist.h"
+#include "RecommendationClient.h"
 #include "PlayerController.h"
 #include "QuickPickCard.h"
 #include "ReleaseRadar.h"
@@ -27,6 +28,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QSettings>
 #include <QRandomGenerator>
 #include <QScrollArea>
@@ -125,6 +127,34 @@ HomePage::HomePage(moodify::AppContext &context, QWidget *parent)
     filterLayout->addWidget(m_musicButton);
     filterLayout->addWidget(m_podcastsButton);
     filterLayout->addStretch(1);
+
+    // Dedicated entry points for the two AI-ish features: prompt player
+    // (scrolls to and focuses the prompt input) and DJ announcements
+    // (direct toggle, mirrored in Settings -> Playback).
+    m_promptButton = new QPushButton(tr("Prompt player"), filterBar);
+    m_promptButton->setObjectName(QStringLiteral("OutlinePill"));
+    m_promptButton->setIcon(Theme::icon(QStringLiteral("sparkles"), Theme::green(), 16));
+    m_promptButton->setCursor(Qt::PointingHandCursor);
+    m_promptButton->setAccessibleName(QStringLiteral("Prompt player"));
+    m_promptButton->setToolTip(tr("Describe a vibe and play a matching queue"));
+    filterLayout->addWidget(m_promptButton);
+    connect(m_promptButton, &QPushButton::clicked, this, [this] { focusPromptSection(); });
+
+    m_djButton = new QPushButton(tr("DJ"), filterBar);
+    m_djButton->setObjectName(QStringLiteral("OutlinePill"));
+    m_djButton->setIcon(Theme::icon(QStringLiteral("mic"), Theme::green(), 16));
+    m_djButton->setCursor(Qt::PointingHandCursor);
+    m_djButton->setCheckable(true);
+    m_djButton->setAccessibleName(QStringLiteral("DJ announcements"));
+    m_djButton->setToolTip(tr("DJ intro lines between tracks"));
+    m_djButton->setChecked(
+        QSettings().value(QStringLiteral("moodify/settings/djAnnouncements"), false).toBool());
+    filterLayout->addWidget(m_djButton);
+    connect(m_djButton, &QPushButton::toggled, this, [](bool on) {
+        QSettings().setValue(QStringLiteral("moodify/settings/djAnnouncements"), on);
+        QSettings().sync();
+    });
+
     root->addWidget(filterBar);
 
     connect(group, &QButtonGroup::idClicked, this, [this](int id) {
@@ -134,26 +164,31 @@ HomePage::HomePage(moodify::AppContext &context, QWidget *parent)
     });
 
     auto *scroll = new QScrollArea(this);
+    m_scroll = scroll;
     Theme::installSmoothScrolling(scroll);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 
     auto *content = new QWidget(scroll);
+    m_content = content;
     auto *contentLayout = new QVBoxLayout(content);
     contentLayout->setContentsMargins(kContentSideMargins / 2, 8, kContentSideMargins / 2, 24);
     contentLayout->setSpacing(26);
 
     // Home shows only real data: shuffled Quick Picks (recent + chart),
     // the user's recent listening, and the live Top 50 chart.
-    contentLayout->addWidget(makeQuickPicks());
-    contentLayout->addWidget(makeLiveRecentRow());
-    contentLayout->addWidget(makeCountryTopRow());
-    contentLayout->addWidget(makeReleaseRadarRow());
+    // Personalized rows lead: what to play next for *you* first, then
+    // recent listening, quick picks, smart playlists, the chart, and
+    // finally the prompt input (also reachable via the top-bar button).
     contentLayout->addWidget(
         makePersonalizedRow(QStringLiteral("Made for you"), &m_mixesSection, &m_mixesRow));
+    contentLayout->addWidget(makeReleaseRadarRow());
+    contentLayout->addWidget(makeLiveRecentRow());
+    contentLayout->addWidget(makeQuickPicks());
     contentLayout->addWidget(makePersonalizedRow(QStringLiteral("Smart playlists"), &m_smartSection,
                                                  &m_smartRow));
+    contentLayout->addWidget(makeCountryTopRow());
     contentLayout->addWidget(makePromptRow());
 
     m_emptyLabel = new QLabel(content);
@@ -172,6 +207,46 @@ HomePage::HomePage(moodify::AppContext &context, QWidget *parent)
             this, [this](const QList<moodify::NotificationItem> &) { refreshReleaseRadar(); });
     connect(&m_context.savedLibrary, &moodify::SavedLibrary::libraryChanged, this,
             [this] { refreshReleaseRadar(); });
+
+    // Discover Weekly augmentation from real catalogs (Deezer radio +
+    // iTunes search): merge API tracks ahead of the local build, persist
+    // as the week's snapshot, and re-render from the store.
+    connect(m_context.backend.recommendations(), &moodify::RecommendationClient::recommendationsReady,
+            this, [this](int, const QVector<Track> &apiTracks) {
+                m_discoverFetchInFlight = false;
+                if (apiTracks.isEmpty())
+                    return;
+                m_context.trackRegistry.remember(apiTracks);
+                const moodify::RadioPreferences prefs = tastePreferences();
+                QVector<Track> merged;
+                QSet<QString> seen;
+                const auto appendEligible = [&merged, &seen, &prefs](const QVector<Track> &tracks) {
+                    for (const Track &track : tracks) {
+                        const QString key = trackKey(track);
+                        if (!seen.contains(key) && moodify::tasteEligible(track, prefs)) {
+                            seen.insert(key);
+                            merged.append(track);
+                        }
+                    }
+                };
+                appendEligible(apiTracks);
+                for (const moodify::SmartPlaylist &stored : m_context.localLibrary.smartPlaylists()) {
+                    if (stored.kind == QLatin1String("discover-weekly"))
+                        appendEligible(stored.tracks);
+                }
+                if (merged.size() > 30)
+                    merged.resize(30);
+                m_context.localLibrary.saveSmartPlaylist(
+                    QStringLiteral("Discover Weekly"), QStringLiteral("discover-weekly"), QString(),
+                    merged, QDateTime::currentDateTime().toSecsSinceEpoch());
+                m_personalizedBuilt = false; // force re-render from the merged snapshot
+                refreshPersonalizedSections();
+            });
+    connect(m_context.backend.recommendations(), &moodify::RecommendationClient::recommendationsFailed,
+            this, [this](int, const QString &error) {
+                m_discoverFetchInFlight = false;
+                qInfo() << "Discover Weekly recommendations failed:" << error;
+            });
     refreshReleaseRadar();
     refreshPersonalizedSections();
     updateSectionVisibility();
@@ -629,12 +704,14 @@ QWidget *HomePage::makePromptRow()
 
     auto *row = new QHBoxLayout;
     m_promptEdit = new QLineEdit(section);
+    m_promptEdit->setObjectName(QStringLiteral("PromptPlayerEdit"));
     m_promptEdit->setPlaceholderText(tr("Describe a vibe — e.g. something for a rainy drive"));
     m_promptEdit->setClearButtonEnabled(true);
     m_promptEdit->setFixedHeight(40);
     row->addWidget(m_promptEdit, 1);
     auto *playButton = new QPushButton(tr("Play"), section);
     playButton->setObjectName(QStringLiteral("GreenPill"));
+    playButton->setAccessibleName(QStringLiteral("Play prompt"));
     playButton->setIcon(Theme::icon(QStringLiteral("sparkles"), Qt::black, 16));
     playButton->setCursor(Qt::PointingHandCursor);
     playButton->setFixedHeight(40);
@@ -648,6 +725,27 @@ QWidget *HomePage::makePromptRow()
     m_promptSection = section;
     m_sections.append({section, QStringLiteral("music")});
     return section;
+}
+
+void HomePage::focusPromptSection()
+{
+    // Using the button is the opt-in: re-enable the section even if it
+    // was turned off in Settings, then reveal and focus the input.
+    QSettings().setValue(QStringLiteral("moodify/settings/promptPlayer"), true);
+    QSettings().sync();
+    if (m_allButton)
+        m_allButton->setChecked(true);
+    applyFilter(QStringLiteral("All"));
+    if (m_promptSection)
+        setSectionHasContent(m_promptSection, true);
+    if (m_scroll && m_content && m_promptSection) {
+        const int y = m_promptSection->mapTo(m_content, QPoint(0, 0)).y();
+        m_scroll->verticalScrollBar()->setValue(qMax(0, y - 16));
+    }
+    if (m_promptEdit) {
+        m_promptEdit->setFocus();
+        m_promptEdit->selectAll();
+    }
 }
 
 void HomePage::playPrompt()
@@ -704,6 +802,10 @@ void HomePage::refreshPersonalizedSections()
 
     const moodify::PersonalizationInputs inputs = gatherPersonalizationInputs(m_context);
     const int hour = QDateTime::fromSecsSinceEpoch(now).time().hour();
+    const moodify::SmartPlaylist *storedDiscover =
+        findStored(QStringLiteral("Discover Weekly"), QStringLiteral("discover-weekly"));
+    const bool discoverStale = !storedDiscover
+        || moodify::personalMixIsStale(storedDiscover->kind, storedDiscover->generatedAt, now);
 
     struct RenderItem {
         QString name;
@@ -789,6 +891,37 @@ void HomePage::refreshPersonalizedSections()
     renderRow(m_mixesSection, m_mixesRow, mixes);
     renderRow(m_smartSection, m_smartRow, smart);
     m_personalizedBuilt = true;
+
+    // Augment a stale Discover Weekly with real catalogs (keyless
+    // Deezer radio + iTunes search seeded by top artists/genres). The
+    // local build above renders immediately; results merge in async.
+    if (discoverStale && !m_discoverFetchInFlight) {
+        QStringList seedArtists;
+        for (const moodify::TopArtist &artist : inputs.topArtists30d) {
+            if (!seedArtists.contains(artist.name, Qt::CaseInsensitive))
+                seedArtists.append(artist.name);
+        }
+        if (seedArtists.isEmpty()) {
+            for (const Track &track : inputs.history) {
+                if (!track.artist.isEmpty()
+                    && !seedArtists.contains(track.artist, Qt::CaseInsensitive))
+                    seedArtists.append(track.artist);
+                if (seedArtists.size() >= 3)
+                    break;
+            }
+        }
+        QStringList seedGenres;
+        for (const moodify::TopTrack &entry : inputs.topTracks30d) {
+            const QString genre = entry.track.genre.trimmed();
+            if (!genre.isEmpty() && !seedGenres.contains(genre, Qt::CaseInsensitive))
+                seedGenres.append(genre);
+            if (seedGenres.size() >= 2)
+                break;
+        }
+        m_discoverFetchInFlight = true;
+        m_context.backend.recommendations()->fetchRecommendations(seedArtists, seedGenres,
+                                                                  int(now));
+    }
 }
 
 moodify::RadioPreferences HomePage::tastePreferences() const

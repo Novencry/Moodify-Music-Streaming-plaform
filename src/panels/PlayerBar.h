@@ -87,7 +87,6 @@ private:
     QToolButton *m_lyricsButton = nullptr;
     QToolButton *m_eqButton = nullptr;
     QToolButton *m_miniButton = nullptr;
-    QToolButton *m_videoButton = nullptr;
     QList<QWidget *> m_wideOnly;
     Track m_track;
     bool m_seeking = false;

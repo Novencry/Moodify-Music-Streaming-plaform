@@ -61,7 +61,6 @@
 #include <QPropertyAnimation>
 #include <QLinearGradient>
 #include <QMenu>
-#include <QMessageBox>
 #include <QPointer>
 #include <QProcess>
 #include <QMouseEvent>
@@ -551,7 +550,7 @@ void MainWindow::connectSignals()
             if (m_profilePage)
                 m_profilePage->setSpotifyPlaylists({});
             m_context.userProfile.clearSpotifyName();
-            QMessageBox::information(
+            ModalDialog::inform(
                 this, QStringLiteral("Log out"),
                 wasConnected
                     ? QStringLiteral("Signed out of your connected accounts. "

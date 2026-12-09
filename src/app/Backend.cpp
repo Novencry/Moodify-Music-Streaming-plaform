@@ -4,6 +4,7 @@
 #include "ArchModuleManager.h"
 #endif
 
+#include "AiClient.h"
 #include "AlbumClient.h"
 #include "CountryChartClient.h"
 #include "DeezerAlbumClient.h"
@@ -17,6 +18,7 @@
 #include "MetadataClient.h"
 #include "NotificationService.h"
 #include "PodcastClient.h"
+#include "RecommendationClient.h"
 #include "Player.h"
 #include "ScrobbleClient.h"
 #include "SecureTokenStore.h"
@@ -93,6 +95,7 @@ Backend::Backend(QObject *parent)
     m_updateChecker = new UpdateChecker(m_network, this);
     m_notifications = new NotificationService(m_network, this);
     m_scrobbler = new ScrobbleClient(m_network, this);
+    m_ai = new AiClient(m_network, this);
     markBackend("remaining clients");
 #ifdef MOODIFY_ARCH_MODULES
     // Custom .arch JS lyrics modules (opt-in build): LyricsClient's
@@ -129,6 +132,13 @@ DiagnosticsReporter *Backend::diagnostics()
     if (!m_diagnostics)
         m_diagnostics = new DiagnosticsReporter(m_network, LocalLibrary::instance(), this);
     return m_diagnostics;
+}
+
+RecommendationClient *Backend::recommendations()
+{
+    if (!m_recommendations)
+        m_recommendations = new RecommendationClient(m_network, this);
+    return m_recommendations;
 }
 
 DiscordRichPresence *Backend::discord()

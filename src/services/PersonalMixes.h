@@ -40,6 +40,13 @@ struct SmartRule {
     bool likedOnly = false;
 };
 
+// Applies an external (cloud AI) ordering over an already-built,
+// locally scored track list: indices named by the model come first in
+// model order, every remaining track keeps its local order afterwards.
+// Out-of-range/duplicate indices are ignored, so a bad model reply can
+// never drop or invent tracks.
+QVector<Track> applyAiRerank(const QVector<Track> &tracks, const QVector<int> &indices);
+
 QString smartRuleToParams(const SmartRule &rule);
 SmartRule smartRuleFromParams(const QString &params);
 
