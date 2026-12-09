@@ -6,6 +6,55 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
+## [3.1.0] - 2026-12-09
+
+### Added
+- **Compact layout for narrow windows**: the window now works down to
+  640 px wide. Below 1080 px the library folds to its icon rail, the
+  right panel swaps in for the page while open, and the title/player
+  bars drop secondary buttons; widening the window restores the full
+  layout exactly as left.
+- **Window snap**: dragging the frameless window by its title bar to a
+  screen edge or corner snaps to halves and quarters (and the top
+  edge maximizes, clamped to the monitor work area), using Windows'
+  own snap with the sizing frame hidden.
+- **Import from Spotify**: paste a playlist link from the Create menu
+  to import it as a local playlist — via the Web API when connected,
+  otherwise via Spotify's public embed page (capped at 100 tracks),
+  with artwork resolved afterwards. Invalid links and private or
+  deleted playlists get a clear message.
+- **Streaming quality applies to cached songs**: downloads are tagged
+  with their quality tier; a cached copy below the current setting is
+  fetched again at the chosen quality (the old copy still plays if
+  that fails).
+
+### Changed
+- **The DSP pipeline runs on its own audio thread**: with normalize,
+  EQ, pitch or spatial audio on, playback no longer stutters while
+  the window is being resized, and a brief output underrun no longer
+  restarts the whole pipeline (only a real device error does).
+- **Settings**: the normalize toggle is greyed out (with an
+  explanation) when ffmpeg is unavailable, since it only runs in the
+  ffmpeg pipeline. The crossfade range is now 1–12 s (a saved 0 s
+  behaves as the 1 s the slider shows).
+- The largest translation units were split up and the app/tests now
+  share one `moodify_core` library; CI gained Qt caching, a coverage
+  job and a formatting/static-analysis job, and bundled yt-dlp/FFmpeg
+  downloads are pinned and SHA-256-verified.
+
+### Fixed
+- **Damaged local library database**: a malformed `moodify.db`
+  (e.g. its journal split from the main file) is checked on open,
+  set aside and rebuilt from readable rows instead of failing every
+  playlist read and insert; the user is told once where the damaged
+  files were kept. Local playlist tracks now store `added_at`
+  (migrated) and show a Date added column.
+- **Search Artists row** shows real artists, not YouTube channel
+  names; non-breaking spaces in imported artist names are normalised.
+- **"Wrong song? Find another match"** forgets the rejected YouTube
+  match permanently (cached matches with off lengths are dropped),
+  so it is never picked again.
+
 ## [3.0.9] - 2026-12-07
 
 ### Fixed
