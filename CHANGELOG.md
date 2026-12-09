@@ -6,6 +6,16 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
+## [3.4.8] - 2026-12-09
+
+### Changed
+- **Diagnostics endpoint configured**: the relay worker from 3.4.7 is
+  deployed and its URL + shared secret are baked into release builds
+  via Actions secrets. Installs of 3.4.8+ now deliver their queued
+  anonymous diagnostics reports to GitHub issues (label
+  `diagnostics`) on launch; reports filed before deployment flush
+  from the local outbox on the first 3.4.8+ launch.
+
 ## [3.4.7] - 2026-12-09
 
 ### Added
