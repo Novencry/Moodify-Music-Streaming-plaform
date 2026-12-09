@@ -11,13 +11,15 @@ class QHBoxLayout;
 class QLabel;
 class QPushButton;
 
-
+namespace moodify {
+struct AppContext;
+}
 
 class HomePage : public QWidget
 {
     Q_OBJECT
 public:
-    explicit HomePage(QWidget *parent = nullptr);
+    explicit HomePage(moodify::AppContext &context, QWidget *parent = nullptr);
 
 
     void setRecentTracks(const QVector<Track> &tracks);
@@ -49,6 +51,7 @@ private:
     void setSectionHasContent(QWidget *widget, bool hasContent);
     void updateSectionVisibility();
 
+    moodify::AppContext &m_context;
     QVector<Section> m_sections;
     QString m_filter = QStringLiteral("All");
     QLabel *m_emptyLabel = nullptr;

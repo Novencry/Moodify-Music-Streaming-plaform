@@ -12,22 +12,44 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
+# CTest defines BUILD_TESTING and calls enable_testing() for us.
+include(CTest)
+
 # ArchModuleManager (.arch JS lyrics modules) is currently never
 # instantiated; building it pulls in the whole Qt Qml/Quick chain
 # (several MB of DLLs mapped at every launch). Off by default.
 option(MOODIFY_ARCH_MODULES "Build ArchModuleManager (needs Qt Qml)" OFF)
-option(MOODIFY_BUILD_TESTS "Build the QtTest unit tests in tests/" ON)
-if(MOODIFY_BUILD_TESTS)
-    enable_testing()
+option(MOODIFY_BUILD_TESTS "Build the QtTest unit tests in tests/" ${BUILD_TESTING})
+option(MOODIFY_USE_COMPILER_CACHE "Use sccache/ccache when available" OFF)
+
+if(MOODIFY_USE_COMPILER_CACHE)
+    find_program(MOODIFY_COMPILER_CACHE NAMES sccache ccache)
+    if(MOODIFY_COMPILER_CACHE)
+        message(STATUS "Using compiler cache: ${MOODIFY_COMPILER_CACHE}")
+        set(CMAKE_CXX_COMPILER_LAUNCHER "${MOODIFY_COMPILER_CACHE}")
+    else()
+        message(STATUS "MOODIFY_USE_COMPILER_CACHE is ON but sccache/ccache was not found")
+    endif()
 endif()
 
 # Warnings are errors: a deprecation (C4996) must fail the build, not slip
-# into a release. Applied to every executable target in this project.
+# into a release. Applied to every target in this project.
 function(moodify_apply_warning_options target)
     if(MSVC)
         target_compile_options(${target} PRIVATE /utf-8 /W3 /WX /permissive-)
     elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror)
+    endif()
+endfunction()
+
+# Link-time optimization is config-scoped (Release/RelWithDebInfo/
+# MinSizeRel), so set the property once instead of branching on the
+# single-config CMAKE_BUILD_TYPE ourselves.
+include(CheckIPOSupported)
+check_ipo_supported(RESULT MOODIFY_IPO_SUPPORTED OUTPUT MOODIFY_IPO_ERROR)
+function(moodify_enable_ipo target)
+    if(MOODIFY_IPO_SUPPORTED)
+        set_target_properties(${target} PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
     endif()
 endfunction()
 
@@ -40,16 +62,20 @@ qt_standard_project_setup()
 set_source_files_properties(assets/icons/appicon.rc PROPERTIES
     OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/m.ico")
 
-qt_add_executable(MusicPlayer WIN32
-    assets/icons/appicon.rc
-    resources.qrc
-
+# ---------------------------------------------------------------------------
+# moodify_core: every translation unit except main(). The app, the self-test
+# and the unit tests all link this one static library, so a source is compiled
+# once per configuration instead of once per executable.
+# ---------------------------------------------------------------------------
+add_library(moodify_core STATIC
     # Application shell
-    src/app/main.cpp
     src/app/Backend.cpp
     src/app/Backend.h
+    src/app/AppContext.h
     src/app/MainWindow.cpp
     src/app/MainWindow.h
+    src/app/MainWindow_navigation.cpp
+    src/app/MainWindow_window.cpp
     src/app/IntroSplash.cpp
     src/app/IntroSplash.h
 
@@ -65,9 +91,13 @@ qt_add_executable(MusicPlayer WIN32
     src/data/TrackRegistry.cpp
     src/data/TrackRegistry.h
 
-    # Theme
+    # Theme (split: palette/motion, stylesheet, inline SVG icons, artwork)
     src/theme/Theme.cpp
     src/theme/Theme.h
+    src/theme/Theme_p.h
+    src/theme/Theme_artwork.cpp
+    src/theme/Theme_icons.cpp
+    src/theme/Theme_style.cpp
 
     # Reusable widgets
     src/widgets/AvatarWidget.cpp
@@ -116,6 +146,9 @@ qt_add_executable(MusicPlayer WIN32
     # Shell panels
     src/panels/LibrarySidebar.cpp
     src/panels/LibrarySidebar.h
+    src/panels/LibrarySidebar_p.h
+    src/panels/LibrarySidebar_actions.cpp
+    src/panels/LibrarySidebar_library.cpp
     src/panels/NowPlayingPanel.cpp
     src/panels/NowPlayingPanel.h
     src/panels/PlayerBar.cpp
@@ -134,6 +167,9 @@ qt_add_executable(MusicPlayer WIN32
     src/pages/HomePage.h
     src/pages/LyricsPage.cpp
     src/pages/LyricsPage.h
+    src/pages/LyricsPage_p.h
+    src/pages/LyricsPage_paint.cpp
+    src/pages/LyricsPage_sync.cpp
     src/pages/PlaylistPage.cpp
     src/pages/PlaylistPage.h
     src/pages/ProfilePage.cpp
@@ -148,8 +184,17 @@ qt_add_executable(MusicPlayer WIN32
     src/player/DspEngine.cpp
     src/player/DspEngine.h
     src/player/Player.h
+    src/player/Player_p.h
+    src/player/Player_audio.cpp
+    src/player/Player_control.cpp
+    src/player/Player_dsp.cpp
+    src/player/Player_ffmpeg.cpp
     src/player/PlayerController.cpp
     src/player/PlayerController.h
+    src/player/PlayerController_p.h
+    src/player/PlayerController_autoplay.cpp
+    src/player/PlayerController_persistence.cpp
+    src/player/PlayerController_prefetch.cpp
     src/player/PlaybackQueue.cpp
     src/player/PlaybackQueue.h
     src/player/PlayHistoryStore.cpp
@@ -192,6 +237,9 @@ qt_add_executable(MusicPlayer WIN32
     src/services/MusicBrainzClient.h
     src/services/LyricsClient.cpp
     src/services/LyricsClient.h
+    src/services/LyricsClient_p.h
+    src/services/LyricsClient_providers_a.cpp
+    src/services/LyricsClient_providers_b.cpp
     src/services/MetadataClient.cpp
     src/services/MetadataClient.h
     src/services/LocalFileImporter.cpp
@@ -206,11 +254,15 @@ qt_add_executable(MusicPlayer WIN32
     src/services/SecureTokenStore.h
     src/services/SpotifyClient.cpp
     src/services/SpotifyClient.h
+    src/services/SpotifyClient_p.h
+    src/services/SpotifyClient_browse.cpp
+    src/services/SpotifyClient_library.cpp
+    src/services/SpotifyClient_search.cpp
     src/services/YouTubeClient.cpp
     src/services/YouTubeClient.h
 )
 
-target_include_directories(MusicPlayer PRIVATE
+target_include_directories(moodify_core PUBLIC
     src/app
     src/data
     src/pages
@@ -221,13 +273,56 @@ target_include_directories(MusicPlayer PRIVATE
     src/widgets
 )
 
-target_link_libraries(MusicPlayer PRIVATE
+target_link_libraries(moodify_core PUBLIC
     Qt6::Widgets
     Qt6::Multimedia
     Qt6::Network
     Qt6::Svg
     Qt6::Sql
 )
+
+target_precompile_headers(moodify_core PRIVATE <QtWidgets>)
+moodify_apply_warning_options(moodify_core)
+
+if(MOODIFY_ARCH_MODULES)
+    # Only for QJSEngine used by ArchModuleManager (custom lyrics modules).
+    # The UI itself is pure Qt Widgets - no QML or Qt Quick.
+    target_sources(moodify_core PRIVATE
+        src/services/ArchModuleManager.cpp
+        src/services/ArchModuleManager.h)
+    target_compile_definitions(moodify_core PUBLIC MOODIFY_ARCH_MODULES=1)
+    target_link_libraries(moodify_core PUBLIC Qt6::Qml)
+endif()
+
+# Embeds the project version for the in-app update checker (must stay
+# in sync with the NSIS version numbers in setup/Moodify.nsi).
+target_compile_definitions(moodify_core PUBLIC MOODIFY_VERSION="${PROJECT_VERSION}")
+
+if(MSVC)
+    target_compile_options(moodify_core PRIVATE $<$<CONFIG:Release>:/Gy>)
+endif()
+
+if(WIN32)
+    # DPAPI (CryptProtectData) for SecureTokenStore.
+    # Dwmapi: DwmSetWindowAttribute for the rounded main-window corners.
+    # WindowsApp: WinRT activation (RoGetActivationFactory) for the
+    # SMTC media controls in MediaControls.cpp.
+    # Shell32: SetCurrentProcessExplicitAppUserModelID (shell identity).
+    target_link_libraries(moodify_core PRIVATE Crypt32 Dwmapi WindowsApp Shell32 Propsys)
+endif()
+
+# ---------------------------------------------------------------------------
+# Application executable
+# ---------------------------------------------------------------------------
+qt_add_executable(MusicPlayer WIN32
+    assets/icons/appicon.rc
+    resources.qrc
+    src/app/main.cpp
+)
+
+target_link_libraries(MusicPlayer PRIVATE moodify_core)
+target_precompile_headers(MusicPlayer PRIVATE <QtWidgets>)
+moodify_apply_warning_options(MusicPlayer)
 
 # UI translations (Settings → Display → Language). Compiles the .ts
 # files to .qm resources under :/i18n. Filipino/Spanish are fully
@@ -242,50 +337,21 @@ qt_add_translations(MusicPlayer
         translations/moodify_ko.ts
     RESOURCE_PREFIX "/i18n")
 
-if(MOODIFY_ARCH_MODULES)
-    # Only for QJSEngine used by ArchModuleManager (custom lyrics modules).
-    # The UI itself is pure Qt Widgets - no QML or Qt Quick.
-    target_sources(MusicPlayer PRIVATE
-        src/services/ArchModuleManager.cpp
-        src/services/ArchModuleManager.h)
-    target_compile_definitions(MusicPlayer PRIVATE MOODIFY_ARCH_MODULES=1)
-    target_link_libraries(MusicPlayer PRIVATE Qt6::Qml)
-endif()
-
-target_precompile_headers(MusicPlayer PRIVATE <QtWidgets>)
-
-# Embeds the project version for the in-app update checker (must stay
-# in sync with the NSIS version numbers in setup/Moodify.nsi).
-target_compile_definitions(MusicPlayer PRIVATE MOODIFY_VERSION="${PROJECT_VERSION}")
-
 # Ship the executable as Moodify.exe. The target/internal app name stays
 # MusicPlayer so existing QSettings/data locations are preserved on upgrade.
 set_target_properties(MusicPlayer PROPERTIES OUTPUT_NAME Moodify)
 
-if(CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo"
-   OR CMAKE_BUILD_TYPE STREQUAL "MinSizeRel")
-    set_target_properties(MusicPlayer PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
+moodify_enable_ipo(MusicPlayer)
+if(MSVC)
+    target_link_options(MusicPlayer PRIVATE $<$<CONFIG:Release>:/OPT:ICF>)
 endif()
 
-moodify_apply_warning_options(MusicPlayer)
 include(cmake/StyleLint.cmake)
 add_dependencies(MusicPlayer StyleLint)
-if (MSVC)
-    target_compile_options(MusicPlayer PRIVATE
-        $<$<CONFIG:Release>:/Gy>)
-    target_link_options(MusicPlayer PRIVATE
-        $<$<CONFIG:Release>:/OPT:ICF>)
-endif()
 
-if (WIN32)
-    # DPAPI (CryptProtectData) for SecureTokenStore.
-    # Dwmapi: DwmSetWindowAttribute for the rounded main-window corners.
-    # WindowsApp: WinRT activation (RoGetActivationFactory) for the
-    # SMTC media controls in MediaControls.cpp.
-    # Shell32: SetCurrentProcessExplicitAppUserModelID (shell identity).
-    target_link_libraries(MusicPlayer PRIVATE Crypt32 Dwmapi WindowsApp Shell32 Propsys)
+if(WIN32)
     find_program(WINDEPLOYQT_EXE windeployqt HINTS "${QT6_INSTALL_PREFIX}/bin")
-    if (WINDEPLOYQT_EXE)
+    if(WINDEPLOYQT_EXE)
         add_custom_command(TARGET MusicPlayer POST_BUILD
             COMMAND "${WINDEPLOYQT_EXE}" --no-opengl-sw
                     --no-system-d3d-compiler --no-system-dxc-compiler
@@ -299,22 +365,8 @@ endif()
 #   MusicPlayerSelfTest.exe <youtube-video-id> [seconds]
 qt_add_executable(MusicPlayerSelfTest
     tools/selftest.cpp
-    src/data/Track.h
-    src/player/Player.cpp
-    src/player/DspEngine.cpp
-    src/player/DspEngine.h
-    src/player/Player.h
-    src/player/SpotifyTrackResolver.cpp
-    src/player/SpotifyTrackResolver.h
-    src/player/YtDlp.cpp
-    src/player/YtDlp.h
 )
-target_include_directories(MusicPlayerSelfTest PRIVATE src/data src/player)
-target_link_libraries(MusicPlayerSelfTest PRIVATE
-    Qt6::Widgets
-    Qt6::Multimedia
-    Qt6::Network
-)
+target_link_libraries(MusicPlayerSelfTest PRIVATE moodify_core)
 moodify_apply_warning_options(MusicPlayerSelfTest)
 
 if(MOODIFY_BUILD_TESTS)

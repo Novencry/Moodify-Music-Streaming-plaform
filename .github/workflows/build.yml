@@ -6,6 +6,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+env:
+  QT_VERSION: 6.8.0
+  QT_KIT: win64_msvc2022_64
+  QT_MODULES: qtmultimedia
+
 jobs:
   build-and-test:
     runs-on: windows-2022
@@ -32,25 +37,33 @@ jobs:
       # install-qt-action's aqt tooling fails on the runner's Python
       # 3.15; pin a known-good interpreter first.
       - name: Set up Python 3.12 (for aqt)
-        id: python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
+      # The extracted kit is ~1.5 GB and identical between runs; caching
+      # it is much faster than re-downloading through aqt every job.
+      - name: Cache Qt
+        id: qt-cache
+        uses: actions/cache@v4
+        with:
+          path: C:\Qt\${{ env.QT_VERSION }}\${{ env.QT_KIT }}
+          key: qt-${{ runner.os }}-${{ env.QT_VERSION }}-${{ env.QT_KIT }}-${{ env.QT_MODULES }}-v1
+
       # Direct aqt install with the pinned interpreter by absolute
       # path (PATH resolution kept picking the runner's Python 3.15,
-      # whose aqt dependency wheels don't exist yet).
-      - name: Install Qt 6.8 (MSVC 2022)
-        id: qt
+      # whose aqt dependency wheels don't exist yet). aqt verifies the
+      # Qt archive SHA-256 against download.qt.io by default.
+      - name: Install Qt (cache miss)
+        if: steps.qt-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           $py = "${{ steps.python.outputs.python-path }}"
           & $py --version
           & $py -m pip install --upgrade aqtinstall
           if ($LASTEXITCODE -ne 0) { throw "pip install aqtinstall failed" }
-          & $py -m aqt install-qt windows desktop 6.8.0 win64_msvc2022_64 -m qtmultimedia --outputdir C:\Qt
+          & $py -m aqt install-qt windows desktop $env:QT_VERSION $env:QT_KIT -m $env:QT_MODULES --outputdir C:\Qt
           if ($LASTEXITCODE -ne 0) { throw "aqt install-qt failed" }
-          echo "qtPath=C:\Qt\6.8.0\msvc2022_64" >> $env:GITHUB_OUTPUT
 
       - name: Set up MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
@@ -58,10 +71,198 @@ jobs:
       # /WX is on (see moodify_apply_warning_options in CMakeLists.txt):
       # warnings — deprecations included — fail this job.
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="${{ steps.qt.outputs.qtPath }}"
+        shell: pwsh
+        env:
+          QTDIR: C:\Qt\${{ env.QT_VERSION }}\${{ env.QT_KIT }}
+        run: cmake --preset ci
 
       - name: Build
-        run: cmake --build build
+        run: cmake --build --preset ci
 
       - name: Unit tests
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --preset ci
+
+  # Line coverage for the test-exercised sources. MSVC has no free
+  # compiler-level collector, so OpenCppCoverage instruments the Debug
+  # build at run time and exports Cobertura XML for the artifact.
+  coverage:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        shell: pwsh
+        run: |
+          $repoUrl = "https://github.com/${{ github.repository }}.git"
+          if ("${{ github.event_name }}" -eq "pull_request") {
+            git clone --depth 1 $repoUrl .
+            if ($LASTEXITCODE -ne 0) { throw "clone failed" }
+            git fetch --depth 1 origin ${{ github.ref }}
+            if ($LASTEXITCODE -ne 0) { throw "fetch failed" }
+            git checkout FETCH_HEAD
+          } else {
+            git clone --depth 1 --branch "${{ github.ref_name }}" $repoUrl .
+          }
+          if ($LASTEXITCODE -ne 0) { throw "checkout failed" }
+
+      - name: Set up Python 3.12 (for aqt)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache Qt
+        id: qt-cache
+        uses: actions/cache@v4
+        with:
+          path: C:\Qt\${{ env.QT_VERSION }}\${{ env.QT_KIT }}
+          key: qt-${{ runner.os }}-${{ env.QT_VERSION }}-${{ env.QT_KIT }}-${{ env.QT_MODULES }}-v1
+
+      - name: Install Qt (cache miss)
+        if: steps.qt-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $py = "${{ steps.python.outputs.python-path }}"
+          & $py -m pip install --upgrade aqtinstall
+          if ($LASTEXITCODE -ne 0) { throw "pip install aqtinstall failed" }
+          & $py -m aqt install-qt windows desktop $env:QT_VERSION $env:QT_KIT -m $env:QT_MODULES --outputdir C:\Qt
+          if ($LASTEXITCODE -ne 0) { throw "aqt install-qt failed" }
+
+      - name: Set up MSVC environment
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Install OpenCppCoverage
+        run: choco install opencppcoverage -y --no-progress
+
+      - name: Configure (Debug)
+        shell: pwsh
+        env:
+          QTDIR: C:\Qt\${{ env.QT_VERSION }}\${{ env.QT_KIT }}
+        run: cmake --preset debug
+
+      - name: Build (Debug)
+        run: cmake --build --preset debug
+
+      # ctest launches each test executable as a child, so
+      # --cover_children is required or only ctest itself is measured.
+      - name: Coverage
+        shell: pwsh
+        run: |
+          $occ = (Get-Command OpenCppCoverage.exe -ErrorAction SilentlyContinue).Source
+          if (-not $occ) { $occ = "C:\Program Files\OpenCppCoverage\OpenCppCoverage.exe" }
+          if (-not (Test-Path $occ)) { throw "OpenCppCoverage.exe not found" }
+          & $occ --sources "$env:GITHUB_WORKSPACE\src" `
+            --excluded_sources "$env:GITHUB_WORKSPACE\build" `
+            --cover_children `
+            --export_type "cobertura:$env:GITHUB_WORKSPACE\coverage.xml" `
+            -- ctest --preset debug
+          if ($LASTEXITCODE -ne 0) { throw "coverage run failed" }
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-xml
+          path: coverage.xml
+          if-no-files-found: ignore
+
+  # Formatting + static analysis for the files a PR actually touches.
+  # Both checks are non-blocking while the existing tree is brought up to
+  # .clang-format; flip `continue-on-error` off once a full sweep is clean.
+  quality:
+    runs-on: windows-2022
+    steps:
+      # Full clone (not --depth 1): the changed-file diff needs the PR
+      # head's merge-base with the target branch.
+      - name: Checkout
+        shell: pwsh
+        run: |
+          $repoUrl = "https://github.com/${{ github.repository }}.git"
+          git clone $repoUrl .
+          if ($LASTEXITCODE -ne 0) { throw "clone failed" }
+
+      - name: Collect changed C/C++ files
+        shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          if ($env:EVENT_NAME -eq "pull_request") {
+            git fetch origin "refs/pull/$($env:PR_NUMBER)/head:refs/remotes/origin/pr-head"
+            if ($LASTEXITCODE -ne 0) { throw "fetch failed" }
+            git checkout --detach origin/pr-head
+            $diffArgs = @("origin/$($env:BASE_REF)...HEAD")
+          } elseif ($env:BEFORE_SHA -and $env:BEFORE_SHA -notmatch '^0+$' -and
+                    (git rev-parse --verify $env:BEFORE_SHA 2>$null)) {
+            $diffArgs = @($env:BEFORE_SHA, "HEAD")
+          } elseif (git rev-parse --verify HEAD^ 2>$null) {
+            $diffArgs = @("HEAD^", "HEAD")
+          } else {
+            $diffArgs = @()
+          }
+
+          $files = @()
+          if ($diffArgs.Count -gt 0) {
+            $files = @(git diff --name-only --diff-filter=ACMR @diffArgs)
+          }
+          $cpp = @($files | Where-Object {
+              $_ -match '\.(c|cc|cpp|cxx|h|hh|hpp|hxx)$' -and (Test-Path $_)
+          })
+          if ($cpp.Count -eq 0) {
+            Set-Content -Path changed-cpp.txt -Value @()
+            Write-Host "No changed C/C++ files."
+          } else {
+            $cpp | Set-Content -Path changed-cpp.txt
+            Write-Host "Changed C/C++ files:"
+            $cpp | ForEach-Object { Write-Host "  $_" }
+          }
+
+      - name: Set up Python 3.12 (for clang-format)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install clang-format
+        run: python -m pip install clang-format==19.1.0
+
+      - name: Check formatting (changed files)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $files = @(Get-Content changed-cpp.txt | Where-Object { $_ })
+          if ($files.Count -eq 0) { Write-Host "Nothing to check."; exit 0 }
+          $failed = @()
+          foreach ($file in $files) {
+            $output = & clang-format --dry-run --Werror $file 2>&1
+            if ($LASTEXITCODE -ne 0) {
+              $failed += $file
+              Write-Host "::warning file=$file::clang-format would reformat this file"
+              $output | ForEach-Object { Write-Host $_ }
+            }
+          }
+          if ($failed.Count -gt 0) {
+            Write-Host "clang-format reported issues in: $($failed -join ', ')"
+            Write-Host "Run: clang-format -i <file> (config: .clang-format)"
+            exit 1
+          }
+          Write-Host "Formatting clean."
+
+      - name: Static analysis (cppcheck, changed files)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          choco install cppcheck -y --no-progress
+          $files = @(Get-Content changed-cpp.txt | Where-Object { $_ })
+          if ($files.Count -eq 0) { Write-Host "Nothing to check."; exit 0 }
+          cppcheck --enable=warning,performance,portability --std=c++20 `
+            --inline-suppr --suppress=missingIncludeSystem --suppress=checkersReport `
+            --template='{file}:{line}: {severity}: {message} [{id}]' `
+            --output-file=cppcheck.txt $files
+          if (Test-Path cppcheck.txt) { Get-Content cppcheck.txt }
+
+      - name: Upload static analysis report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cppcheck-report
+          path: cppcheck.txt
+          if-no-files-found: ignore

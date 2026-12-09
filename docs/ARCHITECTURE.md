@@ -45,6 +45,18 @@ Migrating the remaining widgets to constructor injection is possible but is a
 large, risky sweep; incremental extraction (1)–(2) gets the testability win
 without it.
 
+### AppContext (injection seam)
+
+`src/app/AppContext.h` bundles the app-lifetime services that have migrated
+(`Backend`, `PlayerController`, `Navigation`, `ArtworkCache`,
+`TrackRegistry`, `SampleData`, `SavedLibrary`). `main()` builds it from the
+singletons and passes it to `MainWindow`, which stores it and passes it to
+migrated widgets. `HomePage` is the first slice: it takes `AppContext &` and
+no longer calls `PlayerController::instance()`, `TrackRegistry::instance()`
+or `ArtworkCache::instance()` itself. New widgets should take the bundle the
+same way; unmigrated code can keep using its singleton until its slice is
+converted.
+
 ## Secrets at rest
 
 OAuth refresh/access tokens, the YouTube client secret, and the Lyrica API
@@ -58,11 +70,14 @@ migrated on first read. Client IDs and URLs are not secrets and stay plain.
 play-history JSON, `LocalLibrary`, `SecureTokenStore`). Run:
 
 ```powershell
-cmake --build build
-ctest --test-dir build --output-on-failure
+cmake --preset release
+cmake --build --preset release
+ctest --preset release
 ```
 
 CI (`.github/workflows/build.yml`) builds with warnings-as-errors (`/WX`)
-and runs the suites on every push/PR; `release.yml` packages the installer
-on version tags and publishes it as a GitHub Release asset (binaries are not
+and runs the suites on every push/PR; a separate job records line coverage
+(OpenCppCoverage → Cobertura) and the quality job checks formatting and
+`cppcheck` on changed C++ files. `release.yml` packages the installer on
+version tags and publishes it as a GitHub Release asset (binaries are not
 committed to git).
