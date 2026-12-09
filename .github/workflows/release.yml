@@ -42,7 +42,7 @@ jobs:
         id: qt-cache
         uses: actions/cache@v4
         with:
-          path: C:\Qt\${{ env.QT_VERSION }}\${{ env.QT_KIT }}
+          path: C:\Qt\${{ env.QT_VERSION }}\msvc2022_64
           key: qt-${{ runner.os }}-${{ env.QT_VERSION }}-${{ env.QT_KIT }}-${{ env.QT_MODULES }}-v1
 
       - name: Install Qt (cache miss)
@@ -62,7 +62,7 @@ jobs:
       - name: Configure
         shell: pwsh
         env:
-          QTDIR: C:\Qt\${{ env.QT_VERSION }}\${{ env.QT_KIT }}
+          QTDIR: C:\Qt\${{ env.QT_VERSION }}\msvc2022_64
         run: cmake --preset release
 
       - name: Build
