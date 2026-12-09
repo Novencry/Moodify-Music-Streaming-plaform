@@ -70,6 +70,42 @@ QString AiClient::endpointUrl()
     return QStringLiteral("https://api.groq.com/openai/v1/chat/completions");
 }
 
+QString AiClient::speechEndpointUrl()
+{
+    return QStringLiteral("https://api.groq.com/openai/v1/audio/speech");
+}
+
+QString AiClient::ttsModel()
+{
+    const QString model = QSettings()
+                              .value(QStringLiteral("moodify/ai/ttsModel"),
+                                     QStringLiteral("canopylabs/orpheus-v1-english"))
+                              .toString()
+                              .trimmed();
+    return model.isEmpty() ? QStringLiteral("canopylabs/orpheus-v1-english") : model;
+}
+
+QString AiClient::ttsVoice()
+{
+    const QString voice = QSettings()
+                              .value(QStringLiteral("moodify/ai/ttsVoice"),
+                                     QStringLiteral("autumn"))
+                              .toString()
+                              .trimmed();
+    return voice.isEmpty() ? QStringLiteral("autumn") : voice;
+}
+
+QJsonObject AiClient::buildSpeechRequestBody(const QString &text, const QString &model,
+                                             const QString &voice)
+{
+    QJsonObject body;
+    body.insert(QStringLiteral("model"), model);
+    body.insert(QStringLiteral("voice"), voice);
+    body.insert(QStringLiteral("response_format"), QStringLiteral("wav"));
+    body.insert(QStringLiteral("input"), text.simplified());
+    return body;
+}
+
 QString AiClient::defaultModel()
 {
     return QStringLiteral("openai/gpt-oss-120b");
@@ -120,6 +156,8 @@ QString AiClient::opName(Op op)
         return QStringLiteral("dj-lines");
     case Op::Rerank:
         return QStringLiteral("rerank");
+    case Op::Speech:
+        return QStringLiteral("speech");
     }
     return QStringLiteral("ai");
 }
@@ -339,6 +377,61 @@ quint64 AiClient::requestRerank(const QString &mixName, const QVector<Track> &ca
                        "Include every number exactly once.")
             .arg(mixName),
         QStringLiteral("Tracks:\n%1").arg(catalogue.join(QLatin1Char('\n'))), 1024, 0.3);
+}
+
+quint64 AiClient::requestSpeech(const QString &text)
+{
+    const QString clean = text.simplified();
+    if (!isConfigured() || clean.isEmpty())
+        return 0;
+
+    const quint64 id = m_nextId++;
+    QNetworkRequest request{QUrl(speechEndpointUrl())};
+    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    request.setRawHeader("Authorization",
+                         (QStringLiteral("Bearer ") + m_apiKey.trimmed()).toUtf8());
+    request.setRawHeader("Accept", QByteArrayLiteral("audio/wav"));
+    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Moodify/1.0 (Windows)"));
+    request.setTransferTimeout(kRequestTimeoutMs);
+    const QByteArray payload = QJsonDocument(
+                                   buildSpeechRequestBody(clean, ttsModel(), ttsVoice()))
+                                   .toJson(QJsonDocument::Compact);
+    auto *ownedPayload = new QByteArray(payload);
+    auto *buffer = new QBuffer(ownedPayload);
+    QNetworkReply *reply = m_network->post(request, buffer);
+    buffer->setParent(reply);
+    m_pending.insert(id, reply);
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply, id, ownedPayload] {
+        delete ownedPayload;
+        m_pending.remove(id);
+        const int httpStatus =
+            reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QNetworkReply::NetworkError networkError = reply->error();
+        const QString errorString = reply->errorString();
+        const QByteArray responsePayload =
+            networkError == QNetworkReply::NoError ? reply->readAll() : QByteArray();
+        reply->deleteLater();
+        // WAV responses start with a RIFF header; anything else (JSON
+        // error bodies included) is a failure the caller falls back on.
+        const bool isWav = responsePayload.size() > 12
+            && responsePayload.startsWith(QByteArrayLiteral("RIFF"));
+        if (networkError != QNetworkReply::NoError || httpStatus >= 400 || !isWav) {
+            QString message = errorString;
+            if (httpStatus == 429)
+                message = QStringLiteral("Groq speech rate limit reached (429). %1").arg(message);
+            else if (httpStatus >= 400)
+                message = QStringLiteral("Groq speech failed (HTTP %1). %2")
+                              .arg(httpStatus)
+                              .arg(message);
+            else if (!isWav)
+                message = QStringLiteral("Groq speech returned no audio.");
+            emit aiRequestFailed(id, opName(Op::Speech), message.trimmed());
+            return;
+        }
+        emit speechReady(id, responsePayload);
+    });
+    return id;
 }
 
 QString AiClient::contentFromResponse(const QByteArray &payload, QString *error)

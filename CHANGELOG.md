@@ -6,6 +6,46 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
+## [3.4.2] - 2026-12-09
+
+### Fixed
+- **DJ speech was silent in installed builds**: `make-setup.ps1` staged
+  the Qt plugin folders but omitted `texttospeech`, so the installer
+  shipped `Qt6TextToSpeech.dll` without its SAPI/WinRT engine plugins
+  and `QTextToSpeech` found no engines ("No text-to-speech plug-ins
+  were found" in the log; DJ lines showed as text only). The staging
+  list now includes `texttospeech`, and packaging fails closed if the
+  plugins are missing while the TTS runtime is deployed. (3.4.1's
+  installer has the same packaging bug; its Groq baking is unaffected.)
+- **Proper DJ voice**: when Cloud AI is configured (personal key, or
+  the shared key baked into release builds since 3.4.1), DJ lines are
+  now spoken by Groq's neural speech API (Orpheus
+  `canopylabs/orpheus-v1-english`, voice "autumn", WAV via
+  `/openai/v1/audio/speech`) instead of the robotic OS voice, with
+  OS voices as automatic fallback on any failure. Also fixed in the
+  DJ: volume ducking no longer restores mid-line when intros follow
+  quickly, shuffle is paused during sessions (it defeated set-boundary
+  intros), and the DJ button state stays truthful on start failures
+  and hard resets.
+
+### Added
+- **Bisaya (Cebuano) interface language** (`ceb`, all Settings/dialog
+  strings translated; remaining strings fall back to English).
+- **Live language + font-size switching**: changing the interface
+  language or font size in Settings now applies immediately with no
+  restart and no playback interruption — the translator swaps live
+  and the main window recreates itself around the surviving playback
+  session; font sizes rescale across the whole widget tree.
+- **Podcasts redesign**: episode list now uses the same compact track
+  table as playlist pages (feed cover thumbnails, title/show, episode
+  publish date, duration, playing-row highlight), and subscriptions
+  show their feed artwork.
+
+### Removed
+- **Friend Activity button** (title bar) and **Connect to a device
+  button** (player bar, previously a placeholder menu with fake
+  devices) and their wiring.
+
 ## [3.4.1] - 2026-12-09
 
 ### Changed

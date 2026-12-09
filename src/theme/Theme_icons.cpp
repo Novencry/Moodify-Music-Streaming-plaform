@@ -110,9 +110,6 @@ const QHash<QString, QString> &svgIcons()
             QStringLiteral("<rect x='9' y='3' width='6' height='11' rx='3' fill='none' stroke='%1' stroke-width='1.8'/>"
                            "<path d='M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7' fill='none' stroke='%1' stroke-width='1.8' "
                            "stroke-linecap='round'/>"));
-        add(QStringLiteral("device"),
-            QStringLiteral("<rect x='3' y='4' width='18' height='12' rx='2' fill='none' stroke='%1' stroke-width='1.8'/>"
-                           "<path d='M9 20h6M12 16v4' stroke='%1' stroke-width='1.8' stroke-linecap='round'/>"));
         add(QStringLiteral("volume"),
             QStringLiteral("<path fill='%1' d='M4 9h3l4-3.5v13L7 15H4z'/>"
                            "<path d='M14.5 8.5a5 5 0 0 1 0 7M17.2 6a8.5 8.5 0 0 1 0 12' fill='none' stroke='%1' "

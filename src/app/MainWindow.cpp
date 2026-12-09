@@ -453,6 +453,11 @@ void MainWindow::startDjSession()
     m_djSessionActive = true;
     m_djSetIndex = 0;
     m_djUsedKeys.clear();
+    // Sets play in order; shuffle would land on random set positions and
+    // defeat boundary intros. Pause it for the session, restore on stop.
+    m_djShuffleWasOn = m_context.playerController.shuffleEnabled();
+    if (m_djShuffleWasOn)
+        m_context.playerController.toggleShuffle();
     QVector<Track> allTracks;
     for (const moodify::DjSet &set : m_djSets) {
         for (const Track &track : set.tracks) {
@@ -475,6 +480,11 @@ void MainWindow::stopDjSession()
     m_djSets.clear();
     m_djUsedKeys.clear();
     m_djSetIndex = -1;
+    if (m_djShuffleWasOn) {
+        m_djShuffleWasOn = false;
+        if (!m_context.playerController.shuffleEnabled())
+            m_context.playerController.toggleShuffle();
+    }
     if (m_homePage)
         m_homePage->setDjActive(false);
     persistDjSession();
@@ -556,12 +566,22 @@ void MainWindow::speakDjIntro(const moodify::DjSet &set)
     if (!moodify::DjSpeaker::speakLine(line))
         return;
     // Duck playback under the voice, restore after the line should end.
+    // A generation counter keeps an earlier line's timer from restoring
+    // volume in the middle of a newer line. Cloud (Groq) speech adds
+    // synthesis latency before the voice starts, hence the padding.
     if (auto *player = m_context.backend.existingPlayer()) {
         const int volume = m_context.playerController.volume();
-        player->setVolume(qMax(5, volume * 35 / 100));
+        const int duckedVolume = qMax(5, volume * 35 / 100);
+        player->setVolume(duckedVolume);
+        const quint64 generation = ++m_djDuckGeneration;
         const int words = line.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts).size();
-        const int restoreMs = qBound(1800, words * 380, 7000);
-        QTimer::singleShot(restoreMs, this, [this] {
+        const bool cloudSpeech =
+            m_context.backend.ai() && m_context.backend.ai()->isConfigured();
+        const int restoreMs =
+            qBound(1800, words * 380 + (cloudSpeech ? 3000 : 0), 12000);
+        QTimer::singleShot(restoreMs, this, [this, generation] {
+            if (generation != m_djDuckGeneration)
+                return; // a newer DJ line re-ducked in the meantime
             if (auto *current = m_context.backend.existingPlayer())
                 current->setVolume(m_context.playerController.volume());
         });
@@ -699,6 +719,12 @@ SettingsPage *MainWindow::ensureSettingsPage()
                 &MainWindow::openEqualizer);
         connect(m_settingsPage, &SettingsPage::openProfileRequested, this,
                 [this] { openProfile(); });
+        connect(m_settingsPage, &SettingsPage::languageChanged, this, [this] {
+            // Deferred so the combo handler returns first; the window
+            // is recreated in place (no process restart, playback and
+            // session state live in the context singletons).
+            QTimer::singleShot(0, this, [this] { recreateMainWindow(); });
+        });
         connect(m_settingsPage, &SettingsPage::settingsChanged, this, [this] {
             applyAnnouncementsEnabled();
             if (m_sidebar)
@@ -976,6 +1002,9 @@ void MainWindow::connectSignals()
     // instant fallback (and is what the current track announces with,
     // since a cloud reply cannot beat the track start).
     if (auto *ai = m_context.backend.ai()) {
+        // The DJ voice: Groq neural speech when Cloud AI is configured,
+        // OS voices otherwise (see DjSpeaker).
+        moodify::DjSpeaker::setSpeechClient(ai);
         connect(ai, &moodify::AiClient::djLinesReady, this,
                 [this](quint64 requestId, const QHash<QString, QString> &lines) {
                     if (requestId != m_aiDjRequestId)

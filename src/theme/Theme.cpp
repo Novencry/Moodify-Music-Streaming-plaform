@@ -20,6 +20,8 @@
 #include <QWidget>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QLocale>
+#include <QTranslator>
 #include <QVariantAnimation>
 #include <QWheelEvent>
 #include <QFontMetrics>
@@ -382,6 +384,24 @@ void setThemeMode(ThemeMode mode)
 bool highContrast()
 {
     return s_highContrast;
+}
+
+void loadUiLanguage(const QString &code)
+{
+    // Leaked on purpose: the translator must outlive every translated
+    // widget, and there is exactly one for the app's lifetime.
+    static auto *translator = new QTranslator(qApp);
+    if (qApp)
+        qApp->removeTranslator(translator);
+
+    QString lang = code;
+    if (lang.isEmpty())
+        lang = QLocale::system().name().section(QLatin1Char('_'), 0, 0);
+    if (!lang.isEmpty() && lang != QStringLiteral("en")
+        && translator->load(QStringLiteral("moodify_%1").arg(lang), QStringLiteral(":/i18n"))
+        && qApp) {
+        qApp->installTranslator(translator);
+    }
 }
 
 void setFontScale(qreal scale)

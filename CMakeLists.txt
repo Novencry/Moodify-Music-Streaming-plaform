@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(MusicPlayer VERSION 3.4.1 LANGUAGES CXX)
+project(MusicPlayer VERSION 3.4.2 LANGUAGES CXX)
 
 # Default to Release so a bare `cmake -S . -B build` is never an
 # unoptimized accidental build.
@@ -415,6 +415,7 @@ moodify_apply_warning_options(MusicPlayer)
 qt_add_translations(MusicPlayer
     TS_FILES
         translations/moodify_fil.ts
+        translations/moodify_ceb.ts
         translations/moodify_es.ts
         translations/moodify_id.ts
         translations/moodify_ja.ts

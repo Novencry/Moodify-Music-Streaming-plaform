@@ -43,6 +43,8 @@
 #include <QTextStream>
 #include <QVBoxLayout>
 
+#include <functional>
+
 
 using namespace moodify;
 namespace {
@@ -58,20 +60,32 @@ void bindCombo(QComboBox *combo, const QString &key)
                      [key](int value) { QSettings().setValue(key, value); });
 }
 
-// Shared restart prompt (language + font scale changes apply fully at
-// next launch): themed confirm, then a detached shell relaunches the app
-// after this instance exits (flushing playback session via aboutToQuit).
-void promptRestartMoodify(QWidget *parent, const QString &title, const QString &text,
-                          const QString &primaryButton)
+// Live font-scale application: Theme::font() baked the old scale into
+// every explicitly-set widget font at construction, so rescale those by
+// the ratio (pixelSize > 0 marks Theme::font()-set fonts; default-font
+// widgets follow the application font, which the caller resets). New
+// widgets construct at the exact new scale, so any rounding drift here
+// is one-shot and corrected by the next construction.
+void applyFontScaleLive(qreal oldScale, qreal newScale)
 {
-    if (!ModalDialog::confirm(parent, title, text, primaryButton))
+    if (qAbs(oldScale - newScale) < 0.001 || oldScale <= 0)
         return;
-    QString command = QStringLiteral("timeout /t 2 /nobreak >nul & start \"\" \"%1\"")
-                          .arg(QCoreApplication::applicationFilePath());
-    for (const QString &arg : QCoreApplication::arguments().mid(1))
-        command += QStringLiteral(" \"%1\"").arg(arg);
-    QProcess::startDetached(QStringLiteral("cmd.exe"), {QStringLiteral("/c"), command});
-    QApplication::quit();
+    const qreal ratio = newScale / oldScale;
+    const std::function<void(QWidget *)> walk = [&walk, ratio](QWidget *widget) {
+        const QFont font = widget->font();
+        if (font.pixelSize() > 0) {
+            QFont adjusted = font;
+            adjusted.setPixelSize(qMax(6, qRound(font.pixelSize() * ratio)));
+            widget->setFont(adjusted);
+        }
+        if (widget->style())
+            widget->style()->polish(widget);
+        widget->update();
+        for (QWidget *child : widget->findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly))
+            walk(child);
+    };
+    for (QWidget *top : QApplication::topLevelWidgets())
+        walk(top);
 }
 
 void bindToggle(ToggleSwitch *toggle, const QString &key)
@@ -890,16 +904,18 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
 
     addSection(tr("Display"));
     {
-        // UI language: "" = follow Windows. The choice is applied at
-        // next launch (the translator loads in main() before widgets
-        // exist), so changing it prompts a restart.
+        // UI language: "" = follow Windows. Applied live: the translator
+        // is swapped immediately and the main window recreates itself
+        // (see MainWindow) so every widget's strings retranslate —
+        // playback state lives in singletons and is unaffected.
         static const QStringList kUiLanguages = {
             QString(), QStringLiteral("en"), QStringLiteral("fil"),
-            QStringLiteral("es"), QStringLiteral("id"), QStringLiteral("ja"),
-            QStringLiteral("ko")};
+            QStringLiteral("ceb"), QStringLiteral("es"), QStringLiteral("id"),
+            QStringLiteral("ja"), QStringLiteral("ko")};
         auto *languageCombo = new QComboBox(columnWidget);
         languageCombo->addItems({tr("System default"), QStringLiteral("English"),
-                                 QStringLiteral("Filipino"), QStringLiteral("Español"),
+                                 QStringLiteral("Filipino"), QStringLiteral("Bisaya"),
+                                 QStringLiteral("Español"),
                                  QStringLiteral("Bahasa Indonesia"), QStringLiteral("日本語"),
                                  QStringLiteral("한국어")});
         languageCombo->setFixedWidth(190);
@@ -915,14 +931,12 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
                     const QString code = kUiLanguages.value(
                         qBound(0, index, kUiLanguages.size() - 1));
                     QSettings().setValue(QStringLiteral("moodify/language"), code);
-                    promptRestartMoodify(this, tr("Language changed"),
-                                         tr("Restart Moodify now to apply the new language? "
-                                            "Playback will stop."),
-                                         tr("Restart now"));
+                    Theme::loadUiLanguage(code);
+                    emit languageChanged();
                 });
         addRow(tr("Language"),
-               tr("Moodify's interface language — takes effect after a restart"),
-               languageCombo, QStringLiteral("language locale translation filipino spanish indonesian japanese korean"));
+               tr("Moodify's interface language — applies immediately"),
+               languageCombo, QStringLiteral("language locale translation filipino bisaya cebuano spanish indonesian japanese korean"));
     }
     {
         auto *themeCombo = new QComboBox(columnWidget);
@@ -954,17 +968,14 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
         connect(fontCombo, &QComboBox::currentIndexChanged, this,
                 [this](int index) {
                     const qreal scale = kFontScales.value(index, 1.0);
+                    const qreal oldScale = Theme::fontScale();
                     QSettings().setValue(QStringLiteral("moodify/fontScale"), scale);
                     Theme::setFontScale(scale);
                     qApp->setFont(Theme::font(13));
-                    promptRestartMoodify(
-                        this, tr("Font size changed"),
-                        tr("Restart Moodify now to apply the new font size everywhere? "
-                           "Playback will stop."),
-                        tr("Restart now"));
+                    applyFontScaleLive(oldScale, scale);
                 });
         addRow(tr("Font size"),
-               tr("Scales interface text — takes full effect after a restart"),
+               tr("Scales interface text — applies immediately"),
                fontCombo, QStringLiteral("font size larger text zoom accessibility scale"));
     }
     addToggleRow(tr("Show the now-playing panel when you click play"),

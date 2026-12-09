@@ -120,6 +120,9 @@ private:
     void setCompactLayout(bool compact);
     void syncCompactPanels();
     void toggleFullscreen();
+    // Live language switch: builds a fresh window (new translator is
+    // already installed) and swaps it in without restarting the process.
+    void recreateMainWindow();
     void toggleMiniPlayer();
     // Spotify-style DJ session: thematic sets with spoken intros.
     // toggleDjSession() starts it or hard-resets to the next set.
@@ -232,6 +235,8 @@ private:
     QSet<QString> m_djUsedKeys;
     moodify::PersonalizationInputs m_djInputs;
     QHash<QString, int> m_djThemeSkips;
+    quint64 m_djDuckGeneration = 0; // stale duck-restore timers no-op
+    bool m_djShuffleWasOn = false; // shuffle paused for the session, restored on stop
     // Cloud AI (Groq) DJ lines: one batched request per queue, cached by
     // track key; template djLineFor() remains the per-track fallback.
     QHash<QString, QString> m_aiDjLines;

@@ -357,20 +357,9 @@ int main(int argc, char *argv[])
     // locations before any singleton opens the live database/settings.
     BackupService::applyPendingRestoreIfAny();
 
-    // UI language (Settings → Display): "" follows Windows. The
-    // translator is a leaked static so it outlives the app; a change
-    // takes effect next launch (the combo prompts for a restart).
-    static QTranslator translator;
-    {
-        QString lang = QSettings().value(QStringLiteral("moodify/language")).toString();
-        if (lang.isEmpty())
-            lang = QLocale::system().name().section(QLatin1Char('_'), 0, 0);
-        if (!lang.isEmpty() && lang != QStringLiteral("en")
-            && translator.load(QStringLiteral("moodify_%1").arg(lang),
-                               QStringLiteral(":/i18n"))) {
-            app.installTranslator(&translator);
-        }
-    }
+    // UI language (Settings → Display): "" follows Windows. Loaded
+    // through Theme so Settings can swap it live later.
+    Theme::loadUiLanguage(QSettings().value(QStringLiteral("moodify/language")).toString());
 
     qInstallMessageHandler(fileLogger);
 

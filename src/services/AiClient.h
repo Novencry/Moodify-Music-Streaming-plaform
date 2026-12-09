@@ -48,11 +48,22 @@ public:
     // isConfigured() first and use their local fallback).
     quint64 requestDjLines(const QVector<Track> &tracks, int hourOfDay);
     quint64 requestRerank(const QString &mixName, const QVector<Track> &candidates);
+    // Neural speech synthesis (Groq audio speech API, Orpheus voice):
+    // async; speechReady carries the WAV bytes. Returns 0 when not
+    // configured or the text is empty (callers fall back to OS voices).
+    quint64 requestSpeech(const QString &text);
 
     void cancelAll();
 
     static QString endpointUrl();
+    static QString speechEndpointUrl();
     static QString defaultModel();
+    // TTS model/voice (QSettings moodify/ai/ttsModel|ttsVoice; defaults
+    // canopylabs/orpheus-v1-english + "autumn").
+    static QString ttsModel();
+    static QString ttsVoice();
+    static QJsonObject buildSpeechRequestBody(const QString &text, const QString &model,
+                                              const QString &voice);
 
     // Release builds may bake in a shared Groq key (CMake
     // MOODIFY_GROQ_API_KEY). It is only a fallback: a user key from
@@ -73,10 +84,11 @@ public:
 signals:
     void djLinesReady(quint64 requestId, const QHash<QString, QString> &lines);
     void rerankReady(quint64 requestId, const QVector<int> &indices);
+    void speechReady(quint64 requestId, const QByteArray &wavData);
     void aiRequestFailed(quint64 requestId, const QString &operation, const QString &error);
 
 private:
-    enum class Op { DjLines, Rerank };
+    enum class Op { DjLines, Rerank, Speech };
 
     static QString opName(Op op);
     quint64 startRequest(Op op, const QString &system, const QString &user, int maxTokens,

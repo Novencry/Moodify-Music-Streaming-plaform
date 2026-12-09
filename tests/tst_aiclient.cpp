@@ -3,6 +3,8 @@
 
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QNetworkAccessManager>
+#include <QSettings>
 #include <QtTest>
 
 using namespace moodify;
@@ -89,6 +91,42 @@ private slots:
         QCOMPARE(reranked.at(0).title, QStringLiteral("C"));
         QCOMPARE(reranked.at(1).title, QStringLiteral("A"));
         QCOMPARE(reranked.at(2).title, QStringLiteral("B"));
+    }
+
+    void speechRequestShapeAndDefaults()
+    {
+        QVERIFY(AiClient::speechEndpointUrl().startsWith(
+            QStringLiteral("https://api.groq.com/openai/v1/audio/speech")));
+
+        QSettings settings;
+        settings.remove(QStringLiteral("moodify/ai/ttsModel"));
+        settings.remove(QStringLiteral("moodify/ai/ttsVoice"));
+        QCOMPARE(AiClient::ttsModel(), QStringLiteral("canopylabs/orpheus-v1-english"));
+        QCOMPARE(AiClient::ttsVoice(), QStringLiteral("autumn"));
+
+        const QJsonObject body = AiClient::buildSpeechRequestBody(
+            QStringLiteral("Good evening, here's Rainy Window."),
+            AiClient::ttsModel(), AiClient::ttsVoice());
+        QCOMPARE(body.value(QStringLiteral("model")).toString(),
+                 QStringLiteral("canopylabs/orpheus-v1-english"));
+        QCOMPARE(body.value(QStringLiteral("voice")).toString(), QStringLiteral("autumn"));
+        QCOMPARE(body.value(QStringLiteral("response_format")).toString(),
+                 QStringLiteral("wav"));
+        QVERIFY(body.value(QStringLiteral("input")).toString().contains(
+            QStringLiteral("Rainy Window")));
+    }
+
+    void unconfiguredSpeechRequestIsNoOp()
+    {
+        QSettings settings;
+        settings.setValue(QStringLiteral("moodify/ai/enabled"), false);
+        settings.remove(QStringLiteral("moodify/ai/apiKey"));
+        QNetworkAccessManager network;
+        AiClient client(&network);
+        QVERIFY(!client.isConfigured());
+        QCOMPARE(client.requestSpeech(QStringLiteral("hello")), quint64(0));
+        QCOMPARE(client.requestSpeech(QString()), quint64(0));
+        QCOMPARE(client.requestDjLines({makeTrack("One", "Alpha")}, 20), quint64(0));
     }
 
     void cloudRequestBodyShape()

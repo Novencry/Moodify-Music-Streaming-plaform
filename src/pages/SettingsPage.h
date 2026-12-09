@@ -27,6 +27,9 @@ signals:
     // (now-playing panel behavior, announcements, Discord sharing,
     // profile sections) re-read their QSettings value on this.
     void settingsChanged();
+    // UI language changed (translator already reinstalled live); the
+    // main window recreates itself so every widget retranslates.
+    void languageChanged();
 
 private:
     struct Section {

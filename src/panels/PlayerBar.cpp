@@ -12,7 +12,6 @@
 #include <QGraphicsDropShadowEffect>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QMenu>
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QSignalBlocker>
@@ -220,13 +219,6 @@ PlayerBar::PlayerBar(moodify::AppContext &context, QWidget *parent)
     lyrics->setCheckable(true);
     m_lyricsButton = lyrics;
     QToolButton *queue = makeButton(QStringLiteral("queue"), QStringLiteral("Queue"), 17);
-    QToolButton *device = makeButton(QStringLiteral("device"), QStringLiteral("Connect to a device"), 17);
-    QMenu *deviceMenu = new QMenu(device);
-    deviceMenu->addAction(QStringLiteral("This computer"))->setCheckable(true);
-    deviceMenu->addAction(QStringLiteral("Living room speaker"));
-    deviceMenu->addAction(QStringLiteral("AirPods Pro"));
-    device->setMenu(deviceMenu);
-    device->setPopupMode(QToolButton::InstantPopup);
 
     m_mute = makeButton(QStringLiteral("volume"), QStringLiteral("Mute"), 17);
     m_volume = new QSlider(Qt::Horizontal, right);
@@ -256,14 +248,13 @@ PlayerBar::PlayerBar(moodify::AppContext &context, QWidget *parent)
     rightLayout->addWidget(nowPlaying);
     rightLayout->addWidget(lyrics);
     rightLayout->addWidget(queue);
-    rightLayout->addWidget(device);
     rightLayout->addSpacing(6);
     rightLayout->addWidget(m_mute);
     rightLayout->addWidget(m_volume);
     rightLayout->addWidget(equalizer);
     rightLayout->addWidget(fullscreen);
     rightLayout->addWidget(miniPlayer);
-    m_wideOnly = {device, equalizer, fullscreen, miniPlayer};
+    m_wideOnly = {equalizer, fullscreen, miniPlayer};
     root->addWidget(right, 3);
 
 

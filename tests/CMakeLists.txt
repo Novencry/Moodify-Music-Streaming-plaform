@@ -175,6 +175,11 @@ moodify_add_test(accessibility SOURCES tst_accessibility.cpp OFFSCREEN SQLITE)
 # DJ session smoke test: real MainWindow, seeded stats/library, DJ
 # button click -> intro + hard-reset behavior (offscreen).
 moodify_add_test(djsession SOURCES tst_djsession.cpp OFFSCREEN SQLITE)
+# The smoke test asserts DJ session behavior via status text; keep it
+# hermetic by disabling OS-voice synthesis (loading Debug speech/media
+# plugins under OpenCppCoverage fastfails the coverage job).
+set_tests_properties(djsession PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;MOODIFY_DISABLE_TTS=1")
 
 # Local tag editing round-trips (ID3v2 / FLAC fixtures built in-test).
 moodify_add_test(tags SOURCES tst_tags.cpp)

@@ -5,7 +5,7 @@ and Deezer catalogs, local files, lyrics, an FFmpeg DSP chain (10-band EQ,
 loudnorm, crossfade, pitch/spatial), and a local-first library — no account
 required for most features.
 
-**Current release: v3.4.1.** Highlights:
+**Current release: v3.4.2.** Highlights:
 
 - **Radio & Play Next** from every track/artist/album menu.
 - **Downloads & offline mode**: per-playlist downloads, a Downloaded view,

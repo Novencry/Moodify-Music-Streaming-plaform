@@ -1,10 +1,13 @@
 #include "PodcastsPage.h"
 
 #include "AppContext.h"
+#include "ArtworkCache.h"
 #include "Backend.h"
 #include "PlayerController.h"
 #include "PodcastClient.h"
 #include "Theme.h"
+#include "TrackTableModel.h"
+#include "TrackTableView.h"
 
 #include <QCheckBox>
 #include <QDateTime>
@@ -12,6 +15,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QIcon>
 #include <QListWidget>
 #include <QLocale>
 #include <QPushButton>
@@ -30,22 +34,30 @@ QString currentItemData(const QListWidget *list)
     return item ? item->data(Qt::UserRole).toString() : QString();
 }
 
-QString episodeSubtitle(const moodify::PodcastEpisode &episode)
+// Pseudo-track carrying a subscription's cover, for fetching/rendering
+// its artwork through the same cache the playlist rows use.
+Track subscriptionCoverTrack(const moodify::PodcastSubscription &sub)
 {
-    QStringList parts;
-    if (episode.publishedAt > 0) {
-        parts.append(QLocale::system().toString(
-            QDateTime::fromSecsSinceEpoch(episode.publishedAt), QLocale::ShortFormat));
-    }
-    if (episode.durationSec > 0)
-        parts.append(formatDuration(episode.durationSec));
-    if (!episode.localFile.isEmpty())
-        parts.append(QStringLiteral("Downloaded"));
-    if (episode.finished)
-        parts.append(QStringLiteral("Played"));
-    else if (episode.resumeMs > 1000)
-        parts.append(QStringLiteral("Resume at %1").arg(formatDuration(episode.resumeMs / 1000)));
-    return parts.join(QStringLiteral(" • "));
+    Track track;
+    track.title = sub.title.isEmpty() ? sub.feedUrl : sub.title;
+    track.artist = track.title;
+    track.album = QStringLiteral("Podcasts");
+    track.artworkUrl = sub.artworkUrl;
+    ensureDisplayData(track);
+    return track;
+}
+
+QString selectedEpisodeGuid(const TrackTableView *view)
+{
+    if (!view)
+        return {};
+    const QModelIndex index = view->currentIndex();
+    if (!index.isValid() || !view->trackModel())
+        return {};
+    const int row = index.row();
+    if (row < 0 || row >= view->trackModel()->tracks().size())
+        return {};
+    return view->trackModel()->trackAt(row).id;
 }
 
 } // namespace
@@ -101,6 +113,7 @@ PodcastsPage::PodcastsPage(moodify::AppContext &context, QWidget *parent)
     subsLayout->addWidget(subscriptionsTitle);
     m_subscriptionsList = new QListWidget(subsCard);
     m_subscriptionsList->setMinimumHeight(52);
+    m_subscriptionsList->setIconSize(QSize(40, 40));
     m_subscriptionsList->setAlternatingRowColors(true);
     subsLayout->addWidget(m_subscriptionsList);
     auto *subscriptionActions = new QHBoxLayout;
@@ -122,10 +135,11 @@ PodcastsPage::PodcastsPage(moodify::AppContext &context, QWidget *parent)
     m_episodesTitle = new QLabel(tr("Episodes"), episodesCard);
     m_episodesTitle->setObjectName(QStringLiteral("MutedLabel"));
     episodesLayout->addWidget(m_episodesTitle);
-    m_episodesList = new QListWidget(episodesCard);
-    m_episodesList->setMinimumHeight(220);
-    m_episodesList->setAlternatingRowColors(true);
-    episodesLayout->addWidget(m_episodesList, 1);
+    // Same compact track table as playlist pages: cover thumbnails,
+    // title/show, episode date, duration, hover/selection styling.
+    m_episodesView = new TrackTableView(m_context, episodesCard);
+    m_episodesView->setMinimumHeight(220);
+    episodesLayout->addWidget(m_episodesView, 1);
     auto *episodeActions = new QHBoxLayout;
     auto *downloadButton = new QPushButton(tr("Download selected episode"), episodesCard);
     downloadButton->setObjectName(QStringLiteral("OutlinePill"));
@@ -166,7 +180,7 @@ PodcastsPage::PodcastsPage(moodify::AppContext &context, QWidget *parent)
             m_context.localLibrary.setPodcastAutoDownload(feedUrl, on);
     });
     connect(downloadButton, &QPushButton::clicked, this, [this] {
-        const QString guid = currentItemData(m_episodesList);
+        const QString guid = selectedEpisodeGuid(m_episodesView);
         for (const moodify::PodcastEpisode &episode : m_currentEpisodes) {
             if (episode.guid == guid) {
                 m_context.backend.podcasts()->downloadEpisode(episode);
@@ -175,13 +189,33 @@ PodcastsPage::PodcastsPage(moodify::AppContext &context, QWidget *parent)
             }
         }
     });
-    connect(m_episodesList, &QListWidget::itemDoubleClicked, this,
-            [this](QListWidgetItem *item) {
-                const QString guid = item->data(Qt::UserRole).toString();
+    connect(m_episodesView, &TrackTableView::trackActivated, this,
+            [this](const Track &track) {
                 for (const moodify::PodcastEpisode &episode : m_currentEpisodes) {
-                    if (episode.guid == guid) {
+                    if (episode.guid == track.id) {
                         playEpisode(episode);
                         break;
+                    }
+                }
+            });
+
+    // Subscription covers arrive asynchronously; swap the placeholder
+    // icons for the real artwork as each feed image lands.
+    connect(&m_context.artworkCache, &ArtworkCache::artworkReady, this,
+            [this](const QString &key) {
+                if (!m_subscriptionsList)
+                    return;
+                for (int i = 0; i < m_subscriptionsList->count(); ++i) {
+                    QListWidgetItem *item = m_subscriptionsList->item(i);
+                    if (item->data(Qt::UserRole + 1).toString() != key)
+                        continue;
+                    const QString feedUrl = item->data(Qt::UserRole).toString();
+                    for (const moodify::PodcastSubscription &sub :
+                         m_context.localLibrary.podcastSubscriptions()) {
+                        if (sub.feedUrl == feedUrl) {
+                            item->setIcon(QIcon(Theme::coverFor(subscriptionCoverTrack(sub), 40)));
+                            break;
+                        }
                     }
                 }
             });
@@ -250,7 +284,11 @@ void PodcastsPage::reloadSubscriptions()
     for (const moodify::PodcastSubscription &sub : m_context.localLibrary.podcastSubscriptions()) {
         auto *item = new QListWidgetItem(
             sub.title.isEmpty() ? sub.feedUrl : sub.title, m_subscriptionsList);
+        const Track coverTrack = subscriptionCoverTrack(sub);
+        item->setIcon(QIcon(Theme::coverFor(coverTrack, 40)));
         item->setData(Qt::UserRole, sub.feedUrl);
+        item->setData(Qt::UserRole + 1, ArtworkCache::keyFor(coverTrack));
+        item->setSizeHint(QSize(0, 52));
         if (sub.feedUrl == selected)
             m_subscriptionsList->setCurrentItem(item);
     }
@@ -259,18 +297,23 @@ void PodcastsPage::reloadSubscriptions()
     // Grow with the subscription count instead of a fixed tall box with
     // mostly empty space under a single feed.
     m_subscriptionsList->setFixedHeight(
-        qBound(36, m_subscriptionsList->count() * 38 + 4, 200));
+        qBound(56, m_subscriptionsList->count() * 54 + 4, 240));
     reloadEpisodes();
 }
 
 void PodcastsPage::reloadEpisodes()
 {
-    m_episodesList->clear();
+    // Remember the selection (playing episode first) across the model
+    // reset below, so refreshes don't lose the user's place.
+    const QString selectedGuid = selectedEpisodeGuid(m_episodesView);
     m_currentEpisodes.clear();
     const QString feedUrl = currentItemData(m_subscriptionsList);
     m_autoDownloadBox->setEnabled(!feedUrl.isEmpty());
-    if (feedUrl.isEmpty())
+    if (feedUrl.isEmpty()) {
+        if (m_episodesView)
+            m_episodesView->setTracks({});
         return;
+    }
     for (const moodify::PodcastSubscription &sub : m_context.localLibrary.podcastSubscriptions()) {
         if (sub.feedUrl == feedUrl) {
             m_autoDownloadBox->setChecked(sub.autoDownload);
@@ -278,37 +321,38 @@ void PodcastsPage::reloadEpisodes()
         }
     }
     m_currentEpisodes = m_context.localLibrary.podcastEpisodes(feedUrl);
-    if (m_episodesTitle) {
-        m_episodesTitle->setText(m_currentEpisodes.isEmpty()
-                                     ? tr("Episodes")
-                                     : tr("Episodes (%1)").arg(m_currentEpisodes.size()));
-    }
     // Show the newest 200 only: feeds like daily shows accumulate
-    // thousands of episodes, and materializing all of them as widgets
-    // made opening a subscription sluggish.
+    // thousands of episodes, and materializing all of them made
+    // opening a subscription sluggish.
     constexpr int kMaxShownEpisodes = 200;
-    int shown = 0;
-    for (const moodify::PodcastEpisode &episode : m_currentEpisodes) {
-        if (shown >= kMaxShownEpisodes)
-            break;
-        const QString subtitle = episodeSubtitle(episode);
-        const QString titleText = episode.guid == m_currentGuid
-            ? QStringLiteral("▶ ") + episode.title
-            : episode.title;
-        auto *item = new QListWidgetItem(
-            subtitle.isEmpty() ? titleText
-                               : QStringLiteral("%1\n%2").arg(titleText, subtitle),
-            m_episodesList);
-        item->setData(Qt::UserRole, episode.guid);
-        item->setSizeHint(QSize(0, 54));
-        ++shown;
+    const int shown = qMin(kMaxShownEpisodes, m_currentEpisodes.size());
+    if (m_episodesTitle) {
+        QString text = m_currentEpisodes.isEmpty()
+            ? tr("Episodes")
+            : tr("Episodes (%1)").arg(m_currentEpisodes.size());
+        if (m_currentEpisodes.size() > shown)
+            text += tr(" · showing latest %1").arg(shown);
+        m_episodesTitle->setText(text);
     }
-    if (m_currentEpisodes.size() > kMaxShownEpisodes) {
-        auto *more = new QListWidgetItem(
-            tr("Showing the latest %1 of %2 episodes").arg(kMaxShownEpisodes).arg(m_currentEpisodes.size()),
-            m_episodesList);
-        more->setFlags(Qt::NoItemFlags);
-        more->setSizeHint(QSize(0, 36));
+    QVector<Track> tracks;
+    tracks.reserve(shown);
+    for (int i = 0; i < shown; ++i)
+        tracks.append(episodeTrack(m_currentEpisodes.at(i)));
+    m_episodesView->setTracks(tracks);
+
+    const QString restoreGuid =
+        !m_currentGuid.isEmpty() ? m_currentGuid : selectedGuid;
+    if (!restoreGuid.isEmpty() && m_episodesView->trackModel()) {
+        const QVector<Track> &modelTracks = m_episodesView->trackModel()->tracks();
+        for (int row = 0; row < modelTracks.size(); ++row) {
+            if (modelTracks.at(row).id == restoreGuid) {
+                const QModelIndex index = m_episodesView->trackModel()->index(row, 0);
+                m_episodesView->setCurrentIndex(index);
+                if (!m_currentGuid.isEmpty())
+                    m_episodesView->scrollTo(index, QAbstractItemView::EnsureVisible);
+                break;
+            }
+        }
     }
 }
 
@@ -330,6 +374,11 @@ Track PodcastsPage::episodeTrack(const moodify::PodcastEpisode &episode) const
     track.artist = episodeShowTitle(episode);
     track.album = track.artist;
     track.durationSec = episode.durationSec;
+    if (episode.publishedAt > 0) {
+        // Shown in the table's date column: the episode's publish date.
+        track.dateAdded = QLocale::system().toString(
+            QDateTime::fromSecsSinceEpoch(episode.publishedAt).date(), QLocale::ShortFormat);
+    }
     track.localFile = !episode.localFile.isEmpty() ? episode.localFile : episode.audioUrl;
     for (const moodify::PodcastSubscription &sub : m_context.localLibrary.podcastSubscriptions()) {
         if (sub.feedUrl == episode.feedUrl) {

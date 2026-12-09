@@ -17,6 +17,8 @@
 #include "PlayerBar.h"
 #include "PlayerController.h"
 #include "PlaylistPage.h"
+#include "PodcastsPage.h"
+#include "WrappedPage.h"
 #include "ProfilePage.h"
 #include "SampleData.h"
 #include "SearchPage.h"
@@ -489,6 +491,44 @@ void MainWindow::syncCompactPanels()
     const bool panelOpen = !m_rightPanel->isHidden();
     m_centerCard->setVisible(!(m_compact && panelOpen));
     m_rightPanel->setMaximumWidth(m_compact ? QWIDGETSIZE_MAX : m_rightPanelWideMax);
+}
+
+void MainWindow::recreateMainWindow()
+{
+    const QRect geo = geometry();
+    const bool wasMaximized = isMaximized();
+    const bool wasFullScreen = isFullScreen();
+    const QString pageClass =
+        m_currentPage ? QString::fromLatin1(m_currentPage->metaObject()->className())
+                      : QString();
+
+    // Build and show the replacement FIRST (all strings now come from
+    // the new translator), then retire this window: with no window
+    // visible in between, quit-on-last-window-closed never fires.
+    // Playback/queue/stats live in the context singletons, so music
+    // keeps playing across the swap.
+    auto *fresh = new MainWindow(m_context);
+    fresh->setGeometry(geo);
+    if (wasFullScreen)
+        fresh->showFullScreen();
+    else if (wasMaximized)
+        fresh->showMaximized();
+    else
+        fresh->show();
+
+    if (pageClass == QLatin1String("SettingsPage"))
+        fresh->openSettings();
+    else if (pageClass == QLatin1String("ProfilePage"))
+        fresh->openProfile();
+    else if (pageClass == QLatin1String("PodcastsPage"))
+        fresh->navigateTo(fresh->ensurePodcastsPage());
+    else if (pageClass == QLatin1String("LyricsPage"))
+        fresh->openLyrics();
+    else if (pageClass == QLatin1String("WrappedPage"))
+        fresh->navigateTo(fresh->ensureWrappedPage());
+
+    hide();
+    deleteLater();
 }
 
 void MainWindow::toggleFullscreen()

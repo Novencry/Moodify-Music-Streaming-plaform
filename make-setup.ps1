@@ -163,14 +163,24 @@ else {
     Write-Warning "yt-dlp.exe not found; download it to assets\tools\yt-dlp.exe (https://github.com/yt-dlp/yt-dlp/releases) so the installed app can search/play. It is gitignored and fetched by the release workflow."
 }
 
-# Qt plugin folders deployed by windeployqt.
+# Qt plugin folders deployed by windeployqt. "texttospeech" is essential:
+# without qtexttospeech_sapi/winrt plugins QTextToSpeech finds no engines
+# and DJ narration silently degrades to status text (shipped broken in
+# 3.4.0/3.4.1 because this list omitted it).
 foreach ($dir in @("platforms", "imageformats", "audio", "multimedia", "tls",
                    "iconengines", "styles", "networkinformation", "generic",
-                   "sqldrivers")) {
+                   "sqldrivers", "texttospeech")) {
     $src = Join-Path $buildDir $dir
     if (Test-Path $src) {
         Copy-Item $src (Join-Path $stageDir $dir) -Recurse -Force
     }
+}
+# Fail packaging rather than ship a silently speech-less installer: if the
+# TTS runtime DLL was deployed, its engine plugins must be staged too.
+$ttsDllDeployed = Test-Path (Join-Path $buildDir "Qt6TextToSpeech.dll")
+$ttsPluginsStaged = Test-Path (Join-Path $stageDir "texttospeech")
+if ($ttsDllDeployed -and -not $ttsPluginsStaged) {
+    throw "Qt6TextToSpeech.dll is deployed but no texttospeech plugins were staged; DJ narration would be silent. Check the windeployqt output in $buildDir."
 }
 
 $makensisExe = Find-Makensis

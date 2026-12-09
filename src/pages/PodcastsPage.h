@@ -9,6 +9,7 @@ class QLabel;
 class QLineEdit;
 class QListWidget;
 class QTimer;
+class TrackTableView;
 
 namespace moodify {
 struct AppContext;
@@ -39,7 +40,9 @@ private:
     moodify::AppContext &m_context;
     QLineEdit *m_urlEdit = nullptr;
     QListWidget *m_subscriptionsList = nullptr;
-    QListWidget *m_episodesList = nullptr;
+    // Episodes render as track-table rows (cover thumb, title/show,
+    // date, duration) — the same compact list as playlist pages.
+    TrackTableView *m_episodesView = nullptr;
     QCheckBox *m_autoDownloadBox = nullptr;
     QLabel *m_episodesTitle = nullptr;
     QLabel *m_statusLabel = nullptr;

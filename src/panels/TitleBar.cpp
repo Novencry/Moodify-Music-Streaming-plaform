@@ -408,16 +408,12 @@ TitleBar::TitleBar(QWidget *parent)
     m_notifBadge->setAttribute(Qt::WA_TransparentForMouseEvents);
     m_notifBadge->hide();
 
-    m_friends = makeButton(QStringLiteral("friends"), QStringLiteral("Friend Activity"));
-    m_friends->setCheckable(true);
-
     m_profile = makeButton(QStringLiteral("user"), QStringLiteral("You"));
     QToolButton *profile = m_profile;
     connect(profile, &QToolButton::clicked, this, [this] { buildProfileMenu(); });
 
     layout->addWidget(m_themeButton);
     layout->addWidget(m_bell);
-    layout->addWidget(m_friends);
     layout->addWidget(profile);
     layout->addSpacing(8);
 
@@ -432,7 +428,6 @@ TitleBar::TitleBar(QWidget *parent)
     connect(m_forward, &QToolButton::clicked, this, &TitleBar::forwardClicked);
     connect(home, &QToolButton::clicked, this, &TitleBar::homeClicked);
     connect(m_search, &QLineEdit::textChanged, this, &TitleBar::searchChanged);
-    connect(m_friends, &QToolButton::toggled, this, &TitleBar::friendActivityToggled);
     connect(minimize, &QToolButton::clicked, this, [this] { window()->showMinimized(); });
     connect(m_maximize, &QToolButton::clicked, this, [this] {
         window()->isMaximized() ? window()->showNormal() : window()->showMaximized();
@@ -456,7 +451,6 @@ void TitleBar::setProfileName(const QString &name)
 void TitleBar::setCompact(bool compact)
 {
     m_themeButton->setVisible(!compact);
-    m_friends->setVisible(!compact);
     m_search->setMinimumWidth(compact ? 120 : 220);
 }
 

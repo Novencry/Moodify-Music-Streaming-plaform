@@ -69,6 +69,11 @@ ThemeMode cycleThemeMode();
 bool highContrast();
 // UI font scaling (Settings -> Display): scales Theme::font() pixel
 // sizes. Persisted by callers under moodify/fontScale.
+// (Re)installs the UI translator for a language code ("" = follow the
+// system locale; "en"/unknown = no translator, source strings shown).
+// Safe to call live: the previous translator is removed first.
+void loadUiLanguage(const QString &code);
+
 void setFontScale(qreal scale);
 qreal fontScale();
 
