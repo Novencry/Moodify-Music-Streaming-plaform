@@ -42,9 +42,10 @@ function Get-Sha256([string]$Path) {
 }
 
 function Invoke-DownloadWithRetry([string]$Uri, [string]$OutFile) {
-    # gyan.dev (FFmpeg) intermittently answers 503 under load; retry with
-    # backoff instead of failing the whole release build on a transient.
-    $maxAttempts = 4
+    # gyan.dev (FFmpeg) intermittently answers 503 under load (observed
+    # outages outlasting 45 s); retry with backoff instead of failing
+    # the whole release build on a transient.
+    $maxAttempts = 6
     for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
         try {
             Invoke-WebRequest -Uri $Uri -OutFile $OutFile -UseBasicParsing

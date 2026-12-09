@@ -146,6 +146,11 @@ jobs:
 
       # ctest launches each test executable as a child, so
       # --cover_children is required or only ctest itself is measured.
+      # djsession is excluded: it constructs the full MainWindow, and
+      # OpenCppCoverage-instrumented Debug builds fastfail/AV inside
+      # QtMultimedia/WinRT/SMTC plugin loading (varying fault codes
+      # across runs) while the same test passes plain Debug and
+      # Release. It still runs in build-and-test above.
       - name: Coverage
         shell: pwsh
         run: |
@@ -156,7 +161,7 @@ jobs:
             --excluded_sources "$env:GITHUB_WORKSPACE\build" `
             --cover_children `
             --export_type "cobertura:$env:GITHUB_WORKSPACE\coverage.xml" `
-            -- ctest --preset debug
+            -- ctest --preset debug -E djsession
           if ($LASTEXITCODE -ne 0) { throw "coverage run failed" }
 
       - name: Upload coverage report
