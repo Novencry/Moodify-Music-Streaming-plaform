@@ -110,6 +110,7 @@ qt_add_executable(MusicPlayer WIN32
     src/widgets/TrackTableView.h
     src/widgets/WaveLoader.cpp
     src/widgets/WaveLoader.h
+    src/widgets/ElideLabel.h
     src/widgets/WrapLabel.h
 
     # Shell panels

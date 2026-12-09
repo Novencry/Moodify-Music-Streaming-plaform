@@ -451,6 +451,13 @@ void TitleBar::setProfileName(const QString &name)
     }
 }
 
+void TitleBar::setCompact(bool compact)
+{
+    m_themeButton->setVisible(!compact);
+    m_friends->setVisible(!compact);
+    m_search->setMinimumWidth(compact ? 120 : 220);
+}
+
 void TitleBar::setNotificationsEnabled(bool enabled)
 {
     if (m_bell)

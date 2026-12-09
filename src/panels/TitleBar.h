@@ -33,6 +33,8 @@ public:
     // Settings → Display → announcements: hides the bell entirely
     // while off.
     void setNotificationsEnabled(bool enabled);
+    // Narrow windows: hide the theme and friend-activity buttons, let search shrink.
+    void setCompact(bool compact);
 
 signals:
     void backClicked();

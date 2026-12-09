@@ -27,6 +27,9 @@ public:
     // or 2-letter code used for the section heading.
     void setChartTracks(const QList<moodify::ChartTrack> &tracks, const QString &country);
 
+protected:
+    void resizeEvent(QResizeEvent *event) override;
+
 private:
     struct Section {
         QWidget *widget = nullptr;
@@ -36,6 +39,8 @@ private:
 
     QWidget *makeQuickPicks();
     void refreshQuickPicks();
+    // Four columns when they fit at the cards' minimum width, else two.
+    void placeQuickPicks();
     QWidget *makeLiveRecentRow();
     QWidget *makeCountryTopRow();
     QWidget *makeCardRow(const QString &title, const QVector<CardData> &cards,
@@ -49,6 +54,8 @@ private:
     QLabel *m_emptyLabel = nullptr;
     QWidget *m_quickPicksSection = nullptr;
     QGridLayout *m_quickPicksGrid = nullptr;
+    QVector<QWidget *> m_quickPickCards;
+    int m_quickPickColumns = 4;
     QVector<Track> m_recentTracks;
     QList<moodify::ChartTrack> m_chartTracks;
     QVector<Track> m_chartPlayList;

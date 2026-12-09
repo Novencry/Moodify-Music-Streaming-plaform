@@ -9,6 +9,8 @@
 #include "TrackRegistry.h"
 
 #include <QButtonGroup>
+#include <QResizeEvent>
+#include <QStyle>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -17,6 +19,10 @@
 #include <QScrollArea>
 #include <QSet>
 #include <QVBoxLayout>
+
+namespace {
+constexpr int kContentSideMargins = 48;
+} // namespace
 
 HomePage::HomePage(QWidget *parent)
     : QWidget(parent)
@@ -66,7 +72,7 @@ HomePage::HomePage(QWidget *parent)
 
     auto *content = new QWidget(scroll);
     auto *contentLayout = new QVBoxLayout(content);
-    contentLayout->setContentsMargins(24, 8, 24, 24);
+    contentLayout->setContentsMargins(kContentSideMargins / 2, 8, kContentSideMargins / 2, 24);
     contentLayout->setSpacing(26);
 
     // Home shows only real data: shuffled Quick Picks (recent + chart),
@@ -124,6 +130,7 @@ void HomePage::refreshQuickPicks()
         }
         delete item;
     }
+    m_quickPickCards.clear();
 
     // Pool = recently played + Top 50 chart tracks (de-duplicated), shown
     // in random order like Spotify's Quick picks. Refreshed whenever the
@@ -180,12 +187,36 @@ void HomePage::refreshQuickPicks()
         cardWidget->setData(card);
         connect(cardWidget, &QuickPickCard::activated, this, [card] { playCard(card); });
         connect(cardWidget, &QuickPickCard::playRequested, this, [card] { playCard(card); });
-        m_quickPicksGrid->addWidget(cardWidget, i / 4, i % 4);
+        m_quickPickCards.append(cardWidget);
     }
-    for (int column = 0; column < 4; ++column)
-        m_quickPicksGrid->setColumnStretch(column, 1);
+    placeQuickPicks();
 
     setSectionHasContent(m_quickPicksSection, shown > 0);
+}
+
+void HomePage::placeQuickPicks()
+{
+    for (QWidget *card : std::as_const(m_quickPickCards))
+        m_quickPicksGrid->removeWidget(card);
+    for (int i = 0; i < m_quickPickCards.size(); ++i)
+        m_quickPicksGrid->addWidget(m_quickPickCards.at(i), i / m_quickPickColumns,
+                                    i % m_quickPickColumns);
+    for (int column = 0; column < 4; ++column)
+        m_quickPicksGrid->setColumnStretch(column, column < m_quickPickColumns ? 1 : 0);
+}
+
+void HomePage::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    const int spacing = m_quickPicksGrid ? m_quickPicksGrid->horizontalSpacing() : 0;
+    const int fourWide = 4 * QuickPickCard::kMinWidth + 3 * spacing + kContentSideMargins
+                         + style()->pixelMetric(QStyle::PM_ScrollBarExtent);
+    const int columns = width() >= fourWide ? 4 : 2;
+    if (columns == m_quickPickColumns)
+        return;
+    m_quickPickColumns = columns;
+    if (m_quickPicksGrid)
+        placeQuickPicks();
 }
 
 QWidget *HomePage::makeLiveRecentRow()

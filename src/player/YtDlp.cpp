@@ -351,40 +351,70 @@ QString YtDlp::findVideoFile(const QString &id) {
     return {};
 }
 
-QString YtDlp::findCachedFile(const QString &id) {
+int YtDlp::qualityTier(int qualityIndex)
+{
+    const int index = qBound(0, qualityIndex, 4);
+    return index == 0 ? 4 : index;
+}
+
+QString YtDlp::audioFileTag(int tier)
+{
+    return QStringLiteral("q%1").arg(qBound(1, tier, 4));
+}
+
+QString YtDlp::pickCachedAudio(const QStringList &fileNames, const QString &id, int minTier)
+{
+    // Partial downloads and the per-format/video leftovers yt-dlp leaves
+    // next to the merged file (id.f251.webm, id.video.avc.mp4) never count.
+    static const QRegularExpression leftover(QStringLiteral(R"(^(video|f\d+(-\w+)?)\.)"));
+    static const QRegularExpression tagged(QStringLiteral(R"(^q([1-4])\.(.+)$)"));
+    QString best;
+    int bestTier = 0;
+    QString untagged;
+    for (const QString &name : fileNames) {
+        if (!name.startsWith(id + QLatin1Char('.')))
+            continue;
+        if (name.endsWith(QStringLiteral(".part"), Qt::CaseInsensitive)
+            || name.endsWith(QStringLiteral(".ytdl"), Qt::CaseInsensitive))
+            continue;
+        const QString rest = name.mid(id.size() + 1);
+        if (leftover.match(rest).hasMatch())
+            continue;
+        const QRegularExpressionMatch tag = tagged.match(rest);
+        if (!tag.hasMatch()) {
+            if (untagged.isEmpty())
+                untagged = name;
+            continue;
+        }
+        if (leftover.match(tag.captured(2)).hasMatch())
+            continue;
+        const int tier = tag.captured(1).toInt();
+        if (tier >= minTier && tier > bestTier) {
+            best = name;
+            bestTier = tier;
+        }
+    }
+    return best.isEmpty() ? untagged : best;
+}
+
+QString YtDlp::findCachedFile(const QString &id, int minTier) {
     if (id.isEmpty())
         return {};
-    // Fast path: probe the extensions yt-dlp is asked for (and produces
-    // for bestaudio) directly instead of enumerating the whole cache
-    // directory on every lookup.
-    static const QStringList kExtensions = {
-        QStringLiteral("m4a"), QStringLiteral("opus"), QStringLiteral("mp3"),
-        QStringLiteral("webm"), QStringLiteral("ogg"),  QStringLiteral("flac"),
-        QStringLiteral("wav"), QStringLiteral("aac"),  QStringLiteral("mp4"),
-        QStringLiteral("mkv"),
-    };
-    const QString base = cacheDir() + QLatin1Char('/');
-    for (const QString &ext : std::as_const(kExtensions)) {
-        const QString candidate = base + id + QLatin1Char('.') + ext;
-        if (QFileInfo::exists(candidate))
-            return candidate;
-    }
     QDir dir(cacheDir());
-    const QFileInfoList entries = dir.entryInfoList({id + ".*"}, QDir::Files, QDir::Time);
-    // Skip partial downloads and the per-format/video leftovers yt-dlp
-    // leaves next to the merged file (id.f251.webm, id.video.avc.mp4).
-    static const QRegularExpression leftover(QStringLiteral(R"(^(video|f\d+(-\w+)?)\.)"));
-    for (const QFileInfo &fi : entries) {
-        if (fi.suffix().compare("part", Qt::CaseInsensitive) == 0
-            || fi.suffix().compare("ytdl", Qt::CaseInsensitive) == 0)
-            continue;
-        if (!fi.fileName().startsWith(id + "."))
-            continue;
-        if (leftover.match(fi.fileName().mid(id.size() + 1)).hasMatch())
-            continue;
-        return fi.absoluteFilePath();
+    const QString name = pickCachedAudio(dir.entryList({id + QStringLiteral(".*")}, QDir::Files),
+                                         id, minTier);
+    return name.isEmpty() ? QString() : dir.absoluteFilePath(name);
+}
+
+void YtDlp::removeLowerTierAudio(const QString &id, int tier) {
+    // A file the player still has open survives (the OS refuses the
+    // removal); the cache cycle clears it later.
+    QDir dir(cacheDir());
+    for (int lower = 1; lower < tier; ++lower) {
+        const QString prefix = id + QLatin1Char('.') + audioFileTag(lower) + QLatin1Char('.');
+        for (const QString &name : dir.entryList({prefix + QLatin1Char('*')}, QDir::Files))
+            dir.remove(name);
     }
-    return {};
 }
 
 void YtDlp::cancelSearch() {
@@ -860,7 +890,12 @@ void YtDlp::fetchVideo(const Track &track) {
 
 void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video,
                           bool forPlayback, const QString &spotifyId) {
-    const QString cached = video ? findVideoFile(videoId) : findCachedFile(videoId);
+    // Settings → Streaming quality, read live so a change applies to the
+    // next song without a restart.
+    const int quality =
+        QSettings().value(QStringLiteral("moodify/settings/streamingQuality"), 4).toInt();
+    const int tier = qualityTier(quality);
+    const QString cached = video ? findVideoFile(videoId) : findCachedFile(videoId, tier);
     if (!cached.isEmpty()) {
         if (forPlayback)
             notePlayed(videoId);
@@ -889,7 +924,8 @@ void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video
     // The ".avc." marker in video filenames lets findVideoFile tell
     // H.264 downloads apart from legacy AV1 ones (see there).
     const QString outputTemplate =
-        video ? cacheDir() + "/%(id)s.video.avc.%(ext)s" : cacheDir() + "/%(id)s.%(ext)s";
+        video ? cacheDir() + "/%(id)s.video.avc.%(ext)s"
+              : cacheDir() + "/%(id)s." + audioFileTag(tier) + ".%(ext)s";
 
 
     auto buffer = std::make_shared<QByteArray>();
@@ -971,7 +1007,8 @@ void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video
             });
 
     connect(process, &QProcess::finished, this,
-            [this, process, buffer, track, videoId, video, settled, key, spotifyId](int code, QProcess::ExitStatus status) {
+            [this, process, buffer, track, videoId, video, settled, key, spotifyId,
+             tier](int code, QProcess::ExitStatus status) {
                 if (*settled)
                     return;
                 *settled = true;
@@ -998,15 +1035,23 @@ void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video
                     }
                 };
 
+                QString path;
                 if (status != QProcess::NormalExit || code != 0) {
-                    if (!spotifyId.isEmpty())
-                        SpotifyTrackResolver::forgetMatch(spotifyId);
-                    fail(tr("Download failed: %1")
-                             .arg(QString::fromUtf8(err).trimmed().right(400)));
-                    return;
+                    // Offline after raising the quality: a lower-quality
+                    // copy in the cache still beats not playing at all.
+                    path = video ? QString() : findCachedFile(videoId, 1);
+                    if (path.isEmpty()) {
+                        if (!spotifyId.isEmpty())
+                            SpotifyTrackResolver::forgetMatch(spotifyId);
+                        fail(tr("Download failed: %1")
+                                 .arg(QString::fromUtf8(err).trimmed().right(400)));
+                        return;
+                    }
+                } else {
+                    path = video ? findVideoFile(videoId) : findCachedFile(videoId, tier);
+                    if (!video && !path.isEmpty())
+                        removeLowerTierAudio(videoId, tier);
                 }
-
-                QString path = video ? findVideoFile(videoId) : findCachedFile(videoId);
                 if (path.isEmpty()) {
 
                     const QStringList lines = QString::fromUtf8(*buffer).split('\n', Qt::SkipEmptyParts);
@@ -1060,12 +1105,6 @@ void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video
                         "/best[height<=720][vcodec^=avc]"
              << "--merge-output-format" << "mp4";
     } else {
-        // Live-read the Settings → Streaming quality index so a
-        // change applies to the next download without a restart.
-        // (Already-cached files are reused as-is.)
-        const int quality = QSettings()
-                                .value(QStringLiteral("moodify/settings/streamingQuality"), 4)
-                                .toInt();
         args << "-f" << audioFormatForQuality(quality);
     }
     args << "--no-playlist"

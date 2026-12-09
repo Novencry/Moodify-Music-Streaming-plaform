@@ -74,6 +74,15 @@ public:
     // mapping is unit-testable.
     static QString audioFormatForQuality(int qualityIndex);
 
+    // Cached audio is named "<id>.q<tier>.<ext>", tier 1 (Low) to 4
+    // (Very High; Automatic picks the same stream). A cached file is
+    // reused when its tier is at least the current setting's; untagged
+    // files from older builds are always reused. Pure for unit tests.
+    static int qualityTier(int qualityIndex);
+    static QString audioFileTag(int tier);
+    static QString pickCachedAudio(const QStringList &fileNames, const QString &id,
+                                   int minTier);
+
     // Picks the search hit to download for a song of `expectedDurationSec`
     // (0 = unknown). Hits are in the search engine's relevance order; the
     // first whose length is within max(15 s, 10%) of the expected length
@@ -137,7 +146,8 @@ private:
     // toward the cache-cycle's "played" set via notePlayed().
     void downloadVideo(const Track &track, const QString &videoId, bool video = false,
                        bool forPlayback = false, const QString &spotifyId = QString());
-    static QString findCachedFile(const QString &id);
+    static QString findCachedFile(const QString &id, int minTier);
+    static void removeLowerTierAudio(const QString &id, int tier);
     static QString findVideoFile(const QString &id);
     static void pruneCache();
     static void pruneCacheImpl();

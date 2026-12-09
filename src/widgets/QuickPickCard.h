@@ -18,7 +18,8 @@ public:
 
     void setData(const CardData &data);
     QSize sizeHint() const override { return QSize(280, 64); }
-    QSize minimumSizeHint() const override { return QSize(150, 64); }
+    static constexpr int kMinWidth = 150;
+    QSize minimumSizeHint() const override { return QSize(kMinWidth, 64); }
 
 signals:
     void activated();

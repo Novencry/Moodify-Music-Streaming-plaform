@@ -15,6 +15,15 @@ This branch is upstream Moodify **v3.0.9** plus a full review, bug fixes, new fe
 # Changelog
 Newest first. Each entry is one round of work on this branch, with its upstream base.
 
+## 2026-12-09: narrow windows; streaming quality for cached songs
+- **Upstream base:** 3.0.9.
+- **Narrow windows:** the window can now be 640 px wide (it was 1080), so it fits a quarter of a portrait screen. Below 1080 px it switches to a compact layout: the library folds to its icon rail, the right panel steps aside, and the title and player bars drop their secondary buttons (theme, friend activity, devices, equalizer, fullscreen, mini-player). Opening Now playing or Queue then fills the content area; picking anything in the library or Home brings the page back. Widening the window restores the full layout as you left it.
+- **Long song titles:** the player bar shortens them with "..." (full title in the tooltip) instead of letting them widen the bar.
+- **Quick picks:** two columns when four don't fit, instead of cutting off the fourth.
+- **Streaming quality:** a raised quality now applies to songs already in the cache. New downloads carry their quality in the file name; a cached copy below the current setting is downloaded again, and the old copy is removed. A copy at or above the setting is reused (no data spent). If the new download fails (for example offline), the old copy still plays. Songs cached by older builds have no quality tag and keep being reused until the 800 MB cache cycle clears them.
+- **Housekeeping:** removed the `azu-3.0.9` branch and the leftover worker folders under `.claude/worktrees` (their work is all on this branch).
+- **Checked:** build and all 17 test suites green (`ytdlpquality` now also covers which cached copy is picked). In the running app (test profile): dragged the window to about 700 px wide, compact layout fits with nothing cut off, Now playing swaps with the page and Home swaps back, maximizing restores sidebar, right panel and all buttons. Also seen on screen for the first time: the library repair message (on a deliberately damaged test library), the Date added column, the Artists row (real artists only), the artist page, Settings search with and without matches, the crossfade slider's 1 s to 12 s range, and the Home empty state. Not checked: streaming quality by listening or by a real re-download (no media was played).
+
 ## 2026-12-09: window snap; no audio stutter while resizing
 - **Upstream base:** 3.0.9.
 - **Snap to halves and quarters:** drag the window by its title bar to a screen edge or corner and Windows fits it to the left or right half, or to a quarter (top-left, top-right, bottom-left, bottom-right). Dragging to the top maximizes it, and dragging a maximized window away restores it. The window is still frameless: it now carries the Windows sizing frame styles with the frame itself hidden, so this is Windows' own snap.
@@ -311,32 +320,27 @@ Open items from the to-do list, now fixed:
 ## Next up
 - **Don't accept the in-app update.** It replaces this build with stock upstream.
 
-## Not fixed yet
-- **Narrow window layout:** the window can't go below 1080 x 680, so snap targets smaller than that (quarters of a portrait screen) don't fit. Needs a compact layout that collapses the side panels.
-- **Streaming quality:** a song already in the cache keeps the quality it was downloaded at.
-
 ## Your decisions
 - **Leading silence.** Many YouTube audio files start with 0.4 to 0.9 s of silence, which is the gap after Next. Trimming it makes songs start instantly, but it shifts seek positions and song lengths. Yes or no?
 - **Musixmatch lyrics.** The official developer API with your own key, as an extra lyrics source. Want it?
 
 ## Not checked in the running app yet (code-reviewed, build and tests green)
-- **Playback:**
+- **"Wrong song? Find another match":** it only appears on songs imported from Spotify, and the test profile has no Spotify sign-in. Check it on one of your imported songs.
+- **Playback** (not tested by playing media):
   - prefetch keys;
   - ffmpeg failure, now with skip-on-failure;
   - Jamendo;
   - mute at startup;
-  - pause, Previous and seek.
+  - pause, Previous and seek;
+  - a raised streaming quality re-downloading a cached song.
 - **Discord:** reconnect, the watchdog, and the new paused and start-time behaviour.
 - **Screens and controls:**
-  - Settings search;
   - lyrics states;
-  - the artist page fixes;
-  - Home empty states;
   - fullscreen arrow keys;
   - progress bar keyboard and wheel seek.
 - **Windows and installer:** the mini-player window, and the new uninstaller (it needs an NSIS build).
 
 ## Housekeeping (on the dev machine)
-- **Worker copies:** `.claude/work/core` and `.claude/work/ui`. Remove them when done.
-- **Start-menu shortcuts:** remove "Moodify Dev" and "Moodify Original".
-- **Test copy of the program:** `build\MusicPlayer.exe` is a copy of `build\Moodify.exe`, kept only for screen-control testing.
+- **Start-menu shortcuts:** "Moodify" and "Moodify Dev" both open `build\Moodify.exe`.
+- **Old program file:** `build\Moodify.running-old.exe` is the previous build, moved aside because it was running. Delete it once that Moodify is closed.
+- **Test copy of the program:** `build\MusicPlayer.exe` is a stale copy kept only for screen-control testing; nothing launches it.

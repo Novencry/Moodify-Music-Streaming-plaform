@@ -12,6 +12,7 @@ class QTimer;
 class QToolButton;
 class BarsLoaderWidget;
 class CoverWidget;
+class ElideLabel;
 class QGraphicsDropShadowEffect;
 
 
@@ -29,6 +30,9 @@ public:
     void setEqualizerActive(bool active);
 
     void setMiniPlayerActive(bool active);
+
+    // Narrow windows: drop the secondary buttons and shorten the volume slider.
+    void setCompact(bool compact);
 
 signals:
     void nowPlayingToggled();
@@ -65,8 +69,8 @@ private:
 
     CoverWidget *m_cover = nullptr;
     BarsLoaderWidget *m_loader = nullptr;
-    QLabel *m_title = nullptr;
-    QLabel *m_artist = nullptr;
+    ElideLabel *m_title = nullptr;
+    ElideLabel *m_artist = nullptr;
     QToolButton *m_like = nullptr;
     QToolButton *m_shuffle = nullptr;
     QToolButton *m_repeat = nullptr;
@@ -79,6 +83,7 @@ private:
     QToolButton *m_lyricsButton = nullptr;
     QToolButton *m_eqButton = nullptr;
     QToolButton *m_miniButton = nullptr;
+    QList<QWidget *> m_wideOnly;
     Track m_track;
     bool m_seeking = false;
     bool m_playing = false;

@@ -106,6 +106,11 @@ private:
     void openProfile();
     void openSettings();
     void setRightPanelVisible(bool visible);
+    // Below kWideLayoutWidth the side panels fold away so the window fits
+    // half- and quarter-screen snaps; the right panel then takes the
+    // content area's place while it is open.
+    void setCompactLayout(bool compact);
+    void syncCompactPanels();
     void toggleFullscreen();
     void toggleMiniPlayer();
     void restoreSpotifySession();
@@ -148,6 +153,11 @@ private:
     QSplitter *m_splitter = nullptr;
     QStackedWidget *m_stack = nullptr;
     NowPlayingPanel *m_rightPanel = nullptr;
+    QWidget *m_centerCard = nullptr;
+    int m_rightPanelWideMax = QWIDGETSIZE_MAX;
+    bool m_compact = false;
+    bool m_sidebarFoldedForCompact = false;
+    bool m_rightPanelOpenBeforeCompact = false;
     PlayerBar *m_playerBar = nullptr;
     EqualizerPage *m_eqPage = nullptr;
     FullscreenPlayer *m_fullscreenPlayer = nullptr;

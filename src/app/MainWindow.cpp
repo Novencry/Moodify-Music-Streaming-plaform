@@ -86,6 +86,14 @@
 
 using namespace moodify;
 
+namespace {
+// The three-column layout needs this much width; below it the window
+// switches to the compact layout, which fits down to kCompactMinWidth.
+constexpr int kWideLayoutWidth = 1080;
+constexpr int kCompactMinWidth = 640;
+constexpr int kMinHeight = 680;
+} // namespace
+
 MainWindow::~MainWindow()
 {
     // Parentless top-level (see toggleMiniPlayer): not a QObject
@@ -196,7 +204,7 @@ void MainWindow::setupUi()
 {
     setWindowTitle(QStringLiteral("Moodify"));
     setWindowFlag(Qt::FramelessWindowHint);
-    setMinimumSize(1080, 680);
+    setMinimumSize(kCompactMinWidth, kMinHeight);
     resize(1440, 900);
     enableNativeSnap();
 
@@ -226,6 +234,7 @@ void MainWindow::setupUi()
     m_sidebar = new LibrarySidebar(m_splitter);
 
     auto *centerCard = new QFrame(m_splitter);
+    m_centerCard = centerCard;
     centerCard->setObjectName(QStringLiteral("ContentCard"));
     centerCard->setAttribute(Qt::WA_StyledBackground);
     // (sanded-glass background comes from the app stylesheet)
@@ -259,6 +268,7 @@ void MainWindow::setupUi()
     // fights the layout.
 
     m_rightPanel = new NowPlayingPanel(m_splitter);
+    m_rightPanelWideMax = m_rightPanel->maximumWidth();
 
     m_splitter->addWidget(m_sidebar);
     m_splitter->addWidget(centerCard);
@@ -898,7 +908,8 @@ void MainWindow::closeEvent(QCloseEvent *event)
         QSettings settings;
         if (!isFullScreen())
             settings.setValue(QStringLiteral("moodify/geometry"), saveGeometry());
-        settings.setValue(QStringLiteral("moodify/splitter"), m_splitter->saveState());
+        if (!m_compact)
+            settings.setValue(QStringLiteral("moodify/splitter"), m_splitter->saveState());
     }
     QMainWindow::closeEvent(event);
 }
@@ -1099,6 +1110,8 @@ void MainWindow::navigateTo(QWidget *page)
 {
     if (!page)
         return;
+    if (m_compact)
+        m_rightPanel->hide();
     cancelPendingNavigation();
     if (page == m_currentPage)
         return;
@@ -1473,6 +1486,37 @@ void MainWindow::setRightPanelVisible(bool visible)
     m_rightPanel->setVisible(visible);
 }
 
+void MainWindow::setCompactLayout(bool compact)
+{
+    if (m_compact == compact)
+        return;
+    m_compact = compact;
+
+    m_titleBar->setCompact(compact);
+    m_playerBar->setCompact(compact);
+    if (compact) {
+        m_sidebarFoldedForCompact = !m_sidebar->isCollapsed();
+        m_sidebar->setCollapsed(true);
+        m_rightPanelOpenBeforeCompact = !m_rightPanel->isHidden();
+        m_rightPanel->hide();
+    } else {
+        if (m_sidebarFoldedForCompact)
+            m_sidebar->setCollapsed(false);
+        m_sidebarFoldedForCompact = false;
+        m_rightPanel->setVisible(m_rightPanelOpenBeforeCompact);
+    }
+    syncCompactPanels();
+}
+
+void MainWindow::syncCompactPanels()
+{
+    if (!m_rightPanel || !m_centerCard)
+        return;
+    const bool panelOpen = !m_rightPanel->isHidden();
+    m_centerCard->setVisible(!(m_compact && panelOpen));
+    m_rightPanel->setMaximumWidth(m_compact ? QWIDGETSIZE_MAX : m_rightPanelWideMax);
+}
+
 void MainWindow::toggleFullscreen()
 {
     clearResizeCursor();
@@ -1543,6 +1587,7 @@ void MainWindow::toggleMiniPlayer()
 void MainWindow::resizeEvent(QResizeEvent *event)
 {
     QMainWindow::resizeEvent(event);
+    setCompactLayout(width() < kWideLayoutWidth);
 
     // While a resize drag is in flight (this fires per drag tick), pause
     // the expensive per-frame work; m_resizeSettleTimer restores it once
@@ -1950,6 +1995,9 @@ void MainWindow::updateResizeCursor(Qt::Edges edges)
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 {
+    if (watched == m_rightPanel
+        && (event->type() == QEvent::ShowToParent || event->type() == QEvent::HideToParent))
+        syncCompactPanels();
     if (event->type() == QEvent::MouseMove || event->type() == QEvent::MouseButtonPress) {
         if (auto *widget = qobject_cast<QWidget *>(watched);
             widget && widget->window() == this) {

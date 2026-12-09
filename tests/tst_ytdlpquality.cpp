@@ -27,6 +27,37 @@ private slots:
         QCOMPARE(YtDlp::audioFormatForQuality(99), YtDlp::audioFormatForQuality(4));
     }
 
+    void cachedAudioMeetsTheCurrentQuality()
+    {
+        const QString id = QStringLiteral("abc123");
+        const auto pick = [&](const QStringList &files, int quality) {
+            return YtDlp::pickCachedAudio(files, id, YtDlp::qualityTier(quality));
+        };
+
+        // Automatic and Very High share the top tier.
+        QCOMPARE(YtDlp::qualityTier(0), YtDlp::qualityTier(4));
+        // New downloads carry their tier in the name.
+        QCOMPARE(YtDlp::audioFileTag(2), QStringLiteral("q2"));
+
+        // A Low download is not good enough once Very High is chosen.
+        QCOMPARE(pick({QStringLiteral("abc123.q1.m4a")}, 4), QString());
+        // A higher-tier file is reused for a lower setting (no data spent).
+        QCOMPARE(pick({QStringLiteral("abc123.q4.m4a")}, 1), QStringLiteral("abc123.q4.m4a"));
+        // The best of several cached tiers wins.
+        QCOMPARE(pick({QStringLiteral("abc123.q2.m4a"), QStringLiteral("abc123.q3.webm")}, 2),
+                 QStringLiteral("abc123.q3.webm"));
+        // Untagged files from older builds are still served.
+        QCOMPARE(pick({QStringLiteral("abc123.m4a")}, 4), QStringLiteral("abc123.m4a"));
+        // Partial downloads, per-format leftovers, video files and other ids never count.
+        QCOMPARE(pick({QStringLiteral("abc123.q4.m4a.part"), QStringLiteral("abc123.q4.f251.webm"),
+                       QStringLiteral("abc123.video.avc.mp4"), QStringLiteral("abc123.f140.m4a"),
+                       QStringLiteral("abc1234.q4.m4a"), QStringLiteral("abc123.q4.m4a.ytdl")},
+                      1),
+                 QString());
+        // The cycle's id parsing still sees the bare id.
+        QCOMPARE(YtDlp::cacheIdForFileName(QStringLiteral("abc123.q3.m4a")), id);
+    }
+
     void searchMatchRejectsDifferentVersions()
     {
         const auto hit = [](const char *id, double seconds) {

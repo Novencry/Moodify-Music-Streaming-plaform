@@ -2,6 +2,7 @@
 
 #include "BarsLoader.h"
 #include "CoverWidget.h"
+#include "ElideLabel.h"
 #include "Navigation.h"
 #include "PlayerController.h"
 #include "Theme.h"
@@ -124,10 +125,10 @@ PlayerBar::PlayerBar(QWidget *parent)
     textColumn->setContentsMargins(0, 0, 0, 0);
     textColumn->setSpacing(2);
     textColumn->addStretch(1);
-    m_title = new QLabel(left);
+    m_title = new ElideLabel(left);
     m_title->setFont(Theme::font(13, QFont::DemiBold));
     m_title->setFixedHeight(18);
-    m_artist = new QLabel(left);
+    m_artist = new ElideLabel(left);
     m_artist->setObjectName(QStringLiteral("MutedLabel"));
     m_artist->setFont(Theme::font(11));
     m_artist->setFixedHeight(16);
@@ -258,6 +259,7 @@ PlayerBar::PlayerBar(QWidget *parent)
     rightLayout->addWidget(equalizer);
     rightLayout->addWidget(fullscreen);
     rightLayout->addWidget(miniPlayer);
+    m_wideOnly = {device, equalizer, fullscreen, miniPlayer};
     root->addWidget(right, 3);
 
 
@@ -384,6 +386,13 @@ void PlayerBar::setMiniPlayerActive(bool active)
                                       active ? Theme::green() : barInk(), 17));
     m_miniButton->setToolTip(active ? QStringLiteral("Close mini-player")
                                     : QStringLiteral("Mini-player"));
+}
+
+void PlayerBar::setCompact(bool compact)
+{
+    for (QWidget *widget : std::as_const(m_wideOnly))
+        widget->setVisible(!compact);
+    m_volume->setFixedWidth(compact ? 72 : 128);
 }
 
 void PlayerBar::setLyricsActive(bool active)
