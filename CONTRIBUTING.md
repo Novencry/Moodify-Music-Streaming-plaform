@@ -94,7 +94,7 @@ you add a new parser.
 
 `.github/workflows/build.yml` runs three jobs on pushes to `main` and PRs:
 
-- **build-and-test** — `/WX` Release build, all 14 suites.
+- **build-and-test** — `/WX` Release build, all 18 suites.
 - **coverage** — Debug build under OpenCppCoverage, Cobertura XML uploaded as
   the `coverage-xml` artifact.
 - **quality** — `clang-format` and `cppcheck` on the changed C/C++ files

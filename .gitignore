@@ -20,5 +20,4 @@ CMakeSettings.json
 compile_commands.json
 
 # Any CMake build tree (build-*, cmake-build-*)
-build*/
 cmake-build-*/
