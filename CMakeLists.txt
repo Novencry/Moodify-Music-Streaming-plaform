@@ -365,6 +365,43 @@ if(MOODIFY_GROQ_API_KEY)
     message(STATUS "Baking a shared Groq API key into this build (release key; extractable from the binary)")
 endif()
 
+# Test runtime deployment, ONCE on the core library (not per test exe):
+# every test executable outputs into the build root in our presets, and
+# 30 parallel POST_BUILD copies of the same DLLs into that one directory
+# race each other on Windows (intermittent "Error copying file" build
+# failures, seen in CI's Debug coverage job). moodify_core is built
+# exactly once and before any test links, so its POST_BUILD copy is
+# race-free and always in place for ctest/manual runs.
+if(WIN32)
+    set(_moodify_runtime_dlls "")
+    foreach(_lib IN ITEMS
+            Qt6::Core Qt6::Gui Qt6::Test Qt6::Widgets
+            Qt6::Network Qt6::Svg Qt6::Sql Qt6::Multimedia Qt6::TextToSpeech)
+        if(TARGET ${_lib})
+            list(APPEND _moodify_runtime_dlls $<TARGET_FILE:${_lib}>)
+        endif()
+    endforeach()
+    if(_moodify_runtime_dlls)
+        add_custom_command(TARGET moodify_core POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_moodify_runtime_dlls} ${CMAKE_BINARY_DIR}
+            COMMENT "Deploying Qt runtime DLLs next to test executables")
+    endif()
+    if(TARGET Qt6::QOffscreenIntegrationPlugin)
+        add_custom_command(TARGET moodify_core POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/platforms
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    $<TARGET_FILE:Qt6::QOffscreenIntegrationPlugin> ${CMAKE_BINARY_DIR}/platforms
+            COMMENT "Deploying qoffscreen platform plugin")
+    endif()
+    if(TARGET Qt6::QSQLiteDriverPlugin)
+        add_custom_command(TARGET moodify_core POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/sqldrivers
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    $<TARGET_FILE:Qt6::QSQLiteDriverPlugin> ${CMAKE_BINARY_DIR}/sqldrivers
+            COMMENT "Deploying QSQLite driver")
+    endif()
+endif()
+
 target_precompile_headers(moodify_core PRIVATE <QtWidgets>)
 moodify_apply_warning_options(moodify_core)
 

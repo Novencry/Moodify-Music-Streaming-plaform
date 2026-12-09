@@ -8,34 +8,12 @@
 
 find_package(Qt6 REQUIRED COMPONENTS Test)
 
-# Test executables need their Qt DLLs beside them (windeployqt only runs
-# for MusicPlayer, which does not use QtTest). Copy the runtime next to
-# each test exe on Windows so `ctest` and manual runs work from any
-# build tree, including CI.
+# Test runtime deployment happens ONCE via moodify_core's POST_BUILD in
+# the top-level CMakeLists (all test exes share the build root in our
+# presets). Per-target copies raced each other under parallel Ninja
+# builds ("Error copying file" failures in CI), so this is a no-op kept
+# for the call sites below.
 function(moodify_copy_test_runtime target)
-    if(WIN32)
-        foreach(_lib IN ITEMS
-                Qt6::Core Qt6::Gui Qt6::Test Qt6::Widgets
-                Qt6::Network Qt6::Svg Qt6::Sql Qt6::Multimedia Qt6::TextToSpeech)
-            if(TARGET ${_lib})
-                add_custom_command(TARGET ${target} POST_BUILD
-                    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                            $<TARGET_FILE:${_lib}> $<TARGET_FILE_DIR:${target}>
-                    COMMENT "Deploying ${_lib} next to ${target}")
-            endif()
-        endforeach()
-        # Widget tests run headless via QT_QPA_PLATFORM=offscreen; the
-        # plugin must sit in platforms/ next to the test exe (the app's
-        # windeployqt only ships qwindows).
-        if(TARGET Qt6::QOffscreenIntegrationPlugin)
-            add_custom_command(TARGET ${target} POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:${target}>/platforms
-                COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                        $<TARGET_FILE:Qt6::QOffscreenIntegrationPlugin>
-                        $<TARGET_FILE_DIR:${target}>/platforms
-                COMMENT "Deploying qoffscreen platform plugin next to ${target}")
-        endif()
-    endif()
 endfunction()
 
 # moodify_add_test(<name>
@@ -54,15 +32,8 @@ function(moodify_add_test name)
     moodify_apply_warning_options(tst_${name})
     moodify_copy_test_runtime(tst_${name})
 
-    if(ARG_SQLITE AND WIN32 AND TARGET Qt6::QSQLiteDriverPlugin)
-        add_custom_command(TARGET tst_${name} POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E make_directory
-                    $<TARGET_FILE_DIR:tst_${name}>/sqldrivers
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                    $<TARGET_FILE:Qt6::QSQLiteDriverPlugin>
-                    $<TARGET_FILE_DIR:tst_${name}>/sqldrivers/
-            COMMENT "Deploying QSQLite driver next to tst_${name}")
-    endif()
+    # SQLITE is kept as a marker argument for readability; the driver is
+    # deployed once by moodify_core's POST_BUILD (see above).
 
     add_test(NAME ${name} COMMAND tst_${name})
     set_tests_properties(${name} PROPERTIES TIMEOUT 120)

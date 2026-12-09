@@ -38,6 +38,17 @@ class TestAiClient : public QObject
     Q_OBJECT
 
 private slots:
+    void initTestCase()
+    {
+        // QSettings needs an organization/application scope or writes
+        // silently go nowhere (which masks the baked-key default-on
+        // path in AiClient::reloadConfig under release builds).
+        QCoreApplication::setOrganizationName(QStringLiteral("MoodifyAiClientTest"));
+        QCoreApplication::setApplicationName(QStringLiteral("tst_aiclient"));
+        QSettings().remove(QStringLiteral("moodify/ai"));
+        QSettings().sync();
+    }
+
     void cloudResponseParsing()
     {
         const QString content = AiClient::contentFromResponse(
@@ -101,6 +112,7 @@ private slots:
         QSettings settings;
         settings.remove(QStringLiteral("moodify/ai/ttsModel"));
         settings.remove(QStringLiteral("moodify/ai/ttsVoice"));
+        settings.sync(); // Windows QSettings: visible to other instances only after sync
         QCOMPARE(AiClient::ttsModel(), QStringLiteral("canopylabs/orpheus-v1-english"));
         QCOMPARE(AiClient::ttsVoice(), QStringLiteral("autumn"));
 
@@ -121,6 +133,7 @@ private slots:
         QSettings settings;
         settings.setValue(QStringLiteral("moodify/ai/enabled"), false);
         settings.remove(QStringLiteral("moodify/ai/apiKey"));
+        settings.sync(); // must be visible to AiClient's own QSettings read
         QNetworkAccessManager network;
         AiClient client(&network);
         QVERIFY(!client.isConfigured());
