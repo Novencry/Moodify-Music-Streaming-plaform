@@ -17,6 +17,14 @@ env:
   # Cache-key label only (commas are invalid in cache keys); the aqt
   # install steps pass the modules space-separated.
   QT_MODULES: qtmultimedia-qtspeech
+  # Shared Groq API key baked into release builds ONLY (build.yml/CI and
+  # dev builds stay keyless), supplied from the GROQ_API_KEY Actions
+  # secret so the key never enters git history. NOTE: the key is still
+  # extractable from the shipped binary — it is a shared free-tier key
+  # whose quota every install draws from. Rotate the Actions secret
+  # when Groq revokes/limits it. A user's own Settings key always
+  # overrides the baked one at runtime.
+  MOODIFY_GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
 
 jobs:
   release:
@@ -65,7 +73,9 @@ jobs:
         shell: pwsh
         env:
           QTDIR: C:\Qt\${{ env.QT_VERSION }}\msvc2022_64
-        run: cmake --preset release
+        run: |
+          cmake --preset release "-DMOODIFY_GROQ_API_KEY=$env:MOODIFY_GROQ_API_KEY"
+          if ($LASTEXITCODE -ne 0) { throw "cmake configure failed" }
 
       - name: Build
         run: cmake --build --preset release

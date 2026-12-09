@@ -445,6 +445,8 @@ void MainWindow::startDjSession()
     if (m_djSets.isEmpty()) {
         emit m_context.playerController.statusChanged(
             tr("DJ: play some songs first so I can learn your taste"));
+        if (m_homePage)
+            m_homePage->setDjActive(false); // the checkable button toggled itself on click
         return;
     }
 
@@ -530,6 +532,8 @@ void MainWindow::advanceDjSet()
     }
     controller->setQueue(newQueue);
     m_djSetIndex = nextIndex;
+    if (m_homePage)
+        m_homePage->setDjActive(true); // the click unchecked the button; session continues
     controller->playTrack(m_djSets.at(nextIndex).tracks.first(), newQueue);
     persistDjSession();
     speakDjIntro(m_djSets.at(nextIndex));

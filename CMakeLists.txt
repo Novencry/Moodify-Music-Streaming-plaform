@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(MusicPlayer VERSION 3.4.0 LANGUAGES CXX)
+project(MusicPlayer VERSION 3.4.1 LANGUAGES CXX)
 
 # Default to Release so a bare `cmake -S . -B build` is never an
 # unoptimized accidental build.
@@ -30,6 +30,13 @@ option(MOODIFY_TTS "Enable spoken DJ narration when Qt TextToSpeech is available
 # sent once an endpoint is configured (this, the
 # MOODIFY_DIAGNOSTICS_ENDPOINT env var, or moodify/diagnostics/endpoint).
 set(MOODIFY_DIAGNOSTICS_URL "" CACHE STRING "Diagnostics report endpoint URL (empty = queue locally)")
+# Optional baked-in Groq API key for release builds. WARNING: a key
+# compiled into the shipped binary is extractable by anyone with the
+# installer, so this must be a dedicated shared/free-tier key whose
+# quota may be burned by third parties — never a private personal key.
+# Empty (default) = Groq works only with a user-supplied key from
+# Settings. A user's own Settings key always overrides the baked one.
+set(MOODIFY_GROQ_API_KEY "" CACHE STRING "Baked-in Groq API key for release builds (shared key; extractable from binary)")
 
 if(MOODIFY_USE_COMPILER_CACHE)
     find_program(MOODIFY_COMPILER_CACHE NAMES sccache ccache)
@@ -351,6 +358,11 @@ endif()
 
 if(MOODIFY_DIAGNOSTICS_URL)
     target_compile_definitions(moodify_core PRIVATE MOODIFY_DIAGNOSTICS_URL=\"${MOODIFY_DIAGNOSTICS_URL}\")
+endif()
+
+if(MOODIFY_GROQ_API_KEY)
+    target_compile_definitions(moodify_core PRIVATE MOODIFY_GROQ_API_KEY="${MOODIFY_GROQ_API_KEY}")
+    message(STATUS "Baking a shared Groq API key into this build (release key; extractable from the binary)")
 endif()
 
 target_precompile_headers(moodify_core PRIVATE <QtWidgets>)

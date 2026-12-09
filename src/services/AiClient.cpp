@@ -75,6 +75,20 @@ QString AiClient::defaultModel()
     return QStringLiteral("openai/gpt-oss-120b");
 }
 
+QString AiClient::bakedApiKey()
+{
+#ifdef MOODIFY_GROQ_API_KEY
+    return QStringLiteral(MOODIFY_GROQ_API_KEY);
+#else
+    return {};
+#endif
+}
+
+bool AiClient::hasBakedApiKey()
+{
+    return !bakedApiKey().isEmpty();
+}
+
 bool AiClient::isConfigured() const
 {
     return m_enabled && m_network && !m_apiKey.trimmed().isEmpty()
@@ -84,13 +98,19 @@ bool AiClient::isConfigured() const
 void AiClient::reloadConfig()
 {
     const QSettings settings;
-    m_enabled = settings.value(QStringLiteral("moodify/ai/enabled"), false).toBool();
+    // Release builds with a baked shared key default Cloud AI on until
+    // the user explicitly turns it off (persisted false wins).
+    m_enabled = settings.contains(QStringLiteral("moodify/ai/enabled"))
+        ? settings.value(QStringLiteral("moodify/ai/enabled")).toBool()
+        : hasBakedApiKey();
     m_model = settings.value(QStringLiteral("moodify/ai/model"), defaultModel())
                   .toString()
                   .trimmed();
     if (m_model.isEmpty())
         m_model = defaultModel();
     m_apiKey = SecureTokenStore::readSecret(QStringLiteral("moodify/ai/apiKey")).trimmed();
+    if (m_apiKey.isEmpty())
+        m_apiKey = bakedApiKey(); // shared release key; user key above wins
 }
 
 QString AiClient::opName(Op op)

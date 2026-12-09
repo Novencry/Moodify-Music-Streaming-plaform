@@ -671,15 +671,18 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
            tr("Free developer key from jamendo.com — enables Jamendo search results"),
            jamendoIdEdit, QStringLiteral("jamendo client id api key free catalog"), true);
 
-    // Cloud AI (Groq free tier, BYOK): DJ intro lines and Discover
-    // Weekly reranking. Cloud-only — there is no local-model endpoint.
-    // Every feature keeps its local logic as fallback.
+    // Cloud AI (Groq free tier): DJ intro lines and Discover Weekly
+    // reranking. Cloud-only — there is no local-model endpoint. Every
+    // feature keeps its local logic as fallback. Release builds may
+    // ship a shared baked-in key (toggle defaults on then); a personal
+    // key entered below always overrides it.
     addSection(tr("Cloud AI (Groq free tier)"), true);
     auto *aiToggle = addToggleRow(
         tr("Use Groq cloud AI"),
         tr("Enhance DJ set intros and Discover Weekly with a free-tier "
-           "Groq model (your own API key; local logic remains the fallback)"),
-        false, QStringLiteral("groq cloud ai artificial intelligence free tier api key gpt-oss"),
+           "Groq model (shared release key or your own API key; local logic remains the fallback)"),
+        AiClient::hasBakedApiKey(),
+        QStringLiteral("groq cloud ai artificial intelligence free tier api key gpt-oss"),
         QStringLiteral("moodify/ai/enabled"), true);
     connect(aiToggle, &ToggleSwitch::toggled, this,
             [this](bool) {

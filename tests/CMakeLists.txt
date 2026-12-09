@@ -172,5 +172,9 @@ moodify_add_test(aiclient SOURCES tst_aiclient.cpp)
 # names on the player bar (offscreen widget construction).
 moodify_add_test(accessibility SOURCES tst_accessibility.cpp OFFSCREEN SQLITE)
 
+# DJ session smoke test: real MainWindow, seeded stats/library, DJ
+# button click -> intro + hard-reset behavior (offscreen).
+moodify_add_test(djsession SOURCES tst_djsession.cpp OFFSCREEN SQLITE)
+
 # Local tag editing round-trips (ID3v2 / FLAC fixtures built in-test).
 moodify_add_test(tags SOURCES tst_tags.cpp)

@@ -6,6 +6,19 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
+## [3.4.1] - 2026-12-09
+
+### Changed
+- **Release builds ship with Groq enabled**: the release workflow bakes
+  a shared free-tier Groq API key into the installer (CMake
+  `MOODIFY_GROQ_API_KEY`), so DJ set intros and the Discover Weekly
+  rerank work out of the box with no key entry. The toggle defaults
+  on in baked-key builds until the user turns it off, and a personal
+  key from Settings always overrides the shared one. Note the baked
+  key is extractable from the binary and its quota is shared across
+  installs; rotate the `GROQ_API_KEY` Actions secret if Groq limits
+  it. Dev/CI builds remain keyless (BYOK only).
+
 ## [3.4.0] - 2026-12-09
 
 ### Added

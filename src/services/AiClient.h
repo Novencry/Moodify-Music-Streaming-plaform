@@ -54,6 +54,13 @@ public:
     static QString endpointUrl();
     static QString defaultModel();
 
+    // Release builds may bake in a shared Groq key (CMake
+    // MOODIFY_GROQ_API_KEY). It is only a fallback: a user key from
+    // Settings always wins, and the Cloud AI toggle defaults on only
+    // when a baked key exists and the user has never set the toggle.
+    static QString bakedApiKey();
+    static bool hasBakedApiKey();
+
     // Pure helpers (unit-tested, no network).
     static QString contentFromResponse(const QByteArray &payload, QString *error = nullptr);
     static bool jsonObjectFromContent(const QString &content, QJsonObject *out);
