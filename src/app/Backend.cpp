@@ -22,6 +22,7 @@
 #include "Player.h"
 #include "ScrobbleClient.h"
 #include "SecureTokenStore.h"
+#include "TogetherSession.h"
 #include "SpotifyClient.h"
 #include "UpdateChecker.h"
 #include "YtDlp.h"
@@ -162,6 +163,36 @@ DiscordRichPresence *Backend::discord()
         m_discord->setEnabled(enabled);
     }
     return m_discord;
+}
+
+TogetherSession *Backend::together()
+{
+    if (!m_together) {
+        m_together = new TogetherSession(m_network, this);
+        // Discord Listen Along: advertise the active room's code in
+        // the presence (secrets.join) and route join clicks back into
+        // Together. The secret is "moodify-together:<join code>".
+        connect(m_together, &TogetherSession::stateChanged, this, [this] {
+            const QString secret = m_together->isActive() && !m_together->sessionCode().isEmpty()
+                ? QStringLiteral("moodify-together:") + m_together->sessionCode()
+                : QString();
+            const int partySize = qMax(1, m_together->participants().size());
+            discord()->setJoinSecret(secret, m_together->sessionId(), partySize);
+        });
+        connect(discord(), &DiscordRichPresence::joinSecretReceived, this,
+                [this](const QString &secret) {
+                    QString code = secret;
+                    const QString prefix = QStringLiteral("moodify-together:");
+                    if (code.startsWith(prefix))
+                        code = code.mid(prefix.size());
+                    code = code.trimmed().toUpper();
+                    if (code.isEmpty() || code == m_together->sessionCode())
+                        return;
+                    qInfo() << "Discord RPC: joining Together room" << code << "via Listen Along";
+                    m_together->joinWithCode(code);
+                });
+    }
+    return m_together;
 }
 
 } // namespace moodify

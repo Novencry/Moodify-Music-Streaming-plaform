@@ -32,6 +32,15 @@ public:
                      int durationSec = 0);
     void clear();
 
+    // Listen Along join: when non-empty, the activity carries
+    // secrets.join (+ party) so friends can click Listen Along on
+    // this profile to join the same Together room. Empty clears it.
+    void setJoinSecret(const QString &secret, const QString &partyId = {}, int partySize = 0);
+    void replyJoinRequest(const QString &userId, bool accept);
+
+signals:
+    void joinSecretReceived(const QString &secret);
+
 private slots:
     void onConnected();
     void onDisconnected();
@@ -76,6 +85,9 @@ private:
     QTimer *m_activityRateTimer = nullptr;
     bool m_activityDirty = false;
     qint64 m_lastActivitySentMs = 0;
+    QString m_joinSecret;
+    QString m_partyId;
+    int m_partySize = 0;
 };
 
 } // namespace moodify

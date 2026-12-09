@@ -28,6 +28,7 @@ class UpdateChecker;
 class NotificationService;
 class ScrobbleClient;
 class AiClient;
+class TogetherSession;
 
 
 struct RemotePlaylist {
@@ -81,6 +82,8 @@ public:
     // Groq cloud AI (DJ lines, mix reranking; lazy
     // configuration from QSettings/SecureTokenStore in its ctor).
     AiClient *ai() const { return m_ai; }
+    // Together listening sessions (lazy, like discord()).
+    TogetherSession *together();
     QNetworkAccessManager *network() const { return m_network; }
 
 private:
@@ -107,6 +110,7 @@ private:
     NotificationService *m_notifications = nullptr;
     ScrobbleClient *m_scrobbler = nullptr;
     AiClient *m_ai = nullptr;
+    TogetherSession *m_together = nullptr;
 };
 
 } // namespace moodify

@@ -80,6 +80,10 @@ endfunction()
 find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Multimedia Network Svg Sql LinguistTools)
 if(MOODIFY_TTS)
     find_package(Qt6 COMPONENTS TextToSpeech QUIET)
+find_package(Qt6 COMPONENTS WebSockets QUIET)
+if(Qt6WebSockets_FOUND)
+    message(STATUS "Qt WebSockets found: Together sessions enabled")
+endif()
     if(NOT Qt6TextToSpeech_FOUND)
         message(WARNING "MOODIFY_TTS is ON but the Qt TextToSpeech module was not found; "
                         "DJ narration will be text-only. Install it with: "
@@ -150,6 +154,8 @@ add_library(moodify_core STATIC
     src/widgets/MiniPlayer.h
     src/widgets/LocalTagDialog.cpp
     src/widgets/LocalTagDialog.h
+    src/widgets/TogetherDialog.cpp
+    src/widgets/TogetherDialog.h
     src/widgets/ModalDialog.cpp
     src/widgets/ModalDialog.h
     src/widgets/UpdateDialog.cpp
@@ -270,6 +276,10 @@ add_library(moodify_core STATIC
     src/services/DeezerAlbumClient.h
     src/services/DiscordRichPresence.cpp
     src/services/DiscordRichPresence.h
+    src/services/TogetherClient.cpp
+    src/services/TogetherClient.h
+    src/services/TogetherSession.cpp
+    src/services/TogetherSession.h
     src/services/DownloadManager.cpp
     src/services/DownloadManager.h
     src/services/DiagnosticsReporter.cpp
@@ -359,6 +369,11 @@ target_link_libraries(moodify_core PUBLIC
 if(MOODIFY_TTS AND Qt6TextToSpeech_FOUND)
     target_compile_definitions(moodify_core PUBLIC MOODIFY_TTS=1)
     target_link_libraries(moodify_core PUBLIC Qt6::TextToSpeech)
+endif()
+
+if(Qt6WebSockets_FOUND)
+    target_compile_definitions(moodify_core PUBLIC MOODIFY_TOGETHER_WS=1)
+    target_link_libraries(moodify_core PUBLIC Qt6::WebSockets)
 endif()
 
 if(MOODIFY_DIAGNOSTICS_URL)
