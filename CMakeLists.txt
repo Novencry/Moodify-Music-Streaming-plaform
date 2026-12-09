@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(MusicPlayer VERSION 3.2.0 LANGUAGES CXX)
+project(MusicPlayer VERSION 3.2.1 LANGUAGES CXX)
 
 # Default to Release so a bare `cmake -S . -B build` is never an
 # unoptimized accidental build.
@@ -25,6 +25,11 @@ option(MOODIFY_USE_COMPILER_CACHE "Use sccache/ccache when available" OFF)
 # default: the Qt install must include the TextToSpeech module, and DJ
 # lines are shown as status text when speech is unavailable.
 option(MOODIFY_TTS "Enable spoken DJ narration (Qt TextToSpeech)" OFF)
+# Always-on anonymous diagnostics endpoint (crash/performance reports).
+# Empty = reports queue locally in <app-data>/diagnostics-outbox and are
+# sent once an endpoint is configured (this, the
+# MOODIFY_DIAGNOSTICS_ENDPOINT env var, or moodify/diagnostics/endpoint).
+set(MOODIFY_DIAGNOSTICS_URL "" CACHE STRING "Diagnostics report endpoint URL (empty = queue locally)")
 
 if(MOODIFY_USE_COMPILER_CACHE)
     find_program(MOODIFY_COMPILER_CACHE NAMES sccache ccache)
@@ -246,6 +251,8 @@ add_library(moodify_core STATIC
     src/services/DiscordRichPresence.h
     src/services/DownloadManager.cpp
     src/services/DownloadManager.h
+    src/services/DiagnosticsReporter.cpp
+    src/services/DiagnosticsReporter.h
     src/services/DjNarration.cpp
     src/services/DjNarration.h
     src/services/PromptPlaylist.cpp
@@ -329,6 +336,10 @@ target_link_libraries(moodify_core PUBLIC
 if(MOODIFY_TTS)
     target_compile_definitions(moodify_core PUBLIC MOODIFY_TTS=1)
     target_link_libraries(moodify_core PUBLIC Qt6::TextToSpeech)
+endif()
+
+if(MOODIFY_DIAGNOSTICS_URL)
+    target_compile_definitions(moodify_core PRIVATE MOODIFY_DIAGNOSTICS_URL=\"${MOODIFY_DIAGNOSTICS_URL}\")
 endif()
 
 target_precompile_headers(moodify_core PRIVATE <QtWidgets>)

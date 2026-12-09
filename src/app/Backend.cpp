@@ -8,6 +8,7 @@
 #include "CountryChartClient.h"
 #include "DeezerAlbumClient.h"
 #include "DiscordRichPresence.h"
+#include "DiagnosticsReporter.h"
 #include "DownloadManager.h"
 #include "LocalLibrary.h"
 #include "JamendoClient.h"
@@ -121,6 +122,13 @@ PodcastClient *Backend::podcasts()
     if (!m_podcasts)
         m_podcasts = new PodcastClient(LocalLibrary::instance(), this);
     return m_podcasts;
+}
+
+DiagnosticsReporter *Backend::diagnostics()
+{
+    if (!m_diagnostics)
+        m_diagnostics = new DiagnosticsReporter(m_network, LocalLibrary::instance(), this);
+    return m_diagnostics;
 }
 
 DiscordRichPresence *Backend::discord()

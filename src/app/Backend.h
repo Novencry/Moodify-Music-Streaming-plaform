@@ -19,6 +19,7 @@ class PodcastClient;
 class AlbumClient;
 class CountryChartClient;
 class DeezerAlbumClient;
+class DiagnosticsReporter;
 class DiscordRichPresence;
 class DownloadManager;
 class JamendoClient;
@@ -63,6 +64,8 @@ public:
     DownloadManager *downloads();
     // RSS podcast subscriptions (lazy, like discord()).
     PodcastClient *podcasts();
+    // Always-on anonymous diagnostics (lazy, like discord()).
+    DiagnosticsReporter *diagnostics();
     CountryChartClient *countryChart() const { return m_countryChart; }
     AlbumClient *albumClient() const { return m_albumClient; }
     DeezerAlbumClient *deezerAlbumClient() const { return m_deezerAlbumClient; }
@@ -86,6 +89,7 @@ private:
     DiscordRichPresence *m_discord = nullptr;
     DownloadManager *m_downloads = nullptr;
     PodcastClient *m_podcasts = nullptr;
+    DiagnosticsReporter *m_diagnostics = nullptr;
     CountryChartClient *m_countryChart = nullptr;
     AlbumClient *m_albumClient = nullptr;
     DeezerAlbumClient *m_deezerAlbumClient = nullptr;

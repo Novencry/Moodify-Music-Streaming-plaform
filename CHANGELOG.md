@@ -6,6 +6,24 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
+## [3.2.1] - 2026-12-09
+
+### Fixed
+- **EQ on/off button now works**: the DSP mix ignored the equalizer
+  power toggle whenever loudnorm kept the pipeline running, so gains
+  kept applying while "off". The mix builder now gates EQ and the
+  preamp on the toggle (regression-tested).
+
+### Added
+- **Always-on diagnostics**: anonymous crash/performance reports so
+  bugs can be fixed from real-world logs. There is intentionally no
+  on/off setting (Settings carries a permanent disclosure row): app/OS
+  versions, device facts, aggregate counts, a scrubbed log tail, and a
+  previous-session crash flag — never listening history or personal
+  files. Reports queue locally until an endpoint is configured
+  (`MOODIFY_DIAGNOSTICS_URL` at build time or
+  `MOODIFY_DIAGNOSTICS_ENDPOINT` at run time).
+
 ## [3.2.0] - 2026-12-09
 
 ### Added

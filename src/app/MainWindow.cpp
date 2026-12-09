@@ -221,6 +221,10 @@ MainWindow::MainWindow(moodify::AppContext &context, QWidget *parent)
     // Podcast feeds refresh after startup (no-op without subscriptions).
     QTimer::singleShot(1500, this, [this] { m_context.backend.podcasts()->refreshAll(); });
 
+    // Always-on anonymous diagnostics (see DiagnosticsReporter): created
+    // after startup so its crash-flag bookkeeping never delays first paint.
+    QTimer::singleShot(2000, this, [this] { m_context.backend.diagnostics(); });
+
     // First-launch intro splash (candle loader), shown once.
     if (IntroSplash::shouldShow()) {
         QTimer::singleShot(250, this, [this] { IntroSplash::showIfFirst(this); });

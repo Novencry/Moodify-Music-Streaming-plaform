@@ -1,9 +1,35 @@
-# Moodify: `azu` branch
+# Moodify
 
-This branch is upstream Moodify **v3.0.9** plus a full review, bug fixes, new features and build-time style checks. The fixes were re-checked one by one against 3.0.6; the small 3.0.7 and 3.0.8 changes were merged in on top, then everything was ported onto 3.0.9.
-- **Upstream README:** [README.upstream.md](README.upstream.md).
-- **Upstream code:** branch `main`, which this branch never pushes to.
-- **Compare with upstream:** `git diff v3.0.9 azu-3.0.9`.
+A Qt 6 / C++20 desktop music player for Windows: YouTube, Spotify, Jamendo
+and Deezer catalogs, local files, lyrics, an FFmpeg DSP chain (10-band EQ,
+loudnorm, crossfade, pitch/spatial), and a local-first library — no account
+required for most features.
+
+**Current release: v3.2.1.** Highlights:
+
+- **Radio & Play Next** from every track/artist/album menu.
+- **Downloads & offline mode**: per-playlist downloads, a Downloaded view,
+  cache management, and an offline-only playback toggle.
+- **Podcasts**: RSS subscriptions with episode lists, auto-downloads, and
+  per-episode resume positions.
+- **Release Radar** on Home plus bell notifications for new releases from
+  artists you follow.
+- **Made for You**: Discover Weekly, Daily Mix, and Daylist-style mixes,
+  rule-based Smart Playlists, and taste feedback (Hide / Dislike / "Don't
+  play this artist") respected by radio, autoplay, and mixes.
+- **Your Year in Music**: a Wrapped-style recap with an exportable
+  summary card.
+- **Backup & restore** (one verified `.zip` bundle) and **playlist sharing**
+  (`moodify://` links and portable playlist files).
+- **Music-video toggle** in the player bar and **picture-in-picture** in
+  the mini-player; **local tag editing** for MP3/FLAC files.
+- **Accessibility**: font scaling, a high-contrast theme, screen-reader
+  announcements, and a customizable keyboard-shortcuts editor.
+- **Prompt player** (describe a vibe, get a queue — fully local) and
+  opt-in **DJ announcements** (spoken when built with `MOODIFY_TTS`).
+
+- **Changelog:** [CHANGELOG.md](CHANGELOG.md) · **Contributing/build:** [CONTRIBUTING.md](CONTRIBUTING.md) · **Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- **Upstream README:** [README.upstream.md](README.upstream.md) (the original project this fork builds on).
 
 **Contents**
 - [Changelog](#changelog)
@@ -13,7 +39,24 @@ This branch is upstream Moodify **v3.0.9** plus a full review, bug fixes, new fe
 ---
 
 # Changelog
-Newest first. Each entry is one round of work on this branch, with its upstream base.
+Newest first. Entries after the 3.1.0 merge are this fork's own rounds of work; older entries record the `azu` branch history it grew from.
+
+## 2026-12-09: 3.2.1 — EQ power fix; always-on diagnostics
+- **EQ on/off fixed:** turning the equalizer off now actually bypasses it. The DSP mix ignored the power toggle whenever loudnorm kept the pipeline running, so gains kept applying. Regression-tested at the mix-builder level.
+- **Diagnostics reporting:** anonymous crash/performance reports (versions, device/OS facts, startup + crash flags, scrubbed log tail, aggregate counts — no listening history or personal files) are collected automatically and sent to the configured endpoint; Settings shows a permanent disclosure row and there is intentionally no on/off toggle. Reports queue locally when no endpoint is configured yet.
+
+## 2026-12-09: 3.2.0 — radio, downloads, podcasts, mixes, sharing, accessibility
+- **Radio & Play Next:** "Start radio" for tracks, artists, and albums, plus a first-class "Play next" everywhere; local candidates score instantly, then a follow-up search extends the queue.
+- **Downloads & offline:** per-playlist Download toggle, Downloaded library view, cache management, and an offline-only mode enforced in the resolver.
+- **Podcasts:** RSS subscriptions (paste a feed URL), episode lists, auto-downloads, and per-episode resume positions.
+- **Release Radar:** Home feed of new albums from followed artists, fed by existing release notifications and the local catalog.
+- **Personalization:** Discover Weekly / Daily Mix / Daylist auto-refreshing mixes, rule-based Smart Playlists, Hide/Dislike/"Don't play this artist" respected by radio, autoplay, mixes, search, and home rows, and a Wrapped-style **Your Year in Music** recap with PNG export.
+- **Portability:** checksum-verified backup/restore `.zip` (staged restore applied at next launch), `moodify://` playlist share links and `.moodify-playlist.json` files (export from a playlist's More menu; import from the Create menu).
+- **Video:** music-video toggle in the player bar and picture-in-picture in the mini-player.
+- **Local tags:** edit title/artist/album/cover on MP3 and FLAC files from the track menu, persisted to library and file.
+- **Accessibility:** font scaling, high-contrast theme, screen-reader track announcements, customizable keyboard shortcuts.
+- **Optional AI:** local prompt-to-playlist on Home ("something for a rainy drive") and opt-in DJ intro lines.
+- **Checked:** build and all 28 test suites green; new suites cover radio seeding, downloads, RSS parsing/resume, mixes/smart rules, backup round-trip, tag round-trips, prompt/DJ, and accessibility. Startup improved by the measured lazy-Player/lazy-Queue deferrals and search-result caching (see `MOODIFY_PROFILE_TIMING`).
 
 ## 2026-12-09: narrow windows; streaming quality for cached songs
 - **Upstream base:** 3.0.9.
@@ -117,19 +160,19 @@ Newest first. Each entry is one round of work on this branch, with its upstream 
 # Code review
 
 ## Current state
-- **Base:** upstream tag `v3.0.9` (from `Novencry/Moodify-Music-Streaming-plaform`). The fixes were ported and re-checked on 3.0.6, rebased onto 3.0.8, then merged with 3.0.9.
-- **Our work:** this branch (`azu`); the latest commit merges upstream `v3.0.9`.
+- **Base:** upstream tag `v3.0.9` (from `Novencry/Moodify-Music-Streaming-plaform`), merged into `main`; the changelog below records the `azu` branch work it grew from.
+- **Our work:** everything in the 3.2.x releases above — the feature roadmap (radio, downloads, podcasts, mixes, sharing, accessibility, prompt/DJ), the completed `AppContext` dependency-injection migration for the whole widget tree, and measured startup/perf deferrals. Architecture notes live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - **Build checks:**
-  - the full build passes;
+  - the full build passes with warnings as errors;
   - the style lint (12 rules) passes;
-  - all 10 upstream unit tests pass.
+  - all 28 test suites pass.
 - **Checked in the running app:**
   - the app starts on 3.0.6 with our changes;
   - the update dialog and Create popover are solid with rounded corners;
   - "Import from Spotify" is in the Create popover;
   - the imported playlist shows its Spotify cover;
   - songs play with real sound (Windows audio meter peak 0.27).
-- **Heads up:** don't accept the in-app update; it would replace this build with stock upstream.
+- **Updates:** the in-app updater checks this repository's GitHub Releases.
 
 ## Version history
 - **v1-on-7904d88:** the first round of work, on the original clone (before upstream 2.0.0). Its changelog covers every fix in detail, with how each was proven on the original code.
@@ -322,21 +365,23 @@ build\Moodify.exe
   - YouTube songs are downloaded in full by yt-dlp to `%LOCALAPPDATA%\MusicPlayer\MusicPlayer\cache\audio`, then played from there;
   - Jamendo streams;
   - Spotify only supplies song details;
-  - up to 15 upcoming songs are downloaded ahead, and nothing deletes the cache.
+  - a few upcoming songs are downloaded ahead (prefetch); the cache rotates at 800 MB (cleared and refilled), while tracks you explicitly download from a playlist keep their record in the Downloaded view and re-resolve if their cache file was rotated out.
 - **Your data:**
-  - playlists in SQLite (`moodify.db`);
+  - playlists, likes, downloads, podcast subscriptions/episodes, taste feedback and smart playlists in SQLite (`moodify.db`);
   - play history and the saved library as JSON files;
   - listening stats in SQLite;
   - settings and tokens in the registry and the upstream secure token store;
-  - Spotify matches in `spotify-matches.json`.
-- **No cloud:** the app has no server of its own and uploads nothing. It only reads from Spotify, YouTube, iTunes, Deezer, MusicBrainz, the lyrics sites and Jamendo, and talks to Discord on your PC.
+  - Spotify matches in `spotify-matches.json`;
+  - podcast episode downloads in `podcasts/` under the app-data folder.
+- **Diagnostics (always on):** anonymous crash/performance reports — app/OS/Qt versions, device facts, aggregate counts (playlist/like/download counts only), a scrubbed log tail, and a crash flag — are sent automatically so bugs can be fixed from real-world logs. Settings shows a permanent disclosure row; there is intentionally no toggle. Reports queue locally in `diagnostics-outbox/` until an endpoint is configured (`MOODIFY_DIAGNOSTICS_URL` at build time, `MOODIFY_DIAGNOSTICS_ENDPOINT` at run time). No listening history, downloads, or personal files are ever included. Everything else is read-only against Spotify, YouTube, iTunes, Deezer, MusicBrainz, the lyrics sites and Jamendo, plus Discord on your PC.
 
 ---
 
 # What's left to do
 
 ## Next up
-- **Don't accept the in-app update.** It replaces this build with stock upstream.
+- **Local-network remote control** is scaffolded (design only) in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): a pairing-token HTTP API on the LAN delegating to `PlayerController`, if a backend-free remote is wanted.
+- Point `MOODIFY_DIAGNOSTICS_URL` at a real endpoint at build time so queued diagnostics reports actually leave the device (see Settings → Backup & restore disclosure).
 
 ## Your decisions
 - **Leading silence.** Many YouTube audio files start with 0.4 to 0.9 s of silence, which is the gap after Next. Trimming it makes songs start instantly, but it shifts seek positions and song lengths. Yes or no?
@@ -360,5 +405,3 @@ build\Moodify.exe
 
 ## Housekeeping (on the dev machine)
 - **Start-menu shortcuts:** "Moodify" and "Moodify Dev" both open `build\Moodify.exe`.
-- **Old program file:** `build\Moodify.running-old.exe` is the previous build, moved aside because it was running. Delete it once that Moodify is closed.
-- **Test copy of the program:** `build\MusicPlayer.exe` is a stale copy kept only for screen-control testing; nothing launches it.

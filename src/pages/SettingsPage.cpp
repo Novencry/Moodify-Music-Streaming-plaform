@@ -983,6 +983,21 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
                   "settings and listening history — restore it on any PC"),
                backupControl, QStringLiteral("backup restore export import zip migrate sync"));
     }
+    {
+        // Transparency row only — diagnostics reporting is always on by
+        // design (no toggle): it sends anonymous crash/performance data
+        // so bugs can be fixed from real-world logs.
+        auto *diagLabel = new QLabel(
+            tr("Always on: anonymous crash and performance diagnostics are sent "
+               "automatically to help fix bugs and improve performance. They contain "
+               "app/OS versions, device facts, aggregate counts, and a scrubbed log "
+               "tail — never your listening history, downloads, or personal files."),
+            columnWidget);
+        diagLabel->setWordWrap(true);
+        diagLabel->setObjectName(QStringLiteral("MutedLabel"));
+        addRow(tr("Diagnostics"), QString(), diagLabel,
+               QStringLiteral("diagnostics telemetry crash performance data send privacy"));
+    }
 
     addSection(tr("Keyboard shortcuts"));
     for (const ShortcutAction &action : shortcutActions()) {

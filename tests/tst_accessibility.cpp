@@ -1,6 +1,9 @@
 #include "AppContext.h"
 #include "ArtworkCache.h"
 #include "Backend.h"
+#include "DiagnosticsReporter.h"
+#include "DspEngine.h"
+#include "Player.h"
 #include "LocalLibrary.h"
 #include "Navigation.h"
 #include "PlayerBar.h"
@@ -12,6 +15,8 @@
 #include "TrackRegistry.h"
 #include "UserProfile.h"
 
+#include <QDir>
+#include <QJsonObject>
 #include <QPushButton>
 #include <QSettings>
 #include <QStandardPaths>
@@ -105,6 +110,54 @@ private slots:
         // An explicit empty sequence unbinds (does not fall back).
         setShortcutSequence(QStringLiteral("nextTrack"), QKeySequence());
         QVERIFY(shortcutSequenceFor(QStringLiteral("nextTrack")).isEmpty());
+    }
+
+    void eqMixHonorsPowerToggle()
+    {
+        // Regression: with the DSP pipeline running for loudnorm, the
+        // mix applied EQ gains even when the user toggled EQ off.
+        const std::array<double, DspMix::kBandCount> gains = {12, 12, 12, 12, 12, 12, 12, 12, 12, 12};
+
+        const DspMix on = makeDspMix(true, false, false, 6.0, gains, 40.0f, false, 3000);
+        QVERIFY(on.applyEq);
+        QVERIFY(on.preampGain > 1.9);
+
+        const DspMix off = makeDspMix(false, false, false, 6.0, gains, 40.0f, false, 3000);
+        QVERIFY(!off.applyEq);
+        QCOMPARE(off.preampGain, 1.0);
+
+        const DspMix system = makeDspMix(true, true, false, 6.0, gains, 40.0f, false, 3000);
+        QVERIFY(!system.applyEq);
+        QCOMPARE(system.preampGain, 1.0);
+
+        // The Player state toggle itself round-trips through the mix builder.
+        Player *player = m_context->backend.player();
+        player->setEqualizer(false, 12.0, gains);
+        QVERIFY(!player->eqEnabled());
+        player->setEqualizer(true, 12.0, gains);
+        QVERIFY(player->eqEnabled());
+        player->setEqualizer(false, 0.0, {});
+    }
+
+    void diagnosticsSnapshotShape()
+    {
+        // Always-on reporter: snapshot carries operational facts only —
+        // no history/library contents beyond aggregate counts.
+        DiagnosticsReporter *reporter = m_context->backend.diagnostics();
+        QVERIFY(reporter != nullptr);
+        const QJsonObject snapshot = reporter->collectSnapshot();
+        QVERIFY(snapshot.contains(QStringLiteral("appVersion")));
+        QVERIFY(snapshot.contains(QStringLiteral("qtVersion")));
+        QVERIFY(snapshot.contains(QStringLiteral("os")));
+        QVERIFY(!snapshot.value(QStringLiteral("installId")).toString().isEmpty());
+        QVERIFY(snapshot.contains(QStringLiteral("crashedLastSession")));
+        QVERIFY(snapshot.contains(QStringLiteral("counts")));
+        QVERIFY(snapshot.contains(QStringLiteral("logTail")));
+        QVERIFY(!snapshot.contains(QStringLiteral("history")));
+        QVERIFY(!snapshot.contains(QStringLiteral("tracks")));
+        QVERIFY(!snapshot.value(QStringLiteral("logTail"))
+                     .toString()
+                     .contains(QDir::homePath()));
     }
 
     void playerBarExposesAccessibleNames()

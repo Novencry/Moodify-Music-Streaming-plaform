@@ -47,16 +47,27 @@ bool Player::shouldUseDspPipeline() const {
     return false;
 }
 
-void Player::pushDspMix() {
+DspMix makeDspMix(bool eqEnabled, bool systemEq, bool bitPerfect, double preampDb,
+                  const std::array<double, DspMix::kBandCount> &gainsDb, float volumePercent,
+                  bool crossfade, int crossfadeMs)
+{
     DspMix mix;
-    mix.gain = m_bitPerfect ? 1.0f : m_volumePercent / 100.0f;
-    mix.applyEq = !m_systemEq;
-    mix.preampGain = m_systemEq ? 1.0 : std::pow(10.0, m_preampDb / 20.0);
-    mix.crossfade = m_crossfadeEnabled;
-    mix.crossfadeMs = m_crossfadeDurationMs;
-    for (int i = 0; i < kBandCount; ++i)
-        mix.eq[i].configurePeaking(kBandFreqs[i], kDspSampleRate, 1.41, m_eqGainsDb[i]);
-    m_engine->setMix(mix);
+    mix.gain = bitPerfect ? 1.0f : volumePercent / 100.0f;
+    // The mix must honor the EQ power toggle even when the DSP pipeline
+    // is running for other reasons (loudnorm, pitch, spatial): without
+    // the eqEnabled check, turning EQ off changed nothing audible.
+    mix.applyEq = !systemEq && eqEnabled;
+    mix.preampGain = (systemEq || !eqEnabled) ? 1.0 : std::pow(10.0, preampDb / 20.0);
+    mix.crossfade = crossfade;
+    mix.crossfadeMs = crossfadeMs;
+    for (int i = 0; i < DspMix::kBandCount; ++i)
+        mix.eq[i].configurePeaking(kBandFreqs[i], kDspSampleRate, 1.41, gainsDb[i]);
+    return mix;
+}
+
+void Player::pushDspMix() {
+    m_engine->setMix(makeDspMix(m_eqEnabled, m_systemEq, m_bitPerfect, m_preampDb, m_eqGainsDb,
+                                m_volumePercent, m_crossfadeEnabled, m_crossfadeDurationMs));
 }
 
 void Player::saveAudioSettings()
