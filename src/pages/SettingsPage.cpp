@@ -429,10 +429,15 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
                  tr("When your queue ends, keep playing more songs of the same genre as the last song"), true,
                  QStringLiteral("radio continue recommendations"),
                  QStringLiteral("moodify/settings/autoplay"));
-    addToggleRow(tr("DJ announcements"),
-                 tr("A short spoken-style intro line for each track (text, or voice when built with speech)"),
-                 false, QStringLiteral("dj narration announce voice speech intro"),
-                 QStringLiteral("moodify/settings/djAnnouncements"));
+    auto *djToggle = addToggleRow(
+        tr("DJ announcements"),
+        tr("A short spoken-style intro line for each track (text, or voice when built with speech)"),
+        false, QStringLiteral("dj narration announce voice speech intro"),
+        QStringLiteral("moodify/settings/djAnnouncements"));
+    // Turning this off must also stop an active DJ session (MainWindow
+    // re-reads the setting on settingsChanged).
+    connect(djToggle, &ToggleSwitch::toggled, this,
+            [this](bool) { emit settingsChanged(); });
     addToggleRow(tr("Minimize to tray"),
                  tr("Minimizing Moodify sends it to the system tray instead of the taskbar; playback keeps running in the background"), true,
                  QStringLiteral("minimize tray taskbar background"),
@@ -1053,6 +1058,8 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
             columnWidget);
         diagLabel->setWordWrap(true);
         diagLabel->setObjectName(QStringLiteral("MutedLabel"));
+        // Not developer-only: the always-on disclosure must be visible
+        // without enabling Developer mode.
         addRow(tr("Diagnostics"), QString(), diagLabel,
                QStringLiteral("diagnostics telemetry crash performance data send privacy"));
     }

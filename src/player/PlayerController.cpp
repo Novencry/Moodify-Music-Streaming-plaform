@@ -121,6 +121,15 @@ PlayerController::PlayerController(QObject *parent)
             togglePlay();
         emit statusChanged(tr("Sleep timer finished — playback paused"));
     });
+    // Restore the Settings sleep-timer choice (index-persisted). The
+    // countdown arms on the next playback start (see startAudio), not
+    // at launch, so an idle app doesn't burn the timer.
+    {
+        static const int kSleepMinutes[] = {0, 15, 30, 45, 60, 90};
+        const int idx =
+            QSettings().value(QStringLiteral("moodify/settings/sleepTimer"), 0).toInt();
+        m_sleepTimerMinutes = kSleepMinutes[qBound(0, idx, 5)];
+    }
 
     m_volumeSaveTimer.setSingleShot(true);
     m_volumeSaveTimer.setInterval(250);
@@ -657,6 +666,8 @@ void PlayerController::startAudio(const QString &path)
     ensurePlayer()->playFile(path);
     if (m_pendingSeekMs > 0)
         ensurePlayer()->seek(m_pendingSeekMs);
+    if (m_sleepTimerMinutes > 0 && !m_sleepTimer.isActive())
+        m_sleepTimer.start(m_sleepTimerMinutes * 60 * 1000);
     m_playing = true;
     if (m_videoActive) {
         m_videoActive = false;

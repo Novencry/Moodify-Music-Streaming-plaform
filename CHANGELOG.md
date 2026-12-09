@@ -6,6 +6,19 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
+## [3.4.6] - 2026-12-09
+
+### Fixed
+- **Settings audit fixes**: the sleep timer chosen in Settings is now
+  restored at startup (previously the combo showed the saved value
+  but the countdown never armed until re-picked; it now arms on the
+  next playback start); the always-on diagnostics disclosure row is
+  visible without enabling Developer mode (it was accidentally
+  developer-only); clearing the Lyrica server URL restores the
+  default `http://127.0.0.1:9999` instead of permanently breaking
+  Lyrica; and turning DJ announcements off in Settings now stops an
+  active DJ session (it didn't emit `settingsChanged`).
+
 ## [3.4.5] - 2026-12-09
 
 ### Fixed
