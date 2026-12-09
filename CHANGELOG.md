@@ -6,6 +6,18 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
+## [3.4.7] - 2026-12-09
+
+### Added
+- **Diagnostics via GitHub (relay-ready)**: reports can now be sent
+  to a configurable endpoint with a baked shared-secret Bearer header
+  (`MOODIFY_DIAGNOSTICS_URL` / `MOODIFY_DIAGNOSTICS_TOKEN`, supplied
+  by the release workflow from Actions secrets). Ships with
+  `worker/diagnostics.js` — a free-tier Cloudflare Worker shim that
+  validates reports and files them as labelled GitHub issues using a
+  server-side token. Until the endpoint secrets are configured,
+  reports queue locally exactly as before.
+
 ## [3.4.6] - 2026-12-09
 
 ### Fixed
