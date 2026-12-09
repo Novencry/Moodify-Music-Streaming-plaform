@@ -99,7 +99,10 @@ void LyricsPage::updateBlobTimer()
 {
     if (!m_blobTimer)
         return;
-    const bool want = !m_embedded && isVisible();
+    // Paused playback freezes the backdrop blobs instead of repainting
+    // the whole page at 20 fps for a static backdrop; the blob phase is
+    // clock-based, so resuming continues from the right position.
+    const bool want = !m_embedded && isVisible() && m_playing;
     if (want && !m_blobTimer->isActive()) {
         if (!m_blobClock.isValid())
             m_blobClock.start();

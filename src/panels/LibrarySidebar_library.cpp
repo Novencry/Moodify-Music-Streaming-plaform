@@ -1,10 +1,12 @@
 #include "LibrarySidebar.h"
+#include "AppContext.h"
 #include "LibrarySidebar_p.h"
 
 #include "ArtworkCache.h"
 #include "LocalLibrary.h"
 
 #include <QColor>
+#include <QSettings>
 #include <QSplitter>
 
 #include <utility>
@@ -16,7 +18,7 @@ void LibrarySidebar::reloadLocalPlaylists()
     removeSavedItemsOfKind(QStringLiteral("local-playlist"));
     removeSavedItemsOfKind(QStringLiteral("local-folder"));
 
-    const QVector<LocalPlaylist> playlists = LocalLibrary::instance()->playlists();
+    const QVector<LocalPlaylist> playlists = m_context.localLibrary.playlists();
     const auto appendPlaylist = [this](const LocalPlaylist &playlist) {
         const uint seed = uint(qHash(playlist.name));
         ItemData item;
@@ -36,11 +38,11 @@ void LibrarySidebar::reloadLocalPlaylists()
         const QString artworkUrl = !playlist.coverUrl.isEmpty() ? playlist.coverUrl
                                                                 : playlist.firstArtworkUrl;
         if (!artworkUrl.isEmpty())
-            ArtworkCache::instance()->requestArtwork(item.coverKey, artworkUrl);
+            m_context.artworkCache.requestArtwork(item.coverKey, artworkUrl);
     };
 
     // Folders first (each followed by its playlists), then unfiled ones.
-    for (const LocalFolder &folder : LocalLibrary::instance()->folders()) {
+    for (const LocalFolder &folder : m_context.localLibrary.folders()) {
         const uint seed = uint(qHash(folder.name));
         ItemData folderItem;
         folderItem.title = folder.name;
@@ -64,7 +66,38 @@ void LibrarySidebar::reloadLocalPlaylists()
         if (playlist.folderId == 0)
             appendPlaylist(playlist);
     }
+
+    // Downloaded pinned entry: count + offline-only indicator, refreshed
+    // here because downloads record/remove through LocalLibrary (which
+    // emits libraryChanged) and settings changes call refreshLibraryItems().
+    removeSavedItemsOfKind(QStringLiteral("downloaded"));
+    {
+        ItemData item;
+        item.title = QStringLiteral("Downloaded");
+        const int downloadedCount = m_context.localLibrary.downloads().size();
+        item.subtitle = tr("%n downloaded track(s)", nullptr, downloadedCount);
+        if (QSettings().value(QStringLiteral("moodify/offlineOnly"), false).toBool())
+            item.subtitle += QStringLiteral(" • Offline only");
+        item.coverKey = QStringLiteral("Downloaded");
+        item.color1 = QColor("#2563EB");
+        item.color2 = QColor("#172554");
+        item.kind = QStringLiteral("downloaded");
+        item.pinned = true;
+        int insertAt = 1;
+        for (int i = 0; i < m_items.size(); ++i) {
+            if (m_items.at(i).kind == QLatin1String("liked")) {
+                insertAt = i + 1;
+                break;
+            }
+        }
+        m_items.insert(qMin(insertAt, m_items.size()), item);
+    }
     rebuildList();
+}
+
+void LibrarySidebar::refreshLibraryItems()
+{
+    reloadLocalPlaylists();
 }
 
 
@@ -168,7 +201,7 @@ void LibrarySidebar::setSpotifyLibrary(const QVector<RemotePlaylist> &playlists)
         item.kind = QStringLiteral("spotify");
         item.remoteId = playlist.id;
         m_items.append(item);
-        ArtworkCache::instance()->requestArtwork(playlist.name, playlist.imageUrl);
+        m_context.artworkCache.requestArtwork(playlist.name, playlist.imageUrl);
     }
     rebuildList();
 }

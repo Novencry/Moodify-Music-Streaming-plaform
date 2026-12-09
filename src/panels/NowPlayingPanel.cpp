@@ -1,4 +1,5 @@
 #include "NowPlayingPanel.h"
+#include "AppContext.h"
 
 #include "ArtworkCache.h"
 #include "Backend.h"
@@ -114,7 +115,11 @@ inline QRect queueRemoveRect(const QRect &itemRect)
 class QueueDelegate : public QStyledItemDelegate
 {
 public:
-    using QStyledItemDelegate::QStyledItemDelegate;
+    explicit QueueDelegate(moodify::ArtworkCache &artworkCache, QObject *parent = nullptr)
+        : QStyledItemDelegate(parent)
+        , m_artworkCache(artworkCache)
+    {
+    }
 
     void paint(QPainter *painter, const QStyleOptionViewItem &option,
                const QModelIndex &index) const override
@@ -150,7 +155,7 @@ public:
         clip.addRoundedRect(QRectF(cover), 4, 4);
         painter->save();
         painter->setClipPath(clip);
-        moodify::ArtworkCache::instance()->registerInterest(
+        m_artworkCache.registerInterest(
             moodify::ArtworkCache::keyFor(track), option.widget);
         painter->drawPixmap(cover, Theme::coverFor(track, 40));
         painter->restore();
@@ -185,6 +190,9 @@ public:
         Q_UNUSED(option)
         return QSize(0, index.data(QueueHeaderRole).toBool() ? 32 : 56);
     }
+
+private:
+    moodify::ArtworkCache &m_artworkCache;
 };
 
 }
@@ -226,8 +234,9 @@ void VideoSurfaceWidget::paintEvent(QPaintEvent *event)
     QWidget::paintEvent(event);
 }
 
-NowPlayingPanel::NowPlayingPanel(QWidget *parent)
+NowPlayingPanel::NowPlayingPanel(moodify::AppContext &context, QWidget *parent)
     : QFrame(parent)
+    , m_context(context)
 {
     setObjectName(QStringLiteral("RightPanel"));
     setMinimumWidth(290);
@@ -261,7 +270,8 @@ NowPlayingPanel::NowPlayingPanel(QWidget *parent)
 
     m_stack = new QStackedWidget(this);
     buildNowPlayingView();
-    buildQueueView();
+    // The Queue page is built lazily on first show (see showQueueView):
+    // it is hidden at startup, so building it here only delays first paint.
     layout->addWidget(m_stack, 1);
 
     connect(m_nowPlayingButton, &QPushButton::toggled, this, [this](bool checked) {
@@ -269,13 +279,15 @@ NowPlayingPanel::NowPlayingPanel(QWidget *parent)
             m_stack->setCurrentIndex(0);
     });
     connect(m_queueButton, &QPushButton::toggled, this, [this](bool checked) {
-        if (checked)
+        if (checked) {
+            ensureQueueView();
             m_stack->setCurrentIndex(1);
+        }
     });
 
-    PlayerController *player = PlayerController::instance();
+    PlayerController *player = &m_context.playerController;
     connect(player, &PlayerController::trackChanged, this, &NowPlayingPanel::updateTrack);
-    connect(ArtworkCache::instance(), &ArtworkCache::artworkReady, this,
+    connect(&m_context.artworkCache, &ArtworkCache::artworkReady, this,
             [this](const QString &key) {
                 if (key != m_pendingArtworkKey)
                     return;
@@ -289,14 +301,19 @@ NowPlayingPanel::NowPlayingPanel(QWidget *parent)
             m_videoContainer->setVisible(active);
         if (m_videoTitle)
             m_videoTitle->setVisible(active);
+        // Connect the video sink on first activation: creating the Player
+        // here would bring its ~90 ms construction back to startup.
+        if (active && !m_videoSinkConnected) {
+            if (auto *sink = m_context.backend.player()->videoSink()) {
+                connect(sink, &QVideoSink::videoFrameChanged, this,
+                        [this](const QVideoFrame &frame) {
+                            if (m_videoWidget)
+                                m_videoWidget->setFrame(frame);
+                        });
+                m_videoSinkConnected = true;
+            }
+        }
     });
-    if (auto *sink = Backend::instance()->player()->videoSink()) {
-        connect(sink, &QVideoSink::videoFrameChanged, this,
-                [this](const QVideoFrame &frame) {
-                    if (m_videoWidget)
-                        m_videoWidget->setFrame(frame);
-                });
-    }
     connect(player, &PlayerController::queueChanged, this, &NowPlayingPanel::updateQueue);
     connect(player, &PlayerController::likedSongsChanged, this, [this] { updateNextUp(); });
 
@@ -322,12 +339,12 @@ void NowPlayingPanel::buildNowPlayingView()
     layout->setContentsMargins(4, 4, 4, 12);
     layout->setSpacing(12);
 
-    m_cover = new CoverWidget(content);
+    m_cover = new CoverWidget(m_context, content);
     m_cover->setFixedSize(240, 240);
     m_cover->setCornerRadius(8);
     m_cover->setHoverPlayEnabled(true);
-    connect(m_cover, &CoverWidget::clicked, this, [] {
-        PlayerController::instance()->togglePlay();
+    connect(m_cover, &CoverWidget::clicked, this, [this] {
+        m_context.playerController.togglePlay();
     });
     m_coverFadeOverlay = new CoverFadeOverlay(m_cover);
     layout->addWidget(m_cover, 0, Qt::AlignHCenter);
@@ -389,10 +406,10 @@ void NowPlayingPanel::buildNowPlayingView()
 
     m_nextHeader = new QLabel(QStringLiteral("Next in queue"), content);
     m_nextHeader->setFont(Theme::font(14, QFont::Bold));
-    m_nextRow = new TrackRowWidget(content);
+    m_nextRow = new TrackRowWidget(m_context, content);
     m_nextRow->setMinimumHeight(56);
-    connect(m_nextRow, &TrackRowWidget::playRequested, this, [](const Track &track) {
-        PlayerController::instance()->playTrack(track, PlayerController::instance()->queue());
+    connect(m_nextRow, &TrackRowWidget::playRequested, this, [this](const Track &track) {
+        m_context.playerController.playTrack(track, m_context.playerController.queue());
     });
     layout->addWidget(m_nextHeader);
     layout->addWidget(m_nextRow);
@@ -420,7 +437,7 @@ void NowPlayingPanel::buildQueueView()
     layout->addLayout(header);
 
     m_queueList = new QListWidget(page);
-    m_queueList->setItemDelegate(new QueueDelegate(m_queueList));
+    m_queueList->setItemDelegate(new QueueDelegate(m_context.artworkCache, m_queueList));
     m_queueList->setMouseTracking(true);
     m_queueList->viewport()->setMouseTracking(true);
     m_queueList->setDragDropMode(QAbstractItemView::InternalMove);
@@ -437,7 +454,7 @@ void NowPlayingPanel::buildQueueView()
     layout->addWidget(m_queueList, 1);
 
     connect(clear, &QPushButton::clicked, this, [this] {
-        PlayerController *player = PlayerController::instance();
+        PlayerController *player = &m_context.playerController;
         if (player->hasTrack())
             player->setQueue({player->currentTrack()});
     });
@@ -445,11 +462,11 @@ void NowPlayingPanel::buildQueueView()
             [this](const QModelIndex &, int start, int, const QModelIndex &, int row) {
                 onQueueReordered(row > start ? row - 1 : row);
             });
-    connect(m_queueList, &QListWidget::itemDoubleClicked, this, [](QListWidgetItem *item) {
+    connect(m_queueList, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem *item) {
         const QVariant value = item->data(QueueTrackRole);
         if (value.isValid())
-            PlayerController::instance()->playTrack(value.value<Track>(),
-                                                    PlayerController::instance()->queue());
+            m_context.playerController.playTrack(value.value<Track>(),
+                                                    m_context.playerController.queue());
     });
     connect(m_queueList, &QListWidget::customContextMenuRequested, this,
             [this](const QPoint &position) {
@@ -460,7 +477,7 @@ void NowPlayingPanel::buildQueueView()
                 if (value.isValid()) {
                     const bool current = item->data(QueueCurrentRole).toBool();
                     const int queueIndex = current ? -1 : item->data(QueueIndexRole).toInt();
-                    TrackMenus::show(m_queueList, value.value<Track>(),
+                    TrackMenus::show(m_context, m_queueList, value.value<Track>(),
                                      m_queueList->viewport()->mapToGlobal(position), queueIndex);
                 }
             });
@@ -474,8 +491,23 @@ void NowPlayingPanel::showNowPlayingView()
     m_stack->setCurrentIndex(0);
 }
 
+bool NowPlayingPanel::isQueueViewShown() const
+{
+    return isVisible() && m_queueButton && m_queueButton->isChecked();
+}
+
+void NowPlayingPanel::ensureQueueView()
+{
+    if (m_queueViewBuilt)
+        return;
+    m_queueViewBuilt = true;
+    buildQueueView();
+    updateQueue();
+}
+
 void NowPlayingPanel::showQueueView()
 {
+    ensureQueueView();
     m_queueButton->setChecked(true);
     m_stack->setCurrentIndex(1);
 }
@@ -495,7 +527,7 @@ bool NowPlayingPanel::handleQueueRemoveClick(const QPoint &position)
     const int queueIndex = item->data(QueueIndexRole).toInt();
     if (queueIndex < 0)
         return false;
-    PlayerController::instance()->removeFromQueue(queueIndex);
+    m_context.playerController.removeFromQueue(queueIndex);
     return true;
 }
 
@@ -526,7 +558,7 @@ bool NowPlayingPanel::eventFilter(QObject *watched, QEvent *event)
             if (QListWidgetItem *item = m_queueList->currentItem();
                 item && item->data(QueueTrackRole).isValid()
                 && !item->data(QueueCurrentRole).toBool()) {
-                PlayerController::instance()->removeFromQueue(
+                m_context.playerController.removeFromQueue(
                     item->data(QueueIndexRole).toInt());
                 return true;
             }
@@ -545,13 +577,13 @@ void NowPlayingPanel::updateTrack(const Track &track)
         m_coverFadeOverlay->fadeOutFrom(outgoingCover, Theme::kMediaRadius);
 
     const bool artworkPending = !track.coverKey.isEmpty()
-        && ArtworkCache::instance()->artworkFor(track.coverKey, 16).isNull();
+        && m_context.artworkCache.artworkFor(track.coverKey, 16).isNull();
     m_pendingArtworkKey = artworkPending ? track.coverKey : QString();
     m_placeholderCover = artworkPending
         ? Theme::cover(track.coverKey, track.color1, track.color2, 240)
         : QPixmap();
 
-    const ArtistInfo *artist = SampleData::instance().artistByName(track.artist);
+    const ArtistInfo *artist = m_context.sampleData.artistByName(track.artist);
     m_bio->setText(artist ? artist->bio
                           : QStringLiteral("Artist biography is not available for this track."));
 
@@ -571,7 +603,7 @@ void NowPlayingPanel::updateTrack(const Track &track)
 
 Track NowPlayingPanel::nextTrack() const
 {
-    PlayerController *player = PlayerController::instance();
+    PlayerController *player = &m_context.playerController;
     const QVector<Track> &queue = player->queue();
     for (int i = 0; i < queue.size(); ++i) {
         if (queue.at(i) == player->currentTrack()) {
@@ -600,7 +632,7 @@ void NowPlayingPanel::updateQueue()
 
     m_rebuildingQueue = true;
     m_queueList->clear();
-    PlayerController *player = PlayerController::instance();
+    PlayerController *player = &m_context.playerController;
 
     auto addHeader = [this](const QString &text) {
         auto *item = new QListWidgetItem(text, m_queueList);
@@ -619,7 +651,7 @@ void NowPlayingPanel::updateQueue()
 
     const QVector<Track> &queue = player->queue();
     for (const Track &track : queue)
-        ArtworkCache::instance()->requestArtwork(track);
+        m_context.artworkCache.requestArtwork(track);
     int currentIndex = player->hasTrack() ? player->currentIndex() : -1;
     if (currentIndex < 0 || currentIndex >= queue.size()) {
         currentIndex = -1;
@@ -685,9 +717,9 @@ void NowPlayingPanel::onQueueReordered(int movedRow)
 
     m_rebuildingQueue = true;
     if (from >= 0 && below >= 0)
-        PlayerController::instance()->moveInQueue(from, below > from ? below - 1 : below);
+        m_context.playerController.moveInQueue(from, below > from ? below - 1 : below);
     else if (from >= 0 && above >= 0)
-        PlayerController::instance()->moveInQueue(from, above < from ? above + 1 : above);
+        m_context.playerController.moveInQueue(from, above < from ? above + 1 : above);
     m_rebuildingQueue = false;
 
     // Rows keep their old queue indexes after the drop; rebuild once the drop

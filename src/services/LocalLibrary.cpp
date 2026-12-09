@@ -186,6 +186,46 @@ bool LocalLibrary::openDatabase()
         QStringLiteral(
             "CREATE INDEX IF NOT EXISTS idx_liked_title_artist ON liked_tracks"
             "(title COLLATE NOCASE, artist COLLATE NOCASE)"),
+        QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS downloads ("
+            " track_key TEXT PRIMARY KEY,"
+            " external_id TEXT, title TEXT, artist TEXT, album TEXT,"
+            " artwork_url TEXT, cover_key TEXT, color1 TEXT, color2 TEXT,"
+            " duration_sec INTEGER, source INTEGER, local_file TEXT,"
+            " playlist_id INTEGER NOT NULL DEFAULT 0,"
+            " downloaded_at INTEGER NOT NULL)"),
+        QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS taste_feedback ("
+            " kind TEXT NOT NULL, key TEXT NOT NULL,"
+            " created_at INTEGER NOT NULL,"
+            " PRIMARY KEY (kind, key))"),
+        QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS podcast_subscriptions ("
+            " feed_url TEXT PRIMARY KEY, title TEXT, artwork_url TEXT,"
+            " auto_download INTEGER NOT NULL DEFAULT 0,"
+            " last_checked INTEGER NOT NULL DEFAULT 0,"
+            " created_at INTEGER NOT NULL)"),
+        QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS podcast_episodes ("
+            " feed_url TEXT NOT NULL, guid TEXT NOT NULL, title TEXT,"
+            " audio_url TEXT, duration_sec INTEGER NOT NULL DEFAULT 0,"
+            " published_at INTEGER NOT NULL DEFAULT 0, local_file TEXT,"
+            " resume_ms INTEGER NOT NULL DEFAULT 0,"
+            " finished INTEGER NOT NULL DEFAULT 0,"
+            " PRIMARY KEY (feed_url, guid))"),
+        QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS smart_playlists ("
+            " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            " name TEXT NOT NULL, kind TEXT NOT NULL, params TEXT,"
+            " generated_at INTEGER NOT NULL,"
+            " UNIQUE (name, kind))"),
+        QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS smart_tracks ("
+            " smart_id INTEGER NOT NULL, position INTEGER NOT NULL,"
+            " external_id TEXT, title TEXT, artist TEXT, album TEXT,"
+            " artwork_url TEXT, cover_key TEXT, color1 TEXT, color2 TEXT,"
+            " duration_sec INTEGER, source INTEGER, local_file TEXT,"
+            " PRIMARY KEY (smart_id, position))"),
     };
     for (const QString &statement : statements) {
         QSqlQuery query(db());
@@ -934,6 +974,549 @@ bool LocalLibrary::removeTrack(int playlistId, const Track &track)
     }
     emit libraryChanged();
     return true;
+}
+
+
+namespace {
+
+// Stored-track column order used by the downloads/smart_tracks tables:
+// external_id, title, artist, album, artwork_url, cover_key, color1,
+// color2, duration_sec, source, local_file.
+void bindStoredTrack(QSqlQuery &query, const Track &track)
+{
+    query.addBindValue(track.id);
+    query.addBindValue(track.title);
+    query.addBindValue(track.artist);
+    query.addBindValue(track.album);
+    query.addBindValue(track.artworkUrl);
+    query.addBindValue(track.coverKey);
+    query.addBindValue(track.color1.name());
+    query.addBindValue(track.color2.name());
+    query.addBindValue(track.durationSec);
+    query.addBindValue(int(track.source));
+    query.addBindValue(track.localFile);
+}
+
+Track trackFromStoredRow(const QSqlQuery &query)
+{
+    Track track;
+    track.id = query.value(0).toString();
+    track.title = query.value(1).toString();
+    track.artist = query.value(2).toString();
+    track.album = query.value(3).toString();
+    track.artworkUrl = query.value(4).toString();
+    track.coverKey = query.value(5).toString();
+    track.color1 = QColor(query.value(6).toString());
+    track.color2 = QColor(query.value(7).toString());
+    track.durationSec = query.value(8).toInt();
+    track.source = static_cast<TrackSource>(query.value(9).toInt());
+    track.localFile = query.value(10).toString();
+    return track;
+}
+
+const char *tasteKindName(TasteFeedbackKind kind)
+{
+    switch (kind) {
+    case TasteFeedbackKind::Hide:
+        return "hide";
+    case TasteFeedbackKind::Dislike:
+        return "dislike";
+    case TasteFeedbackKind::BanArtist:
+        return "ban-artist";
+    }
+    return "hide";
+}
+
+} // namespace
+
+bool LocalLibrary::recordDownload(const Track &track, const QString &localFile, int playlistId)
+{
+    if (!m_available || track.title.isEmpty())
+        return false;
+    QSqlQuery query(db());
+    query.prepare(QStringLiteral(
+        "INSERT OR REPLACE INTO downloads (track_key, external_id, title, artist,"
+        " album, artwork_url, cover_key, color1, color2, duration_sec, source,"
+        " local_file, playlist_id, downloaded_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"));
+    query.addBindValue(trackKey(track));
+    // The record's local_file is the resolved cache file, which may
+    // differ from any localFile the caller's Track carried.
+    Track stored = track;
+    stored.localFile = localFile;
+    bindStoredTrack(query, stored);
+    query.addBindValue(playlistId);
+    query.addBindValue(QDateTime::currentDateTime().toSecsSinceEpoch());
+    if (!query.exec()) {
+        qWarning() << "LocalLibrary: recordDownload failed:" << query.lastError().text();
+        return false;
+    }
+    emit libraryChanged();
+    return true;
+}
+
+bool LocalLibrary::removeDownload(const Track &track)
+{
+    if (!m_available)
+        return false;
+    QSqlQuery query(db());
+    query.prepare(QStringLiteral("DELETE FROM downloads WHERE track_key = ?"));
+    query.addBindValue(trackKey(track));
+    const bool ok = query.exec() && query.numRowsAffected() > 0;
+    if (ok)
+        emit libraryChanged();
+    return ok;
+}
+
+int LocalLibrary::removeDownloadsForPlaylist(int playlistId)
+{
+    if (!m_available || playlistId <= 0)
+        return 0;
+    QSqlQuery query(db());
+    query.prepare(QStringLiteral("DELETE FROM downloads WHERE playlist_id = ?"));
+    query.addBindValue(playlistId);
+    if (!query.exec())
+        return 0;
+    const int removed = query.numRowsAffected();
+    if (removed > 0)
+        emit libraryChanged();
+    return removed;
+}
+
+void LocalLibrary::removeAllDownloads()
+{
+    if (!m_available)
+        return;
+    QSqlQuery query(db());
+    if (query.exec(QStringLiteral("DELETE FROM downloads")))
+        emit libraryChanged();
+}
+
+bool LocalLibrary::isDownloaded(const Track &track) const
+{
+    if (!m_available)
+        return false;
+    QSqlQuery query(db());
+    query.prepare(QStringLiteral("SELECT 1 FROM downloads WHERE track_key = ?"));
+    query.addBindValue(trackKey(track));
+    return query.exec() && query.next();
+}
+
+QVector<DownloadRecord> LocalLibrary::downloads() const
+{
+    QVector<DownloadRecord> result;
+    if (!m_available)
+        return result;
+    QSqlQuery query(db());
+    if (!query.exec(QStringLiteral(
+            "SELECT external_id, title, artist, album, artwork_url, cover_key,"
+            " color1, color2, duration_sec, source, local_file, playlist_id,"
+            " downloaded_at FROM downloads ORDER BY downloaded_at DESC"))) {
+        qWarning() << "LocalLibrary: downloads query failed:" << query.lastError().text();
+        return result;
+    }
+    while (query.next()) {
+        DownloadRecord record;
+        record.track = trackFromStoredRow(query);
+        record.playlistId = query.value(11).toInt();
+        record.downloadedAt = query.value(12).toLongLong();
+        result.append(record);
+    }
+    return result;
+}
+
+QSet<QString> LocalLibrary::downloadedKeys() const
+{
+    QSet<QString> result;
+    if (!m_available)
+        return result;
+    QSqlQuery query(db());
+    if (query.exec(QStringLiteral("SELECT track_key FROM downloads"))) {
+        while (query.next())
+            result.insert(query.value(0).toString());
+    }
+    return result;
+}
+
+bool LocalLibrary::setTasteFeedback(TasteFeedbackKind kind, const QString &key, bool on)
+{
+    if (!m_available || key.isEmpty())
+        return false;
+    QSqlQuery query(db());
+    if (on) {
+        query.prepare(QStringLiteral(
+            "INSERT OR IGNORE INTO taste_feedback (kind, key, created_at)"
+            " VALUES (?, ?, ?)"));
+        query.addBindValue(QString::fromLatin1(tasteKindName(kind)));
+        query.addBindValue(key);
+        query.addBindValue(QDateTime::currentDateTime().toSecsSinceEpoch());
+    } else {
+        query.prepare(QStringLiteral("DELETE FROM taste_feedback WHERE kind = ? AND key = ?"));
+        query.addBindValue(QString::fromLatin1(tasteKindName(kind)));
+        query.addBindValue(key);
+    }
+    if (!query.exec()) {
+        qWarning() << "LocalLibrary: setTasteFeedback failed:" << query.lastError().text();
+        return false;
+    }
+    emit libraryChanged();
+    return true;
+}
+
+bool LocalLibrary::hasTasteFeedback(TasteFeedbackKind kind, const QString &key) const
+{
+    if (!m_available)
+        return false;
+    QSqlQuery query(db());
+    query.prepare(QStringLiteral("SELECT 1 FROM taste_feedback WHERE kind = ? AND key = ?"));
+    query.addBindValue(QString::fromLatin1(tasteKindName(kind)));
+    query.addBindValue(key);
+    return query.exec() && query.next();
+}
+
+QStringList LocalLibrary::tasteFeedbackKeys(TasteFeedbackKind kind) const
+{
+    QStringList result;
+    if (!m_available)
+        return result;
+    QSqlQuery query(db());
+    query.prepare(QStringLiteral(
+        "SELECT key FROM taste_feedback WHERE kind = ? ORDER BY created_at"));
+    query.addBindValue(QString::fromLatin1(tasteKindName(kind)));
+    if (query.exec()) {
+        while (query.next())
+            result.append(query.value(0).toString());
+    }
+    return result;
+}
+
+QVector<PodcastSubscription> LocalLibrary::podcastSubscriptions() const
+{
+    QVector<PodcastSubscription> result;
+    if (!m_available)
+        return result;
+    QSqlQuery query(db());
+    if (!query.exec(QStringLiteral(
+            "SELECT feed_url, title, artwork_url, auto_download, last_checked"
+            " FROM podcast_subscriptions ORDER BY created_at, title"))) {
+        qWarning() << "LocalLibrary: podcastSubscriptions failed:" << query.lastError().text();
+        return result;
+    }
+    while (query.next()) {
+        PodcastSubscription sub;
+        sub.feedUrl = query.value(0).toString();
+        sub.title = query.value(1).toString();
+        sub.artworkUrl = query.value(2).toString();
+        sub.autoDownload = query.value(3).toInt() != 0;
+        sub.lastChecked = query.value(4).toLongLong();
+        result.append(sub);
+    }
+    return result;
+}
+
+bool LocalLibrary::addPodcastSubscription(const QString &feedUrl, const QString &title,
+                                          const QString &artworkUrl)
+{
+    if (!m_available || feedUrl.isEmpty())
+        return false;
+    QSqlQuery query(db());
+    query.prepare(QStringLiteral(
+        "INSERT INTO podcast_subscriptions"
+        " (feed_url, title, artwork_url, auto_download, last_checked, created_at)"
+        " VALUES (?, ?, ?, 0, 0, ?)"
+        " ON CONFLICT(feed_url) DO UPDATE SET title = excluded.title,"
+        " artwork_url = excluded.artwork_url"));
+    query.addBindValue(feedUrl);
+    query.addBindValue(title);
+    query.addBindValue(artworkUrl);
+    query.addBindValue(QDateTime::currentDateTime().toSecsSinceEpoch());
+    if (!query.exec()) {
+        qWarning() << "LocalLibrary: addPodcastSubscription failed:" << query.lastError().text();
+        return false;
+    }
+    emit libraryChanged();
+    return true;
+}
+
+bool LocalLibrary::removePodcastSubscription(const QString &feedUrl)
+{
+    if (!m_available)
+        return false;
+    QSqlQuery query(db());
+    query.prepare(QStringLiteral("DELETE FROM podcast_subscriptions WHERE feed_url = ?"));
+    query.addBindValue(feedUrl);
+    bool ok = query.exec();
+    if (ok) {
+        QSqlQuery del(db());
+        del.prepare(QStringLiteral("DELETE FROM podcast_episodes WHERE feed_url = ?"));
+        del.addBindValue(feedUrl);
+        ok = del.exec();
+    }
+    if (ok)
+        emit libraryChanged();
+    return ok;
+}
+
+bool LocalLibrary::setPodcastAutoDownload(const QString &feedUrl, bool on)
+{
+    if (!m_available)
+        return false;
+    QSqlQuery query(db());
+    query.prepare(QStringLiteral(
+        "UPDATE podcast_subscriptions SET auto_download = ? WHERE feed_url = ?"));
+    query.addBindValue(on ? 1 : 0);
+    query.addBindValue(feedUrl);
+    return query.exec() && query.numRowsAffected() > 0;
+}
+
+bool LocalLibrary::touchPodcastChecked(const QString &feedUrl, qint64 checkedSecs)
+{
+    if (!m_available)
+        return false;
+    QSqlQuery query(db());
+    query.prepare(QStringLiteral(
+        "UPDATE podcast_subscriptions SET last_checked = ? WHERE feed_url = ?"));
+    query.addBindValue(checkedSecs);
+    query.addBindValue(feedUrl);
+    return query.exec();
+}
+
+int LocalLibrary::upsertPodcastEpisodes(const QString &feedUrl,
+                                        const QVector<PodcastEpisode> &episodes)
+{
+    if (!m_available || episodes.isEmpty())
+        return 0;
+    int stored = 0;
+    db().transaction();
+    for (const PodcastEpisode &episode : episodes) {
+        if (episode.guid.isEmpty() || episode.audioUrl.isEmpty())
+            continue;
+        QSqlQuery query(db());
+        query.prepare(QStringLiteral(
+            "INSERT INTO podcast_episodes (feed_url, guid, title, audio_url,"
+            " duration_sec, published_at, local_file, resume_ms, finished)"
+            " VALUES (?, ?, ?, ?, ?, ?, '', 0, 0)"
+            " ON CONFLICT(feed_url, guid) DO UPDATE SET title = excluded.title,"
+            " audio_url = excluded.audio_url,"
+            " duration_sec = excluded.duration_sec,"
+            " published_at = excluded.published_at"));
+        query.addBindValue(feedUrl);
+        query.addBindValue(episode.guid);
+        query.addBindValue(episode.title);
+        query.addBindValue(episode.audioUrl);
+        query.addBindValue(episode.durationSec);
+        query.addBindValue(episode.publishedAt);
+        if (query.exec())
+            ++stored;
+        else
+            qWarning() << "LocalLibrary: episode upsert failed:" << query.lastError().text();
+    }
+    db().commit();
+    if (stored > 0)
+        emit libraryChanged();
+    return stored;
+}
+
+QVector<PodcastEpisode> LocalLibrary::podcastEpisodes(const QString &feedUrl) const
+{
+    QVector<PodcastEpisode> result;
+    if (!m_available)
+        return result;
+    QSqlQuery query(db());
+    query.prepare(QStringLiteral(
+        "SELECT guid, title, audio_url, duration_sec, published_at, local_file,"
+        " resume_ms, finished FROM podcast_episodes WHERE feed_url = ?"
+        " ORDER BY published_at DESC, guid"));
+    query.addBindValue(feedUrl);
+    if (!query.exec()) {
+        qWarning() << "LocalLibrary: podcastEpisodes failed:" << query.lastError().text();
+        return result;
+    }
+    while (query.next()) {
+        PodcastEpisode episode;
+        episode.feedUrl = feedUrl;
+        episode.guid = query.value(0).toString();
+        episode.title = query.value(1).toString();
+        episode.audioUrl = query.value(2).toString();
+        episode.durationSec = query.value(3).toInt();
+        episode.publishedAt = query.value(4).toLongLong();
+        episode.localFile = query.value(5).toString();
+        episode.resumeMs = query.value(6).toInt();
+        episode.finished = query.value(7).toInt() != 0;
+        result.append(episode);
+    }
+    return result;
+}
+
+bool LocalLibrary::setEpisodeResume(const QString &feedUrl, const QString &guid, int resumeMs,
+                                    bool finished)
+{
+    if (!m_available)
+        return false;
+    QSqlQuery query(db());
+    query.prepare(QStringLiteral(
+        "UPDATE podcast_episodes SET resume_ms = ?, finished = ?"
+        " WHERE feed_url = ? AND guid = ?"));
+    query.addBindValue(resumeMs);
+    query.addBindValue(finished ? 1 : 0);
+    query.addBindValue(feedUrl);
+    query.addBindValue(guid);
+    return query.exec() && query.numRowsAffected() > 0;
+}
+
+bool LocalLibrary::setEpisodeLocalFile(const QString &feedUrl, const QString &guid,
+                                       const QString &localFile)
+{
+    if (!m_available)
+        return false;
+    QSqlQuery query(db());
+    query.prepare(QStringLiteral(
+        "UPDATE podcast_episodes SET local_file = ? WHERE feed_url = ? AND guid = ?"));
+    query.addBindValue(localFile);
+    query.addBindValue(feedUrl);
+    query.addBindValue(guid);
+    return query.exec() && query.numRowsAffected() > 0;
+}
+
+int LocalLibrary::saveSmartPlaylist(const QString &name, const QString &kind,
+                                    const QString &params, const QVector<Track> &tracks,
+                                    qint64 generatedAt)
+{
+    if (!m_available || name.isEmpty() || kind.isEmpty())
+        return -1;
+    db().transaction();
+    QSqlQuery query(db());
+    query.prepare(QStringLiteral(
+        "INSERT INTO smart_playlists (name, kind, params, generated_at)"
+        " VALUES (?, ?, ?, ?)"
+        " ON CONFLICT(name, kind) DO UPDATE SET params = excluded.params,"
+        " generated_at = excluded.generated_at"));
+    query.addBindValue(name);
+    query.addBindValue(kind);
+    query.addBindValue(params);
+    query.addBindValue(generatedAt);
+    if (!query.exec()) {
+        qWarning() << "LocalLibrary: saveSmartPlaylist failed:" << query.lastError().text();
+        db().rollback();
+        return -1;
+    }
+    QSqlQuery idQuery(db());
+    idQuery.prepare(QStringLiteral(
+        "SELECT id FROM smart_playlists WHERE name = ? AND kind = ?"));
+    idQuery.addBindValue(name);
+    idQuery.addBindValue(kind);
+    if (!idQuery.exec() || !idQuery.next()) {
+        db().rollback();
+        return -1;
+    }
+    const int id = idQuery.value(0).toInt();
+    QSqlQuery clear(db());
+    clear.prepare(QStringLiteral("DELETE FROM smart_tracks WHERE smart_id = ?"));
+    clear.addBindValue(id);
+    clear.exec();
+    int position = 0;
+    for (const Track &track : tracks) {
+        QSqlQuery insert(db());
+        insert.prepare(QStringLiteral(
+            "INSERT INTO smart_tracks (smart_id, position, external_id, title,"
+            " artist, album, artwork_url, cover_key, color1, color2,"
+            " duration_sec, source, local_file)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"));
+        insert.addBindValue(id);
+        insert.addBindValue(position++);
+        bindStoredTrack(insert, track);
+        if (!insert.exec()) {
+            qWarning() << "LocalLibrary: smart track insert failed:" << insert.lastError().text();
+            db().rollback();
+            return -1;
+        }
+    }
+    db().commit();
+    emit libraryChanged();
+    return id;
+}
+
+QVector<SmartPlaylist> LocalLibrary::smartPlaylists() const
+{
+    QVector<SmartPlaylist> result;
+    if (!m_available)
+        return result;
+    QSqlQuery query(db());
+    if (!query.exec(QStringLiteral(
+            "SELECT id, name, kind, params, generated_at FROM smart_playlists"
+            " ORDER BY name, kind"))) {
+        qWarning() << "LocalLibrary: smartPlaylists failed:" << query.lastError().text();
+        return result;
+    }
+    QVector<SmartPlaylist> playlists;
+    while (query.next()) {
+        SmartPlaylist playlist;
+        playlist.id = query.value(0).toInt();
+        playlist.name = query.value(1).toString();
+        playlist.kind = query.value(2).toString();
+        playlist.params = query.value(3).toString();
+        playlist.generatedAt = query.value(4).toLongLong();
+        playlists.append(playlist);
+    }
+    for (SmartPlaylist &playlist : playlists) {
+        QSqlQuery tracks(db());
+        tracks.prepare(QStringLiteral(
+            "SELECT external_id, title, artist, album, artwork_url, cover_key,"
+            " color1, color2, duration_sec, source, local_file"
+            " FROM smart_tracks WHERE smart_id = ? ORDER BY position"));
+        tracks.addBindValue(playlist.id);
+        if (tracks.exec()) {
+            while (tracks.next())
+                playlist.tracks.append(trackFromStoredRow(tracks));
+        }
+    }
+    return playlists;
+}
+
+bool LocalLibrary::deleteSmartPlaylist(int id)
+{
+    if (!m_available || id <= 0)
+        return false;
+    QSqlQuery query(db());
+    query.prepare(QStringLiteral("DELETE FROM smart_tracks WHERE smart_id = ?"));
+    query.addBindValue(id);
+    bool ok = query.exec();
+    if (ok) {
+        QSqlQuery del(db());
+        del.prepare(QStringLiteral("DELETE FROM smart_playlists WHERE id = ?"));
+        del.addBindValue(id);
+        ok = del.exec() && del.numRowsAffected() > 0;
+    }
+    if (ok)
+        emit libraryChanged();
+    return ok;
+}
+
+int LocalLibrary::updateLocalTrackMetadata(const QString &localFile, const QString &title,
+                                           const QString &artist, const QString &album)
+{
+    if (!m_available || localFile.isEmpty())
+        return 0;
+    int updated = 0;
+    const QStringList tables = {QStringLiteral("playlist_tracks"), QStringLiteral("liked_tracks"),
+                                QStringLiteral("downloads"), QStringLiteral("smart_tracks")};
+    for (const QString &table : tables) {
+        QSqlQuery query(db());
+        query.prepare(QStringLiteral(
+            "UPDATE %1 SET title = ?, artist = ?, album = ? WHERE local_file = ?").arg(table));
+        query.addBindValue(title);
+        query.addBindValue(artist);
+        query.addBindValue(album);
+        query.addBindValue(localFile);
+        if (query.exec())
+            updated += query.numRowsAffected();
+        else
+            qWarning() << "LocalLibrary: metadata update failed on" << table << ":"
+                       << query.lastError().text();
+    }
+    if (updated > 0)
+        emit libraryChanged();
+    return updated;
 }
 
 } // namespace moodify

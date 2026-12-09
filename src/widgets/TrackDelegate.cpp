@@ -1,4 +1,5 @@
 #include "TrackDelegate.h"
+#include "AppContext.h"
 
 #include "ArtworkCache.h"
 #include "PlayerController.h"
@@ -11,8 +12,9 @@
 
 
 using namespace moodify;
-TrackDelegate::TrackDelegate(QObject *parent)
+TrackDelegate::TrackDelegate(moodify::AppContext &context, QObject *parent)
     : QStyledItemDelegate(parent)
+    , m_context(context)
 {
 }
 
@@ -47,8 +49,8 @@ void TrackDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
     auto *view = qobject_cast<const TrackTableView *>(option.widget);
     const bool hovered = view && view->hoveredRow() == index.row();
     const bool selected = option.state & QStyle::State_Selected;
-    const bool current = PlayerController::instance()->hasTrack()
-        && PlayerController::instance()->currentTrack() == track;
+    const bool current = m_context.playerController.hasTrack()
+        && m_context.playerController.currentTrack() == track;
     // Track tables live on the content panel: dark text on the light
     // sanded glass, light text on the dark glass (dark mode).
     const bool dark = Theme::darkMode();
@@ -110,7 +112,7 @@ void TrackDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
         clip.addRoundedRect(QRectF(cover), 4, 4);
         painter->save();
         painter->setClipPath(clip);
-        moodify::ArtworkCache::instance()->registerInterest(
+        m_context.artworkCache.registerInterest(
             moodify::ArtworkCache::keyFor(track), option.widget);
         painter->drawPixmap(cover, Theme::coverFor(track, 40));
         painter->restore();
@@ -181,7 +183,7 @@ void TrackDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
                           Qt::AlignRight | Qt::AlignVCenter,
                           index.data(Qt::DisplayRole).toString());
         if (hovered) {
-            const bool liked = PlayerController::instance()->isLiked(track);
+            const bool liked = m_context.playerController.isLiked(track);
             const QRect heart = heartRect(option.rect);
             painter->drawPixmap(heart, Theme::iconPixmap(
                 liked ? QStringLiteral("heart-filled") : QStringLiteral("heart"),

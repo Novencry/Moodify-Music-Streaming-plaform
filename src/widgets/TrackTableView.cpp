@@ -1,4 +1,5 @@
 #include "TrackTableView.h"
+#include "AppContext.h"
 
 #include "Theme.h"
 #include "TrackDelegate.h"
@@ -97,12 +98,13 @@ protected:
 
 } // namespace
 
-TrackTableView::TrackTableView(QWidget *parent)
+TrackTableView::TrackTableView(moodify::AppContext &context, QWidget *parent)
     : QTableView(parent)
+    , m_context(context)
 {
     m_model = new TrackTableModel(this);
     setModel(m_model);
-    setItemDelegate(new TrackDelegate(this));
+    setItemDelegate(new TrackDelegate(m_context, this));
 
     setShowGrid(false);
     setFrameShape(QFrame::NoFrame);

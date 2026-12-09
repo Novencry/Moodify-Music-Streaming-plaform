@@ -1,7 +1,12 @@
 #include "PlaylistPage.h"
+#include "AppContext.h"
 
 #include "ArtworkCache.h"
+#include "Backend.h"
 #include "CoverWidget.h"
+#include "DownloadManager.h"
+#include "PlaylistShare.h"
+#include "RadioBuilder.h"
 #include "LocalLibrary.h"
 #include "Navigation.h"
 #include "PlayerController.h"
@@ -55,10 +60,11 @@ QColor mixColor(const QColor &a, const QColor &b, qreal t)
 class PlaylistHeader : public QWidget
 {
 public:
-    PlaylistHeader(const QString &badge, const QString &title, const QString &description,
-                   const QString &meta, const QColor &color1, const QColor &color2,
-                   const QString &coverKey, QWidget *parent)
+    PlaylistHeader(moodify::AppContext &context, const QString &badge, const QString &title,
+                   const QString &description, const QString &meta, const QColor &color1,
+                   const QColor &color2, const QString &coverKey, QWidget *parent)
         : QWidget(parent)
+        , m_context(context)
         , m_color1(color1)
         , m_color2(color2)
         , m_coverKey(coverKey)
@@ -70,7 +76,7 @@ public:
 
 
 
-        connect(ArtworkCache::instance(), &ArtworkCache::artworkReady, this,
+        connect(&m_context.artworkCache, &ArtworkCache::artworkReady, this,
                 [this](const QString &key) {
                     if (key == m_coverKey) {
                         m_blurredCover = QPixmap();
@@ -82,7 +88,7 @@ public:
         layout->setContentsMargins(24, 24, 24, 20);
         layout->setSpacing(22);
 
-        auto *cover = new CoverWidget(this);
+        auto *cover = new CoverWidget(m_context, this);
         cover->setFixedSize(190, 190);
         cover->setCornerRadius(8);
         cover->setCover(coverKey, color1, color2);
@@ -319,6 +325,7 @@ private:
         }
     }
 
+    moodify::AppContext &m_context;
     QColor m_color1;
     QColor m_color2;
     QLabel *m_metaLabel = nullptr;
@@ -338,15 +345,17 @@ private:
 
 }
 
-PlaylistPage::PlaylistPage(const PlaylistInfo &playlist, QWidget *parent)
+PlaylistPage::PlaylistPage(moodify::AppContext &context, const PlaylistInfo &playlist,
+                         QWidget *parent)
     : QWidget(parent)
+    , m_context(context)
 {
     m_libraryKind = QStringLiteral("local");
     m_libraryId = QString::number(playlist.id);
     m_libraryTitle = playlist.title;
     const QString creator = playlist.creator;
     const QString coverUrl = playlist.id > 0
-        ? LocalLibrary::instance()->playlistCoverUrl(playlist.id)
+        ? m_context.localLibrary.playlistCoverUrl(playlist.id)
         : QString();
     const QString badge = playlist.id > 0        ? QStringLiteral("Local Playlist")
                           : playlist.isPublic ? QStringLiteral("Public Playlist")
@@ -359,8 +368,10 @@ PlaylistPage::PlaylistPage(const PlaylistInfo &playlist, QWidget *parent)
           playlist.tracks, coverUrl);
 }
 
-PlaylistPage::PlaylistPage(const AlbumInfo &album, QWidget *parent)
+PlaylistPage::PlaylistPage(moodify::AppContext &context, const AlbumInfo &album,
+                         QWidget *parent)
     : QWidget(parent)
+    , m_context(context)
 {
     m_libraryKind = QStringLiteral("album");
     m_libraryTitle = album.title;
@@ -389,7 +400,7 @@ void PlaylistPage::setLocalPlaylistId(int playlistId)
     auto *header = static_cast<PlaylistHeader *>(m_header);
     header->setEditable(true);
     header->onTitleChanged = [this, header](const QString &name) {
-        if (LocalLibrary::instance()->renamePlaylist(m_localPlaylistId, name)) {
+        if (m_context.localLibrary.renamePlaylist(m_localPlaylistId, name)) {
             m_libraryTitle = name;
         } else {
             // DB unavailable/failed: revert the optimistic label update.
@@ -400,11 +411,12 @@ void PlaylistPage::setLocalPlaylistId(int playlistId)
 
 void PlaylistPage::setTracks(const QVector<Track> &tracks)
 {
-    m_tracks = tracks;
-    for (const Track &track : tracks)
-        ArtworkCache::instance()->requestArtwork(track);
+    m_tracks = filteredTracks(tracks);
+    for (const Track &track : m_tracks)
+        m_context.artworkCache.requestArtwork(track);
     if (m_table)
         m_table->setTracks(m_tracks);
+    refreshDownloadButton();
     if (m_header && m_metaFormatter) {
 
 
@@ -435,10 +447,10 @@ QString PlaylistPage::shareLink() const
 bool PlaylistPage::isSavedToLibrary() const
 {
     if (m_libraryKind == QLatin1String("album"))
-        return SavedLibrary::instance()->isAlbumSaved(m_libraryTitle, m_libraryArtist);
+        return m_context.savedLibrary.isAlbumSaved(m_libraryTitle, m_libraryArtist);
     if (m_libraryKind.isEmpty())
         return m_saveButton && m_saveButton->isChecked();
-    return SavedLibrary::instance()->isPlaylistSaved(m_libraryKind, m_libraryId, m_libraryTitle);
+    return m_context.savedLibrary.isPlaylistSaved(m_libraryKind, m_libraryId, m_libraryTitle);
 }
 
 void PlaylistPage::refreshSaveButton()
@@ -467,12 +479,77 @@ void PlaylistPage::toggleLibrarySave()
     }
     const bool nowSaved = !isSavedToLibrary();
     if (m_libraryKind == QLatin1String("album")) {
-        SavedLibrary::instance()->setAlbumSaved(m_libraryTitle, m_libraryArtist, nowSaved);
+        m_context.savedLibrary.setAlbumSaved(m_libraryTitle, m_libraryArtist, nowSaved);
     } else {
-        SavedLibrary::instance()->setPlaylistSaved(m_libraryKind, m_libraryId,
+        m_context.savedLibrary.setPlaylistSaved(m_libraryKind, m_libraryId,
                                                    m_libraryTitle, nowSaved);
     }
     refreshSaveButton();
+}
+
+void PlaylistPage::hideSaveButton()
+{
+    if (m_saveButton)
+        m_saveButton->hide();
+}
+
+void PlaylistPage::refreshDownloadButton()
+{
+    if (!m_downloadButton)
+        return;
+    bool allDownloaded = !m_tracks.isEmpty();
+    for (const Track &track : m_tracks) {
+        if (!m_context.localLibrary.isDownloaded(track)) {
+            allDownloaded = false;
+            break;
+        }
+    }
+    const QSignalBlocker blocker(m_downloadButton);
+    m_downloadButton->setChecked(allDownloaded);
+    m_downloadButton->setText(allDownloaded ? QStringLiteral("Downloaded")
+                                            : QStringLiteral("Download"));
+    m_downloadButton->setIcon(Theme::icon(allDownloaded ? QStringLiteral("check")
+                                                        : QStringLiteral("download"),
+                                          Theme::green(), 14));
+    m_downloadButton->setEnabled(!m_tracks.isEmpty());
+    m_downloadButton->setToolTip(allDownloaded
+                                     ? tr("Remove the downloaded copies of these tracks")
+                                     : tr("Download these tracks for offline listening"));
+}
+
+void PlaylistPage::toggleDownloads()
+{
+    if (m_tracks.isEmpty())
+        return;
+    bool allDownloaded = true;
+    for (const Track &track : m_tracks) {
+        if (!m_context.localLibrary.isDownloaded(track)) {
+            allDownloaded = false;
+            break;
+        }
+    }
+    if (allDownloaded)
+        m_context.backend.downloads()->removeDownloads(m_tracks);
+    else
+        m_context.backend.downloads()->downloadTracks(m_tracks, m_localPlaylistId);
+    refreshDownloadButton();
+}
+
+QVector<Track> PlaylistPage::filteredTracks(const QVector<Track> &tracks) const
+{
+    RadioPreferences prefs;
+    prefs.hiddenTrackKeys = QSet<QString>(
+        m_context.localLibrary.tasteFeedbackKeys(TasteFeedbackKind::Hide).begin(),
+        m_context.localLibrary.tasteFeedbackKeys(TasteFeedbackKind::Hide).end());
+    prefs.bannedArtistKeys = QSet<QString>(
+        m_context.localLibrary.tasteFeedbackKeys(TasteFeedbackKind::BanArtist).begin(),
+        m_context.localLibrary.tasteFeedbackKeys(TasteFeedbackKind::BanArtist).end());
+    QVector<Track> result;
+    for (const Track &track : tracks) {
+        if (tasteEligible(track, prefs))
+            result.append(track);
+    }
+    return result;
 }
 
 void PlaylistPage::setup(const QString &badge, const QString &title, const QString &description,
@@ -482,20 +559,20 @@ void PlaylistPage::setup(const QString &badge, const QString &title, const QStri
                          const QString &coverUrl)
 {
     m_metaFormatter = metaFormatter;
-    m_tracks = tracks;
-    for (const Track &track : tracks)
-        ArtworkCache::instance()->requestArtwork(track);
+    m_tracks = filteredTracks(tracks);
+    for (const Track &track : m_tracks)
+        m_context.artworkCache.requestArtwork(track);
     if (!coverUrl.isEmpty())
-        ArtworkCache::instance()->requestArtwork(coverKey, coverUrl);
+        m_context.artworkCache.requestArtwork(coverKey, coverUrl);
     else if (!tracks.isEmpty())
-        ArtworkCache::instance()->requestArtwork(coverKey, tracks.first().artworkUrl);
+        m_context.artworkCache.requestArtwork(coverKey, tracks.first().artworkUrl);
 
     auto *root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(0);
 
-    m_header = new PlaylistHeader(badge, title, description,
-                                  metaFormatter(tracks.size(), totalDuration(tracks)),
+    m_header = new PlaylistHeader(m_context, badge, title, description,
+                                  metaFormatter(m_tracks.size(), totalDuration(m_tracks)),
                                   color1, color2, coverKey, this);
     root->addWidget(m_header);
 
@@ -522,6 +599,19 @@ void PlaylistPage::setup(const QString &badge, const QString &title, const QStri
     saveButton->setObjectName(QStringLiteral("OutlinePill"));
     saveButton->setCheckable(true);
     saveButton->setCursor(Qt::PointingHandCursor);
+
+    auto *radioButton = new QPushButton(QStringLiteral("Start radio"), toolbar);
+    radioButton->setObjectName(QStringLiteral("OutlinePill"));
+    radioButton->setIcon(Theme::icon(QStringLiteral("radio"), Theme::green(), 14));
+    radioButton->setCursor(Qt::PointingHandCursor);
+    radioButton->setToolTip(QStringLiteral("Play a radio station seeded from this page")); // i18n
+
+    auto *downloadButton = new QPushButton(QStringLiteral("Download"), toolbar);
+    downloadButton->setObjectName(QStringLiteral("OutlinePill"));
+    downloadButton->setCheckable(true);
+    downloadButton->setIcon(Theme::icon(QStringLiteral("download"), Theme::green(), 14));
+    downloadButton->setCursor(Qt::PointingHandCursor);
+    m_downloadButton = downloadButton;
 
     auto *moreButton = new QToolButton(toolbar);
     moreButton->setObjectName(QStringLiteral("IconButton"));
@@ -556,24 +646,26 @@ void PlaylistPage::setup(const QString &badge, const QString &title, const QStri
     toolbarLayout->addWidget(playButton);
     toolbarLayout->addWidget(shuffleButton);
     toolbarLayout->addWidget(saveButton);
+    toolbarLayout->addWidget(radioButton);
+    toolbarLayout->addWidget(downloadButton);
     toolbarLayout->addWidget(moreButton);
     toolbarLayout->addStretch(1);
     toolbarLayout->addWidget(viewFrame);
     root->addWidget(toolbar);
 
-    m_table = new TrackTableView(this);
+    m_table = new TrackTableView(m_context, this);
     m_table->setTracks(m_tracks);
     root->addWidget(m_table, 1);
 
-    PlayerController *player = PlayerController::instance();
+    PlayerController *player = &m_context.playerController;
     connect(playButton, &QPushButton::clicked, this, [this] {
         if (!m_tracks.isEmpty())
-            PlayerController::instance()->playTrack(m_tracks.first(), m_tracks);
+            m_context.playerController.playTrack(m_tracks.first(), m_tracks);
     });
     connect(shuffleButton, &QToolButton::clicked, this, [this] {
         if (m_tracks.isEmpty())
             return;
-        PlayerController *controller = PlayerController::instance();
+        PlayerController *controller = &m_context.playerController;
         if (!controller->shuffleEnabled())
             controller->toggleShuffle();
         const int index = QRandomGenerator::global()->bounded(m_tracks.size());
@@ -581,16 +673,28 @@ void PlaylistPage::setup(const QString &badge, const QString &title, const QStri
     });
     m_saveButton = saveButton;
     connect(saveButton, &QPushButton::clicked, this, [this] { toggleLibrarySave(); });
-    connect(SavedLibrary::instance(), &SavedLibrary::libraryChanged, this,
+    connect(downloadButton, &QPushButton::clicked, this, [this] { toggleDownloads(); });
+    connect(m_context.backend.downloads(), &DownloadManager::downloadsChanged, this,
+            [this] { refreshDownloadButton(); });
+    refreshDownloadButton();
+    connect(radioButton, &QPushButton::clicked, this, [this] {
+        if (m_tracks.isEmpty())
+            return;
+        if (m_libraryKind == QLatin1String("album"))
+            m_context.playerController.startRadioForAlbum(m_tracks.first());
+        else
+            m_context.playerController.startRadio(m_tracks.first());
+    });
+    connect(&m_context.savedLibrary, &SavedLibrary::libraryChanged, this,
             [this] { refreshSaveButton(); });
     refreshSaveButton();
     connect(m_table, &TrackTableView::trackActivated, this, [this](const Track &track) {
-        PlayerController::instance()->playTrack(track, m_tracks);
+        m_context.playerController.playTrack(track, m_tracks);
     });
     connect(m_table, &TrackTableView::likeRequested, player, &PlayerController::toggleLike);
     connect(m_table, &TrackTableView::menuRequested, this, [this](const Track &track,
                                                                  const QPoint &position) {
-        TrackMenus::show(m_table, track, position, -1, m_localPlaylistId);
+        TrackMenus::show(m_context, m_table, track, position, -1, m_localPlaylistId);
     });
     connect(player, &PlayerController::likedSongsChanged, m_table->viewport(),
             qOverload<>(&QWidget::update));
@@ -607,11 +711,11 @@ void PlaylistPage::setup(const QString &badge, const QString &title, const QStri
     QAction *queueAction = menu->addAction(QStringLiteral("Add to queue"));
     connect(queueAction, &QAction::triggered, this, [this] {
         for (const Track &track : m_tracks)
-            PlayerController::instance()->addToQueue(track);
+            m_context.playerController.addToQueue(track);
     });
     QAction *likeAction = menu->addAction(QStringLiteral("Save to Liked Songs"));
     connect(likeAction, &QAction::triggered, this, [this] {
-        PlayerController *controller = PlayerController::instance();
+        PlayerController *controller = &m_context.playerController;
         for (const Track &track : std::as_const(m_tracks)) {
             if (!controller->isLiked(track))
                 controller->toggleLike(track);
@@ -621,18 +725,39 @@ void PlaylistPage::setup(const QString &badge, const QString &title, const QStri
     QAction *artistAction = menu->addAction(QStringLiteral("Go to artist"));
     connect(artistAction, &QAction::triggered, this, [this] {
         if (!m_tracks.isEmpty())
-            Navigation::instance()->openArtistRequested(m_tracks.first().artist);
+            m_context.navigation.openArtistRequested(m_tracks.first().artist);
     });
     QAction *albumAction = menu->addAction(QStringLiteral("Go to album"));
     connect(albumAction, &QAction::triggered, this, [this] {
         if (!m_tracks.isEmpty())
-            Navigation::instance()->openAlbumRequested(m_tracks.first().album);
+            m_context.navigation.openAlbumRequested(m_tracks.first().album);
     });
     QAction *copyAction = menu->addAction(QStringLiteral("Copy link"));
     connect(menu, &QMenu::aboutToShow, copyAction,
             [this, copyAction] { copyAction->setEnabled(!shareLink().isEmpty()); });
     connect(copyAction, &QAction::triggered, this,
             [this] { QApplication::clipboard()->setText(shareLink()); });
+    QAction *copyMoodifyAction = menu->addAction(QStringLiteral("Copy Moodify share link"));
+    connect(copyMoodifyAction, &QAction::triggered, this, [this] {
+        const QString title = m_libraryTitle.isEmpty() ? QStringLiteral("Playlist") : m_libraryTitle;
+        QApplication::clipboard()->setText(
+            moodify::encodeShareLink(moodify::sharedPlaylistFromTracks(title, m_tracks)));
+    });
+    QAction *exportAction = menu->addAction(QStringLiteral("Export playlist file…"));
+    connect(exportAction, &QAction::triggered, this, [this] {
+        const QString title = m_libraryTitle.isEmpty() ? QStringLiteral("Playlist") : m_libraryTitle;
+        const QString path = QFileDialog::getSaveFileName(
+            this, tr("Export playlist file"),
+            title + QStringLiteral(".moodify-playlist.json"),
+            tr("Moodify playlists (*.moodify-playlist.json)"));
+        if (path.isEmpty())
+            return;
+        QFile file(path);
+        if (file.open(QIODevice::WriteOnly)) {
+            file.write(moodify::sharedPlaylistToJson(
+                moodify::sharedPlaylistFromTracks(title, m_tracks)));
+        }
+    });
     moreButton->setMenu(menu);
     moreButton->setPopupMode(QToolButton::InstantPopup);
 }

@@ -3,6 +3,7 @@
 #include "MediaCardWidget.h"
 #include "Track.h"
 
+#include <QHash>
 #include <QVector>
 #include <QWidget>
 
@@ -16,6 +17,7 @@ class QScrollArea;
 class QTimer;
 class QVBoxLayout;
 namespace moodify {
+struct AppContext;
 class YtDlp;
 }
 
@@ -26,7 +28,7 @@ class SearchPage : public QWidget
 {
     Q_OBJECT
 public:
-    explicit SearchPage(QWidget *parent = nullptr);
+    explicit SearchPage(moodify::AppContext &context, QWidget *parent = nullptr);
 
     void setQuery(const QString &query);
     QString query() const { return m_query; }
@@ -67,10 +69,16 @@ private:
     void prepareResultsAsync();
     void applyResults(const PreparedResults &prepared);
     void scheduleRebuild();
+    // Per-provider search-result cache (successes only), keyed by
+    // provider + limit + query: retyping a recent query reuses the last
+    // results instead of respawning yt-dlp and re-querying every provider.
+    const QVector<Track> *cachedProviderResult(const QString &key) const;
+    void storeProviderResult(const QString &key, const QVector<Track> &tracks);
     void clearLayout(QVBoxLayout *layout);
     void fetchMoreResults();
     void fetchVariantResults(int filterId);
 
+    moodify::AppContext &m_context;
     QWidget *m_defaultView = nullptr;
     QWidget *m_resultsView = nullptr;
     QWidget *m_recentRow = nullptr;
@@ -123,6 +131,8 @@ private:
     QString m_spotifyQuery;
     QString m_remoteError;
     bool m_searching = false;
+    QHash<QString, QVector<Track>> m_providerCache;
+    QStringList m_providerCacheOrder;
     QString m_query;
     // Async-prepare bookkeeping: m_queryGeneration changes on every
     // query edit (a prepared snapshot for an older query is dropped),

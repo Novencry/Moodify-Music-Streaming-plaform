@@ -1,16 +1,19 @@
 #include "LibrarySidebar.h"
+#include "AppContext.h"
 #include "LibrarySidebar_p.h"
 
 #include "Backend.h"
 #include "LocalFileImporter.h"
 #include "LocalLibrary.h"
 #include "ModalDialog.h"
+#include "PlaylistShare.h"
 #include "PlayerController.h"
 #include "SpotifyClient.h"
 #include "Theme.h"
 
 #include <QFile>
 #include <QFileDialog>
+#include <QInputDialog>
 #include <QFileInfo>
 #include <QLineEdit>
 #include <QListWidget>
@@ -26,12 +29,12 @@ void LibrarySidebar::createLocalPlaylist()
     // playlist page, where the title can be renamed inline in the header.
     QString name = QStringLiteral("My Playlist");
     QSet<QString> existing;
-    for (const LocalPlaylist &playlist : LocalLibrary::instance()->playlists())
+    for (const LocalPlaylist &playlist : m_context.localLibrary.playlists())
         existing.insert(playlist.name);
     for (int n = 2; existing.contains(name); ++n)
         name = QStringLiteral("My Playlist %1").arg(n);
 
-    const int id = LocalLibrary::instance()->createPlaylist(name);
+    const int id = m_context.localLibrary.createPlaylist(name);
     if (id > 0) {
         emit openLocalPlaylistRequested(id);
     } else {
@@ -55,7 +58,7 @@ void LibrarySidebar::createBlendPlaylist()
         pool.append(track);
     };
 
-    const QVector<Track> history = PlayerController::instance()->playHistory();
+    const QVector<Track> history = m_context.playerController.playHistory();
     for (int i = 0; i < 15 && pool.size() < 25; ++i) {
         if (i < history.size())
             addToPool(history.at(i));
@@ -83,7 +86,7 @@ void LibrarySidebar::createBlendPlaylist()
         return;
     }
 
-    const int id = LocalLibrary::instance()->createPlaylist(QStringLiteral("Blend"));
+    const int id = m_context.localLibrary.createPlaylist(QStringLiteral("Blend"));
     if (id < 0) {
         ModalDialog::inform(this, QStringLiteral("Blend"),
                             QStringLiteral("Could not create the playlist "
@@ -91,7 +94,7 @@ void LibrarySidebar::createBlendPlaylist()
         return;
     }
     for (const Track &track : pool)
-        LocalLibrary::instance()->addTrack(id, track);
+        m_context.localLibrary.addTrack(id, track);
     emit openLocalPlaylistRequested(id);
 }
 
@@ -116,7 +119,7 @@ void LibrarySidebar::importM3uPlaylist()
         return;
     }
     const QString name = QFileInfo(path).completeBaseName();
-    LocalLibrary *library = LocalLibrary::instance();
+    LocalLibrary *library = &m_context.localLibrary;
     const int playlistId = library->createPlaylist(name.isEmpty() ? QStringLiteral("Imported") : name);
     if (playlistId < 0)
         return;
@@ -134,7 +137,7 @@ void LibrarySidebar::importM3uPlaylist()
 
 void LibrarySidebar::exportM3uPlaylist(int playlistId)
 {
-    LocalLibrary *library = LocalLibrary::instance();
+    LocalLibrary *library = &m_context.localLibrary;
     QString name;
     for (const LocalPlaylist &playlist : library->playlists()) {
         if (playlist.id == playlistId) {
@@ -165,12 +168,12 @@ void LibrarySidebar::createFolder()
     // unique name, then rename it inline in the sidebar row.
     QString name = QStringLiteral("New Folder");
     QSet<QString> existing;
-    for (const LocalFolder &folder : LocalLibrary::instance()->folders())
+    for (const LocalFolder &folder : m_context.localLibrary.folders())
         existing.insert(folder.name);
     for (int n = 2; existing.contains(name); ++n)
         name = QStringLiteral("New Folder %1").arg(n);
 
-    const int id = LocalLibrary::instance()->createFolder(name);
+    const int id = m_context.localLibrary.createFolder(name);
     if (id > 0) {
         m_expandedFolders.insert(id);
         // createFolder() emitted libraryChanged synchronously, so the
@@ -228,7 +231,7 @@ void LibrarySidebar::startFolderRename(int folderId)
         // Esc clears the text in QLineEdit, and empty names are invalid:
         // both simply cancel (the row keeps its current name on rebuild).
         if (!name.isEmpty())
-            LocalLibrary::instance()->renameFolder(folderId, name);
+            m_context.localLibrary.renameFolder(folderId, name);
     });
     // Scrolling the list would strand the overlay: commit via focus-out.
     connect(m_list->verticalScrollBar(), &QScrollBar::valueChanged, editor,
@@ -276,5 +279,65 @@ void LibrarySidebar::importSpotifyPlaylist()
 
     m_importingSpotify = true;
     setCursor(Qt::BusyCursor);
-    Backend::instance()->spotify()->importPlaylist(playlistId);
+    m_context.backend.spotify()->importPlaylist(playlistId);
 }
+namespace {
+
+bool applySharedPlaylist(LibrarySidebar *sidebar, moodify::LocalLibrary &library,
+                         const moodify::SharedPlaylist &shared)
+{
+    const QString title = shared.title.isEmpty() ? QStringLiteral("Shared playlist") : shared.title;
+    const int playlistId = library.createPlaylist(title);
+    if (playlistId < 0)
+        return false;
+    QVector<Track> tracks;
+    for (const moodify::SharedPlaylistTrack &sharedTrack : shared.tracks)
+        tracks.append(moodify::trackFromShared(sharedTrack));
+    library.addTracks(playlistId, tracks);
+    emit sidebar->openLocalPlaylistRequested(playlistId);
+    return true;
+}
+
+} // namespace
+
+void LibrarySidebar::importSharedPlaylistFile()
+{
+    const QString path = QFileDialog::getOpenFileName(
+        this, tr("Import shared playlist"), QString(),
+        tr("Moodify playlists (*.moodify-playlist.json);;JSON (*.json)"));
+    if (path.isEmpty())
+        return;
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        ModalDialog::inform(this, tr("Import shared playlist"),
+                            tr("Could not open %1").arg(path));
+        return;
+    }
+    moodify::SharedPlaylist shared;
+    QString error;
+    if (!moodify::sharedPlaylistFromJson(file.readAll(), &shared, &error)) {
+        ModalDialog::inform(this, tr("Import shared playlist"), error);
+        return;
+    }
+    if (!applySharedPlaylist(this, m_context.localLibrary, shared))
+        ModalDialog::inform(this, tr("Import shared playlist"), tr("Could not create the playlist."));
+}
+
+void LibrarySidebar::importSharedPlaylistLink()
+{
+    bool ok = false;
+    const QString link = QInputDialog::getText(
+        this, tr("Import from share link"), tr("Paste a moodify:// playlist link:"), QLineEdit::Normal,
+        QString(), &ok);
+    if (!ok || link.trimmed().isEmpty())
+        return;
+    moodify::SharedPlaylist shared;
+    QString error;
+    if (!moodify::decodeShareLink(link, &shared, &error)) {
+        ModalDialog::inform(this, tr("Import from share link"), error);
+        return;
+    }
+    if (!applySharedPlaylist(this, m_context.localLibrary, shared))
+        ModalDialog::inform(this, tr("Import from share link"), tr("Could not create the playlist."));
+}
+

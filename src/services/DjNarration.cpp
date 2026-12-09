@@ -1,0 +1,73 @@
+#include "DjNarration.h"
+
+#include <QHash>
+#include <QLocale>
+
+#ifdef MOODIFY_TTS
+#include <QTextToSpeech>
+#endif
+
+namespace moodify {
+namespace {
+
+QString greetingForHour(int hourOfDay)
+{
+    if (hourOfDay >= 5 && hourOfDay < 12)
+        return QStringLiteral("Good morning");
+    if (hourOfDay >= 12 && hourOfDay < 17)
+        return QStringLiteral("Good afternoon");
+    if (hourOfDay >= 17 && hourOfDay < 22)
+        return QStringLiteral("Good evening");
+    return QStringLiteral("Up late tonight");
+}
+
+} // namespace
+
+QString djLineFor(const Track &track, const QVector<TopTrack> &topTracks, int hourOfDay,
+                  bool firstOfSession)
+{
+    const QString greeting = greetingForHour(hourOfDay);
+    const QString who = track.title.isEmpty()
+        ? QString()
+        : QStringLiteral("%1 by %2").arg(track.title, track.artist);
+
+    // A personal-stats callout when the track is a proven favorite.
+    for (const TopTrack &entry : topTracks) {
+        if (trackKey(entry.track) == trackKey(track) && entry.plays > 0) {
+            return QStringLiteral("%1 — next up, %2, one of your most played (%3 plays).")
+                .arg(greeting, who)
+                .arg(QLocale::system().toString(entry.plays));
+        }
+    }
+
+    const QStringList intros = {
+        QStringLiteral("%1 — here's %2."),
+        QStringLiteral("%1. Coming up: %2."),
+        QStringLiteral("%1, and now %2."),
+        QStringLiteral("%1 — let's hear %2."),
+    };
+    const uint pick = qHash(track.title + track.artist) % uint(intros.size());
+    return intros.at(int(pick)).arg(greeting, who);
+}
+
+namespace DjSpeaker {
+
+void speakLine(const QString &line)
+{
+#ifdef MOODIFY_TTS
+    // Leaked on purpose: creating/destroying QTextToSpeech per line is
+    // wasteful, and the engine lives for the app's lifetime.
+    static auto *speech = [] {
+        auto *engine = new QTextToSpeech;
+        return engine;
+    }();
+    if (speech->state() == QTextToSpeech::Ready)
+        speech->say(line);
+#else
+    Q_UNUSED(line);
+#endif
+}
+
+} // namespace DjSpeaker
+
+} // namespace moodify

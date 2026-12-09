@@ -1,6 +1,7 @@
 #include "PlayerController.h"
 
 #include "ListeningStats.h"
+#include "LocalLibrary.h"
 #include "TrackRegistry.h"
 #include "YtDlp.h"
 
@@ -101,6 +102,17 @@ void PlayerController::onAutoplaySearchFinished(const QVector<Track> &tracks)
         queuedKeys.insert(trackKey(queued));
     const QSet<QString> recentKeys(m_recentKeys.begin(), m_recentKeys.end());
 
+    // Taste feedback is respected by autoplay continuations, like radio.
+    LocalLibrary *library = LocalLibrary::instance();
+    const QSet<QString> hiddenKeys(library->tasteFeedbackKeys(TasteFeedbackKind::Hide).begin(),
+                                   library->tasteFeedbackKeys(TasteFeedbackKind::Hide).end());
+    const QSet<QString> dislikedKeys(
+        library->tasteFeedbackKeys(TasteFeedbackKind::Dislike).begin(),
+        library->tasteFeedbackKeys(TasteFeedbackKind::Dislike).end());
+    const QSet<QString> bannedArtists(
+        library->tasteFeedbackKeys(TasteFeedbackKind::BanArtist).begin(),
+        library->tasteFeedbackKeys(TasteFeedbackKind::BanArtist).end());
+
 
 
 
@@ -123,7 +135,9 @@ void PlayerController::onAutoplaySearchFinished(const QVector<Track> &tracks)
             continue;
         const QString key = trackKey(candidate);
         if (key == trackKey(m_autoplaySeed) || queuedKeys.contains(key)
-            || recentKeys.contains(key))
+            || recentKeys.contains(key) || hiddenKeys.contains(key)
+            || dislikedKeys.contains(key)
+            || bannedArtists.contains(candidate.artist.simplified().toLower()))
             continue;
 
         if (candidate.durationSec > 0

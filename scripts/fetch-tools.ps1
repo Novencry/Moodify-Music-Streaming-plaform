@@ -18,12 +18,20 @@ param(
     [string]$Destination = '',
     [string]$YtDlpVersion = '2026.12.06',
     [string]$YtDlpSha256 = 'ac8abef21e2c2a6a341cff7969b05497aad40390b22beb5ab1bd1cdcf8792df5',
-    [string]$FfmpegUrl = 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip',
+    [string]$FfmpegVersion = '9.1',
+    [string]$FfmpegUrl = '',
     [string]$FfmpegSha256 = 'b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd',
+    [string]$FfmpegExeSha256 = 'ed8f66cb877087a96f5bbb40a2944f0e764f2ad8870d5cb647360d912e62bc07',
     [switch]$Force
 )
 
 $ErrorActionPreference = 'Stop'
+
+# Versioned archive (not the rolling ffmpeg-release-* alias): the URL and
+# the pinned archive SHA-256 below must move together when FFmpeg is bumped.
+if (-not $FfmpegUrl) {
+    $FfmpegUrl = "https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-$FfmpegVersion-essentials_build.zip"
+}
 
 if (-not $Destination) {
     $Destination = Join-Path (Split-Path -Parent $PSScriptRoot) 'assets\tools'
@@ -43,10 +51,6 @@ function Assert-Sha256([string]$Path, [string]$Expected, [string]$Label) {
 
 New-Item -ItemType Directory -Force $Destination | Out-Null
 $lockPath = Join-Path $Destination 'tools.lock.json'
-$existingLock = $null
-if (Test-Path $lockPath) {
-    $existingLock = Get-Content -Path $lockPath -Raw | ConvertFrom-Json
-}
 
 # --- yt-dlp ---------------------------------------------------------------
 $ytDlpUrl = "https://github.com/yt-dlp/yt-dlp/releases/download/$YtDlpVersion/yt-dlp.exe"
@@ -65,13 +69,11 @@ if ($Force -or -not (Test-Path $ytDlpPath)) {
 # --- FFmpeg ---------------------------------------------------------------
 $ffmpegPath = Join-Path $Destination 'ffmpeg.exe'
 $needFfmpeg = $Force -or -not (Test-Path $ffmpegPath)
-if (-not $needFfmpeg -and $existingLock) {
-    $lockedFfmpeg = $existingLock.PSObject.Properties['ffmpeg.exe']
-    if ($lockedFfmpeg -and $lockedFfmpeg.Value.sha256) {
-        Assert-Sha256 $ffmpegPath ([string]$lockedFfmpeg.Value.sha256) 'existing ffmpeg.exe'
-    } else {
-        Write-Warning "Existing ffmpeg.exe has no recorded hash; pass -Force to re-download and verify it."
-    }
+if (-not $needFfmpeg) {
+    # Verified against the pin in this file, not only against whatever a
+    # previous run recorded in the (gitignored, rewritable) lock file.
+    Write-Host "ffmpeg.exe already present; verifying pinned hash."
+    Assert-Sha256 $ffmpegPath $FfmpegExeSha256 "existing ffmpeg.exe $FfmpegVersion"
 }
 if ($needFfmpeg) {
     $work = Join-Path $env:TEMP 'moodify-ffmpeg'
@@ -86,6 +88,9 @@ if ($needFfmpeg) {
     $ffmpeg = Get-ChildItem $extract -Recurse -Filter ffmpeg.exe |
         Select-Object -First 1
     if (-not $ffmpeg) { throw "ffmpeg.exe was not found inside $FfmpegUrl" }
+    # The archive hash pins the zip; this pins the extracted binary itself
+    # (the same hash existing copies are checked against above).
+    Assert-Sha256 $ffmpeg.FullName $FfmpegExeSha256 "ffmpeg.exe $FfmpegVersion (extracted)"
     Copy-Item $ffmpeg.FullName $ffmpegPath -Force
     Write-Host "Extracted ffmpeg.exe."
 }
@@ -98,6 +103,7 @@ $lock = @{
         sha256  = (Get-Sha256 $ytDlpPath)
     }
     'ffmpeg.exe' = @{
+        version   = $FfmpegVersion
         url       = $FfmpegUrl
         zipSha256 = $FfmpegSha256
         sha256    = (Get-Sha256 $ffmpegPath)

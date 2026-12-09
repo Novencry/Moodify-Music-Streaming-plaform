@@ -6,6 +6,7 @@
 
 #include <QDebug>
 #include <QFile>
+#include <QSettings>
 
 namespace moodify {
 namespace {
@@ -34,6 +35,9 @@ Track prefetchRequest(const Track &track)
 using detail::sameSong;
 void PlayerController::schedulePrefetch()
 {
+    // Offline-only mode must not prefetch (download) ahead either.
+    if (QSettings().value(QStringLiteral("moodify/offlineOnly"), false).toBool())
+        return;
     if (!hasTrack() || m_playback.queue().isEmpty())
         return;
 

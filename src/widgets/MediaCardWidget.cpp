@@ -1,4 +1,5 @@
 #include "MediaCardWidget.h"
+#include "AppContext.h"
 
 #include "ArtworkCache.h"
 #include "Navigation.h"
@@ -18,8 +19,9 @@
 
 
 using namespace moodify;
-MediaCardWidget::MediaCardWidget(QWidget *parent)
+MediaCardWidget::MediaCardWidget(moodify::AppContext &context, QWidget *parent)
     : QWidget(parent)
+    , m_context(context)
 {
     setCursor(Qt::PointingHandCursor);
     setAttribute(Qt::WA_Hover);
@@ -33,7 +35,7 @@ MediaCardWidget::MediaCardWidget(QWidget *parent)
                 m_hoverProgress = value.toReal();
                 update();
             });
-    connect(ArtworkCache::instance(), &ArtworkCache::artworkReady, this,
+    connect(&m_context.artworkCache, &ArtworkCache::artworkReady, this,
             [this](const QString &key) {
                 if (key == m_data.coverKey
                     || key == ArtworkCache::keyFor(m_data.representative)) {
@@ -60,8 +62,8 @@ void MediaCardWidget::setData(const CardData &data)
 {
     m_data = data;
     setToolTip(data.title);
-    ArtworkCache::instance()->requestArtwork(data.representative);
-    ArtworkCache::instance()->registerInterest(ArtworkCache::keyFor(data.representative), this);
+    m_context.artworkCache.requestArtwork(data.representative);
+    m_context.artworkCache.registerInterest(ArtworkCache::keyFor(data.representative), this);
     m_coverCache = QPixmap();
     m_coverCacheSize = -1;
     update();
@@ -224,15 +226,15 @@ void MediaCardWidget::contextMenuEvent(QContextMenuEvent *event)
         QAction *chosen = menu.exec(event->globalPos());
         if (chosen == open) {
             if (m_data.kind == CardData::Artist)
-                Navigation::instance()->openArtistRequested(m_data.title);
+                m_context.navigation.openArtistRequested(m_data.title);
             else if (m_data.kind == CardData::Playlist)
-                Navigation::instance()->openPlaylistRequested(m_data.id);
+                m_context.navigation.openPlaylistRequested(m_data.id);
             else
-                Navigation::instance()->openAlbumRequested(m_data.title);
+                m_context.navigation.openAlbumRequested(m_data.title);
         } else if (chosen == copy) {
             QApplication::clipboard()->setText(link);
         }
         return;
     }
-    TrackMenus::show(this, m_data.representative, event->globalPos());
+    TrackMenus::show(m_context, this, m_data.representative, event->globalPos());
 }

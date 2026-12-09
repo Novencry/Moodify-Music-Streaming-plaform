@@ -5,12 +5,15 @@
 #include <QWidget>
 
 class CoverWidget;
+class VideoSurfaceWidget;
 class QLabel;
 class QPushButton;
 class QToolButton;
 class QParallelAnimationGroup;
 
 namespace moodify {
+
+struct AppContext;
 
 // Floating mini-player: a compact pill that stays on top while the
 // main window is minimized/behind other apps. Same transport as the
@@ -20,7 +23,7 @@ class MiniPlayer : public QWidget
 {
     Q_OBJECT
 public:
-    explicit MiniPlayer(QWidget *parent = nullptr);
+    explicit MiniPlayer(AppContext &context, QWidget *parent = nullptr);
 
     void showAnimated();
     bool isMiniVisible() const { return isVisible(); }
@@ -42,8 +45,13 @@ private:
     void updatePlayback(bool playing);
     QToolButton *makeButton(const QString &icon, const QString &tooltip, int size = 18);
     void placeDefault();
+    void setVideoActive(bool active);
 
+    AppContext &m_context;
     CoverWidget *m_cover = nullptr;
+    VideoSurfaceWidget *m_videoSurface = nullptr;
+    QToolButton *m_videoButton = nullptr;
+    bool m_sinkConnected = false;
     QLabel *m_title = nullptr;
     QLabel *m_artist = nullptr;
     QPushButton *m_playPause = nullptr;

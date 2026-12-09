@@ -1,4 +1,5 @@
 #include "LyricsPage.h"
+#include "AppContext.h"
 #include "LyricsPage_p.h"
 
 #include "ArtworkCache.h"
@@ -44,8 +45,9 @@ using namespace moodify;
 static QString cleanedTitle(const QString &title);
 static QString cleanedArtist(const QString &artist);
 
-LyricsPage::LyricsPage(QWidget *parent, bool embedded)
+LyricsPage::LyricsPage(moodify::AppContext &context, QWidget *parent, bool embedded)
     : QWidget(parent)
+    , m_context(context)
     , m_embedded(embedded)
 {
     // White text in both modes: the page paints its own dark artwork
@@ -65,7 +67,7 @@ LyricsPage::LyricsPage(QWidget *parent, bool embedded)
     auto *headerLayout = new QHBoxLayout(m_header);
     headerLayout->setContentsMargins(28, 16, 28, 6);
     headerLayout->setSpacing(12);
-    m_coverThumb = new CoverWidget(m_header);
+    m_coverThumb = new CoverWidget(m_context, m_header);
     m_coverThumb->setCornerRadius(8);
     m_coverThumb->setFixedSize(44, 44);
     headerLayout->addWidget(m_coverThumb);
@@ -94,7 +96,7 @@ LyricsPage::LyricsPage(QWidget *parent, bool embedded)
     m_translateButton->setToolTip(QStringLiteral(
         "Translate lyrics with your Lyrica server (Settings → Developer → Lyrics)"));
     {
-        LyricaClient *lyrica = Backend::instance()->lyrica();
+        LyricaClient *lyrica = m_context.backend.lyrica();
         m_translateButton->setChecked(lyrica && lyrica->translate());
     }
     const auto translateStyle = [this](bool on) {
@@ -111,7 +113,7 @@ LyricsPage::LyricsPage(QWidget *parent, bool embedded)
     connect(m_translateButton, &QToolButton::toggled, this,
             [this, translateStyle](bool on) {
                 QSettings().setValue(QStringLiteral("moodify/lyrica/translate"), on);
-                LyricaClient *lyrica = Backend::instance()->lyrica();
+                LyricaClient *lyrica = m_context.backend.lyrica();
                 if (lyrica)
                     lyrica->setTranslate(on);
                 m_translateButton->setStyleSheet(translateStyle(on));
@@ -228,7 +230,7 @@ LyricsPage::LyricsPage(QWidget *parent, bool embedded)
     // playing, and timed lyrics are showing (see show/hide + playback
     // handlers below), instead of 62 wakeups/s forever.
 
-    PlayerController *player = PlayerController::instance();
+    PlayerController *player = &m_context.playerController;
     connect(player, &PlayerController::positionMillisecondsChanged, this,
             [this](int positionMs, int) {
                 m_basePositionMs = positionMs;
@@ -245,10 +247,11 @@ LyricsPage::LyricsPage(QWidget *parent, bool embedded)
         if (playing)
             m_positionClock.restart();
         updateWordTimer();
+        updateBlobTimer();
     });
     connect(player, &PlayerController::trackChanged, this, &LyricsPage::setTrack);
 
-    LyricsClient *lyrics = Backend::instance()->lyrics();
+    LyricsClient *lyrics = m_context.backend.lyrics();
     connect(lyrics, &LyricsClient::lyricsReady, this,
             [this](const QString &artist, const QString &title, const QString &text,
                    LyricsClient::Format format, const QString &provider) {
@@ -280,12 +283,12 @@ LyricsPage::LyricsPage(QWidget *parent, bool embedded)
             return;
         buildLyrics();
         m_activeLine = -1;
-        updateActiveLine(PlayerController::instance()->positionMilliseconds());
+        updateActiveLine(m_context.playerController.positionMilliseconds());
     };
     connect(lyrics, &LyricsClient::lyricsFailed, this, onFetchFailed);
-    connect(Backend::instance()->lyrica(), &LyricaClient::lyricsFailed, this, onFetchFailed);
+    connect(m_context.backend.lyrica(), &LyricaClient::lyricsFailed, this, onFetchFailed);
 
-    connect(Backend::instance()->lyrica(), &LyricaClient::lyricsReady, this,
+    connect(m_context.backend.lyrica(), &LyricaClient::lyricsReady, this,
             [this](const QString &artist, const QString &title, const QString &text,
                    bool synced, const QString &provider) {
                 if (artist.compare(m_queryArtist, Qt::CaseInsensitive) != 0
@@ -308,7 +311,7 @@ LyricsPage::LyricsPage(QWidget *parent, bool embedded)
 
 
 
-    connect(ArtworkCache::instance(), &ArtworkCache::artworkReady, this,
+    connect(&m_context.artworkCache, &ArtworkCache::artworkReady, this,
             [this](const QString &key) {
                 if (!m_track.coverKey.isEmpty() && ArtworkCache::keyFor(m_track) == key) {
                     if (m_coverThumb)
@@ -337,7 +340,7 @@ void LyricsPage::applyLyrics(const QString &text, int format, const QString &pro
         m_artist->setText(QStringLiteral("%1 • lyrics by %2").arg(m_track.artist, providerLabel));
     buildLyrics();
     m_activeLine = -1;
-    m_basePositionMs = PlayerController::instance()->positionMilliseconds();
+    m_basePositionMs = m_context.playerController.positionMilliseconds();
     m_positionClock.restart();
     updateActiveLine(m_basePositionMs);
     updateWordProgress(m_basePositionMs);
@@ -379,7 +382,7 @@ void LyricsPage::setTrack(const Track &track)
     m_pendingFetches = lyricaEnabled ? 2 : 1;
     buildLyrics();
     m_activeLine = -1;
-    m_basePositionMs = PlayerController::instance()->positionMilliseconds();
+    m_basePositionMs = m_context.playerController.positionMilliseconds();
     m_positionClock.restart();
     updateActiveLine(m_basePositionMs);
     updateWordProgress(m_basePositionMs);
@@ -388,11 +391,11 @@ void LyricsPage::setTrack(const Track &track)
 
     m_queryArtist = cleanedArtist(track.artist);
     m_queryTitle = cleanedTitle(track.title);
-    Backend::instance()->lyrics()->fetch(m_queryArtist, m_queryTitle, track.album,
+    m_context.backend.lyrics()->fetch(m_queryArtist, m_queryTitle, track.album,
                                          track.durationSec, track.id);
 
     if (lyricaEnabled) {
-        Backend::instance()->lyrica()->fetch(m_queryArtist, m_queryTitle, track.album,
+        m_context.backend.lyrica()->fetch(m_queryArtist, m_queryTitle, track.album,
                                              track.durationSec, track.id);
     }
 }
@@ -803,8 +806,8 @@ void LyricsPage::buildLyrics()
         const int timestampMs = timestamps.at(i);
         std::function<void()> onClick;
         if (m_hasTiming) {
-            onClick = [timestampMs] {
-                PlayerController::instance()->seekTo(timestampMs / 1000);
+            onClick = [this, timestampMs] {
+                m_context.playerController.seekTo(timestampMs / 1000);
             };
         }
         auto *line = new LyricLine(lines.at(i), std::move(onClick), this);

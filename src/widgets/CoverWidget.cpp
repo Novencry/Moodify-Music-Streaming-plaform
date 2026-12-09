@@ -1,4 +1,5 @@
 #include "CoverWidget.h"
+#include "AppContext.h"
 
 #include "ArtworkCache.h"
 #include "Theme.h"
@@ -10,8 +11,9 @@
 #include <QPointer>
 #include <QVariantAnimation>
 
-CoverWidget::CoverWidget(QWidget *parent)
+CoverWidget::CoverWidget(moodify::AppContext &context, QWidget *parent)
     : QWidget(parent)
+    , m_context(context)
 {
     setAttribute(Qt::WA_Hover);
     setCursor(Qt::PointingHandCursor);
@@ -65,7 +67,7 @@ void CoverWidget::setCover(const QPixmap &cover)
 void CoverWidget::setCover(const QString &key, const QColor &color1, const QColor &color2)
 {
     m_coverKey = key;
-    moodify::ArtworkCache::instance()->registerInterest(key, this);
+    m_context.artworkCache.registerInterest(key, this);
     m_cover = Theme::cover(key, color1, color2, qMax(64, qMax(width(), height())));
     m_scaledCover = QPixmap();
     m_scaledForSize = QSize();
@@ -120,7 +122,7 @@ void CoverWidget::paintEvent(QPaintEvent *)
     // placeholder snapshot taken at set time.
     bool drewLiveArtwork = false;
     if (!m_coverKey.isEmpty()) {
-        const QPixmap live = moodify::ArtworkCache::instance()->artworkFor(
+        const QPixmap live = m_context.artworkCache.artworkFor(
             m_coverKey, qMax(width(), height()));
         if (!live.isNull()) {
             // Center-crop like the snapshot path below; drawing straight
@@ -146,7 +148,7 @@ void CoverWidget::paintEvent(QPaintEvent *)
             painter.restore();
             drewLiveArtwork = true;
         } else {
-            moodify::ArtworkCache::instance()->ensureArtwork(m_coverKey);
+            m_context.artworkCache.ensureArtwork(m_coverKey);
         }
     }
 

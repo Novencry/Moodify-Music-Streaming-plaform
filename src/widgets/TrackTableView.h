@@ -6,12 +6,15 @@
 #include <QVector>
 
 class TrackTableModel;
+namespace moodify {
+struct AppContext;
+}
 
 class TrackTableView : public QTableView
 {
     Q_OBJECT
 public:
-    explicit TrackTableView(QWidget *parent = nullptr);
+    explicit TrackTableView(moodify::AppContext &context, QWidget *parent = nullptr);
 
     void setTracks(const QVector<Track> &tracks);
     TrackTableModel *trackModel() const { return m_model; }
@@ -42,6 +45,7 @@ private:
 
     void updateColumnVisibility();
 
+    moodify::AppContext &m_context;
     TrackTableModel *m_model = nullptr;
     int m_hoveredRow = -1;
     bool m_compact = false;

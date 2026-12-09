@@ -43,7 +43,11 @@ enum LibraryRole {
 class LibraryDelegate : public QStyledItemDelegate
 {
 public:
-    using QStyledItemDelegate::QStyledItemDelegate;
+    explicit LibraryDelegate(moodify::ArtworkCache &artworkCache, QObject *parent = nullptr)
+        : QStyledItemDelegate(parent)
+        , m_artworkCache(artworkCache)
+    {
+    }
 
     void paint(QPainter *painter, const QStyleOptionViewItem &option,
                const QModelIndex &index) const override
@@ -88,7 +92,7 @@ public:
             clip.addRoundedRect(QRectF(cover), 8, 8);
         painter->save();
         painter->setClipPath(clip);
-        moodify::ArtworkCache::instance()->registerInterest(key, option.widget);
+        m_artworkCache.registerInterest(key, option.widget);
         painter->drawPixmap(cover, Theme::cover(key, c1, c2, 36));
         painter->restore();
 
@@ -122,6 +126,9 @@ public:
         Q_UNUSED(index)
         return QSize(0, 56);
     }
+
+private:
+    moodify::ArtworkCache &m_artworkCache;
 };
 
 // One option row in the create popover: frosted icon badge, bold title,

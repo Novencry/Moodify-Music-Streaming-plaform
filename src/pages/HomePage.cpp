@@ -4,18 +4,30 @@
 #include "CardActions.h"
 #include "CardFactory.h"
 #include "ArtworkCache.h"
+#include "Backend.h"
+#include "LocalLibrary.h"
+#include "NotificationService.h"
+#include "PersonalMixes.h"
+#include "PromptPlaylist.h"
 #include "PlayerController.h"
 #include "QuickPickCard.h"
+#include "ReleaseRadar.h"
+#include "SampleData.h"
+#include "SavedLibrary.h"
 #include "Theme.h"
 #include "TrackRegistry.h"
 
 #include <QButtonGroup>
+#include <QDateTime>
 #include <QResizeEvent>
+#include <QShowEvent>
 #include <QStyle>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
+#include <QSettings>
 #include <QRandomGenerator>
 #include <QScrollArea>
 #include <QSet>
@@ -23,6 +35,61 @@
 
 namespace {
 constexpr int kContentSideMargins = 48;
+
+// Gathers every input the personalization builders need from the live
+// services (stats windows, history, library, catalog, taste prefs).
+moodify::PersonalizationInputs gatherPersonalizationInputs(moodify::AppContext &context)
+{
+    moodify::PersonalizationInputs inputs;
+    inputs.nowSecs = QDateTime::currentDateTime().toSecsSinceEpoch();
+
+    moodify::ListeningStats *stats = context.playerController.listeningStats();
+    if (stats) {
+        inputs.topTracksAllTime = stats->topTracks(200, 0);
+        inputs.topTracks30d = stats->topTracks(100, inputs.nowSecs - 30 * 86400);
+        inputs.topArtists30d = stats->topArtists(20, inputs.nowSecs - 30 * 86400);
+    }
+    inputs.history = context.playerController.playHistory();
+
+    inputs.libraryTracks = context.localLibrary.likedTracks();
+    for (const moodify::LocalPlaylist &playlist : context.localLibrary.playlists()) {
+        if (inputs.libraryTracks.size() >= 400)
+            break;
+        for (const Track &track : context.localLibrary.tracks(playlist.id)) {
+            if (inputs.libraryTracks.size() >= 400)
+                break;
+            inputs.libraryTracks.append(track);
+        }
+    }
+    inputs.catalogTracks = context.sampleData.tracks();
+
+    moodify::LocalLibrary &library = context.localLibrary;
+    const auto keySet = [&library](moodify::TasteFeedbackKind kind) {
+        const QStringList keys = library.tasteFeedbackKeys(kind);
+        return QSet<QString>(keys.begin(), keys.end());
+    };
+    inputs.prefs.hiddenTrackKeys = keySet(moodify::TasteFeedbackKind::Hide);
+    inputs.prefs.dislikedTrackKeys = keySet(moodify::TasteFeedbackKind::Dislike);
+    inputs.prefs.bannedArtistKeys = keySet(moodify::TasteFeedbackKind::BanArtist);
+    for (const Track &liked : library.likedTracks())
+        inputs.prefs.likedTrackKeys.insert(trackKey(liked));
+    inputs.prefs.offlineOnly =
+        QSettings().value(QStringLiteral("moodify/offlineOnly"), false).toBool();
+
+    if (stats) {
+        QVector<Track> pool = inputs.history;
+        for (const moodify::TopTrack &entry : inputs.topTracksAllTime)
+            pool.append(entry.track);
+        pool += inputs.libraryTracks;
+        pool += inputs.catalogTracks;
+        const QVector<int> bonuses = stats->scoringBonuses(pool);
+        for (int i = 0; i < pool.size() && i < bonuses.size(); ++i) {
+            if (bonuses.at(i) != 0)
+                inputs.prefs.bonusByKey.insert(trackKey(pool.at(i)), bonuses.at(i));
+        }
+    }
+    return inputs;
+}
 } // namespace
 
 HomePage::HomePage(moodify::AppContext &context, QWidget *parent)
@@ -82,6 +149,12 @@ HomePage::HomePage(moodify::AppContext &context, QWidget *parent)
     contentLayout->addWidget(makeQuickPicks());
     contentLayout->addWidget(makeLiveRecentRow());
     contentLayout->addWidget(makeCountryTopRow());
+    contentLayout->addWidget(makeReleaseRadarRow());
+    contentLayout->addWidget(
+        makePersonalizedRow(QStringLiteral("Made for you"), &m_mixesSection, &m_mixesRow));
+    contentLayout->addWidget(makePersonalizedRow(QStringLiteral("Smart playlists"), &m_smartSection,
+                                                 &m_smartRow));
+    contentLayout->addWidget(makePromptRow());
 
     m_emptyLabel = new QLabel(content);
     m_emptyLabel->setObjectName(QStringLiteral("SmallMuted"));
@@ -92,7 +165,22 @@ HomePage::HomePage(moodify::AppContext &context, QWidget *parent)
     contentLayout->addStretch(1);
     scroll->setWidget(content);
     root->addWidget(scroll, 1);
+
+    // Release Radar follows both live new-release notifications and the
+    // followed/saved artist sets.
+    connect(m_context.backend.notifications(), &moodify::NotificationService::notificationsChanged,
+            this, [this](const QList<moodify::NotificationItem> &) { refreshReleaseRadar(); });
+    connect(&m_context.savedLibrary, &moodify::SavedLibrary::libraryChanged, this,
+            [this] { refreshReleaseRadar(); });
+    refreshReleaseRadar();
+    refreshPersonalizedSections();
     updateSectionVisibility();
+}
+
+void HomePage::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    refreshPersonalizedSections();
 }
 
 QWidget *HomePage::makeQuickPicks()
@@ -185,10 +273,10 @@ void HomePage::refreshQuickPicks()
         card.representative = track;
         card.kind = CardData::Song;
 
-        auto *cardWidget = new QuickPickCard(m_quickPicksSection);
+        auto *cardWidget = new QuickPickCard(m_context, m_quickPicksSection);
         cardWidget->setData(card);
-        connect(cardWidget, &QuickPickCard::activated, this, [card] { playCard(card); });
-        connect(cardWidget, &QuickPickCard::playRequested, this, [card] { playCard(card); });
+        connect(cardWidget, &QuickPickCard::activated, this, [this, card] { playCard(m_context, card); });
+        connect(cardWidget, &QuickPickCard::playRequested, this, [this, card] { playCard(m_context, card); });
         m_quickPickCards.append(cardWidget);
     }
     placeQuickPicks();
@@ -266,12 +354,15 @@ void HomePage::setRecentTracks(const QVector<Track> &tracks)
         delete item;
     }
 
+    const moodify::RadioPreferences tastePrefs = tastePreferences();
     int shown = 0;
     for (const Track &source : tracks) {
         if (shown >= 10)
             break;
         Track track = source;
         ensureDisplayData(track);
+        if (!moodify::tasteEligible(track, tastePrefs))
+            continue;
 
         CardData card;
         card.title = track.title;
@@ -282,10 +373,10 @@ void HomePage::setRecentTracks(const QVector<Track> &tracks)
         card.representative = track;
         card.kind = CardData::Song;
 
-        auto *cardWidget = new MediaCardWidget(m_liveRecentSection);
+        auto *cardWidget = new MediaCardWidget(m_context, m_liveRecentSection);
         cardWidget->setData(card);
-        connect(cardWidget, &MediaCardWidget::activated, this, [card] { openCard(card); });
-        connect(cardWidget, &MediaCardWidget::playRequested, this, [card] { playCard(card); });
+        connect(cardWidget, &MediaCardWidget::activated, this, [this, card] { openCard(m_context, card); });
+        connect(cardWidget, &MediaCardWidget::playRequested, this, [this, card] { playCard(m_context, card); });
         m_liveRecentRow->addWidget(cardWidget);
         ++shown;
     }
@@ -363,6 +454,8 @@ void HomePage::setChartTracks(const QList<moodify::ChartTrack> &tracks,
                                       ? QString()
                                       : QStringLiteral(" - ") + chart.artist);
         ensureDisplayData(track);
+        if (!moodify::tasteEligible(track, tastePreferences()))
+            continue;
         m_chartPlayList.append(track);
     }
     m_context.trackRegistry.remember(m_chartPlayList);
@@ -378,7 +471,7 @@ void HomePage::setChartTracks(const QList<moodify::ChartTrack> &tracks,
         card.representative = track;
         card.kind = CardData::Song;
 
-        auto *cardWidget = new MediaCardWidget(m_countrySection);
+        auto *cardWidget = new MediaCardWidget(m_context, m_countrySection);
         cardWidget->setData(card);
         connect(cardWidget, &MediaCardWidget::activated, this, [this, track] {
             m_context.playerController.playTrack(track, m_chartPlayList);
@@ -391,6 +484,323 @@ void HomePage::setChartTracks(const QList<moodify::ChartTrack> &tracks,
     m_countryRow->addStretch(1);
     setSectionHasContent(m_countrySection, !m_chartPlayList.isEmpty());
     refreshQuickPicks();
+}
+
+QWidget *HomePage::makeReleaseRadarRow()
+{
+    auto *section = new QWidget(this);
+    auto *layout = new QVBoxLayout(section);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(10);
+
+    auto *title = new QLabel(QStringLiteral("Release Radar"), section);
+    title->setObjectName(QStringLiteral("SectionTitle"));
+    layout->addWidget(title);
+
+    auto *scroll = new QScrollArea(section);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    scroll->setFixedHeight(246);
+
+    auto *container = new QWidget(scroll);
+    m_radarRow = new QHBoxLayout(container);
+    m_radarRow->setContentsMargins(0, 0, 0, 0);
+    m_radarRow->setSpacing(12);
+    scroll->setWidget(container);
+    layout->addWidget(scroll);
+
+    section->hide();
+    m_radarSection = section;
+    m_sections.append({section, QStringLiteral("music")});
+    return section;
+}
+
+void HomePage::refreshReleaseRadar()
+{
+    if (!m_radarRow || !m_radarSection)
+        return;
+
+    QVector<moodify::ReleaseCandidate> candidates;
+    for (const AlbumInfo &album : m_context.sampleData.albums()) {
+        moodify::ReleaseCandidate candidate;
+        candidate.title = album.title;
+        candidate.artist = album.artist;
+        candidate.year = album.year;
+        if (!album.tracks.isEmpty())
+            candidate.artworkUrl = album.tracks.first().artworkUrl;
+        candidates.append(candidate);
+    }
+    for (const moodify::NotificationItem &item : m_context.backend.notifications()->notifications()) {
+        if (item.category != moodify::NotificationCategory::NewRelease)
+            continue;
+        moodify::ReleaseCandidate candidate;
+        candidate.title = item.subtitle.isEmpty() ? item.target : item.subtitle;
+        candidate.artist = item.artist;
+        candidate.artworkUrl = item.artworkUrl;
+        candidates.append(candidate);
+    }
+
+    const QVector<moodify::ReleaseRadarItem> items = moodify::buildReleaseRadar(
+        m_context.savedLibrary.artists(), m_context.savedLibrary.albums(), candidates);
+
+    while (QLayoutItem *layoutItem = m_radarRow->takeAt(0)) {
+        if (QWidget *widget = layoutItem->widget()) {
+            widget->hide();
+            widget->deleteLater();
+        }
+        delete layoutItem;
+    }
+
+    for (const moodify::ReleaseRadarItem &item : items) {
+        Track representative;
+        representative.title = item.title;
+        representative.artist = item.artist;
+        representative.album = item.title;
+        representative.artworkUrl = item.artworkUrl;
+        representative.year = item.year;
+        ensureDisplayData(representative);
+
+        CardData card;
+        card.title = item.title;
+        card.subtitle = item.artist;
+        card.coverKey = representative.coverKey;
+        card.color1 = representative.color1;
+        card.color2 = representative.color2;
+        card.representative = representative;
+        card.kind = CardData::Album;
+
+        auto *cardWidget = new MediaCardWidget(m_context, m_radarSection);
+        cardWidget->setData(card);
+        connect(cardWidget, &MediaCardWidget::activated, this,
+                [this, card] { openCard(m_context, card); });
+        connect(cardWidget, &MediaCardWidget::playRequested, this,
+                [this, card] { playCard(m_context, card); });
+        m_radarRow->addWidget(cardWidget);
+    }
+    m_radarRow->addStretch(1);
+    setSectionHasContent(m_radarSection, !items.isEmpty());
+}
+
+QWidget *HomePage::makePersonalizedRow(const QString &titleText, QWidget **sectionOut,
+                                       QHBoxLayout **rowOut)
+{
+    auto *section = new QWidget(this);
+    auto *layout = new QVBoxLayout(section);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(10);
+
+    auto *title = new QLabel(titleText, section);
+    title->setObjectName(QStringLiteral("SectionTitle"));
+    layout->addWidget(title);
+
+    auto *scroll = new QScrollArea(section);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    scroll->setFixedHeight(246);
+
+    auto *container = new QWidget(scroll);
+    auto *row = new QHBoxLayout(container);
+    row->setContentsMargins(0, 0, 0, 0);
+    row->setSpacing(12);
+    scroll->setWidget(container);
+    layout->addWidget(scroll);
+
+    section->hide();
+    *sectionOut = section;
+    *rowOut = row;
+    m_sections.append({section, QStringLiteral("music")});
+    return section;
+}
+
+QWidget *HomePage::makePromptRow()
+{
+    auto *section = new QWidget(this);
+    auto *layout = new QVBoxLayout(section);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(10);
+
+    auto *title = new QLabel(tr("Prompt player"), section);
+    title->setObjectName(QStringLiteral("SectionTitle"));
+    layout->addWidget(title);
+
+    auto *row = new QHBoxLayout;
+    m_promptEdit = new QLineEdit(section);
+    m_promptEdit->setPlaceholderText(tr("Describe a vibe — e.g. something for a rainy drive"));
+    m_promptEdit->setClearButtonEnabled(true);
+    m_promptEdit->setFixedHeight(40);
+    row->addWidget(m_promptEdit, 1);
+    auto *playButton = new QPushButton(tr("Play"), section);
+    playButton->setObjectName(QStringLiteral("GreenPill"));
+    playButton->setIcon(Theme::icon(QStringLiteral("sparkles"), Qt::black, 16));
+    playButton->setCursor(Qt::PointingHandCursor);
+    playButton->setFixedHeight(40);
+    row->addWidget(playButton);
+    layout->addLayout(row);
+
+    connect(playButton, &QPushButton::clicked, this, [this] { playPrompt(); });
+    connect(m_promptEdit, &QLineEdit::returnPressed, this, [this] { playPrompt(); });
+
+    section->hide();
+    m_promptSection = section;
+    m_sections.append({section, QStringLiteral("music")});
+    return section;
+}
+
+void HomePage::playPrompt()
+{
+    const QString prompt = m_promptEdit ? m_promptEdit->text().trimmed() : QString();
+    if (prompt.isEmpty())
+        return;
+    const moodify::PersonalizationInputs inputs = gatherPersonalizationInputs(m_context);
+    const QVector<Track> tracks = moodify::buildPromptPlaylist(prompt, inputs, 30);
+    if (tracks.isEmpty()) {
+        emit m_context.playerController.statusChanged(
+            tr("No songs matched that prompt"));
+        return;
+    }
+    m_context.playerController.playTrack(tracks.first(), tracks);
+    emit m_context.playerController.statusChanged(tr("Prompt: %1").arg(prompt));
+}
+
+void HomePage::refreshPersonalizedSections()
+{
+    if (!m_mixesRow || !m_mixesSection || !m_smartRow || !m_smartSection)
+        return;
+    if (m_promptSection) {
+        setSectionHasContent(
+            m_promptSection,
+            QSettings().value(QStringLiteral("moodify/settings/promptPlayer"), true).toBool());
+    }
+
+    const qint64 now = QDateTime::currentDateTime().toSecsSinceEpoch();
+    const QVector<moodify::SmartPlaylist> stored = m_context.localLibrary.smartPlaylists();
+    const auto findStored = [&stored](const QString &name, const QString &kind)
+        -> const moodify::SmartPlaylist * {
+        for (const moodify::SmartPlaylist &playlist : stored) {
+            if (playlist.name == name && playlist.kind == kind)
+                return &playlist;
+        }
+        return nullptr;
+    };
+
+    // Fast path on later shows: nothing stale, keep the built cards.
+    if (m_personalizedBuilt) {
+        bool stale = false;
+        for (const moodify::SmartPlaylist &playlist : stored) {
+            if (moodify::personalMixIsStale(playlist.kind, playlist.generatedAt, now)) {
+                stale = true;
+                break;
+            }
+        }
+        // The expected mixes may not exist yet in the store at all.
+        stale = stale || stored.isEmpty();
+        if (!stale)
+            return;
+    }
+
+    const moodify::PersonalizationInputs inputs = gatherPersonalizationInputs(m_context);
+    const int hour = QDateTime::fromSecsSinceEpoch(now).time().hour();
+
+    struct RenderItem {
+        QString name;
+        QVector<Track> tracks;
+    };
+    QVector<RenderItem> mixes;
+    const auto resolveGenerated = [&](const moodify::GeneratedPlaylist &generated) {
+        const moodify::SmartPlaylist *existing = findStored(generated.name, generated.kind);
+        if (existing && !moodify::personalMixIsStale(generated.kind, existing->generatedAt, now))
+            return existing->tracks;
+        m_context.localLibrary.saveSmartPlaylist(generated.name, generated.kind, generated.params,
+                                                 generated.tracks, now);
+        return generated.tracks;
+    };
+    mixes.append({QStringLiteral("Discover Weekly"),
+                  resolveGenerated(moodify::buildDiscoverWeekly(inputs))});
+    mixes.append({QStringLiteral("Daily Mix"), resolveGenerated(moodify::buildDailyMix(inputs))});
+    mixes.append({moodify::daylistName(hour),
+                  resolveGenerated(moodify::buildDaylist(inputs, hour))});
+
+    struct Preset {
+        QString name;
+        moodify::SmartRule rule;
+    };
+    const QVector<Preset> presets = {
+        {QStringLiteral("On Repeat This Week"), {30, 0, 7, false}},
+        {QStringLiteral("Rediscover Forgotten Favorites"), {30, 14, 0, false}},
+        {QStringLiteral("Liked & Rarely Played"), {0, 30, 0, true}},
+    };
+    QVector<RenderItem> smart;
+    for (const Preset &preset : presets) {
+        moodify::GeneratedPlaylist generated;
+        generated.name = preset.name;
+        generated.kind = QStringLiteral("smart");
+        generated.params = moodify::smartRuleToParams(preset.rule);
+        generated.tracks = moodify::buildSmartPlaylist(preset.rule, inputs);
+        smart.append({preset.name, resolveGenerated(generated)});
+    }
+
+    const auto renderRow = [this](QWidget *section, QHBoxLayout *row,
+                                  const QVector<RenderItem> &items) {
+        while (QLayoutItem *layoutItem = row->takeAt(0)) {
+            if (QWidget *widget = layoutItem->widget()) {
+                widget->hide();
+                widget->deleteLater();
+            }
+            delete layoutItem;
+        }
+        int shown = 0;
+        for (const RenderItem &item : items) {
+            if (item.tracks.isEmpty())
+                continue;
+            Track representative = item.tracks.first();
+            ensureDisplayData(representative);
+            CardData card;
+            card.title = item.name;
+            card.subtitle = tr("%n track(s)", nullptr, item.tracks.size());
+            card.coverKey = representative.coverKey;
+            card.color1 = representative.color1;
+            card.color2 = representative.color2;
+            card.representative = representative;
+            card.kind = CardData::Playlist;
+            auto *cardWidget = new MediaCardWidget(m_context, section);
+            cardWidget->setData(card);
+            const QVector<Track> tracks = item.tracks;
+            const QString name = item.name;
+            connect(cardWidget, &MediaCardWidget::activated, this,
+                    [this, name, tracks] {
+                        emit m_context.navigation.openTracksRequested(name, tracks);
+                    });
+            connect(cardWidget, &MediaCardWidget::playRequested, this,
+                    [this, tracks] {
+                        if (!tracks.isEmpty())
+                            m_context.playerController.playTrack(tracks.first(), tracks);
+                    });
+            row->addWidget(cardWidget);
+            ++shown;
+        }
+        row->addStretch(1);
+        setSectionHasContent(section, shown > 0);
+    };
+
+    renderRow(m_mixesSection, m_mixesRow, mixes);
+    renderRow(m_smartSection, m_smartRow, smart);
+    m_personalizedBuilt = true;
+}
+
+moodify::RadioPreferences HomePage::tastePreferences() const
+{
+    moodify::RadioPreferences prefs;
+    prefs.hiddenTrackKeys = QSet<QString>(
+        m_context.localLibrary.tasteFeedbackKeys(moodify::TasteFeedbackKind::Hide).begin(),
+        m_context.localLibrary.tasteFeedbackKeys(moodify::TasteFeedbackKind::Hide).end());
+    prefs.bannedArtistKeys = QSet<QString>(
+        m_context.localLibrary.tasteFeedbackKeys(moodify::TasteFeedbackKind::BanArtist).begin(),
+        m_context.localLibrary.tasteFeedbackKeys(moodify::TasteFeedbackKind::BanArtist).end());
+    return prefs;
 }
 
 QWidget *HomePage::makeCardRow(const QString &titleText, const QVector<CardData> &cards,
@@ -418,10 +828,10 @@ QWidget *HomePage::makeCardRow(const QString &titleText, const QVector<CardData>
     row->setSpacing(12);
 
     for (const CardData &data : cards) {
-        auto *card = new MediaCardWidget(container);
+        auto *card = new MediaCardWidget(m_context, container);
         card->setData(data);
-        connect(card, &MediaCardWidget::activated, this, [data] { openCard(data); });
-        connect(card, &MediaCardWidget::playRequested, this, [data] { playCard(data); });
+        connect(card, &MediaCardWidget::activated, this, [this, data] { openCard(m_context, data); });
+        connect(card, &MediaCardWidget::playRequested, this, [this, data] { playCard(m_context, data); });
         row->addWidget(card);
     }
     row->addStretch(1);

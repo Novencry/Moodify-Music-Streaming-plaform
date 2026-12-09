@@ -1,0 +1,186 @@
+#include "LocalLibrary.h"
+#include "PersonalMixes.h"
+#include "WrappedStats.h"
+
+#include <QTemporaryDir>
+#include <QtTest>
+
+using namespace moodify;
+
+namespace {
+
+Track makeTrack(const QString &title, const QString &artist, const QString &genre = {})
+{
+    Track track;
+    track.source = TrackSource::YouTube;
+    track.id = QStringLiteral("yt-") + title;
+    track.title = title;
+    track.artist = artist;
+    track.genre = genre;
+    track.durationSec = 200;
+    return track;
+}
+
+TopTrack topOf(const Track &track, int plays, int listenedSec, qint64 lastPlayed)
+{
+    TopTrack entry;
+    entry.track = track;
+    entry.plays = plays;
+    entry.listenedSec = listenedSec;
+    entry.lastPlayed = lastPlayed;
+    return entry;
+}
+
+bool containsKey(const QVector<Track> &tracks, const QString &key)
+{
+    for (const Track &track : tracks) {
+        if (trackKey(track) == key)
+            return true;
+    }
+    return false;
+}
+
+constexpr qint64 kNow = 1736500000; // 2025-01-10-ish
+
+} // namespace
+
+class TestPersonalization : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void tasteFeedbackRoundTrip()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        LocalLibrary library(dir.path() + QStringLiteral("/moodify.db"));
+
+        const Track track = makeTrack("Song", "Artist");
+        const QString key = trackKey(track);
+        QVERIFY(!library.hasTasteFeedback(TasteFeedbackKind::Hide, key));
+        QVERIFY(library.setTasteFeedback(TasteFeedbackKind::Hide, key, true));
+        QVERIFY(library.hasTasteFeedback(TasteFeedbackKind::Hide, key));
+        QCOMPARE(library.tasteFeedbackKeys(TasteFeedbackKind::Hide), QStringList{key});
+        QVERIFY(library.setTasteFeedback(TasteFeedbackKind::Hide, key, false));
+        QVERIFY(!library.hasTasteFeedback(TasteFeedbackKind::Hide, key));
+
+        QVERIFY(library.setTasteFeedback(TasteFeedbackKind::BanArtist,
+                                         QStringLiteral("banned band"), true));
+        QVERIFY(library.hasTasteFeedback(TasteFeedbackKind::BanArtist,
+                                         QStringLiteral("banned band")));
+    }
+
+    void discoverWeeklySkipsHeardTracks()
+    {
+        PersonalizationInputs inputs;
+        inputs.nowSecs = kNow;
+        const Track heard = makeTrack("Heard", "Nova Lane");
+        const Track fresh = makeTrack("Fresh", "Nova Lane");
+        const Track freshElsewhere = makeTrack("New Reel", "Echo Harbor");
+        inputs.history = {heard};
+        inputs.topTracksAllTime = {topOf(heard, 9, 1800, kNow - 86400)};
+        inputs.topArtists30d = {{QStringLiteral("Nova Lane"), 9, 1800}};
+        inputs.catalogTracks = {fresh, heard, freshElsewhere};
+
+        const GeneratedPlaylist mix = buildDiscoverWeekly(inputs, 10);
+        QCOMPARE(mix.kind, QStringLiteral("discover-weekly"));
+        QVERIFY(!containsKey(mix.tracks, trackKey(heard)));
+        QVERIFY(containsKey(mix.tracks, trackKey(fresh)));
+        // Same-artist (top artist) candidates rank first.
+        QCOMPARE(mix.tracks.first().title, QStringLiteral("Fresh"));
+    }
+
+    void smartRuleWindows()
+    {
+        PersonalizationInputs inputs;
+        inputs.nowSecs = kNow;
+        const Track recent = makeTrack("Recent", "A");
+        const Track old = makeTrack("Old Favorite", "B");
+        const Track glimpse = makeTrack("Glimpse", "C");
+        const Track likedOld = makeTrack("Liked Old", "D");
+        inputs.topTracksAllTime = {
+            topOf(recent, 12, 2400, kNow - 2 * 86400),
+            topOf(old, 8, 1600, kNow - 30 * 86400),
+            topOf(glimpse, 3, 10, kNow - 30 * 86400), // < 30s listened
+            topOf(likedOld, 5, 900, kNow - 40 * 86400),
+        };
+        inputs.libraryTracks = {likedOld};
+        inputs.prefs.likedTrackKeys.insert(trackKey(likedOld));
+
+        // "Played 30s+ last week" — within 7 days, qualified.
+        const SmartRule thisWeek{30, 0, 7, false};
+        const QVector<Track> week = buildSmartPlaylist(thisWeek, inputs);
+        QCOMPARE(week.size(), 1);
+        QCOMPARE(week.first().title, QStringLiteral("Recent"));
+
+        // "Not played in the last 14 days" — qualified old favorites.
+        const SmartRule rediscover{30, 14, 0, false};
+        const QVector<Track> found = buildSmartPlaylist(rediscover, inputs);
+        QVERIFY(containsKey(found, trackKey(old)));
+        QVERIFY(containsKey(found, trackKey(likedOld)));
+        QVERIFY(!containsKey(found, trackKey(recent)));
+        QVERIFY(!containsKey(found, trackKey(glimpse)));
+
+        // Liked-only fill: library liked tracks join stats matches.
+        const SmartRule likedRule{0, 30, 0, true};
+        const QVector<Track> liked = buildSmartPlaylist(likedRule, inputs);
+        QVERIFY(containsKey(liked, trackKey(likedOld)));
+        QVERIFY(!containsKey(liked, trackKey(old)));
+
+        // Params round-trip through JSON persistence.
+        const SmartRule roundTripped = smartRuleFromParams(smartRuleToParams(rediscover));
+        QCOMPARE(roundTripped.minListenedSec, 30);
+        QCOMPARE(roundTripped.minAgeDays, 14);
+        QCOMPARE(roundTripped.maxAgeDays, 0);
+        QCOMPARE(roundTripped.likedOnly, false);
+    }
+
+    void daylistAndStaleness()
+    {
+        QCOMPARE(daylistName(8), QStringLiteral("Daylist: Morning Acoustic"));
+        QCOMPARE(daylistName(13), QStringLiteral("Daylist: Daylight Drive"));
+        QCOMPARE(daylistName(19), QStringLiteral("Daylist: Evening Unwind"));
+        QCOMPARE(daylistName(2), QStringLiteral("Daylist: Night Frequencies"));
+
+        PersonalizationInputs inputs;
+        inputs.nowSecs = kNow;
+        inputs.catalogTracks = {
+            makeTrack("Highway Run", "A", QStringLiteral("upbeat pop")),
+            makeTrack("Rainy Window", "B", QStringLiteral("acoustic folk")),
+        };
+        const GeneratedPlaylist day = buildDaylist(inputs, 13, 10);
+        QCOMPARE(day.tracks.first().title, QStringLiteral("Highway Run"));
+
+        QVERIFY(personalMixIsStale(QStringLiteral("discover-weekly"), kNow - 8 * 86400, kNow));
+        QVERIFY(!personalMixIsStale(QStringLiteral("discover-weekly"), kNow - 86400, kNow));
+        QVERIFY(personalMixIsStale(QStringLiteral("daylist"), kNow - 7 * 3600, kNow));
+        QVERIFY(!personalMixIsStale(QStringLiteral("daylist"), kNow - 3600, kNow));
+        // Daily mix goes stale at the calendar-day boundary.
+        QVERIFY(personalMixIsStale(QStringLiteral("daily-mix"), kNow - 2 * 3600, kNow)
+                == (QDateTime::fromSecsSinceEpoch(kNow - 2 * 3600).date()
+                    != QDateTime::fromSecsSinceEpoch(kNow).date()));
+    }
+
+    void wrappedAggregatesGenres()
+    {
+        const QVector<TopTrack> tracks = {
+            topOf(makeTrack("One", "A", QStringLiteral("rock")), 5, 1000, kNow),
+            topOf(makeTrack("Two", "B", QStringLiteral("rock")), 3, 600, kNow),
+            topOf(makeTrack("Three", "C", QStringLiteral("jazz")), 4, 800, kNow),
+            topOf(makeTrack("Four", "D"), 9, 900, kNow), // no genre
+        };
+        const QVector<TopArtist> artists = {{QStringLiteral("A"), 5, 1000}};
+        const WrappedData wrapped = buildWrapped(2025, tracks, artists, 21, 6543);
+
+        QCOMPARE(wrapped.year, 2025);
+        QCOMPARE(wrapped.totalPlays, 21);
+        QCOMPARE(wrapped.totalListenedSec, 6543);
+        QCOMPARE(wrapped.topGenres.size(), 2);
+        QCOMPARE(wrapped.topGenres.first().first, QStringLiteral("rock"));
+        QCOMPARE(wrapped.topGenres.first().second, 8);
+        QCOMPARE(wrapped.topGenres.at(1).first, QStringLiteral("jazz"));
+    }
+};
+
+QTEST_GUILESS_MAIN(TestPersonalization)
+#include "tst_personalization.moc"

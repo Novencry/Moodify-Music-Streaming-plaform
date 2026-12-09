@@ -67,6 +67,25 @@ const QHash<QString, QString> &svgIcons()
             QStringLiteral("<path fill='%1' d='M8 5v14l11-7z'/>"));
         add(QStringLiteral("pause"),
             QStringLiteral("<path fill='%1' d='M6.5 5h4v14h-4zM13.5 5h4v14h-4z'/>"));
+        add(QStringLiteral("radio"),
+            QStringLiteral("<circle cx='12' cy='12' r='2' fill='%1'/>"
+                           "<path d='M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8' "
+                           "fill='none' stroke='%1' stroke-width='1.8' stroke-linecap='round'/>"));
+        add(QStringLiteral("video"),
+            QStringLiteral("<path fill='%1' d='M4 5.5h10a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4z'/>"
+                           "<path fill='%1' d='M15 10.2 20.5 6.8v10.4L15 13.8z'/>"));
+        add(QStringLiteral("podcast"),
+            QStringLiteral("<circle cx='12' cy='11' r='2.2' fill='%1'/>"
+                           "<path d='M8.2 14.6a5.2 5.2 0 0 0 7.6 0M5.4 11.4a9 9 0 0 1 13.2 0M12 16.5v3' "
+                           "fill='none' stroke='%1' stroke-width='1.8' stroke-linecap='round'/>"));
+        add(QStringLiteral("share"),
+            QStringLiteral("<path d='M12 3v10M8.5 6.2 12 2.8l3.5 3.4' fill='none' stroke='%1' "
+                           "stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/>"
+                           "<path d='M5 11v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8' fill='none' stroke='%1' "
+                           "stroke-width='1.9' stroke-linecap='round'/>"));
+        add(QStringLiteral("ban"),
+            QStringLiteral("<circle cx='12' cy='12' r='8.5' fill='none' stroke='%1' stroke-width='1.9'/>"
+                           "<path d='M6 6l12 12' stroke='%1' stroke-width='1.9' stroke-linecap='round'/>"));
         add(QStringLiteral("radar"),
             QStringLiteral("<g transform='translate(4 4) scale(1.5)'><path fill='%1' d='M6.634 1.135A7 7 0 0 1 15 8a.5.5 0 0 1-1 0 6 6 0 1 0-6.5 5.98v-1.005A5 5 0 1 1 13 8a.5.5 0 0 1-1 0 4 4 0 1 0-4.5 3.969v-1.011A2.999 2.999 0 1 1 11 8a.5.5 0 0 1-1 0 2 2 0 1 0-2.5 1.936v-1.07a1 1 0 1 1 1 0V15.5a.5.5 0 0 1-1 0v-.518a7 7 0 0 1-.866-13.847'/></g>"));
         add(QStringLiteral("repeat"),

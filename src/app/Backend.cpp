@@ -8,11 +8,14 @@
 #include "CountryChartClient.h"
 #include "DeezerAlbumClient.h"
 #include "DiscordRichPresence.h"
+#include "DownloadManager.h"
+#include "LocalLibrary.h"
 #include "JamendoClient.h"
 #include "LyricsClient.h"
 #include "LyricaClient.h"
 #include "MetadataClient.h"
 #include "NotificationService.h"
+#include "PodcastClient.h"
 #include "Player.h"
 #include "ScrobbleClient.h"
 #include "SecureTokenStore.h"
@@ -22,6 +25,7 @@
 #include "YouTubeClient.h"
 
 #include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QNetworkAccessManager>
 #include <QNetworkDiskCache>
 #include <QSettings>
@@ -39,6 +43,13 @@ Backend *Backend::instance()
 Backend::Backend(QObject *parent)
     : QObject(parent)
 {
+    QElapsedTimer backendTimer;
+    backendTimer.start();
+    const bool backendTiming = qEnvironmentVariableIsSet("MOODIFY_PROFILE_TIMING");
+    const auto markBackend = [&backendTimer, backendTiming](const char *phase) {
+        if (backendTiming)
+            qInfo() << "[startup][Backend]" << phase << backendTimer.elapsed() << "ms";
+    };
     m_network = new QNetworkAccessManager(this);
     // HTTP disk cache for the shared-NAM metadata/lyrics clients
     // (Spotify/YouTube/artwork keep their own managers, uncached).
@@ -48,8 +59,10 @@ Backend::Backend(QObject *parent)
         + QStringLiteral("/network"));
     diskCache->setMaximumCacheSize(50 * 1024 * 1024);
     m_network->setCache(diskCache);
+    markBackend("network + disk cache");
     m_ytdlp = new YtDlp(this);
-    m_player = new Player(this);
+    markBackend("YtDlp");
+    markBackend("Player (lazy)");
     m_spotify = new SpotifyClient(this);
     m_youtube = new YouTubeClient(this);
     m_lyrics = new LyricsClient(m_network, this);
@@ -71,6 +84,7 @@ Backend::Backend(QObject *parent)
                            QStringLiteral("en"))
                 .toString());
     }
+    markBackend("spotify/youtube/lyrics/metadata/lyrica + lyrica settings");
     m_countryChart = new CountryChartClient(m_network, this);
     m_albumClient = new AlbumClient(m_network, this);
     m_deezerAlbumClient = new DeezerAlbumClient(m_network, this);
@@ -78,6 +92,7 @@ Backend::Backend(QObject *parent)
     m_updateChecker = new UpdateChecker(m_network, this);
     m_notifications = new NotificationService(m_network, this);
     m_scrobbler = new ScrobbleClient(m_network, this);
+    markBackend("remaining clients");
 #ifdef MOODIFY_ARCH_MODULES
     // Custom .arch JS lyrics modules (opt-in build): LyricsClient's
     // fetch() consults this before the provider waterfall. The
@@ -85,6 +100,27 @@ Backend::Backend(QObject *parent)
     if (auto *arch = new ArchModuleManager(m_network, this))
         m_lyrics->setArchModuleManager(arch);
 #endif
+}
+
+Player *Backend::player()
+{
+    if (!m_player)
+        m_player = new Player(this);
+    return m_player;
+}
+
+DownloadManager *Backend::downloads()
+{
+    if (!m_downloads)
+        m_downloads = new DownloadManager(LocalLibrary::instance(), this);
+    return m_downloads;
+}
+
+PodcastClient *Backend::podcasts()
+{
+    if (!m_podcasts)
+        m_podcasts = new PodcastClient(LocalLibrary::instance(), this);
+    return m_podcasts;
 }
 
 DiscordRichPresence *Backend::discord()

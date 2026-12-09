@@ -19,6 +19,8 @@ class LyricsPage;
 class NowPlayingPanel;
 class PlayerBar;
 class PlaylistPage;
+class PodcastsPage;
+class WrappedPage;
 class ProfilePage;
 class QGraphicsOpacityEffect;
 class QPropertyAnimation;
@@ -92,6 +94,7 @@ private:
     void clearPendingAlbum();
     void openArtist(const QString &artistName);
     void openLikedSongs();
+    void openDownloaded();
     void openSpotifyLikedSongs();
     void openLocalPlaylist(int playlistId);
     void openLyrics();
@@ -100,6 +103,8 @@ private:
     // visit instead of all in the constructor before first paint).
     LyricsPage *ensureLyricsPage();
     ProfilePage *ensureProfilePage();
+    PodcastsPage *ensurePodcastsPage();
+    WrappedPage *ensureWrappedPage();
     SettingsPage *ensureSettingsPage();
     EqualizerPage *ensureEqualizerPage();
     void openEqualizer();
@@ -169,6 +174,8 @@ private:
     SearchPage *m_searchPage = nullptr;
     SettingsPage *m_settingsPage = nullptr;
     ProfilePage *m_profilePage = nullptr;
+    PodcastsPage *m_podcastsPage = nullptr;
+    WrappedPage *m_wrappedPage = nullptr;
     LyricsPage *m_lyricsPage = nullptr;
 
     QVector<QWidget *> m_history;
@@ -205,6 +212,7 @@ private:
     QVariantAnimation *m_backdropFade = nullptr;
     qreal m_backdropFadeProgress = 1.0;
     bool m_minimizedToTray = false;
+    bool m_djGreeted = false;
     bool m_resizeCursorActive = false;
     Qt::CursorShape m_resizeCursorShape = Qt::ArrowCursor;
     // Resize-drag smoothness: while dragging, expensive per-frame work

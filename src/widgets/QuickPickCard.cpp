@@ -1,4 +1,5 @@
 #include "QuickPickCard.h"
+#include "AppContext.h"
 
 #include "ArtworkCache.h"
 #include "Theme.h"
@@ -14,8 +15,9 @@
 
 
 using namespace moodify;
-QuickPickCard::QuickPickCard(QWidget *parent)
+QuickPickCard::QuickPickCard(moodify::AppContext &context, QWidget *parent)
     : QWidget(parent)
+    , m_context(context)
 {
     setCursor(Qt::PointingHandCursor);
     setAttribute(Qt::WA_Hover);
@@ -30,7 +32,7 @@ QuickPickCard::QuickPickCard(QWidget *parent)
                 m_hoverProgress = value.toReal();
                 update();
             });
-    connect(ArtworkCache::instance(), &ArtworkCache::artworkReady, this,
+    connect(&m_context.artworkCache, &ArtworkCache::artworkReady, this,
             [this](const QString &key) {
                 if (key == m_data.coverKey
                     || key == ArtworkCache::keyFor(m_data.representative)) {
@@ -55,8 +57,8 @@ void QuickPickCard::setData(const CardData &data)
 {
     m_data = data;
     setToolTip(data.title);
-    ArtworkCache::instance()->requestArtwork(data.representative);
-    ArtworkCache::instance()->registerInterest(ArtworkCache::keyFor(data.representative), this);
+    m_context.artworkCache.requestArtwork(data.representative);
+    m_context.artworkCache.registerInterest(ArtworkCache::keyFor(data.representative), this);
     m_coverCache = QPixmap();
     m_coverCacheSize = -1;
     update();
@@ -170,5 +172,5 @@ void QuickPickCard::mouseReleaseEvent(QMouseEvent *event)
 void QuickPickCard::contextMenuEvent(QContextMenuEvent *event)
 {
     if (!m_data.representative.title.isEmpty())
-        TrackMenus::show(this, m_data.representative, event->globalPos());
+        TrackMenus::show(m_context, this, m_data.representative, event->globalPos());
 }

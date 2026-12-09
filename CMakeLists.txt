@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(MusicPlayer VERSION 3.1.0 LANGUAGES CXX)
+project(MusicPlayer VERSION 3.2.0 LANGUAGES CXX)
 
 # Default to Release so a bare `cmake -S . -B build` is never an
 # unoptimized accidental build.
@@ -21,12 +21,17 @@ include(CTest)
 option(MOODIFY_ARCH_MODULES "Build ArchModuleManager (needs Qt Qml)" OFF)
 option(MOODIFY_BUILD_TESTS "Build the QtTest unit tests in tests/" ${BUILD_TESTING})
 option(MOODIFY_USE_COMPILER_CACHE "Use sccache/ccache when available" OFF)
+# Optional DJ narration via Qt TextToSpeech (OS speech engines). Off by
+# default: the Qt install must include the TextToSpeech module, and DJ
+# lines are shown as status text when speech is unavailable.
+option(MOODIFY_TTS "Enable spoken DJ narration (Qt TextToSpeech)" OFF)
 
 if(MOODIFY_USE_COMPILER_CACHE)
     find_program(MOODIFY_COMPILER_CACHE NAMES sccache ccache)
     if(MOODIFY_COMPILER_CACHE)
         message(STATUS "Using compiler cache: ${MOODIFY_COMPILER_CACHE}")
         set(CMAKE_CXX_COMPILER_LAUNCHER "${MOODIFY_COMPILER_CACHE}")
+        set(CMAKE_C_COMPILER_LAUNCHER "${MOODIFY_COMPILER_CACHE}")
     else()
         message(STATUS "MOODIFY_USE_COMPILER_CACHE is ON but sccache/ccache was not found")
     endif()
@@ -42,18 +47,23 @@ function(moodify_apply_warning_options target)
     endif()
 endfunction()
 
-# Link-time optimization is config-scoped (Release/RelWithDebInfo/
-# MinSizeRel), so set the property once instead of branching on the
-# single-config CMAKE_BUILD_TYPE ourselves.
+# Link-time optimization: ask CMake whether IPO/LTO works for this
+# compiler and, if so, enable it config-agnostically (the plain
+# INTERPROCEDURAL_OPTIMIZATION property applies to Release,
+# RelWithDebInfo and MinSizeRel alike) instead of hand-rolling
+# CMAKE_BUILD_TYPE checks.
 include(CheckIPOSupported)
 check_ipo_supported(RESULT MOODIFY_IPO_SUPPORTED OUTPUT MOODIFY_IPO_ERROR)
 function(moodify_enable_ipo target)
     if(MOODIFY_IPO_SUPPORTED)
-        set_target_properties(${target} PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
+        set_target_properties(${target} PROPERTIES INTERPROCEDURAL_OPTIMIZATION TRUE)
     endif()
 endfunction()
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Multimedia Network Svg Sql LinguistTools)
+if(MOODIFY_TTS)
+    find_package(Qt6 REQUIRED COMPONENTS TextToSpeech)
+endif()
 if(MOODIFY_ARCH_MODULES)
     find_package(Qt6 REQUIRED COMPONENTS Qml)
 endif()
@@ -116,6 +126,8 @@ add_library(moodify_core STATIC
     src/widgets/MediaCardWidget.h
     src/widgets/MiniPlayer.cpp
     src/widgets/MiniPlayer.h
+    src/widgets/LocalTagDialog.cpp
+    src/widgets/LocalTagDialog.h
     src/widgets/ModalDialog.cpp
     src/widgets/ModalDialog.h
     src/widgets/UpdateDialog.cpp
@@ -171,6 +183,8 @@ add_library(moodify_core STATIC
     src/pages/LyricsPage_paint.cpp
     src/pages/LyricsPage_sync.cpp
     src/pages/PlaylistPage.cpp
+    src/pages/PodcastsPage.cpp
+    src/pages/PodcastsPage.h
     src/pages/PlaylistPage.h
     src/pages/ProfilePage.cpp
     src/pages/ProfilePage.h
@@ -178,6 +192,8 @@ add_library(moodify_core STATIC
     src/pages/SearchPage.h
     src/pages/SettingsPage.cpp
     src/pages/SettingsPage.h
+    src/pages/WrappedPage.cpp
+    src/pages/WrappedPage.h
 
     # Playback & yt-dlp engine
     src/player/Player.cpp
@@ -193,6 +209,9 @@ add_library(moodify_core STATIC
     src/player/PlayerController.h
     src/player/PlayerController_p.h
     src/player/PlayerController_autoplay.cpp
+    src/player/PlayerController_radio.cpp
+    src/player/RadioBuilder.cpp
+    src/player/RadioBuilder.h
     src/player/PlayerController_persistence.cpp
     src/player/PlayerController_prefetch.cpp
     src/player/PlaybackQueue.cpp
@@ -209,6 +228,12 @@ add_library(moodify_core STATIC
     # Metadata, streaming, lyrics & desktop services
     src/services/AlbumClient.cpp
     src/services/AlbumClient.h
+    src/services/BackupService.cpp
+    src/services/BackupService.h
+    src/services/PlaylistShare.cpp
+    src/services/PlaylistShare.h
+    src/services/ZipArchive.cpp
+    src/services/ZipArchive.h
     src/services/ArtworkCache.cpp
     src/services/ArtworkCache.h
     src/services/CountryChartClient.cpp
@@ -219,9 +244,17 @@ add_library(moodify_core STATIC
     src/services/DeezerAlbumClient.h
     src/services/DiscordRichPresence.cpp
     src/services/DiscordRichPresence.h
+    src/services/DownloadManager.cpp
+    src/services/DownloadManager.h
+    src/services/DjNarration.cpp
+    src/services/DjNarration.h
+    src/services/PromptPlaylist.cpp
+    src/services/PromptPlaylist.h
     src/services/JamendoClient.cpp
     src/services/JamendoClient.h
     src/services/LocalLibrary.cpp
+    src/services/TagEditor.cpp
+    src/services/TagEditor.h
     src/services/LocalLibrary.h
     src/services/MediaControls.cpp
     src/services/MediaControls.h
@@ -246,8 +279,20 @@ add_library(moodify_core STATIC
     src/services/LocalFileImporter.h
     src/services/ScrobbleClient.cpp
     src/services/ScrobbleClient.h
+    src/services/ShortcutSettings.cpp
+    src/services/ShortcutSettings.h
     src/services/NotificationService.cpp
     src/services/NotificationService.h
+    src/services/PersonalMixes.cpp
+    src/services/PersonalMixes.h
+    src/services/PodcastClient.cpp
+    src/services/PodcastClient.h
+    src/services/PodcastRss.cpp
+    src/services/PodcastRss.h
+    src/services/ReleaseRadar.cpp
+    src/services/ReleaseRadar.h
+    src/services/WrappedStats.cpp
+    src/services/WrappedStats.h
     src/services/WindowsToastNotifier.cpp
     src/services/WindowsToastNotifier.h
     src/services/SecureTokenStore.cpp
@@ -280,6 +325,11 @@ target_link_libraries(moodify_core PUBLIC
     Qt6::Svg
     Qt6::Sql
 )
+
+if(MOODIFY_TTS)
+    target_compile_definitions(moodify_core PUBLIC MOODIFY_TTS=1)
+    target_link_libraries(moodify_core PUBLIC Qt6::TextToSpeech)
+endif()
 
 target_precompile_headers(moodify_core PRIVATE <QtWidgets>)
 moodify_apply_warning_options(moodify_core)

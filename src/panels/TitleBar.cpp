@@ -372,6 +372,8 @@ TitleBar::TitleBar(QWidget *parent)
     m_search = new QLineEdit(this);
     m_search->setObjectName(QStringLiteral("GlobalSearch"));
     m_search->setPlaceholderText(QStringLiteral("What do you want to play?"));
+    m_search->setAccessibleName(QStringLiteral("Search"));
+    m_search->setAccessibleDescription(QStringLiteral("Search songs, artists, albums and podcasts"));
     m_search->setClearButtonEnabled(true);
     m_search->setFixedHeight(40);
     m_search->setMinimumWidth(220);

@@ -1,4 +1,5 @@
 #include "BrowseTile.h"
+#include "AppContext.h"
 
 #include "ArtworkCache.h"
 #include "Theme.h"
@@ -9,8 +10,9 @@
 #include <QPainterPath>
 #include <QVariantAnimation>
 
-BrowseTile::BrowseTile(QWidget *parent)
+BrowseTile::BrowseTile(moodify::AppContext &context, QWidget *parent)
     : QWidget(parent)
+    , m_context(context)
 {
     setCursor(Qt::PointingHandCursor);
     setAttribute(Qt::WA_Hover);
@@ -24,7 +26,7 @@ BrowseTile::BrowseTile(QWidget *parent)
                 m_hoverProgress = value.toReal();
                 update();
             });
-    connect(moodify::ArtworkCache::instance(), &moodify::ArtworkCache::artworkReady, this,
+    connect(&m_context.artworkCache, &moodify::ArtworkCache::artworkReady, this,
             [this](const QString &key) {
                 if (key == m_coverKey) {
                     m_coverCache = QPixmap();
@@ -49,7 +51,7 @@ void BrowseTile::setCategory(const QString &title, const QColor &color, const QS
     m_title = title;
     m_color = color;
     m_coverKey = coverKey;
-    moodify::ArtworkCache::instance()->registerInterest(coverKey, this);
+    m_context.artworkCache.registerInterest(coverKey, this);
     m_coverCache = QPixmap();
     m_coverCacheSize = -1;
     update();

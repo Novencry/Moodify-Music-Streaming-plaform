@@ -2,13 +2,13 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\build.ps1
 #   powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Preset debug
 #
-# Presets (CMakePresets.json): debug, release, relwithdebinfo. Release is
-# the default and keeps the historical build\ output path; the other
+# Presets (CMakePresets.json): debug, release, relwithdebinfo, ci. Release
+# is the default and keeps the historical build\ output path; the other
 # presets use build\<preset>\.
 
 [CmdletBinding()]
 param(
-    [ValidateSet('debug', 'release', 'relwithdebinfo')]
+    [ValidateSet('debug', 'release', 'relwithdebinfo', 'ci')]
     [string]$Preset = 'release'
 )
 

@@ -8,6 +8,9 @@ class QLabel;
 class QLineEdit;
 class QVBoxLayout;
 class ToggleSwitch;
+namespace moodify {
+struct AppContext;
+}
 
 
 
@@ -15,7 +18,7 @@ class SettingsPage : public QWidget
 {
     Q_OBJECT
 public:
-    explicit SettingsPage(QWidget *parent = nullptr);
+    explicit SettingsPage(moodify::AppContext &context, QWidget *parent = nullptr);
 
 signals:
     void openEqualizerRequested();
@@ -46,6 +49,7 @@ private:
                                const QString &settingsKey = {}, bool developerOnly = false);
     void filterRows(const QString &text);
 
+    moodify::AppContext &m_context;
     QVBoxLayout *m_column = nullptr;
     QLineEdit *m_search = nullptr;
     QVector<Row> m_rows;

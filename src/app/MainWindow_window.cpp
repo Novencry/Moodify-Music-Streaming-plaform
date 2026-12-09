@@ -3,9 +3,12 @@
 #include "AppContext.h"
 #include "ArtworkCache.h"
 #include "FullscreenPlayer.h"
+#include "LyricsPage.h"
 #include "NowPlayingPanel.h"
+#include "TitleBar.h"
 #include "PlayerBar.h"
 #include "PlayerController.h"
+#include "ShortcutSettings.h"
 #include "Theme.h"
 
 #include <QApplication>
@@ -13,11 +16,15 @@
 #include <QImage>
 #include <QLinearGradient>
 #include <QMetaObject>
+#include <QKeyEvent>
+#include <QLineEdit>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPlainTextEdit>
 #include <QPainterPath>
 #include <QRegion>
 #include <QResizeEvent>
+#include <QTextEdit>
 #include <QThreadPool>
 #include <QWindow>
 
@@ -118,13 +125,13 @@ void MainWindow::regenerateBackdrop()
     if (width() <= 0 || height() <= 0)
         return;
 
-    PlayerController *player = PlayerController::instance();
+    PlayerController *player = &m_context.playerController;
     QString sourceKey;
     QImage source;
     if (player->hasTrack()) {
         const Track &track = player->currentTrack();
         const QString artworkKey = ArtworkCache::keyFor(track);
-        source = ArtworkCache::instance()->artworkImageFor(artworkKey);
+        source = m_context.artworkCache.artworkImageFor(artworkKey);
         sourceKey = artworkKey + (source.isNull() ? QStringLiteral("|placeholder")
                                                   : QStringLiteral("|artwork"));
         if (source.isNull())
@@ -250,7 +257,7 @@ void MainWindow::regenerateBackdrop()
 
 void MainWindow::applyTrackTheme()
 {
-    PlayerController *player = PlayerController::instance();
+    PlayerController *player = &m_context.playerController;
     if (!player->hasTrack())
         return;
     const Track &track = player->currentTrack();
@@ -258,7 +265,7 @@ void MainWindow::applyTrackTheme()
     // Apply the placeholder theme now and let artworkReady upgrade it: a
     // cover that never arrives (offline, 404) must not leave the previous
     // track's theme in place.
-    const bool artworkLoaded = !ArtworkCache::instance()->artworkFor(key, 64).isNull();
+    const bool artworkLoaded = !m_context.artworkCache.artworkFor(key, 64).isNull();
     const QString applied = key + (artworkLoaded ? QStringLiteral("|artwork")
                                                  : QStringLiteral("|placeholder"));
     if (applied == m_themeAppliedKey)
@@ -446,6 +453,62 @@ void MainWindow::updateResizeCursor(Qt::Edges edges)
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 {
+    // Customizable shortcuts (Settings -> Keyboard shortcuts). Plain
+    // typing in text fields is never hijacked: unmodified sequences
+    // only fire outside text entry, modified ones (Ctrl/Alt/Meta) always.
+    if (event->type() == QEvent::KeyPress) {
+        const auto *keyEvent = static_cast<const QKeyEvent *>(event);
+        const Qt::KeyboardModifiers mods = keyEvent->modifiers()
+            & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier | Qt::ShiftModifier);
+        const QKeySequence sequence(int(mods) | keyEvent->key());
+        QWidget *focusWidget = qApp->focusWidget();
+        const bool textEntry = focusWidget
+            && (qobject_cast<QLineEdit *>(focusWidget) || qobject_cast<QTextEdit *>(focusWidget)
+                || qobject_cast<QPlainTextEdit *>(focusWidget));
+        const bool modified = (mods & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))
+            != Qt::NoModifier;
+        if (!textEntry || modified) {
+            for (const moodify::ShortcutAction &action : moodify::shortcutActions()) {
+                if (sequence != moodify::shortcutSequenceFor(action.id))
+                    continue;
+                PlayerController *player = &m_context.playerController;
+                if (action.id == QLatin1String("playPause"))
+                    player->togglePlay();
+                else if (action.id == QLatin1String("nextTrack"))
+                    player->next();
+                else if (action.id == QLatin1String("previousTrack"))
+                    player->previous();
+                else if (action.id == QLatin1String("volumeUp"))
+                    player->setVolume(player->volume() + 5);
+                else if (action.id == QLatin1String("volumeDown"))
+                    player->setVolume(player->volume() - 5);
+                else if (action.id == QLatin1String("toggleMute"))
+                    player->toggleMute();
+                else if (action.id == QLatin1String("toggleShuffle"))
+                    player->toggleShuffle();
+                else if (action.id == QLatin1String("searchFocus")) {
+                    m_titleBar->searchEdit()->setFocus();
+                    m_titleBar->searchEdit()->selectAll();
+                } else if (action.id == QLatin1String("lyricsToggle")) {
+                    if (m_lyricsPage && m_stack->currentWidget() == m_lyricsPage)
+                        closeLyrics();
+                    else
+                        openLyrics();
+                } else if (action.id == QLatin1String("queueToggle")) {
+                    if (m_rightPanel->isQueueViewShown())
+                        m_rightPanel->hide();
+                    else {
+                        m_rightPanel->show();
+                        m_rightPanel->showQueueView();
+                    }
+                } else if (action.id == QLatin1String("miniPlayer"))
+                    toggleMiniPlayer();
+                else if (action.id == QLatin1String("fullscreen"))
+                    toggleFullscreen();
+                return true;
+            }
+        }
+    }
     if (watched == m_rightPanel
         && (event->type() == QEvent::ShowToParent || event->type() == QEvent::HideToParent))
         syncCompactPanels();

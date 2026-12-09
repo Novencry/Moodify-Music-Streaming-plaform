@@ -51,6 +51,14 @@ ctest --test-dir build\debug -N
 Tests must not touch real user data or the network. Use temporary directories
 and isolated `QSettings`/SQLite connections, as the existing suites do.
 
+To measure cold-start phases (app/style, each service singleton, and the
+`MainWindow` construction steps) without a profiler, run the app with
+`MOODIFY_PROFILE_TIMING=1` — timings land in `MusicPlayer.log` under the
+app-data directory. Heavy construction is deferred past the first frame
+where measured worthwhile (the `Player`/`QMediaPlayer` on first playback
+use, the queue page on first show); check there before adding eager work
+to startup.
+
 ## Code style
 
 - `.clang-format` (WebKit-derived, 4-space, Allman braces, 100 columns) and
@@ -64,9 +72,11 @@ and isolated `QSettings`/SQLite connections, as the existing suites do.
 - Keep presentation code in `src/theme/`, `src/widgets/`, `src/panels/`,
   `src/pages/` free of persistence/transport decisions. See
   [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
-- Prefer constructor injection over `X::instance()`. New widgets can take
-  `moodify::AppContext &` (see `src/app/AppContext.h`); `HomePage` is the
-  reference slice.
+- Do not call `X::instance()` from widgets. Pages, panels, and widgets take
+  `moodify::AppContext &` in their constructor (see `src/app/AppContext.h`
+  and `docs/ARCHITECTURE.md`); `main()` builds the bundle from the
+  singletons and passes it down. Singleton access belongs in `main()` and
+  inside the services themselves.
 
 ## Tests
 
@@ -94,7 +104,7 @@ you add a new parser.
 
 `.github/workflows/build.yml` runs three jobs on pushes to `main` and PRs:
 
-- **build-and-test** — `/WX` Release build, all 18 suites.
+- **build-and-test** — `/WX` Release build, all 19 suites.
 - **coverage** — Debug build under OpenCppCoverage, Cobertura XML uploaded as
   the `coverage-xml` artifact.
 - **quality** — `clang-format` and `cppcheck` on the changed C/C++ files
@@ -113,11 +123,14 @@ powershell -ExecutionPolicy Bypass -File scripts\fetch-tools.ps1
 ```
 
 The script pins the yt-dlp version and SHA-256 and the FFmpeg essentials
-archive SHA-256 in `scripts\fetch-tools.ps1`, verifies both before use, and
-writes `assets\tools\tools.lock.json` (gitignored) with the hashes of the
-files it produced. `make-setup.ps1` re-verifies vendored copies against that
-lock. To bump a pin, update the version/hash in the script in a dedicated
-commit — do not switch back to `releases/latest`.
+version (9.1 `essentials_build` archive), its archive SHA-256, and the
+extracted `ffmpeg.exe` SHA-256 in `scripts\fetch-tools.ps1`, verifies both
+before use, and writes `assets\tools\tools.lock.json` (gitignored) with the
+hashes of the files it produced. `make-setup.ps1` re-verifies vendored
+copies against that lock and fails packaging when a vendored copy cannot
+be verified. To bump a pin, update the version/hash in the script in a
+dedicated commit — do not switch back to `releases/latest` or to FFmpeg's
+rolling `ffmpeg-release-*` alias.
 
 Qt is pinned to 6.8.0 in CI and installed by aqtinstall, which verifies the
 downloaded archive against download.qt.io's SHA-256 by default.

@@ -1,7 +1,10 @@
 #include "TrackMenu.h"
+#include "AppContext.h"
 
 #include "LocalLibrary.h"
+#include "LocalTagDialog.h"
 #include "ModalDialog.h"
+#include "TagEditor.h"
 #include "Navigation.h"
 #include "PlayerController.h"
 #include "SpotifyTrackResolver.h"
@@ -9,6 +12,7 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QFile>
 #include <QMenu>
 #include <QPointer>
 #include <QRegularExpression>
@@ -23,11 +27,11 @@ namespace {
 // video for it again. Queue entries (and the playing track) carry the file
 // the old match produced in localFile; those are cleared so the next load
 // resolves again, and the playing track is restarted.
-void rematchSpotifyTrack(const Track &track)
+void rematchSpotifyTrack(moodify::AppContext &context, const Track &track)
 {
     SpotifyTrackResolver::rejectMatch(track.id);
 
-    auto *player = PlayerController::instance();
+    auto *player = &context.playerController;
     auto isTarget = [&track](const Track &t) {
         return t.source == TrackSource::Spotify && t.id == track.id;
     };
@@ -56,8 +60,8 @@ void rematchSpotifyTrack(const Track &track)
 
 }
 
-void show(QWidget *parent, const Track &track, const QPoint &globalPosition, int queueIndex,
-          int localPlaylistId)
+void show(moodify::AppContext &context, QWidget *parent, const Track &track,
+          const QPoint &globalPosition, int queueIndex, int localPlaylistId)
 {
     auto *menu = new QMenu(parent);
     menu->setAttribute(Qt::WA_DeleteOnClose);
@@ -66,24 +70,36 @@ void show(QWidget *parent, const Track &track, const QPoint &globalPosition, int
         QAction *removeAction = menu->addAction(
             Theme::icon(QStringLiteral("close"), Theme::muted(), 16),
             QStringLiteral("Remove from queue"));
-        QObject::connect(removeAction, &QAction::triggered, menu, [queueIndex] {
-            PlayerController::instance()->removeFromQueue(queueIndex);
+        QObject::connect(removeAction, &QAction::triggered, menu, [&context, queueIndex] {
+            context.playerController.removeFromQueue(queueIndex);
         });
         menu->addSeparator();
     }
 
     QAction *queueAction = menu->addAction(Theme::icon(QStringLiteral("queue"), Theme::muted(), 16),
                                           QStringLiteral("Add to queue"));
-    QObject::connect(queueAction, &QAction::triggered, menu, [track] {
-        PlayerController::instance()->addToQueue(track);
+    QObject::connect(queueAction, &QAction::triggered, menu, [&context, track] {
+        context.playerController.addToQueue(track);
+    });
+
+    QAction *playNextAction = menu->addAction(
+        Theme::icon(QStringLiteral("next"), Theme::muted(), 16), QStringLiteral("Play next"));
+    QObject::connect(playNextAction, &QAction::triggered, menu, [&context, track] {
+        context.playerController.playNext(track);
+    });
+
+    QAction *radioAction = menu->addAction(
+        Theme::icon(QStringLiteral("radio"), Theme::muted(), 16), QStringLiteral("Start radio"));
+    QObject::connect(radioAction, &QAction::triggered, menu, [&context, track] {
+        context.playerController.startRadio(track);
     });
 
     if (localPlaylistId >= 0) {
         QAction *removeAction = menu->addAction(QStringLiteral("Remove from playlist"));
         QObject::connect(removeAction, &QAction::triggered, menu,
-                         [localPlaylistId, track] {
-                             if (LocalLibrary::instance()->removeTrack(localPlaylistId, track))
-                                 emit PlayerController::instance()->statusChanged(
+                         [&context, localPlaylistId, track] {
+                             if (context.localLibrary.removeTrack(localPlaylistId, track))
+                                 emit context.playerController.statusChanged(
                                      QStringLiteral("Removed from playlist"));
                          });
         menu->addSeparator();
@@ -95,22 +111,23 @@ void show(QWidget *parent, const Track &track, const QPoint &globalPosition, int
     // submenu opens, so the list is current and playlists that already hold
     // the track (the open one included) are not offered.
     QObject::connect(playlists, &QMenu::aboutToShow, playlists,
-                     [playlists, track, localPlaylistId, guarded = QPointer<QWidget>(parent)] {
+                     [&context, playlists, track, localPlaylistId,
+                      guarded = QPointer<QWidget>(parent)] {
         playlists->clear();
-        const QVector<LocalPlaylist> localPlaylists = LocalLibrary::instance()->playlists();
+        const QVector<LocalPlaylist> localPlaylists = context.localLibrary.playlists();
         int offered = 0;
         for (const LocalPlaylist &playlist : localPlaylists) {
             if (playlist.id == localPlaylistId
                 || (playlist.trackCount > 0
-                    && LocalLibrary::instance()->tracks(playlist.id).contains(track)))
+                    && context.localLibrary.tracks(playlist.id).contains(track)))
                 continue;
             ++offered;
             QAction *action = playlists->addAction(playlist.name);
             QObject::connect(action, &QAction::triggered, playlists,
-                             [playlistId = playlist.id, name = playlist.name, track] {
+                             [&context, playlistId = playlist.id, name = playlist.name, track] {
                                  const bool added =
-                                     LocalLibrary::instance()->addTrack(playlistId, track);
-                                 emit PlayerController::instance()->statusChanged(
+                                     context.localLibrary.addTrack(playlistId, track);
+                                 emit context.playerController.statusChanged(
                                      added ? QStringLiteral("Added to %1").arg(name)
                                            : QStringLiteral("Already in %1").arg(name));
                              });
@@ -124,7 +141,7 @@ void show(QWidget *parent, const Track &track, const QPoint &globalPosition, int
         playlists->addSeparator();
         QAction *newPlaylistAction = playlists->addAction(QStringLiteral("New playlist…"));
         QObject::connect(newPlaylistAction, &QAction::triggered, playlists,
-                         [guarded, track] {
+                         [&context, guarded, track] {
                              bool ok = false;
                              const QString name = ModalDialog::getText(
                                  guarded.data(), QStringLiteral("New playlist"),
@@ -133,52 +150,113 @@ void show(QWidget *parent, const Track &track, const QPoint &globalPosition, int
                                                     .trimmed();
                              if (!ok || name.isEmpty())
                                  return;
-                             const int id = LocalLibrary::instance()->createPlaylist(name);
+                             const int id = context.localLibrary.createPlaylist(name);
                              if (id > 0) {
-                                 LocalLibrary::instance()->addTrack(id, track);
-                                 emit PlayerController::instance()->statusChanged(
+                                 context.localLibrary.addTrack(id, track);
+                                 emit context.playerController.statusChanged(
                                      QStringLiteral("Added to %1").arg(name));
                              }
                          });
         playlists->addSeparator();
         QAction *likedAction = playlists->addAction(QStringLiteral("Liked Songs"));
-        QObject::connect(likedAction, &QAction::triggered, playlists, [track] {
-            PlayerController::instance()->toggleLike(track);
+        QObject::connect(likedAction, &QAction::triggered, playlists, [&context, track] {
+            context.playerController.toggleLike(track);
         });
     });
 
-    const bool liked = PlayerController::instance()->isLiked(track);
+    const bool liked = context.playerController.isLiked(track);
     QAction *saveAction = menu->addAction(
         Theme::icon(liked ? QStringLiteral("heart-filled") : QStringLiteral("heart"),
                     liked ? Theme::green() : Theme::muted(), 16),
         liked ? QStringLiteral("Remove from Liked Songs") : QStringLiteral("Save to Liked Songs"));
-    QObject::connect(saveAction, &QAction::triggered, menu, [track] {
-        PlayerController::instance()->toggleLike(track);
+    QObject::connect(saveAction, &QAction::triggered, menu, [&context, track] {
+        context.playerController.toggleLike(track);
     });
 
     menu->addSeparator();
+
+    const QString key = trackKey(track);
+    const QString artistKey = track.artist.simplified().toLower();
+    const bool hidden = context.localLibrary.hasTasteFeedback(TasteFeedbackKind::Hide, key);
+    QAction *hideAction = menu->addAction(
+        Theme::icon(QStringLiteral("close"), Theme::muted(), 16),
+        hidden ? QStringLiteral("Unhide this song") : QStringLiteral("Hide this song"));
+    QObject::connect(hideAction, &QAction::triggered, menu, [&context, key, hidden] {
+        context.localLibrary.setTasteFeedback(TasteFeedbackKind::Hide, key, !hidden);
+        emit context.playerController.statusChanged(
+            hidden ? QStringLiteral("Song unhidden") : QStringLiteral("Song hidden"));
+    });
+
+    const bool disliked =
+        context.localLibrary.hasTasteFeedback(TasteFeedbackKind::Dislike, key);
+    QAction *dislikeAction = menu->addAction(
+        Theme::icon(QStringLiteral("ban"), Theme::muted(), 16),
+        disliked ? QStringLiteral("Undo dislike") : QStringLiteral("Dislike"));
+    QObject::connect(dislikeAction, &QAction::triggered, menu, [&context, key, disliked] {
+        context.localLibrary.setTasteFeedback(TasteFeedbackKind::Dislike, key, !disliked);
+        emit context.playerController.statusChanged(
+            disliked ? QStringLiteral("Dislike removed") : QStringLiteral("Got it — less like this"));
+    });
+
+    if (!artistKey.isEmpty()) {
+        const bool banned = context.localLibrary.hasTasteFeedback(TasteFeedbackKind::BanArtist,
+                                                                  artistKey);
+        QAction *banAction = menu->addAction(
+            banned ? QStringLiteral("Allow this artist again")
+                   : QStringLiteral("Don't play this artist"));
+        QObject::connect(banAction, &QAction::triggered, menu,
+                         [&context, artistKey, banned, track] {
+                             context.localLibrary.setTasteFeedback(TasteFeedbackKind::BanArtist,
+                                                                   artistKey, !banned);
+                             emit context.playerController.statusChanged(
+                                 banned ? QStringLiteral("Artist allowed again: %1")
+                                              .arg(track.artist)
+                                       : QStringLiteral("Won't play %1 in radio or mixes")
+                                             .arg(track.artist));
+                         });
+    }
+
+    if (!track.localFile.isEmpty() && QFile::exists(track.localFile)
+        && moodify::tagFormatForFile(track.localFile) != moodify::TagFormat::Unsupported) {
+        QAction *editTagsAction = menu->addAction(
+            Theme::icon(QStringLiteral("edit"), Theme::muted(), 16),
+            QStringLiteral("Edit tags…"));
+        QObject::connect(editTagsAction, &QAction::triggered, menu,
+                         [&context, parent, track] {
+                             LocalTagDialog dialog(track.localFile, parent);
+                             if (dialog.exec() == QDialog::Accepted && dialog.wasSaved()) {
+                                 const moodify::AudioTags &tags = dialog.editedTags();
+                                 context.localLibrary.updateLocalTrackMetadata(
+                                     track.localFile, tags.title, tags.artist, tags.album);
+                                 emit context.playerController.statusChanged(
+                                     QStringLiteral("Tags updated"));
+                             }
+                         });
+    }
+
+    menu->addSeparator();
     QAction *artistAction = menu->addAction(QStringLiteral("Go to artist"));
-    QObject::connect(artistAction, &QAction::triggered, menu, [track] {
-        Navigation::instance()->openArtistRequested(track.artist);
+    QObject::connect(artistAction, &QAction::triggered, menu, [&context, track] {
+        context.navigation.openArtistRequested(track.artist);
     });
     QAction *albumAction = menu->addAction(QStringLiteral("Go to album"));
-    QObject::connect(albumAction, &QAction::triggered, menu, [track] {
-        Navigation::instance()->openAlbumRequested(track.album);
+    QObject::connect(albumAction, &QAction::triggered, menu, [&context, track] {
+        context.navigation.openAlbumRequested(track.album);
     });
 
     menu->addSeparator();
     const QString link = shareUrl(track);
     QAction *copyAction = menu->addAction(QStringLiteral("Copy link"));
     copyAction->setEnabled(!link.isEmpty());
-    QObject::connect(copyAction, &QAction::triggered, menu, [link] {
+    QObject::connect(copyAction, &QAction::triggered, menu, [&context, link] {
         QApplication::clipboard()->setText(link);
-        emit PlayerController::instance()->statusChanged(QStringLiteral("Link copied"));
+        emit context.playerController.statusChanged(QStringLiteral("Link copied"));
     });
 
     if (track.source == TrackSource::Spotify && SpotifyTrackResolver::isTrackId(track.id)) {
         QAction *rematchAction = menu->addAction(QStringLiteral("Wrong song? Find another match"));
-        QObject::connect(rematchAction, &QAction::triggered, menu, [track] {
-            rematchSpotifyTrack(track);
+        QObject::connect(rematchAction, &QAction::triggered, menu, [&context, track] {
+            rematchSpotifyTrack(context, track);
         });
     }
 

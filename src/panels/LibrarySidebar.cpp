@@ -1,4 +1,5 @@
 #include "LibrarySidebar.h"
+#include "AppContext.h"
 #include "LibrarySidebar_p.h"
 
 #include "ArtworkCache.h"
@@ -46,8 +47,9 @@
 using namespace moodify;
 using namespace moodify::detail;
 
-LibrarySidebar::LibrarySidebar(QWidget *parent)
+LibrarySidebar::LibrarySidebar(moodify::AppContext &context, QWidget *parent)
     : QFrame(parent)
+    , m_context(context)
 {
     setObjectName(QStringLiteral("Sidebar"));
     // Required for the QSS sanded-glass background to paint at all.
@@ -140,7 +142,7 @@ LibrarySidebar::LibrarySidebar(QWidget *parent)
     contentLayout->addLayout(searchRow);
 
     m_list = new QListWidget(m_content);
-    m_list->setItemDelegate(new LibraryDelegate(m_list));
+    m_list->setItemDelegate(new LibraryDelegate(m_context.artworkCache, m_list));
     m_list->setMouseTracking(true);
     m_list->setSelectionMode(QAbstractItemView::SingleSelection);
     m_list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
@@ -214,6 +216,10 @@ LibrarySidebar::LibrarySidebar(QWidget *parent)
         const int id = item->data(IdRole).toInt();
         if (kind == QLatin1String("liked"))
             emit openLikedSongsRequested();
+        else if (kind == QLatin1String("downloaded"))
+            emit openDownloadedRequested();
+        else if (kind == QLatin1String("podcasts"))
+            emit openPodcastsRequested();
         else if (kind == QLatin1String("spotify-liked"))
             emit openSpotifyLikedSongsRequested();
         else if (kind == QLatin1String("youtube-liked"))
@@ -250,10 +256,10 @@ LibrarySidebar::LibrarySidebar(QWidget *parent)
 
     populateItems();
     reloadLocalPlaylists();
-    connect(LocalLibrary::instance(), &LocalLibrary::libraryChanged, this,
+    connect(&m_context.localLibrary, &LocalLibrary::libraryChanged, this,
             &LibrarySidebar::reloadLocalPlaylists);
 
-    SpotifyClient *spotify = Backend::instance()->spotify();
+    SpotifyClient *spotify = m_context.backend.spotify();
     connect(spotify, &SpotifyClient::playlistImported, this,
             [this](const QString &title, const QString &coverUrl, const QVector<Track> &tracks,
                    bool capped) {
@@ -264,7 +270,7 @@ LibrarySidebar::LibrarySidebar(QWidget *parent)
                 QString name = title.trimmed();
                 if (name.isEmpty())
                     name = QStringLiteral("Spotify playlist");
-                const int playlistId = LocalLibrary::instance()->createPlaylist(name, coverUrl);
+                const int playlistId = m_context.localLibrary.createPlaylist(name, coverUrl);
                 if (playlistId <= 0) {
                     ModalDialog::inform(this, QStringLiteral("Import from Spotify"),
                                         QStringLiteral("Could not create the playlist "
@@ -272,9 +278,9 @@ LibrarySidebar::LibrarySidebar(QWidget *parent)
                     return;
                 }
 
-                const int added = LocalLibrary::instance()->addTracks(playlistId, tracks);
+                const int added = m_context.localLibrary.addTracks(playlistId, tracks);
                 if (added == 0) {
-                    LocalLibrary::instance()->deletePlaylist(playlistId);
+                    m_context.localLibrary.deletePlaylist(playlistId);
                     ModalDialog::inform(this, QStringLiteral("Import from Spotify"),
                                         QStringLiteral("No songs could be added to the playlist."));
                     return;
@@ -286,9 +292,11 @@ LibrarySidebar::LibrarySidebar(QWidget *parent)
                     if (track.artworkUrl.isEmpty())
                         withoutArtwork << track.id;
                 }
-                Backend::instance()->spotify()->resolveTrackArtwork(
-                    withoutArtwork, [playlistId](const QHash<QString, QString> &found) {
-                        LocalLibrary::instance()->setTrackArtwork(playlistId, found);
+                m_context.backend.spotify()->resolveTrackArtwork(
+                    withoutArtwork,
+                    [playlistId, &library = m_context.localLibrary](
+                        const QHash<QString, QString> &found) {
+                        library.setTrackArtwork(playlistId, found);
                     });
 
                 QString message = QStringLiteral("Imported %1 tracks into \"%2\".")
@@ -322,6 +330,15 @@ void LibrarySidebar::populateItems()
     m_items.append({QStringLiteral("Liked Songs"), QStringLiteral("Playlist"),
                     QStringLiteral("Liked Songs"), QColor("#1DB954"), QColor("#14532D"),
                     QStringLiteral("liked"), -1, true, false});
+    // Placeholder subtitle; reloadLocalPlaylists() (called right after
+    // populateItems() in the ctor, and on every library change) fills in
+    // the real downloaded count and offline indicator.
+    m_items.append({QStringLiteral("Downloaded"), QStringLiteral("Downloaded"),
+                    QStringLiteral("Downloaded"), QColor("#2563EB"), QColor("#172554"),
+                    QStringLiteral("downloaded"), -1, true, false});
+    m_items.append({QStringLiteral("Podcasts"), QStringLiteral("RSS subscriptions"),
+                    QStringLiteral("Podcasts"), QColor("#7C3AED"), QColor("#2E1065"),
+                    QStringLiteral("podcasts"), -1, true, false});
 
 }
 
@@ -428,6 +445,14 @@ void LibrarySidebar::showCreateMenu(QWidget *anchor)
            QStringLiteral("Import playlist (.m3u)"),
            QStringLiteral("Load an .m3u file into a new playlist"), QString(),
            [this] { importM3uPlaylist(); });
+    addRow(QStringLiteral("download"), QColor(0x1D, 0x1D, 0x1F),
+           QStringLiteral("Import shared playlist"),
+           QStringLiteral("Load a .moodify-playlist file"), QString(),
+           [this] { importSharedPlaylistFile(); });
+    addRow(QStringLiteral("share"), QColor(0x1D, 0x1D, 0x1F),
+           QStringLiteral("Import from share link"),
+           QStringLiteral("Paste a moodify:// playlist link"), QString(),
+           [this] { importSharedPlaylistLink(); });
     popover->addStretchAtEnd();
 
     // Measure the laid-out geometry at a generous height (surplus goes to
@@ -495,7 +520,7 @@ void LibrarySidebar::contextMenuEvent(QContextMenuEvent *event)
             // No confirmation dialog: delete immediately (playlists inside
             // the folder become unfiled, per LocalLibrary::deleteFolder).
             m_expandedFolders.remove(folderId);
-            LocalLibrary::instance()->deleteFolder(folderId);
+            m_context.localLibrary.deleteFolder(folderId);
         }
         event->accept();
         return;
@@ -512,14 +537,14 @@ void LibrarySidebar::contextMenuEvent(QContextMenuEvent *event)
         QMenu *moveMenu = menu.addMenu(QStringLiteral("Move to folder"));
         QAction *noneAction = moveMenu->addAction(QStringLiteral("None"));
         connect(noneAction, &QAction::triggered, this, [this, playlistId] {
-            LocalLibrary::instance()->setPlaylistFolder(playlistId, 0);
+            m_context.localLibrary.setPlaylistFolder(playlistId, 0);
         });
-        for (const LocalFolder &folder : LocalLibrary::instance()->folders()) {
+        for (const LocalFolder &folder : m_context.localLibrary.folders()) {
             QAction *folderAction = moveMenu->addAction(folder.name);
             connect(folderAction, &QAction::triggered, this,
                     [this, playlistId, folderId = folder.id] {
                         m_expandedFolders.insert(folderId);
-                        LocalLibrary::instance()->setPlaylistFolder(playlistId, folderId);
+                        m_context.localLibrary.setPlaylistFolder(playlistId, folderId);
                     });
         }
 
@@ -535,7 +560,7 @@ void LibrarySidebar::contextMenuEvent(QContextMenuEvent *event)
             exportM3uPlaylist(playlistId);
         } else if (chosen == deleteAction) {
             // No confirmation dialog: delete immediately.
-            LocalLibrary::instance()->deletePlaylist(playlistId);
+            m_context.localLibrary.deletePlaylist(playlistId);
         }
         event->accept();
         return;

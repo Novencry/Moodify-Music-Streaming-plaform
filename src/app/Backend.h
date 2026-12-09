@@ -15,10 +15,12 @@ class YouTubeClient;
 class LyricsClient;
 class LyricaClient;
 class MetadataClient;
+class PodcastClient;
 class AlbumClient;
 class CountryChartClient;
 class DeezerAlbumClient;
 class DiscordRichPresence;
+class DownloadManager;
 class JamendoClient;
 class UpdateChecker;
 class NotificationService;
@@ -43,7 +45,12 @@ public:
     static Backend *instance();
 
     YtDlp *ytdlp() const { return m_ytdlp; }
-    Player *player() const { return m_player; }
+    // Lazily constructed on first use (creating the QMediaPlayer-backed
+    // Player costs ~90 ms): startup must not pay it before first paint.
+    Player *player();
+    // The Player if it has been created already, else nullptr. For
+    // peek-only call sites that must not force creation at startup.
+    Player *existingPlayer() const { return m_player; }
     SpotifyClient *spotify() const { return m_spotify; }
     YouTubeClient *youtube() const { return m_youtube; }
     LyricsClient *lyrics() const { return m_lyrics; }
@@ -52,6 +59,10 @@ public:
     // Lazily constructed (with its settings setup) on first use, so
     // startup doesn't pay for RPC setup before the first frame.
     DiscordRichPresence *discord();
+    // Offline-download queue over the audio cache (lazy, like discord()).
+    DownloadManager *downloads();
+    // RSS podcast subscriptions (lazy, like discord()).
+    PodcastClient *podcasts();
     CountryChartClient *countryChart() const { return m_countryChart; }
     AlbumClient *albumClient() const { return m_albumClient; }
     DeezerAlbumClient *deezerAlbumClient() const { return m_deezerAlbumClient; }
@@ -73,6 +84,8 @@ private:
     MetadataClient *m_metadata = nullptr;
     LyricaClient *m_lyrica = nullptr;
     DiscordRichPresence *m_discord = nullptr;
+    DownloadManager *m_downloads = nullptr;
+    PodcastClient *m_podcasts = nullptr;
     CountryChartClient *m_countryChart = nullptr;
     AlbumClient *m_albumClient = nullptr;
     DeezerAlbumClient *m_deezerAlbumClient = nullptr;

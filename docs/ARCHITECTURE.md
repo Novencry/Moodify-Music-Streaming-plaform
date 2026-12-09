@@ -17,18 +17,16 @@ no singletons, no I/O beyond their single responsibility, no widget types.
 
 ## Singletons — current inventory
 
-Eight app-lifetime singletons remain, all reachable as `X::instance()`:
+The app-lifetime services are still owned by `X::instance()` singletons
+(`Backend`, `PlayerController`, `Navigation`, `LocalLibrary`, `UserProfile`,
+`ArtworkCache`, `TrackRegistry`, `SavedLibrary`, `SampleData`), but
+`main()` — the composition root — bundles them into an `AppContext` and
+passes that down, so the widget tree no longer reaches for the singletons
+itself (see "AppContext" below). Singleton access remains inside the
+services themselves (`src/player/`, `src/services/`, `src/data/`), in the
+static `Theme` helpers, and in `main()` where the bundle is built.
 
-- `Backend` — owns the service objects (clients, `Player`, `YtDlp`, network manager)
-- `PlayerController` — owns playback state and delegates to `PlaybackQueue`
-- `Navigation` — signal-only page routing
-- `LocalLibrary` — SQLite user library (also constructible with an explicit path)
-- `ArtworkCache`, `TrackRegistry`, `SavedLibrary`, `SampleData`
-
-They exist because widgets are created deep in the tree and need the shared
-instances without constructor plumbing everywhere. The cost is testability:
-anything that calls `::instance()` in a constructor cannot be unit tested
-without the whole app. The seam pattern used so far:
+The seam pattern used so far:
 
 1. **Extract pure logic into plain classes** and have the singleton delegate
    (`PlayerController` → `PlaybackQueue` / `PlayHistoryStore`). Tests then
@@ -41,21 +39,43 @@ without the whole app. The seam pattern used so far:
    singleton only for genuine app-lifetime wiring (like `Backend`), and keep
    the logic reachable without it.
 
-Migrating the remaining widgets to constructor injection is possible but is a
-large, risky sweep; incremental extraction (1)–(2) gets the testability win
-without it.
-
 ### AppContext (injection seam)
 
-`src/app/AppContext.h` bundles the app-lifetime services that have migrated
-(`Backend`, `PlayerController`, `Navigation`, `ArtworkCache`,
-`TrackRegistry`, `SampleData`, `SavedLibrary`). `main()` builds it from the
-singletons and passes it to `MainWindow`, which stores it and passes it to
-migrated widgets. `HomePage` is the first slice: it takes `AppContext &` and
-no longer calls `PlayerController::instance()`, `TrackRegistry::instance()`
-or `ArtworkCache::instance()` itself. New widgets should take the bundle the
-same way; unmigrated code can keep using its singleton until its slice is
-converted.
+`src/app/AppContext.h` bundles the app-lifetime services (`Backend`,
+`PlayerController`, `Navigation`, `ArtworkCache`, `TrackRegistry`,
+`SampleData`, `SavedLibrary`, `LocalLibrary`, `UserProfile`). `main()`
+builds it from the singletons and passes it to `MainWindow`, which stores
+it and passes it to every page, panel, and widget it creates; those in
+turn pass it to the widgets they create. The whole widget tree
+(`src/pages/`, `src/panels/`, `src/widgets/`, including the `TrackMenus`
+and `CardActions` helpers) takes `AppContext &` in its constructor (or as
+the first parameter) and contains no `::instance()` calls — new widgets
+must do the same. Because the bundle holds references to the same
+singleton objects, production behavior is unchanged; tests can instead
+construct widgets against isolated instances (e.g. a `LocalLibrary` on a
+temporary database path, a `UserProfile` on a temporary profile path).
+The bundle holds concrete types, not interfaces, so full mocking would
+still need test doubles behind those classes.
+
+## Local-network remote control (scaffold, not implemented)
+
+There is deliberately no LAN remote/casting server yet; the Windows SMTC
+session (`MediaControls`) already covers OS-level media keys and the
+Windows media overlay. If a local-network remote is added later, the
+intended shape is:
+
+- A `QNetworkAccessManager`-free `QTcpServer` (or `QFtp` avoided) bound to
+  the LAN interface only when the user enables it in Settings, advertising
+  `_moodify-remote._tcp` via `QqwMdns`/`QDnsServiceDiscovery` where available.
+- A tiny JSON-over-HTTP API (`POST /play`, `/pause`, `/next`, `/seek`,
+  `/volume`, `GET /state`) guarded by a per-install pairing token stored
+  via `SecureTokenStore`; every handler marshals onto the GUI thread and
+  delegates to the same `PlayerController` slots the UI uses — no parallel
+  playback state.
+- No cloud backend and no account: pairing is a show-entered code in
+  Settings, and disabling the setting closes the listener.
+
+Until that is built, treat any third-party "remote" claims as out of scope.
 
 ## Secrets at rest
 

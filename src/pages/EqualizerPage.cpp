@@ -1,4 +1,5 @@
 #include "EqualizerPage.h"
+#include "AppContext.h"
 
 #include "Backend.h"
 #include "Theme.h"
@@ -816,12 +817,12 @@ private:
 void EqualizerPage::showEvent(QShowEvent *event)
 {
     QWidget::showEvent(event);
-    Backend::instance()->player()->setSpectrumVisible(true);
+    m_context.backend.player()->setSpectrumVisible(true);
 }
 
 void EqualizerPage::hideEvent(QHideEvent *event)
 {
-    Backend::instance()->player()->setSpectrumVisible(false);
+    m_context.backend.player()->setSpectrumVisible(false);
     QWidget::hideEvent(event);
 }
 
@@ -837,8 +838,9 @@ bool EqualizerPage::event(QEvent *event)
     return QWidget::event(event);
 }
 
-EqualizerPage::EqualizerPage(QWidget *parent)
+EqualizerPage::EqualizerPage(moodify::AppContext &context, QWidget *parent)
     : QWidget(parent)
+    , m_context(context)
 {
     auto *root = new QVBoxLayout(this);
     root->setContentsMargins(24, 20, 24, 20);

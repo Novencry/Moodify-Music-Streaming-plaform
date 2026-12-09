@@ -100,7 +100,41 @@ private:
 
     static QByteArray randomJson(Rng &rng)
     {
-        return QJsonDocument(randomValue(rng, 3).toObject()).toJson();
+        const QJsonValue value = randomValue(rng, 3);
+        if (value.isArray())
+            return QJsonDocument(value.toArray()).toJson();
+        if (!value.isObject())
+            return randomBytes(rng, 64); // scalar top levels as raw bytes
+        return QJsonDocument(value.toObject()).toJson();
+    }
+
+    // Bit-level corruption of an otherwise valid payload: truncation,
+    // byte flips and insertions. This is the most common real-world
+    // corruption (interrupted downloads, torn writes) and reaches much
+    // deeper into the parsers than wholly random bytes do.
+    static QByteArray mutated(QByteArray payload, Rng &rng)
+    {
+        const int operations = 1 + rng.bounded(8);
+        for (int i = 0; i < operations && !payload.isEmpty(); ++i) {
+            switch (rng.bounded(4)) {
+            case 0: // truncate
+                payload.truncate(rng.bounded(payload.size()));
+                break;
+            case 1: // flip bits in one byte
+                payload[rng.bounded(payload.size())] ^=
+                    char(1u << rng.bounded(8));
+                break;
+            case 2: // insert a random byte
+                payload.insert(rng.bounded(payload.size() + 1),
+                               char(rng.next() & 0xFF));
+                break;
+            default: // overwrite a byte with a structural character
+                payload[rng.bounded(payload.size())] =
+                    "{}[]\",:0123456789 "[rng.bounded(16)];
+                break;
+            }
+        }
+        return payload;
     }
 
 private slots:
@@ -160,6 +194,27 @@ private slots:
             QVERIFY(score >= -1000000 && score <= 1000000);
             LyricsClient::isPlausibleMatch(artist, title, candidateArtist, candidateTitle,
                                            duration, candidateDuration, synced);
+        }
+    }
+
+    void validPayloadMutationsNeverCrash()
+    {
+        static const QByteArray validSearch =
+            QByteArrayLiteral("{\"entries\":[{\"id\":\"abc123\",\"title\":\"One\","
+                              "\"duration\":183,\"uploader\":\"Artist\","
+                              "\"thumbnails\":[{\"url\":\"https://example.invalid/x.jpg\"}]}]}");
+        static const QByteArray validHistory =
+            QByteArrayLiteral("[{\"title\":\"One\",\"artist\":\"A\",\"duration\":183},"
+                              "{\"title\":\"Two\",\"artist\":\"B\",\"duration\":97}]");
+        Rng rng(0xB17C0DE);
+        for (int i = 0; i < 2000; ++i) {
+            QVector<Track> tracks;
+            QString error;
+            YtDlp::parseSearchJson(mutated(validSearch, rng), tracks, error);
+            const QVector<Track> history =
+                parsePlayHistoryJson(mutated(validHistory, rng), 60);
+            for (const Track &track : history)
+                QVERIFY(!track.title.trimmed().isEmpty());
         }
     }
 

@@ -1,6 +1,10 @@
 #include "MiniPlayer.h"
+#include "AppContext.h"
 
+#include "Backend.h"
 #include "CoverWidget.h"
+#include "NowPlayingPanel.h"
+#include "Player.h"
 #include "PlayerController.h"
 #include "Theme.h"
 
@@ -15,6 +19,7 @@
 #include <QScreen>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <QVideoSink>
 
 namespace moodify {
 namespace {
@@ -25,19 +30,32 @@ constexpr int kRadius = 24;
 
 } // namespace
 
-MiniPlayer::MiniPlayer(QWidget *parent)
+MiniPlayer::MiniPlayer(AppContext &context, QWidget *parent)
     : QWidget(parent)
+    , m_context(context)
 {
     setWindowFlags(Qt::Window | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
     Theme::roundPopup(this, kRadius);
     setFixedSize(kWidth, kHeight);
     setWindowTitle(QStringLiteral("Moodify"));
 
-    auto *root = new QHBoxLayout(this);
-    root->setContentsMargins(8, 6, 4, 6);
-    root->setSpacing(10);
+    auto *rootV = new QVBoxLayout(this);
+    rootV->setContentsMargins(8, 6, 4, 6);
+    rootV->setSpacing(6);
 
-    m_cover = new CoverWidget(this);
+    // Picture-in-picture video surface, shown only while a music video
+    // is active (the pill grows to fit it; see setVideoActive).
+    m_videoSurface = new VideoSurfaceWidget(this);
+    m_videoSurface->setFixedHeight(186);
+    m_videoSurface->hide();
+    rootV->addWidget(m_videoSurface);
+
+    auto *root = new QHBoxLayout;
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(10);
+    rootV->addLayout(root);
+
+    m_cover = new CoverWidget(m_context, this);
     m_cover->setFixedSize(56, 56);
     m_cover->setCornerRadius(12);
     root->addWidget(m_cover);
@@ -55,7 +73,7 @@ MiniPlayer::MiniPlayer(QWidget *parent)
     text->addWidget(m_artist);
     root->addLayout(text, 1);
 
-    PlayerController *player = PlayerController::instance();
+    PlayerController *player = &m_context.playerController;
     QToolButton *previous = makeButton(QStringLiteral("prev"), QStringLiteral("Previous"));
     root->addWidget(previous);
 
@@ -70,6 +88,10 @@ MiniPlayer::MiniPlayer(QWidget *parent)
 
     QToolButton *next = makeButton(QStringLiteral("next"), QStringLiteral("Next"));
     root->addWidget(next);
+
+    m_videoButton = makeButton(QStringLiteral("video"), QStringLiteral("Music video"));
+    m_videoButton->setCheckable(true);
+    root->addWidget(m_videoButton);
 
     QToolButton *restore = makeButton(QStringLiteral("maximize"), QStringLiteral("Open Moodify"));
     root->addWidget(restore);
@@ -86,9 +108,17 @@ MiniPlayer::MiniPlayer(QWidget *parent)
         hide();
     });
 
+    connect(m_videoButton, &QToolButton::clicked, this, [this] {
+        m_context.playerController.setVideoMode(!m_context.playerController.videoMode());
+    });
+    connect(player, &PlayerController::videoModeChanged, this,
+            [this](bool active) { setVideoActive(active); });
+
     connect(player, &PlayerController::trackChanged, this, &MiniPlayer::updateTrack);
     connect(player, &PlayerController::playbackStateChanged, this,
             &MiniPlayer::updatePlayback);
+    if (player->videoMode())
+        setVideoActive(true);
     if (player->hasTrack())
         updateTrack(player->currentTrack());
     updatePlayback(player->isPlaying());
@@ -127,6 +157,32 @@ void MiniPlayer::updateTrack(const Track &track)
     setWindowTitle(QStringLiteral("%1 — %2").arg(track.title, track.artist));
 }
 
+void MiniPlayer::setVideoActive(bool active)
+{
+    if (m_videoSurface)
+        m_videoSurface->setVisible(active);
+    if (m_videoButton) {
+        const QSignalBlocker blocker(m_videoButton);
+        m_videoButton->setChecked(active);
+    }
+    if (active && !m_sinkConnected) {
+        if (auto *sink = m_context.backend.player()->videoSink()) {
+            connect(sink, &QVideoSink::videoFrameChanged, this,
+                    [this](const QVideoFrame &frame) {
+                        if (m_videoSurface)
+                            m_videoSurface->setFrame(frame);
+                    });
+            m_sinkConnected = true;
+        }
+    }
+    // Grow/shrink the pill around the video surface, anchored at its
+    // bottom-right corner so it doesn't jump on screen.
+    const QPoint bottomRight = rect().bottomRight() + pos();
+    setFixedSize(kWidth, active ? kHeight + 192 : kHeight);
+    if (isVisible())
+        move(bottomRight - rect().bottomRight());
+}
+
 void MiniPlayer::updatePlayback(bool playing)
 {
     m_playPause->setIcon(Theme::icon(playing ? QStringLiteral("pause") : QStringLiteral("play"),
@@ -137,7 +193,7 @@ void MiniPlayer::placeDefault()
 {
     if (QScreen *screen = QGuiApplication::primaryScreen()) {
         const QRect area = screen->availableGeometry();
-        move(area.right() - kWidth - 22, area.bottom() - kHeight - 22);
+        move(area.right() - kWidth - 22, area.bottom() - height() - 22);
     } else {
         move(24, 24);
     }

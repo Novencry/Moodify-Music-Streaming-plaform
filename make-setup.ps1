@@ -43,18 +43,21 @@ function Find-Makensis {
 }
 
 # Verify a vendored tool against the hashes that scripts\fetch-tools.ps1
-# recorded. Tools installed system-wide (PATH fallbacks) are not checked:
-# they are not the bits this installer ships.
+# recorded. Fail closed: a vendored copy that cannot be verified aborts
+# packaging instead of silently shipping unverified bits. Tools installed
+# system-wide (PATH fallbacks) are not checked: they are not the bits this
+# installer ships.
 function Assert-VendoredTool([string]$Path) {
     $name = Split-Path $Path -Leaf
     $lockPath = Join-Path $root "assets\tools\tools.lock.json"
     if (-not (Test-Path $lockPath)) {
-        Write-Warning "No tools.lock.json; cannot verify $name. Run scripts\fetch-tools.ps1 to download verified copies."
-        return
+        throw "No tools.lock.json; cannot verify vendored $name. Run scripts\fetch-tools.ps1 to download verified copies."
     }
     $lock = Get-Content -Path $lockPath -Raw | ConvertFrom-Json
     $entry = $lock.PSObject.Properties[$name]
-    if (-not $entry -or -not $entry.Value.sha256) { return }
+    if (-not $entry -or -not $entry.Value.sha256) {
+        throw "No SHA-256 recorded for vendored $name in tools.lock.json. Re-run scripts\fetch-tools.ps1."
+    }
     $expected = [string]$entry.Value.sha256
     $actual = (Get-FileHash -Path $Path -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($actual -ne $expected.ToLowerInvariant()) {

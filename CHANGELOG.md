@@ -6,6 +6,49 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
+## [3.2.0] - 2026-12-09
+
+### Added
+- **Radio & Play Next**: "Start radio" (track, artist, and album/global
+  seeds) and a first-class "Play next" queue action in every track menu.
+  Radio queues blend your library, history, and stats instantly, then
+  extend from a follow-up search.
+- **Downloads & offline mode**: per-playlist Download toggle, a
+  **Downloaded** library view, cache/download management in Settings,
+  and an offline-only mode that only plays local/downloaded tracks.
+- **Podcast subscriptions**: follow RSS shows by URL, browse episodes,
+  auto-download new episodes, and per-episode resume positions.
+- **Release Radar**: a Home feed of new albums from artists you've
+  saved/followed, fed by existing release notifications.
+- **Made for You**: auto-refreshing Discover Weekly, Daily Mix, and
+  Daylist-style mixes, plus rule-based Smart Playlists (e.g. "played
+  30s+ last week", "rediscover forgotten favorites").
+- **Taste feedback**: Hide, Dislike, and "Don't play this artist" in
+  track menus — respected by radio, autoplay, mixes, search, and home.
+- **Your Year in Music**: a Wrapped-style recap (minutes, top artists,
+  tracks, genres) from Profile, with an exportable summary-card PNG.
+- **Backup & restore**: one-click local `.zip` bundle (library,
+  playlists, likes, taste rules, settings, history) with checksum
+  verification, staged restore applied at next launch.
+- **Playlist sharing**: copy a `moodify://playlist/…` link or export a
+  portable playlist file; import either from the Create menu.
+- **Video toggle & picture-in-picture**: watch music videos from the
+  player bar, and keep video playing in the mini-player.
+- **Local tag editing**: edit title/artist/album/cover on imported MP3
+  and FLAC files from the track menu; changes persist to the library.
+- **Accessibility**: UI font scaling, a high-contrast theme,
+  screen-reader announcements for track changes, and a customizable
+  keyboard-shortcuts editor in Settings.
+- **Prompt player & DJ announcements (optional)**: describe a vibe on
+  Home to build a queue locally; DJ intro lines per track (spoken when
+  built with `MOODIFY_TTS`), both opt-in in Settings.
+
+### Performance
+- Startup is faster (Player/media init and the Queue page now build
+  lazily after the first frame; env-gated `MOODIFY_PROFILE_TIMING`
+  logs the phases), repeat searches reuse cached provider results,
+  and lyrics/fullscreen backdrops no longer repaint while paused.
+
 ## [3.1.0] - 2026-12-09
 
 ### Added

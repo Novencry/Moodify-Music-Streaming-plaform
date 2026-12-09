@@ -1,4 +1,5 @@
 #include "ProfilePage.h"
+#include "AppContext.h"
 
 #include "AvatarWidget.h"
 #include "CardActions.h"
@@ -40,12 +41,14 @@ void clearLayout(QLayout *layout)
 
 constexpr qint64 kMonthSecs = 30LL * 24 * 60 * 60;
 
-void addCard(QHBoxLayout *row, const CardData &data, QWidget *parent)
+void addCard(moodify::AppContext &context, QHBoxLayout *row, const CardData &data, QWidget *parent)
 {
-    auto *card = new MediaCardWidget(parent);
+    auto *card = new MediaCardWidget(context, parent);
     card->setData(data);
-    QObject::connect(card, &MediaCardWidget::activated, card, [data] { openCard(data); });
-    QObject::connect(card, &MediaCardWidget::playRequested, card, [data] { playCard(data); });
+    QObject::connect(card, &MediaCardWidget::activated, card,
+                     [&context, data] { openCard(context, data); });
+    QObject::connect(card, &MediaCardWidget::playRequested, card,
+                     [&context, data] { playCard(context, data); });
     row->addWidget(card);
 }
 
@@ -57,8 +60,9 @@ QColor hashColor(const QString &seed, int shift)
 
 } // namespace
 
-ProfilePage::ProfilePage(QWidget *parent)
+ProfilePage::ProfilePage(moodify::AppContext &context, QWidget *parent)
     : QWidget(parent)
+    , m_context(context)
 {
     auto *root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
@@ -84,7 +88,7 @@ ProfilePage::ProfilePage(QWidget *parent)
     avatar->setFixedSize(150, 150);
     m_avatar = avatar;
     connect(avatar, &AvatarWidget::avatarChanged, this,
-            [](const QPixmap &pixmap) { UserProfile::instance()->setAvatar(pixmap); });
+            [this](const QPixmap &pixmap) { m_context.userProfile.setAvatar(pixmap); });
 
     auto *identity = new QVBoxLayout;
     identity->setSpacing(4);
@@ -113,12 +117,21 @@ ProfilePage::ProfilePage(QWidget *parent)
     editButton->setFixedWidth(130);
     connect(editButton, &QPushButton::clicked, this, [this] { editProfile(); });
 
+    auto *wrappedButton = new QPushButton(QStringLiteral("Your year in music"), header);
+    wrappedButton->setObjectName(QStringLiteral("OutlinePill"));
+    wrappedButton->setCursor(Qt::PointingHandCursor);
+    wrappedButton->setFixedWidth(170);
+    connect(wrappedButton, &QPushButton::clicked, this,
+            [this] { emit openWrappedRequested(); });
+
     identity->addWidget(tag);
     identity->addWidget(name);
     identity->addWidget(bio);
     identity->addWidget(stats);
     identity->addSpacing(10);
     identity->addWidget(editButton);
+    identity->addSpacing(6);
+    identity->addWidget(wrappedButton);
     identity->addStretch(1);
 
     headerLayout->addWidget(avatar);
@@ -194,11 +207,11 @@ ProfilePage::ProfilePage(QWidget *parent)
     scroll->setWidget(content);
     root->addWidget(scroll);
 
-    connect(UserProfile::instance(), &UserProfile::profileChanged, this, [this] { refreshHeader(); });
-    connect(LocalLibrary::instance(), &LocalLibrary::libraryChanged, this, [this] { refresh(); });
-    connect(PlayerController::instance(), &PlayerController::listeningStatsChanged, this,
+    connect(&m_context.userProfile, &UserProfile::profileChanged, this, [this] { refreshHeader(); });
+    connect(&m_context.localLibrary, &LocalLibrary::libraryChanged, this, [this] { refresh(); });
+    connect(&m_context.playerController, &PlayerController::listeningStatsChanged, this,
             [this] { rebuildTopTracks(); rebuildTopArtists(); refreshHeader(); });
-    connect(PlayerController::instance(), &PlayerController::playHistoryChanged, this,
+    connect(&m_context.playerController, &PlayerController::playHistoryChanged, this,
             [this] { rebuildTopTracks(); });
 
     refresh();
@@ -220,7 +233,7 @@ void ProfilePage::refresh()
 
 void ProfilePage::refreshHeader()
 {
-    UserProfile *profile = UserProfile::instance();
+    UserProfile *profile = &m_context.userProfile;
     const QString name = profile->displayName();
     if (m_nameLabel)
         m_nameLabel->setText(name);
@@ -243,10 +256,10 @@ void ProfilePage::refreshHeader()
         }
     }
     if (m_statsLabel) {
-        const int playlistCount = int(LocalLibrary::instance()->playlists().size())
+        const int playlistCount = int(m_context.localLibrary.playlists().size())
                                   + int(m_spotifyPlaylists.size());
-        const int likedCount = int(LocalLibrary::instance()->likedTracks().size());
-        ListeningStats *stats = PlayerController::instance()->listeningStats();
+        const int likedCount = int(m_context.localLibrary.likedTracks().size());
+        ListeningStats *stats = m_context.playerController.listeningStats();
         const int plays = stats ? stats->totalPlays() : 0;
         m_statsLabel->setText(QStringLiteral("%1 playlists  •  %2 liked songs  •  %3 plays")
                                   .arg(QLocale::system().toString(playlistCount),
@@ -258,7 +271,7 @@ void ProfilePage::refreshHeader()
 void ProfilePage::rebuildTopTracks()
 {
     clearLayout(m_topTracksLayout);
-    ListeningStats *stats = PlayerController::instance()->listeningStats();
+    ListeningStats *stats = m_context.playerController.listeningStats();
     const qint64 since = QDateTime::currentSecsSinceEpoch() - kMonthSecs;
     const QVector<TopTrack> tops = stats ? stats->topTracks(5, since) : QVector<TopTrack>();
     if (tops.isEmpty()) {
@@ -276,11 +289,11 @@ void ProfilePage::rebuildTopTracks()
     for (const TopTrack &row : tops)
         context.append(row.track);
     for (int i = 0; i < tops.size(); ++i) {
-        auto *rowWidget = new TrackRowWidget(m_topTracksLayout->parentWidget());
+        auto *rowWidget = new TrackRowWidget(m_context, m_topTracksLayout->parentWidget());
         rowWidget->setTrack(tops.at(i).track, i + 1, true, true);
         connect(rowWidget, &TrackRowWidget::playRequested, this,
-                [context](const Track &track) {
-                    PlayerController::instance()->playTrack(track, context);
+                [this, context](const Track &track) {
+                    m_context.playerController.playTrack(track, context);
                 });
         m_topTracksLayout->addWidget(rowWidget);
     }
@@ -289,17 +302,17 @@ void ProfilePage::rebuildTopTracks()
 void ProfilePage::rebuildTopArtists()
 {
     clearLayout(m_topArtistsRow);
-    ListeningStats *stats = PlayerController::instance()->listeningStats();
+    ListeningStats *stats = m_context.playerController.listeningStats();
     const qint64 since = QDateTime::currentSecsSinceEpoch() - kMonthSecs;
     const QVector<TopArtist> artists = stats ? stats->topArtists(10, since) : QVector<TopArtist>();
     bool any = false;
     for (const TopArtist &artist : artists) {
-        const QVector<Track> known = TrackRegistry::instance()->tracksByArtist(artist.name);
+        const QVector<Track> known = m_context.trackRegistry.tracksByArtist(artist.name);
         if (known.isEmpty())
             continue;
         CardData card = artistCardForTrack(known.first());
         card.subtitle = QStringLiteral("%1 plays").arg(artist.plays);
-        addCard(m_topArtistsRow, card, m_topArtistsRow->parentWidget());
+        addCard(m_context, m_topArtistsRow, card, m_topArtistsRow->parentWidget());
         any = true;
     }
     m_topArtistsRow->addStretch(1);
@@ -316,7 +329,7 @@ void ProfilePage::rebuildPlaylists()
 
     // Liked Songs (local, persistent) — on-device likes only; Spotify
     // saved tracks are the separate "Spotify Liked Songs" playlist.
-    const QVector<Track> liked = LocalLibrary::instance()->likedTracks();
+    const QVector<Track> liked = m_context.localLibrary.likedTracks();
     {
         CardData card;
         card.title = QStringLiteral("Liked Songs");
@@ -329,14 +342,14 @@ void ProfilePage::rebuildPlaylists()
                                                            : QColor("#7B4DFF");
         card.color2 = card.representative.color2.isValid() ? card.representative.color2
                                                            : QColor("#FF5DA2");
-        addCard(m_playlistsRow, card, container);
+        addCard(m_context, m_playlistsRow, card, container);
         any = true;
     }
 
     // The user's own local playlists.
-    const QVector<LocalPlaylist> playlists = LocalLibrary::instance()->playlists();
+    const QVector<LocalPlaylist> playlists = m_context.localLibrary.playlists();
     for (const LocalPlaylist &playlist : playlists) {
-        const QVector<Track> tracks = LocalLibrary::instance()->tracks(playlist.id);
+        const QVector<Track> tracks = m_context.localLibrary.tracks(playlist.id);
         CardData card;
         card.title = playlist.name;
         card.subtitle = QStringLiteral("Playlist • %1 songs").arg(tracks.size());
@@ -350,7 +363,7 @@ void ProfilePage::rebuildPlaylists()
                                                            : hashColor(playlist.name, 0);
         card.color2 = card.representative.color2.isValid() ? card.representative.color2
                                                            : hashColor(playlist.name, 8);
-        addCard(m_playlistsRow, card, container);
+        addCard(m_context, m_playlistsRow, card, container);
         any = true;
     }
 
@@ -366,7 +379,7 @@ void ProfilePage::rebuildPlaylists()
         card.coverKey = playlist.imageUrl.isEmpty() ? playlist.name : playlist.imageUrl;
         card.color1 = hashColor(playlist.name, 0);
         card.color2 = hashColor(playlist.name, 8);
-        addCard(m_playlistsRow, card, container);
+        addCard(m_context, m_playlistsRow, card, container);
         any = true;
     }
 
@@ -378,7 +391,7 @@ void ProfilePage::rebuildPlaylists()
 
 void ProfilePage::editProfile()
 {
-    UserProfile *profile = UserProfile::instance();
+    UserProfile *profile = &m_context.userProfile;
     bool ok = false;
     const QString name = QInputDialog::getText(this, QStringLiteral("Edit profile"),
                                                QStringLiteral("Display name"),
@@ -397,7 +410,7 @@ void ProfilePage::editProfile()
 void ProfilePage::setAccountName(const QString &name)
 {
     if (!name.trimmed().isEmpty())
-        UserProfile::instance()->setSpotifyName(name);
+        m_context.userProfile.setSpotifyName(name);
 }
 
 void ProfilePage::setSpotifyPlaylists(const QVector<RemotePlaylist> &playlists)

@@ -1,4 +1,5 @@
 #include "ArtistPage.h"
+#include "AppContext.h"
 
 #include "Backend.h"
 #include "CardActions.h"
@@ -66,9 +67,10 @@ QHash<QString, QPixmap> &deezerBannerCache()
 class ArtistBanner : public QWidget
 {
 public:
-    ArtistBanner(const ArtistInfo &artist, QWidget *parent,
+    ArtistBanner(moodify::AppContext &context, const ArtistInfo &artist, QWidget *parent,
                  std::function<void(const QPixmap &)> onImageLoaded = {})
         : QWidget(parent)
+        , m_context(context)
         , m_artist(artist)
         , m_onImageLoaded(std::move(onImageLoaded))
     {
@@ -92,7 +94,7 @@ private:
             return;
         }
 
-        QNetworkAccessManager *network = Backend::instance()->network();
+        QNetworkAccessManager *network = m_context.backend.network();
         if (!network)
             return;
 
@@ -125,7 +127,7 @@ private:
             if (imageUrl.isEmpty())
                 return;
 
-            QNetworkAccessManager *imageNetwork = Backend::instance()->network();
+            QNetworkAccessManager *imageNetwork = m_context.backend.network();
             if (!imageNetwork)
                 return;
             QNetworkRequest bannerRequest{QUrl(imageUrl)};
@@ -282,6 +284,7 @@ protected:
     }
 
 private:
+    moodify::AppContext &m_context;
     ArtistInfo m_artist;
     std::function<void(const QPixmap &)> m_onImageLoaded;
     QPixmap m_banner;
@@ -312,12 +315,13 @@ protected:
 
 }
 
-ArtistPage::ArtistPage(const ArtistInfo &artist, const QVector<Track> &extraTracks,
-                       QWidget *parent)
+ArtistPage::ArtistPage(moodify::AppContext &context, const ArtistInfo &artist,
+                       const QVector<Track> &extraTracks, QWidget *parent)
     : QWidget(parent)
+    , m_context(context)
     , m_artist(artist)
 {
-    for (const Track &track : SampleData::instance().tracks()) {
+    for (const Track &track : m_context.sampleData.tracks()) {
         if (track.artist == m_artist.name)
             m_artistTracks.append(track);
     }
@@ -352,7 +356,7 @@ ArtistPage::ArtistPage(const ArtistInfo &artist, const QVector<Track> &extraTrac
     contentLayout->setSpacing(0);
 
     auto *banner = new ArtistBanner(
-        m_artist, content, [this](const QPixmap &pixmap) {
+        m_context, m_artist, content, [this](const QPixmap &pixmap) {
             if (m_aboutAvatar)
                 m_aboutAvatar->setCover(pixmap);
         });
@@ -396,10 +400,10 @@ ArtistPage::ArtistPage(const ArtistInfo &artist, const QVector<Track> &extraTrac
     popularLayout->addWidget(popularTitle);
     for (int i = 0; i < qMin(5, m_artistTracks.size()); ++i) {
         const Track track = m_artistTracks.at(i);
-        auto *row = new TrackRowWidget(popular);
+        auto *row = new TrackRowWidget(m_context, popular);
         row->setTrack(track, i + 1, true, true);
         connect(row, &TrackRowWidget::playRequested, this, [this](const Track &selected) {
-            PlayerController::instance()->playTrack(selected, m_artistTracks);
+            m_context.playerController.playTrack(selected, m_artistTracks);
         });
         popularLayout->addWidget(row);
     }
@@ -454,7 +458,7 @@ ArtistPage::ArtistPage(const ArtistInfo &artist, const QVector<Track> &extraTrac
     auto *aboutLayout = new QHBoxLayout(about);
     aboutLayout->setContentsMargins(16, 16, 16, 16);
     aboutLayout->setSpacing(16);
-    m_aboutAvatar = new CoverWidget(about);
+    m_aboutAvatar = new CoverWidget(m_context, about);
     m_aboutAvatar->setFixedSize(96, 96);
     m_aboutAvatar->setCircular(true);
     m_aboutAvatar->setCover(m_artist.name, m_artist.color1, m_artist.color2);
@@ -484,10 +488,10 @@ ArtistPage::ArtistPage(const ArtistInfo &artist, const QVector<Track> &extraTrac
 
     connect(playButton, &QPushButton::clicked, this, [this] {
         if (!m_artistTracks.isEmpty())
-            PlayerController::instance()->playTrack(m_artistTracks.first(), m_artistTracks);
+            m_context.playerController.playTrack(m_artistTracks.first(), m_artistTracks);
     });    const auto refreshFollow = [this, followButton] {
         const QSignalBlocker blocker(followButton);
-        const bool following = SavedLibrary::instance()->isArtistSaved(m_artist.name);
+        const bool following = m_context.savedLibrary.isArtistSaved(m_artist.name);
         followButton->setChecked(following);
         followButton->setText(following ? QStringLiteral("Following") : QStringLiteral("Follow"));
         followButton->setIcon(following
@@ -497,11 +501,11 @@ ArtistPage::ArtistPage(const ArtistInfo &artist, const QVector<Track> &extraTrac
                                            : QStringLiteral("Add to Your Library"));
     };
     connect(followButton, &QPushButton::clicked, this, [this, refreshFollow] {
-        SavedLibrary::instance()->setArtistSaved(
-            m_artist.name, !SavedLibrary::instance()->isArtistSaved(m_artist.name));
+        m_context.savedLibrary.setArtistSaved(
+            m_artist.name, !m_context.savedLibrary.isArtistSaved(m_artist.name));
         refreshFollow();
     });
-    connect(SavedLibrary::instance(), &SavedLibrary::libraryChanged, this, refreshFollow);
+    connect(&m_context.savedLibrary, &SavedLibrary::libraryChanged, this, refreshFollow);
     refreshFollow();
     connect(filterGroup, &QButtonGroup::idClicked, this,
             [this](int id) { rebuildDiscography(id); });
@@ -510,9 +514,9 @@ ArtistPage::ArtistPage(const ArtistInfo &artist, const QVector<Track> &extraTrac
     // Artists carry no Spotify id here, so there is no real link to copy.
     QAction *copy = menu->addAction(QStringLiteral("Copy artist link"));
     copy->setEnabled(false);
-    QAction *radio = menu->addAction(QStringLiteral("Go to radio"));
-    connect(radio, &QAction::triggered, this, [] {
-        Navigation::instance()->openHomeRequested();
+    QAction *radio = menu->addAction(QStringLiteral("Start artist radio"));
+    connect(radio, &QAction::triggered, this, [this] {
+        m_context.playerController.startRadioForArtist(m_artist.name);
     });
     moreButton->setMenu(menu);
     moreButton->setPopupMode(QToolButton::InstantPopup);
@@ -572,12 +576,12 @@ void ArtistPage::rebuildDiscography(int filter)
     for (int i = 0; i < cards.size(); ++i) {
         const CardData data = cards.at(i);
         const QVector<Track> releaseTracks = albums.at(i).tracks;
-        auto *card = new MediaCardWidget(m_gridContainer);
+        auto *card = new MediaCardWidget(m_context, m_gridContainer);
         card->setData(data);
-        connect(card, &MediaCardWidget::activated, this, [data] { openCard(data); });
-        connect(card, &MediaCardWidget::playRequested, this, [releaseTracks] {
+        connect(card, &MediaCardWidget::activated, this, [this, data] { openCard(m_context, data); });
+        connect(card, &MediaCardWidget::playRequested, this, [this, releaseTracks] {
             if (!releaseTracks.isEmpty())
-                PlayerController::instance()->playTrack(releaseTracks.first(), releaseTracks);
+                m_context.playerController.playTrack(releaseTracks.first(), releaseTracks);
         });
         m_grid->addWidget(card, i / 4, i % 4);
     }

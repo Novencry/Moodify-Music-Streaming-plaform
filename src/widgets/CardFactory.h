@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AppContext.h"
 #include "MediaCardWidget.h"
 #include "SampleData.h"
 
@@ -31,7 +32,7 @@ inline CardData albumCard(const AlbumInfo &album)
     return card;
 }
 
-inline CardData artistCard(const ArtistInfo &artist)
+inline CardData artistCard(moodify::AppContext &context, const ArtistInfo &artist)
 {
     CardData card;
     card.title = artist.name;
@@ -42,7 +43,7 @@ inline CardData artistCard(const ArtistInfo &artist)
     card.circular = true;
     card.id = artist.id;
     card.kind = CardData::Artist;
-    for (const Track &track : SampleData::instance().tracks()) {
+    for (const Track &track : context.sampleData.tracks()) {
         if (track.artist == artist.name) {
             card.representative = track;
             break;

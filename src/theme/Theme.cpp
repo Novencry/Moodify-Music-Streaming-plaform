@@ -4,6 +4,8 @@
 #include "ArtworkCache.h"
 #include "Track.h"
 
+#include <cmath>
+
 #include <QAbstractButton>
 #include <QApplication>
 #include <QComboBox>
@@ -122,6 +124,8 @@ namespace Theme {
 // accent in setAccent() as soon as a track plays.
 static QColor s_accent = QColor(0xFA, 0x2D, 0x48);
 static bool s_darkMode = false;
+static bool s_highContrast = false;
+static qreal s_fontScale = 1.0;
 static ThemeMode s_themeMode = ThemeMode::Dynamic;
 static bool s_themeModeLoaded = false;
 static QString s_lastArtworkKey;
@@ -194,6 +198,14 @@ static QColor vibrantFromImage(const QImage &image)
 // with a single stylesheet reparse instead of two).
 void recomputePalette(const QColor &accent)
 {
+    if (s_highContrast) {
+        // Opaque blacks: translucent glass over artwork fails contrast goals.
+        s_surface = QColor(0, 0, 0, 255);
+        s_content = QColor(0, 0, 0, 255);
+        s_card = QColor(0, 0, 0, 255);
+        s_hover = QColor(42, 42, 42, 255);
+        return;
+    }
     const QColor darkBase(0x1E, 0x1E, 0x24);
     auto glass = [](const QColor &color, int alpha) {
         QColor result = color;
@@ -211,12 +223,12 @@ void recomputePalette(const QColor &accent)
 QColor green() { return s_accent; }
 QColor accent() { return s_accent; }
 QColor accentBright() { return s_accent.lighter(118); }
-QColor background() { return QColor(0x12, 0x12, 0x1A); }
+QColor background() { return s_highContrast ? QColor(0, 0, 0) : QColor(0x12, 0x12, 0x1A); }
 QColor surface() { return s_surface; }
 QColor card() { return s_card; }
 QColor hover() { return s_hover; }
-QColor muted() { return s_muted; }
-QColor text() { return s_text; }
+QColor muted() { return s_highContrast ? QColor(0xE8, 0xE8, 0xE8) : s_muted; }
+QColor text() { return s_highContrast ? QColor(0xFF, 0xFF, 0xFF) : s_text; }
 
 bool onSandedGlass(const QWidget *widget)
 {
@@ -259,12 +271,12 @@ bool onSandedGlass(const QWidget *widget)
 
 QColor panelText(const QWidget *widget)
 {
-    return onSandedGlass(widget) ? QColor(0x1D, 0x1D, 0x1F) : s_text;
+    return onSandedGlass(widget) ? QColor(0x1D, 0x1D, 0x1F) : text();
 }
 
 QColor panelMuted(const QWidget *widget)
 {
-    return onSandedGlass(widget) ? QColor(0x55, 0x56, 0x5E) : s_muted;
+    return onSandedGlass(widget) ? QColor(0x55, 0x56, 0x5E) : muted();
 }
 
 // The one place the application stylesheet is (re)applied. Timing is
@@ -334,8 +346,11 @@ ThemeMode themeMode()
     if (!s_themeModeLoaded) {
         s_themeModeLoaded = true;
         const int saved = QSettings().value(QStringLiteral("moodify/themeMode"), 0).toInt();
-        if (saved >= 0 && saved <= 2)
+        if (saved >= 0 && saved <= 3)
             s_themeMode = static_cast<ThemeMode>(saved);
+        s_highContrast = s_themeMode == ThemeMode::HighContrast;
+        if (s_highContrast)
+            recomputePalette(s_accent);
     }
     return s_themeMode;
 }
@@ -348,17 +363,44 @@ void setThemeMode(ThemeMode mode)
     // A mode switch must re-run the per-track analysis on the next
     // applyTrackTheme() call (Dynamic especially).
     s_haveLastArtworkKey = false;
-    if (mode == ThemeMode::Dark)
+    const bool wasHighContrast = s_highContrast;
+    const bool wasDark = s_darkMode;
+    s_highContrast = mode == ThemeMode::HighContrast;
+    if (mode == ThemeMode::Dark || mode == ThemeMode::HighContrast)
         setDarkMode(true);
     else if (mode == ThemeMode::Light)
         setDarkMode(false);
+    if (s_highContrast != wasHighContrast) {
+        recomputePalette(s_accent);
+        // setDarkMode() already reapplied the sheet if dark flipped;
+        // palette-only HC changes (Dark -> HighContrast) need one too.
+        if (s_darkMode == wasDark)
+            applyStyleSheet();
+    }
+}
+
+bool highContrast()
+{
+    return s_highContrast;
+}
+
+void setFontScale(qreal scale)
+{
+    s_fontScale = qBound<qreal>(0.8, scale, 1.6);
+}
+
+qreal fontScale()
+{
+    return s_fontScale;
 }
 
 ThemeMode cycleThemeMode()
 {
-    const ThemeMode next = themeMode() == ThemeMode::Dynamic ? ThemeMode::Dark
-                             : themeMode() == ThemeMode::Dark   ? ThemeMode::Light
-                                                                : ThemeMode::Dynamic;
+    const ThemeMode current = themeMode();
+    const ThemeMode next = current == ThemeMode::Dynamic      ? ThemeMode::Dark
+        : current == ThemeMode::Dark                           ? ThemeMode::Light
+        : current == ThemeMode::Light                          ? ThemeMode::HighContrast
+                                                               : ThemeMode::Dynamic;
     setThemeMode(next);
     return next;
 }
@@ -398,7 +440,7 @@ void applyTrackTheme(const Track &track)
     bool dark = meanLuminance < 0.40;
     // Pinned modes override the artwork-derived choice; the developer
     // screenshot overrides below still win over everything.
-    if (themeMode() == ThemeMode::Dark)
+    if (themeMode() == ThemeMode::Dark || themeMode() == ThemeMode::HighContrast)
         dark = true;
     else if (themeMode() == ThemeMode::Light)
         dark = false;
@@ -466,14 +508,15 @@ QFont font(int pixelSize, QFont::Weight weight)
     // constructing a QFont("Segoe UI") involves string allocation +
     // font-database matching every time.
     static QHash<quint64, QFont> cache;
-    const quint64 cacheKey = (quint64(quint32(pixelSize)) << 16) | quint64(quint32(weight));
+    const int scaledPixelSize = qMax(6, int(std::round(pixelSize * s_fontScale)));
+    const quint64 cacheKey = (quint64(quint32(scaledPixelSize)) << 16) | quint64(quint32(weight));
     const auto cached = cache.constFind(cacheKey);
     if (cached != cache.constEnd())
         return cached.value();
 
     QFont f(QStringLiteral("Segoe UI"));
     f.setStyleHint(QFont::SansSerif);
-    f.setPixelSize(pixelSize);
+    f.setPixelSize(scaledPixelSize);
     f.setWeight(weight);
     while (cache.size() > 128)
         cache.remove(cache.begin().key());

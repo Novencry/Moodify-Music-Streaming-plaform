@@ -11,6 +11,7 @@ class QShowEvent;
 class QVBoxLayout;
 
 namespace moodify {
+struct AppContext;
 struct LocalPlaylist;
 }
 
@@ -25,7 +26,7 @@ class ProfilePage : public QWidget
 {
     Q_OBJECT
 public:
-    explicit ProfilePage(QWidget *parent = nullptr);
+    explicit ProfilePage(moodify::AppContext &context, QWidget *parent = nullptr);
 
     // Kept for the Spotify profileLoaded wiring: records the
     // account name on the persistent profile.
@@ -33,6 +34,9 @@ public:
     void setSpotifyPlaylists(const QVector<moodify::RemotePlaylist> &playlists);
 
     void refresh();
+
+signals:
+    void openWrappedRequested();
 
 protected:
     void showEvent(QShowEvent *event) override;
@@ -44,6 +48,7 @@ private:
     void rebuildPlaylists();
     void editProfile();
 
+    moodify::AppContext &m_context;
     AvatarWidget *m_avatar = nullptr;
     QLabel *m_tagLabel = nullptr;
     QLabel *m_nameLabel = nullptr;

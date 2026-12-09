@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PlaybackQueue.h"
+#include "RadioBuilder.h"
 #include "Track.h"
 
 #include <QHash>
@@ -73,6 +74,17 @@ public slots:
     void toggleLike(const Track &track);
     void toggleLikeCurrent();
     void addToQueue(const Track &track);
+    // User video toggle: prefer the music video for the current/next
+    // track (or fall back to audio-only for the current track).
+    void setVideoMode(bool enabled);
+    bool videoMode() const { return m_videoActive; }
+    // Inserts after the current track (starts playback when idle).
+    void playNext(const Track &track);
+    // Radio sessions: play the seed, queue locally gathered similar
+    // tracks immediately, then extend from a follow-up search.
+    void startRadio(const Track &seed);
+    void startRadioForArtist(const QString &artist);
+    void startRadioForAlbum(const Track &seed);
     void removeFromQueue(int index);
     void moveInQueue(int from, int to);
     void setQueue(const QVector<Track> &tracks);
@@ -112,11 +124,17 @@ private slots:
     void onAudioFailed(const Track &track, const QString &error);
     void onAutoplaySearchFinished(const QVector<Track> &tracks);
     void onAutoplaySearchFailed(const QString &error);
+    void onRadioSearchFinished(const QVector<Track> &tracks);
+    void onRadioSearchFailed(const QString &error);
     void onPrefetchAudioReady(const Track &track, const QString &filePath);
     void onPrefetchAudioFailed(const Track &track, const QString &error);
 
 private:
     explicit PlayerController(QObject *parent = nullptr);
+
+    // Creates the Backend Player (and wires its signals) on first use;
+    // Player construction is deferred past app startup.
+    Player *ensurePlayer();
 
     void loadCurrent(bool autoplay);
     void finishLoad(quint64 generation, const Track &track, bool autoplay,
@@ -159,6 +177,8 @@ private:
     void scrobbleFinalized(bool completedNaturally, double fractionPlayed);
     void maybeAutoplayNext();
     void maybeStartEarlyAutomix();
+    QVector<Track> radioCandidates(const Track &seed) const;
+    RadioPreferences radioPreferencesFor(const QVector<Track> &candidates) const;
     void startAutoplaySearch();
     void finishAutoplay(const QVector<Track> &tracks);
 
@@ -201,6 +221,14 @@ private:
     Player *m_player = nullptr;
     YtDlp *m_autoplaySearcher = nullptr;
     bool m_autoplayPending = false;
+    YtDlp *m_radioSearcher = nullptr;
+    int m_radioGeneration = 0;
+    bool m_radioPending = false;
+    bool m_radioHasSeed = false;
+    bool m_radioAlbum = false;
+    Track m_radioSeed;
+    QString m_radioArtist;
+    quint64 m_radioLoadGeneration = 0;
     // True when the pending autoplay search was started early by
     // Automix (mid-track): finishing it only extends the queue
     // instead of cutting to the new track.
@@ -217,6 +245,9 @@ private:
     int m_pendingSeekAttempts = 0;
     YtDlp *m_prefetcher = nullptr;
     YtDlp *m_videoResolver = nullptr;
+    bool m_videoActive = false; // a music video is actually playing
+    bool m_videoWants = false; // user toggle: prefer video when available
+    QString m_videoOptOutKey; // trackKey the user toggled video off for
     QVector<Track> m_prefetchQueue;
     Track m_prefetchCurrent;
     bool m_prefetchActive = false;

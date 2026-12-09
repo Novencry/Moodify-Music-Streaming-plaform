@@ -2,6 +2,7 @@
 
 #include "CountryChartsManager.h"
 #include "MediaCardWidget.h"
+#include "RadioBuilder.h"
 
 #include <QVector>
 #include <QWidget>
@@ -9,6 +10,7 @@
 class QGridLayout;
 class QHBoxLayout;
 class QLabel;
+class QLineEdit;
 class QPushButton;
 
 namespace moodify {
@@ -31,6 +33,7 @@ public:
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
+    void showEvent(QShowEvent *event) override;
 
 private:
     struct Section {
@@ -45,6 +48,15 @@ private:
     void placeQuickPicks();
     QWidget *makeLiveRecentRow();
     QWidget *makeCountryTopRow();
+    QWidget *makeReleaseRadarRow();
+    void refreshReleaseRadar();
+    QWidget *makePersonalizedRow(const QString &titleText, QWidget **sectionOut,
+                                 QHBoxLayout **rowOut);
+    QWidget *makePromptRow();
+    void playPrompt();
+    void refreshPersonalizedSections();
+    // Hidden + banned-artist preferences for filtering home rows.
+    moodify::RadioPreferences tastePreferences() const;
     QWidget *makeCardRow(const QString &title, const QVector<CardData> &cards,
                          const QString &category);
     void applyFilter(const QString &filter);
@@ -66,6 +78,15 @@ private:
     QHBoxLayout *m_liveRecentRow = nullptr;
     QWidget *m_countrySection = nullptr;
     QHBoxLayout *m_countryRow = nullptr;
+    QWidget *m_radarSection = nullptr;
+    QHBoxLayout *m_radarRow = nullptr;
+    QWidget *m_mixesSection = nullptr;
+    QHBoxLayout *m_mixesRow = nullptr;
+    QWidget *m_smartSection = nullptr;
+    QHBoxLayout *m_smartRow = nullptr;
+    QWidget *m_promptSection = nullptr;
+    QLineEdit *m_promptEdit = nullptr;
+    bool m_personalizedBuilt = false;
     QLabel *m_countryTitle = nullptr;
     QPushButton *m_allButton = nullptr;
     QPushButton *m_musicButton = nullptr;

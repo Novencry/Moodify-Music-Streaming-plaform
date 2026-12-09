@@ -149,7 +149,6 @@ PlayerController::PlayerController(QObject *parent)
         m_stats->finalizeCurrent(false, fraction);
     });
 
-    m_player = Backend::instance()->player();
     m_resolver = new YtDlp(this);
     connect(m_resolver, &YtDlp::audioReady, this, &PlayerController::onAudioReady);
     connect(m_resolver, &YtDlp::audioFailed, this, &PlayerController::onAudioFailed);
@@ -158,6 +157,10 @@ PlayerController::PlayerController(QObject *parent)
     });
 
 
+
+    m_radioSearcher = new YtDlp(this);
+    connect(m_radioSearcher, &YtDlp::searchFinished, this, &PlayerController::onRadioSearchFinished);
+    connect(m_radioSearcher, &YtDlp::searchFailed, this, &PlayerController::onRadioSearchFailed);
 
     m_autoplaySearcher = new YtDlp(this);
     connect(m_autoplaySearcher, &YtDlp::searchFinished, this,
@@ -197,6 +200,36 @@ PlayerController::PlayerController(QObject *parent)
                     m_playback.queue()[m_playback.currentIndex()] = m_currentTrack;
             });
 
+    // Player creation + signal wiring deferred to ensurePlayer() so
+    // startup does not pay QMediaPlayer init before the first frame.
+
+    // Playback-session persistence (queue + track + position across
+    // restarts). Saves are debounced: position ticks at 4 Hz while
+    // playing, so an already-running save timer is not restarted —
+    // the session lands at least every few seconds during playback
+    // and synchronously on quit.
+    m_sessionSaveTimer.setSingleShot(true);
+    m_sessionSaveTimer.setInterval(2000);
+    connect(&m_sessionSaveTimer, &QTimer::timeout, this, [this] { saveSession(); });
+    const auto scheduleSessionSave = [this] {
+        if (!m_sessionSaveTimer.isActive())
+            m_sessionSaveTimer.start();
+    };
+    connect(this, &PlayerController::queueChanged, this, scheduleSessionSave);
+    connect(this, &PlayerController::trackChanged, this, scheduleSessionSave);
+    connect(this, &PlayerController::positionChanged, this, scheduleSessionSave);
+    connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this,
+            [this] { saveSession(); });
+
+    // Reopen where playback left off (paused at the saved position).
+    restoreSession();
+}
+
+Player *PlayerController::ensurePlayer()
+{
+    if (m_player)
+        return m_player;
+    m_player = Backend::instance()->player();
     connect(m_player, &Player::positionChanged, this, [this](qint64 ms) {
         if (m_simulated)
             return;
@@ -300,6 +333,7 @@ PlayerController::PlayerController(QObject *parent)
         if (m_player->videoMode()) {
             qWarning() << "Music video playback failed, falling back to audio:"
                        << error;
+            m_videoActive = false;
             emit videoModeChanged(false);
             resolveAudio();
             return;
@@ -309,27 +343,7 @@ PlayerController::PlayerController(QObject *parent)
     });
     m_player->setVolume(effectiveVolume());
     applyAudioSettings();
-
-    // Playback-session persistence (queue + track + position across
-    // restarts). Saves are debounced: position ticks at 4 Hz while
-    // playing, so an already-running save timer is not restarted —
-    // the session lands at least every few seconds during playback
-    // and synchronously on quit.
-    m_sessionSaveTimer.setSingleShot(true);
-    m_sessionSaveTimer.setInterval(2000);
-    connect(&m_sessionSaveTimer, &QTimer::timeout, this, [this] { saveSession(); });
-    const auto scheduleSessionSave = [this] {
-        if (!m_sessionSaveTimer.isActive())
-            m_sessionSaveTimer.start();
-    };
-    connect(this, &PlayerController::queueChanged, this, scheduleSessionSave);
-    connect(this, &PlayerController::trackChanged, this, scheduleSessionSave);
-    connect(this, &PlayerController::positionChanged, this, scheduleSessionSave);
-    connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this,
-            [this] { saveSession(); });
-
-    // Reopen where playback left off (paused at the saved position).
-    restoreSession();
+    return m_player;
 }
 
 bool PlayerController::automixEnabled() const
@@ -494,6 +508,7 @@ void PlayerController::loadCurrent(bool autoplay)
         m_recentKeys.removeFirst();
     if (autoplay && m_stats)
         m_currentStartedAtMs = QDateTime::currentMSecsSinceEpoch();
+    m_videoActive = false;
     emit videoModeChanged(false);
 
     ArtworkCache::instance()->requestArtwork(m_currentTrack);
@@ -509,11 +524,13 @@ void PlayerController::loadCurrent(bool autoplay)
     // playing, including the simulated-clock path below where Player
     // itself reports Stopped: a throttled background process freezes
     // the 250ms tick and Repeat-All/Autoplay never advance.
-    m_player->setPowerThrottlingExempt(m_playing);
+    if (m_player)
+        m_player->setPowerThrottlingExempt(m_playing);
 
     if (!autoplay) {
         m_resolveDeferred = true;
-        m_player->stop();
+        if (m_player)
+            m_player->stop();
         m_timer.stop();
     }
 
@@ -555,6 +572,26 @@ void PlayerController::finishLoad(quint64 generation, const Track &track, bool a
 
 void PlayerController::beginResolve()
 {
+    // Offline-only mode: local files and explicit downloads (whose cache
+    // files the resolver would find anyway) play; everything else stops
+    // with a clear status instead of touching the network.
+    if (QSettings().value(QStringLiteral("moodify/offlineOnly"), false).toBool()) {
+        const bool localOk = !m_currentTrack.localFile.isEmpty()
+            && QFile::exists(m_currentTrack.localFile)
+            && !m_currentTrack.localFile.startsWith(QStringLiteral("http://"), Qt::CaseInsensitive)
+            && !m_currentTrack.localFile.startsWith(QStringLiteral("https://"), Qt::CaseInsensitive);
+        bool available = localOk || LocalLibrary::instance()->isDownloaded(m_currentTrack);
+        if (!available && !m_currentTrack.id.isEmpty()) {
+            const QStringList names = QDir(YtDlp::cacheDir())
+                                          .entryList({m_currentTrack.id + QStringLiteral(".*")},
+                                                     QDir::Files);
+            available = !YtDlp::pickCachedAudio(names, m_currentTrack.id, 1).isEmpty();
+        }
+        if (!available) {
+            abandonLoad(tr("Offline mode: \"%1\" is not downloaded").arg(m_currentTrack.title));
+            return;
+        }
+    }
     if (m_currentTrack.localFile.startsWith(QStringLiteral("http://"), Qt::CaseInsensitive)
         || m_currentTrack.localFile.startsWith(QStringLiteral("https://"), Qt::CaseInsensitive)) {
         startAudio(m_currentTrack.localFile);
@@ -562,8 +599,12 @@ void PlayerController::beginResolve()
     }
 
     const TrackVariant variant = trackVariantOf(m_currentTrack);
-    const bool wantsVideo = variant == TrackVariant::MusicVideo
-        || variant == TrackVariant::LyricVideo;
+    const bool streamableSource = m_currentTrack.localFile.isEmpty()
+        || m_currentTrack.localFile.contains(QStringLiteral(".video."));
+    const bool wantsVideo = streamableSource
+        && (m_videoWants || variant == TrackVariant::MusicVideo
+            || variant == TrackVariant::LyricVideo)
+        && trackKey(m_currentTrack) != m_videoOptOutKey;
     if (wantsVideo && m_currentTrack.localFile.contains(QStringLiteral(".video."))
         && QFile::exists(m_currentTrack.localFile)) {
         startVideo(m_currentTrack.localFile);
@@ -613,24 +654,59 @@ void PlayerController::startAudio(const QString &path)
     qInfo() << "Starting audio" << path;
     m_simulated = false;
     m_timer.stop();
-    m_player->playFile(path);
+    ensurePlayer()->playFile(path);
     if (m_pendingSeekMs > 0)
-        m_player->seek(m_pendingSeekMs);
+        ensurePlayer()->seek(m_pendingSeekMs);
     m_playing = true;
+    if (m_videoActive) {
+        m_videoActive = false;
+        emit videoModeChanged(false);
+    }
     emit statusChanged(QString());
     emit playbackStateChanged(true);
     schedulePrefetch();
+}
+
+void PlayerController::setVideoMode(bool enabled)
+{
+    m_videoWants = enabled;
+    if (!hasTrack())
+        return; // remembered for the next load (see beginResolve)
+    if (enabled) {
+        m_videoOptOutKey.clear();
+        if (m_videoActive)
+            return;
+        if (m_currentTrack.localFile.contains(QStringLiteral(".video."))
+            && QFile::exists(m_currentTrack.localFile)) {
+            startVideo(m_currentTrack.localFile);
+            return;
+        }
+        if (!m_currentTrack.localFile.isEmpty()
+            && !m_currentTrack.localFile.contains(QStringLiteral(".video.")))
+            return; // a local audio file has no video to switch to
+        emit statusChanged(tr("Loading music video \"%1\"…").arg(m_currentTrack.title));
+        m_timer.start();
+        m_videoResolver->fetchVideo(m_currentTrack);
+    } else {
+        m_videoOptOutKey = trackKey(m_currentTrack);
+        if (m_videoActive) {
+            // Reload as audio at the current position.
+            m_pendingSeekMs = m_positionMs;
+            loadCurrent(true);
+        }
+    }
 }
 
 void PlayerController::startVideo(const QString &path)
 {
     qInfo() << "Starting music video" << path;
     m_simulated = false;
+    m_videoActive = true;
     m_timer.stop();
     emit videoModeChanged(true);
-    m_player->playFileVideo(path);
+    ensurePlayer()->playFileVideo(path);
     if (m_pendingSeekMs > 0)
-        m_player->seek(m_pendingSeekMs);
+        ensurePlayer()->seek(m_pendingSeekMs);
     m_playing = true;
     emit videoModeChanged(true);
     emit statusChanged(QString());
@@ -666,6 +742,7 @@ void PlayerController::onVideoFailed(const Track &track, const QString &error)
         return;
 
     qWarning() << "Music video failed, falling back to audio:" << error.simplified();
+    m_videoActive = false;
     emit videoModeChanged(false);
     resolveAudio();
 }
@@ -731,7 +808,8 @@ void PlayerController::abandonLoad(const QString &message)
         m_playing = false;
         emit playbackStateChanged(false);
     }
-    m_player->setPowerThrottlingExempt(false);
+    if (m_player)
+        m_player->setPowerThrottlingExempt(false);
     emit statusChanged(message);
 }
 
@@ -755,7 +833,7 @@ void PlayerController::togglePlay()
     }
 
     if (!m_simulated) {
-        m_player->togglePause();
+        ensurePlayer()->togglePause();
         return;
     }
 
@@ -785,7 +863,8 @@ void PlayerController::togglePlay()
         m_timer.stop();
     }
     emit playbackStateChanged(m_playing);
-    m_player->setPowerThrottlingExempt(m_playing);
+    if (m_player)
+        m_player->setPowerThrottlingExempt(m_playing);
 }
 
 void PlayerController::advanceToIndex(int index)
@@ -838,7 +917,7 @@ void PlayerController::seekTo(int seconds)
     const int clamped = std::clamp(seconds, 0, qMax(1, m_currentTrack.durationSec));
     m_positionMs = clamped * 1000;
     if (!m_simulated)
-        m_player->seek(clamped * 1000);
+        ensurePlayer()->seek(clamped * 1000);
     emitPositionChanged();
 }
 
@@ -847,7 +926,8 @@ void PlayerController::setVolume(int volume)
     m_volume = std::clamp(volume, 0, 100);
     if (m_volume > 0)
         m_muted = false;
-    m_player->setVolume(effectiveVolume());
+    if (m_player)
+        m_player->setVolume(effectiveVolume());
     // Persist debounced: slider drags fire this per step, and writing
     // QSettings twice per step churns the registry/settings sync on
     // the UI thread mid-drag. The audible change above is immediate.
@@ -858,7 +938,8 @@ void PlayerController::setVolume(int volume)
 void PlayerController::toggleMute()
 {
     m_muted = !m_muted;
-    m_player->setVolume(effectiveVolume());
+    if (m_player)
+        m_player->setVolume(effectiveVolume());
     QSettings().setValue(QStringLiteral("moodify/muted"), m_muted);
     emit volumeChanged(m_volume, m_muted);
 }
@@ -1002,14 +1083,17 @@ void PlayerController::stopAtQueueEnd()
 {
     m_playing = false;
     m_timer.stop();
-    m_player->stop();
+    if (m_player)
+        m_player->stop();
     m_simulated = true;
     m_resolveDeferred = true;
     m_positionMs = 0;
     emitPositionChanged();
+    m_videoActive = false;
     emit videoModeChanged(false);
     emit playbackStateChanged(false);
-    m_player->setPowerThrottlingExempt(false);
+    if (m_player)
+        m_player->setPowerThrottlingExempt(false);
 }
 
 

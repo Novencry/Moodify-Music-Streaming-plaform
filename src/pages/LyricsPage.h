@@ -21,6 +21,9 @@ class QTimer;
 class QToolButton;
 class QVariantAnimation;
 class QVBoxLayout;
+namespace moodify {
+struct AppContext;
+}
 
 
 
@@ -28,7 +31,8 @@ class LyricsPage : public QWidget
 {
     Q_OBJECT
 public:
-    explicit LyricsPage(QWidget *parent = nullptr, bool embedded = false);
+    explicit LyricsPage(moodify::AppContext &context, QWidget *parent = nullptr,
+                    bool embedded = false);
 
     void setTrack(const Track &track);
 
@@ -72,6 +76,7 @@ private:
     void pokeChrome();
     void setChromeOpacity(qreal opacity);
 
+    moodify::AppContext &m_context;
     Track m_track;
     QColor m_textColor = QColor(255, 255, 255);
     QString m_queryArtist;

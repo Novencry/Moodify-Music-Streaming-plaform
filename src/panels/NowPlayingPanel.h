@@ -14,6 +14,9 @@ class QListWidget;
 class QPushButton;
 class QStackedWidget;
 class TrackRowWidget;
+namespace moodify {
+struct AppContext;
+}
 
 class VideoSurfaceWidget final : public QWidget
 {
@@ -36,10 +39,11 @@ class NowPlayingPanel : public QFrame
 {
     Q_OBJECT
 public:
-    explicit NowPlayingPanel(QWidget *parent = nullptr);
+    explicit NowPlayingPanel(moodify::AppContext &context, QWidget *parent = nullptr);
 
     void showNowPlayingView();
     void showQueueView();
+    bool isQueueViewShown() const;
     VideoSurfaceWidget *videoSurface() const { return m_videoWidget; }
 
 protected:
@@ -54,11 +58,14 @@ private slots:
 private:
     void buildNowPlayingView();
     void buildQueueView();
+    // Builds the (initially hidden) Queue page on first use; see ctor.
+    void ensureQueueView();
     Track nextTrack() const;
 
 
     bool handleQueueRemoveClick(const QPoint &position);
 
+    moodify::AppContext &m_context;
     QPushButton *m_nowPlayingButton = nullptr;
     QPushButton *m_queueButton = nullptr;
     QStackedWidget *m_stack = nullptr;
@@ -78,5 +85,7 @@ private:
     VideoSurfaceWidget *m_videoWidget = nullptr;
 
     QListWidget *m_queueList = nullptr;
+    bool m_queueViewBuilt = false;
+    bool m_videoSinkConnected = false;
     bool m_rebuildingQueue = false;
 };

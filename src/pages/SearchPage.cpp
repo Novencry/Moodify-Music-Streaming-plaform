@@ -1,4 +1,5 @@
 #include "SearchPage.h"
+#include "AppContext.h"
 
 #include "ArtworkCache.h"
 #include "Backend.h"
@@ -7,6 +8,7 @@
 #include "DeezerAlbumClient.h"
 #include "JamendoClient.h"
 #include "CardActions.h"
+#include "LocalLibrary.h"
 #include "CardFactory.h"
 #include "MediaCardWidget.h"
 #include "PlayerController.h"
@@ -68,8 +70,9 @@ QPushButton *makeChip(QWidget *parent, const QString &text)
 
 }
 
-SearchPage::SearchPage(QWidget *parent)
+SearchPage::SearchPage(moodify::AppContext &context, QWidget *parent)
     : QWidget(parent)
+    , m_context(context)
 {
     auto *root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
@@ -115,28 +118,66 @@ SearchPage::SearchPage(QWidget *parent)
     connect(m_debounce, &QTimer::timeout, this, [this] {
         if (m_query.isEmpty())
             return;
+        bool servedFromCache = false;
+        const auto providerKey = [](const char *provider, int limit, const QString &query) {
+            return QStringLiteral("%1:%2:%3").arg(QString::fromLatin1(provider)).arg(limit).arg(query);
+        };
         m_remoteQuery = m_query;
-        m_searching = true;
-        Backend::instance()->ytdlp()->search(m_query, m_remoteLimit);
-        if (Backend::instance()->spotify()->isAuthenticated()) {
-            m_spotifyQuery = m_query;
-            Backend::instance()->spotify()->searchTracks(m_query, m_spotifyLimit);
-            m_podcastQuery = m_query;
-            Backend::instance()->spotify()->searchPodcasts(m_query, 10);
+        if (const QVector<Track> *cached =
+                cachedProviderResult(providerKey("yt", m_remoteLimit, m_query))) {
+            m_remoteTracks = *cached;
+            m_searching = false;
+            m_remoteError.clear();
+            servedFromCache = true;
+        } else {
+            m_searching = true;
+            m_context.backend.ytdlp()->search(m_query, m_remoteLimit);
         }
-        if (Backend::instance()->jamendo()->isConfigured()) {
+        if (m_context.backend.spotify()->isAuthenticated()) {
+            m_spotifyQuery = m_query;
+            if (const QVector<Track> *cached =
+                    cachedProviderResult(providerKey("spotify", m_spotifyLimit, m_query))) {
+                m_spotifyTracks = *cached;
+                servedFromCache = true;
+            } else {
+                m_context.backend.spotify()->searchTracks(m_query, m_spotifyLimit);
+            }
+            m_podcastQuery = m_query;
+            if (const QVector<Track> *cached =
+                    cachedProviderResult(providerKey("podcast", 10, m_query))) {
+                m_podcastTracks = *cached;
+                servedFromCache = true;
+            } else {
+                m_context.backend.spotify()->searchPodcasts(m_query, 10);
+            }
+        }
+        if (m_context.backend.jamendo()->isConfigured()) {
             m_jamendoQuery = m_query;
-            Backend::instance()->jamendo()->searchTracks(m_query, m_jamendoLimit);
+            if (const QVector<Track> *cached =
+                    cachedProviderResult(providerKey("jamendo", m_jamendoLimit, m_query))) {
+                m_jamendoTracks = *cached;
+                servedFromCache = true;
+            } else {
+                m_context.backend.jamendo()->searchTracks(m_query, m_jamendoLimit);
+            }
         }
         // Deezer needs no key/account, so it always runs — it is the
         // fallback catalog when Spotify is not connected.
         m_deezerQuery = m_query;
-        Backend::instance()->deezerAlbumClient()->searchTracks(m_query, m_deezerLimit);
+        if (const QVector<Track> *cached =
+                cachedProviderResult(providerKey("deezer", m_deezerLimit, m_query))) {
+            m_deezerTracks = *cached;
+            servedFromCache = true;
+        } else {
+            m_context.backend.deezerAlbumClient()->searchTracks(m_query, m_deezerLimit);
+        }
+        if (servedFromCache)
+            scheduleRebuild();
         if (m_activeFilterId >= 5)
             fetchVariantResults(m_activeFilterId);
     });
 
-    YtDlp *ytdlp = Backend::instance()->ytdlp();
+    YtDlp *ytdlp = m_context.backend.ytdlp();
     connect(ytdlp, &YtDlp::searchFinished, this, [this](const QVector<Track> &tracks) {
         // The isEmpty() check matters: with the query cleared, both
         // stored query and current query are "" and would compare
@@ -150,6 +191,8 @@ SearchPage::SearchPage(QWidget *parent)
         for (Track &track : m_remoteTracks)
             ensureDisplayData(track);
         m_remoteError.clear();
+        storeProviderResult(
+            QStringLiteral("yt:%1:%2").arg(m_remoteLimit).arg(m_remoteQuery), m_remoteTracks);
         if (!m_query.isEmpty())
             scheduleRebuild();
     });
@@ -164,7 +207,7 @@ SearchPage::SearchPage(QWidget *parent)
             scheduleRebuild();
     });
 
-    SpotifyClient *spotify = Backend::instance()->spotify();
+    SpotifyClient *spotify = m_context.backend.spotify();
     connect(spotify, &SpotifyClient::searchFinished, this, [this](const QVector<Track> &tracks) {
         if (m_query.isEmpty() || m_spotifyQuery != m_query)
             return;
@@ -172,6 +215,8 @@ SearchPage::SearchPage(QWidget *parent)
         m_spotifyTracks = tracks;
         for (Track &track : m_spotifyTracks)
             ensureDisplayData(track);
+        storeProviderResult(
+            QStringLiteral("spotify:%1:%2").arg(m_spotifyLimit).arg(m_spotifyQuery), m_spotifyTracks);
         if (!m_query.isEmpty())
             scheduleRebuild();
     });
@@ -183,7 +228,7 @@ SearchPage::SearchPage(QWidget *parent)
             scheduleRebuild();
     });
 
-    JamendoClient *jamendo = Backend::instance()->jamendo();
+    JamendoClient *jamendo = m_context.backend.jamendo();
     connect(jamendo, &JamendoClient::tracksLoaded, this,
             [this](const QString &query, const QVector<Track> &tracks) {
                 if (m_query.isEmpty() || m_jamendoQuery != m_query || query != m_query)
@@ -192,6 +237,8 @@ SearchPage::SearchPage(QWidget *parent)
                 m_jamendoTracks = tracks;
                 for (Track &track : m_jamendoTracks)
                     ensureDisplayData(track);
+                storeProviderResult(
+                    QStringLiteral("jamendo:%1:%2").arg(m_jamendoLimit).arg(query), m_jamendoTracks);
                 if (!m_query.isEmpty())
                     scheduleRebuild();
             });
@@ -205,7 +252,7 @@ SearchPage::SearchPage(QWidget *parent)
                     scheduleRebuild();
             });
 
-    DeezerAlbumClient *deezer = Backend::instance()->deezerAlbumClient();
+    DeezerAlbumClient *deezer = m_context.backend.deezerAlbumClient();
     connect(deezer, &DeezerAlbumClient::trackSearchLoaded, this,
             [this](const QVector<Track> &tracks) {
                 if (m_query.isEmpty() || m_deezerQuery != m_query)
@@ -214,6 +261,8 @@ SearchPage::SearchPage(QWidget *parent)
                 m_deezerTracks = tracks;
                 for (Track &track : m_deezerTracks)
                     ensureDisplayData(track);
+                storeProviderResult(
+                    QStringLiteral("deezer:%1:%2").arg(m_deezerLimit).arg(m_deezerQuery), m_deezerTracks);
                 if (!m_query.isEmpty())
                     scheduleRebuild();
             });
@@ -237,6 +286,8 @@ SearchPage::SearchPage(QWidget *parent)
                     ensureDisplayData(copy);
                     m_podcastTracks.append(copy);
                 }
+                storeProviderResult(
+                    QStringLiteral("podcast:10:%1").arg(m_podcastQuery), m_podcastTracks);
                 if (!m_query.isEmpty())
                     scheduleRebuild();
             });
@@ -342,7 +393,7 @@ void SearchPage::buildDefaultView()
         {"Chill", "#27856A", "Chill"},
     };
     for (const Category &category : categories) {
-        auto *tile = new BrowseTile(tileContainer);
+        auto *tile = new BrowseTile(m_context, tileContainer);
         tile->setCategory(QString::fromLatin1(category.title), QColor(category.color),
                           QString::fromLatin1(category.cover));
         tile->setMinimumHeight(108);
@@ -515,12 +566,12 @@ void SearchPage::setQuery(const QString &query)
         m_prepDirty = false;
         m_searching = false;
         m_fetchingMore = false;
-        Backend::instance()->ytdlp()->cancelSearch();
+        m_context.backend.ytdlp()->cancelSearch();
         if (m_variantSearcher)
             m_variantSearcher->cancelSearch();
-        Backend::instance()->spotify()->cancelSearch();
-        Backend::instance()->deezerAlbumClient()->cancelSearch();
-        Backend::instance()->jamendo()->cancelSearch();
+        m_context.backend.spotify()->cancelSearch();
+        m_context.backend.deezerAlbumClient()->cancelSearch();
+        m_context.backend.jamendo()->cancelSearch();
         if (m_searchLoader) {
             m_resultsLayout->removeWidget(m_searchLoader);
             delete m_searchLoader;
@@ -640,6 +691,22 @@ void SearchPage::clearLayout(QVBoxLayout *layout)
     clearLayoutRecursive(layout);
 }
 
+const QVector<Track> *SearchPage::cachedProviderResult(const QString &key) const
+{
+    const auto it = m_providerCache.constFind(key);
+    return it == m_providerCache.constEnd() ? nullptr : &it.value();
+}
+
+void SearchPage::storeProviderResult(const QString &key, const QVector<Track> &tracks)
+{
+    constexpr int kMaxProviderCacheEntries = 96;
+    if (!m_providerCache.contains(key))
+        m_providerCacheOrder.append(key);
+    m_providerCache[key] = tracks;
+    while (m_providerCacheOrder.size() > kMaxProviderCacheEntries)
+        m_providerCache.remove(m_providerCacheOrder.takeFirst());
+}
+
 void SearchPage::fetchMoreResults()
 {
     if (m_query.isEmpty() || m_fetchingMore)
@@ -657,17 +724,17 @@ void SearchPage::fetchMoreResults()
     m_deezerLimit = qMin(50, m_deezerLimit + 15);
 
     m_remoteQuery = m_query;
-    Backend::instance()->ytdlp()->search(m_query, m_remoteLimit);
-    if (Backend::instance()->spotify()->isAuthenticated()) {
+    m_context.backend.ytdlp()->search(m_query, m_remoteLimit);
+    if (m_context.backend.spotify()->isAuthenticated()) {
         m_spotifyQuery = m_query;
-        Backend::instance()->spotify()->searchTracks(m_query, m_spotifyLimit);
+        m_context.backend.spotify()->searchTracks(m_query, m_spotifyLimit);
     }
-    if (Backend::instance()->jamendo()->isConfigured()) {
+    if (m_context.backend.jamendo()->isConfigured()) {
         m_jamendoQuery = m_query;
-        Backend::instance()->jamendo()->searchTracks(m_query, m_jamendoLimit);
+        m_context.backend.jamendo()->searchTracks(m_query, m_jamendoLimit);
     }
     m_deezerQuery = m_query;
-    Backend::instance()->deezerAlbumClient()->searchTracks(m_query, m_deezerLimit);
+    m_context.backend.deezerAlbumClient()->searchTracks(m_query, m_deezerLimit);
     if (m_activeFilterId >= 5)
         fetchVariantResults(m_activeFilterId);
 }
@@ -725,6 +792,20 @@ void SearchPage::prepareResultsAsync()
     const bool originalsOnly = m_originalOnlyCheck && m_originalOnlyCheck->isChecked();
     const quint64 prepGeneration = ++m_prepGeneration;
     const quint64 queryGeneration = m_queryGeneration;
+    // Taste feedback snapshot for the pool filter below (queried on the
+    // GUI thread; the pool only sees value copies).
+    const QSet<QString> tasteHidden(m_context.localLibrary
+                                        .tasteFeedbackKeys(TasteFeedbackKind::Hide)
+                                        .begin(),
+                                    m_context.localLibrary
+                                        .tasteFeedbackKeys(TasteFeedbackKind::Hide)
+                                        .end());
+    const QSet<QString> tasteBanned(m_context.localLibrary
+                                        .tasteFeedbackKeys(TasteFeedbackKind::BanArtist)
+                                        .begin(),
+                                    m_context.localLibrary
+                                        .tasteFeedbackKeys(TasteFeedbackKind::BanArtist)
+                                        .end());
 
     // Snapshot the provider results (QVector copies share storage
     // until modified, so this is cheap) and hand the pure merge /
@@ -732,7 +813,7 @@ void SearchPage::prepareResultsAsync()
     // free functions over value types — no widgets, no QSettings.
     m_prepInFlight = true;
     QThreadPool::globalInstance()->start(
-        [this, prepGeneration, queryGeneration, filter, originalsOnly,
+        [this, prepGeneration, queryGeneration, filter, originalsOnly, tasteHidden, tasteBanned,
          spotifyTracks = m_spotifyTracks, remoteTracks = m_remoteTracks,
          variantTracks = m_variantTracks, jamendoTracks = m_jamendoTracks,
          deezerTracks = m_deezerTracks] {
@@ -743,9 +824,10 @@ void SearchPage::prepareResultsAsync()
             // per candidate, O(n^2) over the merged results). Same
             // key and same first-wins order as before.
             QSet<QString> seen;
-            auto appendUnique = [&prepared, &seen](const Track &track) {
+            auto appendUnique = [&prepared, &seen, &tasteHidden, &tasteBanned](const Track &track) {
                 const QString key = trackKey(track);
-                if (seen.contains(key))
+                if (seen.contains(key) || tasteHidden.contains(key)
+                    || tasteBanned.contains(track.artist.simplified().toLower()))
                     return;
                 seen.insert(key);
                 prepared.mergedTracks.append(track);
@@ -866,12 +948,12 @@ void SearchPage::applyResults(const PreparedResults &prepared)
     const QVector<CardData> &artistCards = prepared.artistCards;
     const QVector<CardData> &albumCards = prepared.albumCards;
 
-    TrackRegistry::instance()->remember(prepared.mergedTracks);
-    TrackRegistry::instance()->remember(prepared.artistTracks);
+    m_context.trackRegistry.remember(prepared.mergedTracks);
+    m_context.trackRegistry.remember(prepared.artistTracks);
     for (const Track &track : prepared.mergedTracks)
-        ArtworkCache::instance()->requestArtwork(track);
+        m_context.artworkCache.requestArtwork(track);
     for (const Track &track : m_podcastTracks)
-        ArtworkCache::instance()->requestArtwork(track);
+        m_context.artworkCache.requestArtwork(track);
 
     // Secondary sections (carousels, Jamendo/Deezer rails) are built
     // one event-loop turn later (see the tail of this function): the
@@ -904,12 +986,12 @@ void SearchPage::applyResults(const PreparedResults &prepared)
         row->setContentsMargins(0, 0, 0, 0);
         row->setSpacing(12);
         for (const CardData &cardData : cards) {
-            auto *card = new MediaCardWidget(container);
+            auto *card = new MediaCardWidget(m_context, container);
             card->setData(cardData);
             connect(card, &MediaCardWidget::activated, this,
-                    [cardData] { openCard(cardData); });
+                    [this, cardData] { openCard(m_context, cardData); });
             connect(card, &MediaCardWidget::playRequested, this,
-                    [cardData] { playCard(cardData); });
+                    [this, cardData] { playCard(m_context, cardData); });
             row->addWidget(card);
         }
         row->addStretch(1);
@@ -937,10 +1019,10 @@ void SearchPage::applyResults(const PreparedResults &prepared)
         const QVector<Track> context = songs;
         for (int i = 0; i < qMin(maxRows, songs.size()); ++i) {
             const Track track = songs.at(i);
-            auto *row = new TrackRowWidget(card);
+            auto *row = new TrackRowWidget(m_context, card);
             row->setTrack(track, i + 1, true, false);
-            connect(row, &TrackRowWidget::playRequested, this, [context](const Track &t) {
-                PlayerController::instance()->playTrack(t, context);
+            connect(row, &TrackRowWidget::playRequested, this, [this, context](const Track &t) {
+                m_context.playerController.playTrack(t, context);
             });
             cardLayout->addWidget(row);
         }
@@ -972,11 +1054,11 @@ void SearchPage::applyResults(const PreparedResults &prepared)
             }
 
             if (hasTop) {
-                auto *topCard = new MediaCardWidget(rowWidget);
+                auto *topCard = new MediaCardWidget(m_context, rowWidget);
                 topCard->setFixedCardSize(QSize(272, 330));
                 topCard->setData(top);
-                connect(topCard, &MediaCardWidget::activated, this, [top] { openCard(top); });
-                connect(topCard, &MediaCardWidget::playRequested, this, [top] { playCard(top); });
+                connect(topCard, &MediaCardWidget::activated, this, [this, top] { openCard(m_context, top); });
+                connect(topCard, &MediaCardWidget::playRequested, this, [this, top] { playCard(m_context, top); });
                 rowLayout->addWidget(topCard, 4);
             }
             rowLayout->addWidget(makeSongsCard(displayTracks, QStringLiteral("Songs"), 5), 6);
@@ -1017,15 +1099,15 @@ void SearchPage::applyResults(const PreparedResults &prepared)
                     card.color2 = track.color2;
                     card.representative = track;
                     card.kind = CardData::Song;
-                    auto *cardWidget = new MediaCardWidget(container);
+                    auto *cardWidget = new MediaCardWidget(m_context, container);
                     cardWidget->setData(card);
                     connect(cardWidget, &MediaCardWidget::activated, this,
-                            [track, context] {
-                                PlayerController::instance()->playTrack(track, context);
+                            [this, track, context] {
+                                m_context.playerController.playTrack(track, context);
                             });
                     connect(cardWidget, &MediaCardWidget::playRequested, this,
-                            [track, context] {
-                                PlayerController::instance()->playTrack(track, context);
+                            [this, track, context] {
+                                m_context.playerController.playTrack(track, context);
                             });
                     row->addWidget(cardWidget);
                 }

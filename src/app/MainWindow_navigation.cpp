@@ -1,5 +1,6 @@
 #include "MainWindow.h"
 
+#include "AppContext.h"
 #include "ArtistPage.h"
 #include "Backend.h"
 #include "DeezerAlbumClient.h"
@@ -36,13 +37,13 @@ using namespace moodify;
 void MainWindow::openSpotifyPlaylist(const QString &playlistId)
 {
     m_pendingSpotifyPlaylistId = playlistId;
-    Backend::instance()->spotify()->fetchPlaylistTracks(playlistId);
+    m_context.backend.spotify()->fetchPlaylistTracks(playlistId);
 }
 
 void MainWindow::openYouTubeLiked()
 {
     m_pendingYouTubeLikedOpen = true;
-    Backend::instance()->youtube()->fetchLikedVideos(50);
+    m_context.backend.youtube()->fetchLikedVideos(50);
 }
 
 void MainWindow::cancelPendingNavigation()
@@ -156,10 +157,10 @@ void MainWindow::openHome()
 
 void MainWindow::openPlaylist(int playlistId)
 {
-    const PlaylistInfo *playlist = SampleData::instance().playlistById(playlistId);
+    const PlaylistInfo *playlist = m_context.sampleData.playlistById(playlistId);
     if (!playlist)
         return;
-    navigateTo(new PlaylistPage(*playlist, this));
+    navigateTo(new PlaylistPage(m_context, *playlist, this));
 }
 
 void MainWindow::openAlbum(const QString &albumTitle)
@@ -169,7 +170,7 @@ void MainWindow::openAlbum(const QString &albumTitle)
 
 
 
-    const QVector<Track> tracks = TrackRegistry::instance()->tracksByAlbum(albumTitle);
+    const QVector<Track> tracks = m_context.trackRegistry.tracksByAlbum(albumTitle);
     m_pendingAlbumTitle = albumTitle;
     m_pendingAlbumArtist = tracks.isEmpty() ? QString() : tracks.first().artist;
     m_pendingAlbumNavigate = tracks.isEmpty();
@@ -201,7 +202,7 @@ void MainWindow::openAlbum(const QString &albumTitle)
         album.color1 = tracks.first().color1.isValid() ? tracks.first().color1 : QColor("#1DB954");
         album.color2 = tracks.first().color2.isValid() ? tracks.first().color2 : QColor("#14532D");
         album.tracks = tracks;
-        auto *page = new PlaylistPage(album, this);
+        auto *page = new PlaylistPage(m_context, album, this);
         m_pendingAlbumPage = page;
         navigateTo(page);
     }
@@ -210,7 +211,7 @@ void MainWindow::openAlbum(const QString &albumTitle)
 
 void MainWindow::beginAlbumFetch()
 {
-    SpotifyClient *spotify = Backend::instance()->spotify();
+    SpotifyClient *spotify = m_context.backend.spotify();
     if (spotify && spotify->isAuthenticated() && !m_pendingAlbumId.isEmpty()) {
         m_pendingAlbumStage = 0;
         spotify->fetchAlbumTracks(m_pendingAlbumId);
@@ -219,7 +220,7 @@ void MainWindow::beginAlbumFetch()
 
         m_pendingAlbumStage = 1;
         m_pendingAlbumId.clear();
-        Backend::instance()->deezerAlbumClient()->fetchAlbumTracks(m_pendingAlbumTitle,
+        m_context.backend.deezerAlbumClient()->fetchAlbumTracks(m_pendingAlbumTitle,
                                                                    m_pendingAlbumArtist);
     }
 }
@@ -229,7 +230,7 @@ void MainWindow::applyFetchedAlbumTracks(const QString &title, const QString &ar
 {
     if (tracks.isEmpty())
         return;
-    TrackRegistry::instance()->remember(tracks);
+    m_context.trackRegistry.remember(tracks);
     if (!m_pendingAlbumPage.isNull()) {
 
 
@@ -246,7 +247,7 @@ void MainWindow::applyFetchedAlbumTracks(const QString &title, const QString &ar
         album.color2 = tracks.first().color2.isValid() ? tracks.first().color2
                                                        : QColor("#14532D");
         album.tracks = tracks;
-        navigateTo(new PlaylistPage(album, this));
+        navigateTo(new PlaylistPage(m_context, album, this));
     }
     qInfo() << "Album fetch applied:" << tracks.size() << "tracks for" << title
             << "(stage" << m_pendingAlbumStage << ")";
@@ -265,13 +266,13 @@ void MainWindow::clearPendingAlbum()
 
 void MainWindow::openArtist(const QString &artistName)
 {
-    if (const ArtistInfo *artist = SampleData::instance().artistByName(artistName)) {
-        navigateTo(new ArtistPage(*artist, {}, this));
+    if (const ArtistInfo *artist = m_context.sampleData.artistByName(artistName)) {
+        navigateTo(new ArtistPage(m_context, *artist, {}, this));
         return;
     }
 
 
-    const QVector<Track> tracks = TrackRegistry::instance()->tracksByArtist(artistName);
+    const QVector<Track> tracks = m_context.trackRegistry.tracksByArtist(artistName);
     if (tracks.isEmpty())
         return;
     ArtistInfo info;
@@ -281,12 +282,12 @@ void MainWindow::openArtist(const QString &artistName)
     info.verified = false;
     info.color1 = tracks.first().color1.isValid() ? tracks.first().color1 : QColor("#1DB954");
     info.color2 = tracks.first().color2.isValid() ? tracks.first().color2 : QColor("#14532D");
-    navigateTo(new ArtistPage(info, tracks, this));
+    navigateTo(new ArtistPage(m_context, info, tracks, this));
 }
 
 void MainWindow::openLocalPlaylist(int playlistId)
 {
-    const QVector<LocalPlaylist> playlists = LocalLibrary::instance()->playlists();
+    const QVector<LocalPlaylist> playlists = m_context.localLibrary.playlists();
     const LocalPlaylist *found = nullptr;
     for (const LocalPlaylist &playlist : playlists) {
         if (playlist.id == playlistId) {
@@ -304,17 +305,17 @@ void MainWindow::openLocalPlaylist(int playlistId)
     const uint seed = uint(qHash(found->name));
     info.color1 = QColor::fromHsv(int(seed % 360), 150, 190);
     info.color2 = QColor::fromHsv(int((seed / 7) % 360), 170, 110);
-    info.tracks = LocalLibrary::instance()->tracks(playlistId);
+    info.tracks = m_context.localLibrary.tracks(playlistId);
     if (!info.tracks.isEmpty() && info.tracks.first().color1.isValid()) {
         info.color1 = info.tracks.first().color1;
         info.color2 = info.tracks.first().color2;
     }
 
-    auto *page = new PlaylistPage(info, this);
+    auto *page = new PlaylistPage(m_context, info, this);
     page->setLocalPlaylistId(playlistId);
-    connect(LocalLibrary::instance(), &LocalLibrary::libraryChanged, page,
-            [page, playlistId] {
-                page->setTracks(LocalLibrary::instance()->tracks(playlistId));
+    connect(&m_context.localLibrary, &LocalLibrary::libraryChanged, page,
+            [page, playlistId, &library = m_context.localLibrary] {
+                page->setTracks(library.tracks(playlistId));
             });
     navigateTo(page);
 }
@@ -333,14 +334,40 @@ void MainWindow::openLikedSongs()
     liked.description = QStringLiteral("Songs you've liked on this device.");
     liked.creator = QStringLiteral("You");
     liked.isPublic = false;
-    liked.tracks = LocalLibrary::instance()->likedTracks();
+    liked.tracks = m_context.localLibrary.likedTracks();
     liked.color1 = !liked.tracks.isEmpty() && liked.tracks.first().color1.isValid()
                        ? liked.tracks.first().color1
                        : Theme::accent();
     liked.color2 = !liked.tracks.isEmpty() && liked.tracks.first().color2.isValid()
                        ? liked.tracks.first().color2
                        : Theme::accent().darker(150);
-    navigateTo(new PlaylistPage(liked, this));
+    navigateTo(new PlaylistPage(m_context, liked, this));
+}
+
+void MainWindow::openDownloaded()
+{
+    PlaylistInfo downloaded;
+    downloaded.title = QStringLiteral("Downloaded");
+    downloaded.description = QStringLiteral("Tracks downloaded for offline listening on this device.");
+    downloaded.creator = QStringLiteral("You");
+    downloaded.isPublic = false;
+    for (const moodify::DownloadRecord &record : m_context.localLibrary.downloads()) {
+        Track track = record.track;
+        // A record whose cache file was pruned by the rotation cycle
+        // re-resolves on play like any streamed track.
+        if (!track.localFile.isEmpty() && !QFile::exists(track.localFile))
+            track.localFile.clear();
+        downloaded.tracks.append(track);
+    }
+    downloaded.color1 = !downloaded.tracks.isEmpty() && downloaded.tracks.first().color1.isValid()
+                            ? downloaded.tracks.first().color1
+                            : Theme::accent();
+    downloaded.color2 = !downloaded.tracks.isEmpty() && downloaded.tracks.first().color2.isValid()
+                            ? downloaded.tracks.first().color2
+                            : Theme::accent().darker(150);
+    auto *page = new PlaylistPage(m_context, downloaded, this);
+    page->hideSaveButton();
+    navigateTo(page);
 }
 
 void MainWindow::openSpotifyLikedSongs()
@@ -348,7 +375,7 @@ void MainWindow::openSpotifyLikedSongs()
     // Spotify saved tracks, kept separate from the local Liked Songs
     // above. The sidebar entry only exists while connected; this guard
     // covers stale navigation/card opens after sign-out.
-    SpotifyClient *spotify = Backend::instance()->spotify();
+    SpotifyClient *spotify = m_context.backend.spotify();
     if (!spotify->isAuthenticated()) {
         ModalDialog::inform(
             this, tr("Spotify Liked Songs"),
@@ -369,8 +396,8 @@ void MainWindow::openLyrics()
         return;
     }
     LyricsPage *lyrics = ensureLyricsPage();
-    if (PlayerController::instance()->hasTrack())
-        lyrics->setTrack(PlayerController::instance()->currentTrack());
+    if (m_context.playerController.hasTrack())
+        lyrics->setTrack(m_context.playerController.currentTrack());
     navigateTo(lyrics);
     lyrics->setFocus();
 }
@@ -394,7 +421,7 @@ void MainWindow::openEqualizer()
         return;
     }
     EqualizerPage *page = ensureEqualizerPage();
-    Player *player = Backend::instance()->player();
+    Player *player = m_context.backend.player();
     page->setState(player->eqEnabled(), player->preampDb(), player->eqGains());
     navigateTo(page);
     // The button's checked state means "EQ on", and a click toggles it —
@@ -418,7 +445,7 @@ void MainWindow::openProfile()
     navigateTo(page);
     // Refresh the account name (the startup profileLoaded may have
     // fired before this page existed).
-    SpotifyClient *spotify = Backend::instance()->spotify();
+    SpotifyClient *spotify = m_context.backend.spotify();
     if (spotify->isAuthenticated())
         spotify->fetchProfile();
 }
@@ -469,7 +496,7 @@ void MainWindow::toggleFullscreen()
     clearResizeCursor();
 
     if (!m_fullscreenPlayer) {
-        m_fullscreenPlayer = new FullscreenPlayer(this);
+        m_fullscreenPlayer = new FullscreenPlayer(m_context, this);
         connect(m_fullscreenPlayer, &FullscreenPlayer::closeRequested, this, [this] {
             m_fullscreenPlayer->hide();
             if (isFullScreen())
@@ -507,7 +534,7 @@ void MainWindow::toggleMiniPlayer()
         // their owner — minimizing Moodify to the tray (hide())
         // would take the mini-player down with it, defeating its
         // purpose. Lifetime is manual (see ~MainWindow).
-        m_miniPlayer = new MiniPlayer();
+        m_miniPlayer = new MiniPlayer(m_context);
         connect(m_miniPlayer, &MiniPlayer::restoreRequested, this, [this] {
             if (m_miniPlayer)
                 m_miniPlayer->hide();

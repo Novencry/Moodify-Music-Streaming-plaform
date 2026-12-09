@@ -17,6 +17,9 @@ class QToolButton;
 class QGraphicsDropShadowEffect;
 class QGraphicsOpacityEffect;
 class QVariantAnimation;
+namespace moodify {
+struct AppContext;
+}
 
 
 
@@ -27,7 +30,7 @@ class FullscreenPlayer : public QWidget
 {
     Q_OBJECT
 public:
-    explicit FullscreenPlayer(QWidget *parent = nullptr);
+    explicit FullscreenPlayer(moodify::AppContext &context, QWidget *parent = nullptr);
     ~FullscreenPlayer() override;
 
 signals:
@@ -65,6 +68,7 @@ private:
     void pokeChrome();
     void setChromeOpacity(qreal opacity);
 
+    moodify::AppContext &m_context;
     Track m_track;
     QPixmap m_backgroundFull;
     QPixmap m_backgroundPrevious;

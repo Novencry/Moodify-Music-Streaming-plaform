@@ -6,8 +6,9 @@
 // are reached deep in the widget tree. This struct is the injection seam for
 // migrating away from that: main() constructs one bundle from the existing
 // singletons and passes it down, and widgets take an `AppContext &` instead
-// of calling `::instance()` in their constructors. Migration is incremental;
-// anything not migrated yet can keep using its singleton.
+// of calling `::instance()` in their constructors. The widget tree (pages,
+// panels, widgets) is migrated; service implementations below the UI (and
+// the static Theme helpers) still use their singletons internally.
 //
 // See docs/ARCHITECTURE.md ("AppContext") for the inventory.
 
@@ -20,8 +21,10 @@ namespace moodify {
 
 class ArtworkCache;
 class Backend;
+class LocalLibrary;
 class PlayerController;
 class SavedLibrary;
+class UserProfile;
 
 struct AppContext {
     Backend &backend;
@@ -31,6 +34,8 @@ struct AppContext {
     TrackRegistry &trackRegistry;
     SampleData &sampleData;
     SavedLibrary &savedLibrary;
+    LocalLibrary &localLibrary;
+    UserProfile &userProfile;
 };
 
 } // namespace moodify

@@ -31,6 +31,58 @@ struct LocalFolder
     int playlistCount = 0;
 };
 
+// One explicitly downloaded track (audio in the on-device cache). The
+// record outlives the cache cycle: localFile may point at a pruned cache
+// file, in which case playback re-resolves by external id as usual.
+struct DownloadRecord
+{
+    Track track;
+    int playlistId = 0; // local playlist it was downloaded for, 0 = manual
+    qint64 downloadedAt = 0;
+};
+
+// Taste feedback beyond likes: Hide removes a track from track lists,
+// Dislike is a negative taste signal (excluded from radio/mixes/autoplay),
+// BanArtist excludes an artist from personalized queues entirely. Track
+// keys are trackKey(track); artist keys are normalized (lowercase,
+// trimmed) artist names.
+enum class TasteFeedbackKind { Hide, Dislike, BanArtist };
+
+struct PodcastSubscription
+{
+    QString feedUrl;
+    QString title;
+    QString artworkUrl;
+    bool autoDownload = false;
+    qint64 lastChecked = 0;
+};
+
+struct PodcastEpisode
+{
+    QString feedUrl;
+    QString guid;
+    QString title;
+    QString audioUrl;
+    int durationSec = 0;
+    qint64 publishedAt = 0; // epoch seconds, 0 = unknown
+    QString localFile; // downloaded enclosure, empty until downloaded
+    int resumeMs = 0; // playback position to resume at
+    bool finished = false;
+};
+
+// A generated playlist (personal mix / smart playlist) with its track
+// snapshot. `kind` selects the generator (see PersonalMixes), `params`
+// carries its rule parameters as JSON.
+struct SmartPlaylist
+{
+    int id = -1;
+    QString name;
+    QString kind;
+    QString params;
+    qint64 generatedAt = 0;
+    QVector<Track> tracks;
+};
+
 // Local, database-backed user library (SQLite via Qt SQL, stored as
 // moodify.db in the app-data directory). Owns user-created playlists and
 // their tracks so they persist across restarts without any account.
@@ -91,6 +143,49 @@ public:
     QVector<Track> likedTracks() const;
     bool isLiked(const Track &track) const;
     bool setLiked(const Track &track, bool liked);
+
+    // Explicit downloads (offline listening). Records persist which
+    // tracks the user chose to download; the audio lives in YtDlp's
+    // cache directory (localFile from recordDownload).
+    bool recordDownload(const Track &track, const QString &localFile, int playlistId = 0);
+    bool removeDownload(const Track &track);
+    int removeDownloadsForPlaylist(int playlistId);
+    void removeAllDownloads();
+    bool isDownloaded(const Track &track) const;
+    QVector<DownloadRecord> downloads() const; // newest first
+    QSet<QString> downloadedKeys() const;
+
+    // Taste feedback (see TasteFeedbackKind). Keys are trackKey(track)
+    // for Hide/Dislike and normalized artist names for BanArtist.
+    bool setTasteFeedback(TasteFeedbackKind kind, const QString &key, bool on);
+    bool hasTasteFeedback(TasteFeedbackKind kind, const QString &key) const;
+    QStringList tasteFeedbackKeys(TasteFeedbackKind kind) const;
+
+    // Podcast subscriptions + episodes (RSS). Episodes keep their
+    // downloaded file and resume position across refreshes.
+    QVector<PodcastSubscription> podcastSubscriptions() const;
+    bool addPodcastSubscription(const QString &feedUrl, const QString &title,
+                                const QString &artworkUrl);
+    bool removePodcastSubscription(const QString &feedUrl);
+    bool setPodcastAutoDownload(const QString &feedUrl, bool on);
+    bool touchPodcastChecked(const QString &feedUrl, qint64 checkedSecs);
+    int upsertPodcastEpisodes(const QString &feedUrl, const QVector<PodcastEpisode> &episodes);
+    QVector<PodcastEpisode> podcastEpisodes(const QString &feedUrl) const; // newest first
+    bool setEpisodeResume(const QString &feedUrl, const QString &guid, int resumeMs, bool finished);
+    bool setEpisodeLocalFile(const QString &feedUrl, const QString &guid, const QString &localFile);
+
+    // Generated playlists (personal mixes / smart playlists) with their
+    // track snapshots. Saving replaces the snapshot for (name, kind).
+    int saveSmartPlaylist(const QString &name, const QString &kind, const QString &params,
+                          const QVector<Track> &tracks, qint64 generatedAt);
+    QVector<SmartPlaylist> smartPlaylists() const;
+    bool deleteSmartPlaylist(int id);
+
+    // Rewrites title/artist/album for every stored copy of a local file
+    // (playlists, likes, downloads, smart snapshots) after its tags were
+    // edited on disk. Returns the number of rows updated.
+    int updateLocalTrackMetadata(const QString &localFile, const QString &title,
+                                 const QString &artist, const QString &album);
 
 signals:
     void libraryChanged();

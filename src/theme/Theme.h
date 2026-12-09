@@ -60,10 +60,17 @@ void applyIdleTheme();
 // User-selectable theme mode (persisted): Dynamic follows the current
 // artwork's luminance per track; Dark/Light pin the palette (the
 // "pure dark" mode ignores artwork). Cycled by the title-bar button.
-enum class ThemeMode { Dynamic, Dark, Light };
+enum class ThemeMode { Dynamic, Dark, Light, HighContrast };
 ThemeMode themeMode();
 void setThemeMode(ThemeMode mode);
 ThemeMode cycleThemeMode();
+// High-contrast palette (part of ThemeMode::HighContrast): opaque black
+// surfaces with white text for maximum legibility.
+bool highContrast();
+// UI font scaling (Settings -> Display): scales Theme::font() pixel
+// sizes. Persisted by callers under moodify/fontScale.
+void setFontScale(qreal scale);
+qreal fontScale();
 
 
 void applyTrackTheme(const Track &track);

@@ -3,6 +3,7 @@
 #include "AppContext.h"
 #include "ArtworkCache.h"
 #include "Backend.h"
+#include "BackupService.h"
 #include "LibrarySidebar.h"
 #include "LocalLibrary.h"
 #include "ModalDialog.h"
@@ -16,9 +17,11 @@
 #include "Theme.h"
 #include "Track.h"
 #include "TrackRegistry.h"
+#include "UserProfile.h"
 
 #include <QApplication>
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QIcon>
 #include <QDir>
 #include <QFile>
@@ -102,6 +105,23 @@ void fileLogger(QtMsgType type, const QMessageLogContext &, const QString &messa
     file.write(line.toUtf8());
     file.close();
 }
+
+// Opt-in startup phase timings (MOODIFY_PROFILE_TIMING=1): each mark logs
+// the elapsed milliseconds since process start to the app log, so cold-start
+// regressions and deferral candidates are visible without a profiler.
+// Zero-cost when unset (one env lookup at startup).
+struct StartupTiming {
+    QElapsedTimer timer;
+    bool enabled = qEnvironmentVariableIsSet("MOODIFY_PROFILE_TIMING");
+
+    StartupTiming() { timer.start(); }
+
+    void mark(const char *phase) const
+    {
+        if (enabled)
+            qInfo() << "[startup]" << phase << timer.elapsed() << "ms";
+    }
+};
 
 
 
@@ -294,6 +314,8 @@ QString singleInstanceServerName()
 
 int main(int argc, char *argv[])
 {
+    StartupTiming timing;
+    timing.mark("process start");
     // Rendering/perf: compress high-frequency pointer events (hover
     // tracking on custom-painted widgets) so animations stay smooth
     // without burning CPU. (AA_UseHighDpiPixmaps removed: always-on and
@@ -328,6 +350,10 @@ int main(int argc, char *argv[])
     QGuiApplication::setApplicationDisplayName(QStringLiteral("Moodify"));
     QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/m.png")));
 
+    // Staged backup restore: move verified files into the app-data
+    // locations before any singleton opens the live database/settings.
+    BackupService::applyPendingRestoreIfAny();
+
     // UI language (Settings → Display): "" follows Windows. The
     // translator is a leaked static so it outlives the app; a change
     // takes effect next launch (the combo prompts for a restart).
@@ -347,6 +373,10 @@ int main(int argc, char *argv[])
 
     qRegisterMetaType<Track>("Track");
 
+    Theme::setFontScale(
+        qBound(0.8, QSettings().value(QStringLiteral("moodify/fontScale"), 1.0).toDouble(), 1.6));
+    if (Theme::themeMode() == Theme::ThemeMode::HighContrast)
+        Theme::setDarkMode(true);
     app.setStyle(Theme::createStyle());
     app.setFont(Theme::font(13));
     app.setStyleSheet(Theme::styleSheet());
@@ -361,6 +391,7 @@ int main(int argc, char *argv[])
         Theme::setDarkMode(true);
     else if (Theme::themeMode() == Theme::ThemeMode::Light)
         Theme::setDarkMode(false);
+    timing.mark("application + style + stylesheet");
 
     // Single instance: a second Moodify window would have its own player and
     // repeat/shuffle state while both write the same log/settings, which
@@ -376,19 +407,34 @@ int main(int argc, char *argv[])
     // Explicit service bundle for the widget tree. The remaining
     // singletons still own their instances; this is the migration seam
     // (see AppContext.h and docs/ARCHITECTURE.md).
-    AppContext context{
-        *Backend::instance(),
-        *PlayerController::instance(),
-        *Navigation::instance(),
-        *ArtworkCache::instance(),
-        *TrackRegistry::instance(),
-        SampleData::instance(),
-        *SavedLibrary::instance(),
-    };
+    const auto markSingleton = [&timing](const char *name) { timing.mark(name); };
+    Backend &backend = *Backend::instance();
+    markSingleton("Backend::instance");
+    PlayerController &playerController = *PlayerController::instance();
+    markSingleton("PlayerController::instance");
+    Navigation &navigation = *Navigation::instance();
+    markSingleton("Navigation::instance");
+    ArtworkCache &artworkCache = *ArtworkCache::instance();
+    markSingleton("ArtworkCache::instance");
+    TrackRegistry &trackRegistry = *TrackRegistry::instance();
+    markSingleton("TrackRegistry::instance");
+    SampleData &sampleData = SampleData::instance();
+    markSingleton("SampleData::instance");
+    SavedLibrary &savedLibrary = *SavedLibrary::instance();
+    markSingleton("SavedLibrary::instance");
+    LocalLibrary &localLibrary = *LocalLibrary::instance();
+    markSingleton("LocalLibrary::instance");
+    UserProfile &userProfile = *UserProfile::instance();
+    markSingleton("UserProfile::instance");
+    AppContext context{backend, playerController, navigation, artworkCache, trackRegistry,
+                       sampleData, savedLibrary, localLibrary, userProfile};
 
     MainWindow window(context);
+    timing.mark("MainWindow constructed");
     window.show();
-    if (const QString notice = LocalLibrary::instance()->recoveryNotice(); !notice.isEmpty()) {
+    timing.mark("window shown");
+    QTimer::singleShot(0, &app, [&timing] { timing.mark("first event-loop tick"); });
+    if (const QString notice = context.localLibrary.recoveryNotice(); !notice.isEmpty()) {
         QTimer::singleShot(0, &window, [&window, notice] {
             ModalDialog::inform(&window, QObject::tr("Library repaired"), notice);
         });
@@ -497,8 +543,8 @@ int main(int argc, char *argv[])
 
     const int devVolume = qEnvironmentVariableIntValue("SPOTIFYCLONE_VOLUME");
     if (devVolume > 0) {
-        QTimer::singleShot(700, &app, [devVolume] {
-            PlayerController::instance()->setVolume(qBound(0, devVolume, 100));
+        QTimer::singleShot(700, &app, [&context, devVolume] {
+            context.playerController.setVolume(qBound(0, devVolume, 100));
         });
     }
 

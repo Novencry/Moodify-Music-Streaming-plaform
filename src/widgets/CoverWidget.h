@@ -5,6 +5,9 @@
 
 class QEnterEvent;
 class QVariantAnimation;
+namespace moodify {
+struct AppContext;
+}
 
 
 
@@ -12,7 +15,7 @@ class CoverWidget : public QWidget
 {
     Q_OBJECT
 public:
-    explicit CoverWidget(QWidget *parent = nullptr);
+    explicit CoverWidget(moodify::AppContext &context, QWidget *parent = nullptr);
 
     void setCover(const QPixmap &cover);
     void setCover(const QString &key, const QColor &color1, const QColor &color2);
@@ -36,6 +39,7 @@ private:
     QRect playButtonRect() const;
     void animateHover(bool hovered);
 
+    moodify::AppContext &m_context;
     QPixmap m_cover;
     // Key passed to setCover(key, ...); paint re-queries the artwork cache
     // for it so late-loading (or evicted-then-refetched) artwork replaces

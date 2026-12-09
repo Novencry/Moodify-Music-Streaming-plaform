@@ -1,4 +1,5 @@
 #include "FullscreenPlayer.h"
+#include "AppContext.h"
 
 #include "ArtworkCache.h"
 #include "CoverWidget.h"
@@ -101,8 +102,9 @@ QSlider::handle:horizontal { background: #FFFFFF; border: none; width: 10px; mar
 QSlider::handle:horizontal:hover { background: #FFFFFF; }
 )";
 
-FullscreenPlayer::FullscreenPlayer(QWidget *parent)
+FullscreenPlayer::FullscreenPlayer(moodify::AppContext &context, QWidget *parent)
     : QWidget(parent)
+    , m_context(context)
 {
     setFocusPolicy(Qt::StrongFocus);
 
@@ -123,11 +125,11 @@ FullscreenPlayer::FullscreenPlayer(QWidget *parent)
     top->addWidget(minimize);
     top->addWidget(expand);
     top->addStretch(1);
-    auto *context = new QLabel(QStringLiteral("Moodify"), this);
-    context->setFont(Theme::font(12, QFont::DemiBold));
-    context->setAlignment(Qt::AlignCenter);
-    context->setStyleSheet(QStringLiteral("color:rgba(255,255,255,190);"));
-    top->addWidget(context);
+    auto *brand = new QLabel(QStringLiteral("Moodify"), this);
+    brand->setFont(Theme::font(12, QFont::DemiBold));
+    brand->setAlignment(Qt::AlignCenter);
+    brand->setStyleSheet(QStringLiteral("color:rgba(255,255,255,190);"));
+    top->addWidget(brand);
     top->addStretch(1);
     top->addSpacing(3 * 32 + 2 * 4);
     root->addLayout(top);
@@ -143,7 +145,7 @@ FullscreenPlayer::FullscreenPlayer(QWidget *parent)
 
     column->addStretch(1);
 
-    m_cover = new CoverWidget(music);
+    m_cover = new CoverWidget(m_context, music);
     m_cover->setCornerRadius(12);
     m_cover->setFixedSize(300, 300);
     auto *coverShadow = new QGraphicsDropShadowEffect(m_cover);
@@ -236,7 +238,7 @@ FullscreenPlayer::FullscreenPlayer(QWidget *parent)
     column->addStretch(1);
     content->addWidget(music, 1);
 
-    m_lyrics = new LyricsPage(this, true);
+    m_lyrics = new LyricsPage(m_context, this, true);
     content->addWidget(m_lyrics, 1);
 
     root->addLayout(content, 1);
@@ -253,7 +255,7 @@ FullscreenPlayer::FullscreenPlayer(QWidget *parent)
     // Idle chrome: every transport/top-bar widget fades together after
     // a few seconds without mouse movement (ivLyrics fullscreen does
     // the same); the artwork, title and lyrics stay on screen.
-    m_chromeWidgets = {close, minimize, expand, context, m_shuffle, previous,
+    m_chromeWidgets = {close, minimize, expand, brand, m_shuffle, previous,
                        m_playPause, next, m_repeat, m_elapsed, m_progress, m_total,
                        m_mute, m_volume};
     for (QWidget *widget : m_chromeWidgets) {
@@ -284,7 +286,7 @@ FullscreenPlayer::FullscreenPlayer(QWidget *parent)
                 update();
             });
 
-    PlayerController *player = PlayerController::instance();
+    PlayerController *player = &m_context.playerController;
     connect(player, &PlayerController::trackChanged, this, &FullscreenPlayer::updateTrack);
     connect(player, &PlayerController::playbackStateChanged, this,
             &FullscreenPlayer::updatePlayback);
@@ -319,7 +321,7 @@ FullscreenPlayer::FullscreenPlayer(QWidget *parent)
     connect(m_progress, &QSlider::sliderPressed, this, [this] { m_seeking = true; });
     connect(m_progress, &QSlider::sliderReleased, this, [this] {
         m_seeking = false;
-        PlayerController::instance()->seekTo(m_progress->value() / 1000);
+        m_context.playerController.seekTo(m_progress->value() / 1000);
         m_targetPositionMs = m_progress->value();
         m_positionClock.restart();
     });
@@ -335,7 +337,7 @@ FullscreenPlayer::FullscreenPlayer(QWidget *parent)
 
 
 
-    connect(ArtworkCache::instance(), &ArtworkCache::artworkReady, this,
+    connect(&m_context.artworkCache, &ArtworkCache::artworkReady, this,
             [this](const QString &key) {
                 if (!m_track.coverKey.isEmpty() && ArtworkCache::keyFor(m_track) == key) {
                     m_cover->setCover(m_track.coverKey, m_track.color1, m_track.color2);
@@ -429,6 +431,7 @@ void FullscreenPlayer::updatePlayback(bool playing)
     if (!playing)
         smoothTick(); // final sync to the last reported position
     updateSmoothTimer();
+    updateBlobTimer();
 }
 
 void FullscreenPlayer::updateSmoothTimer()
@@ -536,7 +539,9 @@ void FullscreenPlayer::updateBlobTimer()
 {
     if (!m_blobTimer)
         return;
-    const bool want = isVisible();
+    // As on LyricsPage: no 20 fps repaints while paused (blob phase is
+    // clock-based, so playback resumes it seamlessly).
+    const bool want = isVisible() && m_playing;
     if (want && !m_blobTimer->isActive()) {
         if (!m_blobClock.isValid())
             m_blobClock.start();
@@ -759,7 +764,7 @@ bool FullscreenPlayer::eventFilter(QObject *watched, QEvent *event)
             slider->releaseMouse();
             if (slider == m_progress) {
                 m_seeking = false;
-                PlayerController::instance()->seekTo(m_progress->value() / 1000);
+                m_context.playerController.seekTo(m_progress->value() / 1000);
                 m_targetPositionMs = m_progress->value();
                 m_positionClock.restart();
             }
@@ -772,7 +777,7 @@ bool FullscreenPlayer::eventFilter(QObject *watched, QEvent *event)
 void FullscreenPlayer::keyPressEvent(QKeyEvent *event)
 {
     pokeChrome();
-    PlayerController *player = PlayerController::instance();
+    PlayerController *player = &m_context.playerController;
     switch (event->key()) {
     case Qt::Key_Escape:
         emit closeRequested();

@@ -137,3 +137,37 @@ moodify_add_test(searchartists SOURCES tst_searchartists.cpp)
 # ToggleSwitch keyboard focus: Tab reaches every visible toggle in
 # visual order inside a Settings-style scrolled column (offscreen).
 moodify_add_test(toggletab SOURCES tst_toggletab.cpp OFFSCREEN)
+
+# AppContext injection seam: migrated pages render data from injected
+# LocalLibrary/UserProfile instances (temp DB/profile; the remaining
+# bundle entries are the singletons under QStandardPaths test mode).
+moodify_add_test(appcontext SOURCES tst_appcontext.cpp OFFSCREEN SQLITE)
+
+# Radio seeding + Play Next queue insertion (pure builders/queue logic).
+moodify_add_test(radio SOURCES tst_radio.cpp)
+
+# Downloads store + manager bookkeeping on a temp library DB.
+moodify_add_test(downloads SOURCES tst_downloads.cpp SQLITE)
+
+# Podcast RSS parsing + subscription/episode persistence (temp DB).
+moodify_add_test(podcasts SOURCES tst_podcasts.cpp SQLITE)
+
+# Release Radar feed filtering/ordering (pure builder).
+moodify_add_test(releaseradar SOURCES tst_releaseradar.cpp)
+
+# Personal mixes, smart-playlist rules, taste store, Wrapped aggregation.
+moodify_add_test(personalization SOURCES tst_personalization.cpp SQLITE)
+
+# Backup zip round-trip (stored archive, manifest checksums, staged
+# restore into test-mode app data) + playlist share codec.
+moodify_add_test(backup SOURCES tst_backup.cpp SQLITE)
+
+# Prompt playlist parsing + DJ line generation (pure logic).
+moodify_add_test(ai SOURCES tst_ai.cpp)
+
+# Theme font scale / high contrast, shortcut persistence, accessible
+# names on the player bar (offscreen widget construction).
+moodify_add_test(accessibility SOURCES tst_accessibility.cpp OFFSCREEN SQLITE)
+
+# Local tag editing round-trips (ID3v2 / FLAC fixtures built in-test).
+moodify_add_test(tags SOURCES tst_tags.cpp)
