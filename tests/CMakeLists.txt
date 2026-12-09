@@ -29,6 +29,9 @@ function(moodify_add_test name)
 
     qt_add_executable(tst_${name} ${ARG_SOURCES})
     target_link_libraries(tst_${name} PRIVATE moodify_core Qt6::Test ${ARG_LIBS})
+    if(WIN32 AND TARGET moodify_deploy_test_runtime)
+        add_dependencies(tst_${name} moodify_deploy_test_runtime)
+    endif()
     moodify_apply_warning_options(tst_${name})
     moodify_copy_test_runtime(tst_${name})
 

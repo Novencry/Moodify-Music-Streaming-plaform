@@ -365,14 +365,18 @@ if(MOODIFY_GROQ_API_KEY)
     message(STATUS "Baking a shared Groq API key into this build (release key; extractable from the binary)")
 endif()
 
-# Test runtime deployment, ONCE on the core library (not per test exe):
+# Test runtime deployment, ONCE via a custom target (not per test exe):
 # every test executable outputs into the build root in our presets, and
 # 30 parallel POST_BUILD copies of the same DLLs into that one directory
 # race each other on Windows (intermittent "Error copying file" build
-# failures, seen in CI's Debug coverage job). moodify_core is built
-# exactly once and before any test links, so its POST_BUILD copy is
-# race-free and always in place for ctest/manual runs.
-if(WIN32)
+# failures, seen in CI's Debug coverage job). A POST_BUILD on the static
+# moodify_core library also proved unreliable under CI's Ninja build
+# (edge silently never ran), so test targets depend on this custom
+# target instead: it runs exactly once, before any test links.
+if(WIN32 AND MOODIFY_BUILD_TESTS)
+    # Qt6::Test is only found by tests/CMakeLists (added later); pull it
+    # in here too so Qt6Test.dll is part of the deployment list.
+    find_package(Qt6 COMPONENTS Test QUIET)
     set(_moodify_runtime_dlls "")
     foreach(_lib IN ITEMS
             Qt6::Core Qt6::Gui Qt6::Test Qt6::Widgets
@@ -382,23 +386,26 @@ if(WIN32)
         endif()
     endforeach()
     if(_moodify_runtime_dlls)
-        add_custom_command(TARGET moodify_core POST_BUILD
+        add_custom_target(moodify_deploy_test_runtime ALL
             COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_moodify_runtime_dlls} ${CMAKE_BINARY_DIR}
-            COMMENT "Deploying Qt runtime DLLs next to test executables")
+            COMMENT "Deploying Qt runtime DLLs next to test executables"
+            VERBATIM)
     endif()
-    if(TARGET Qt6::QOffscreenIntegrationPlugin)
-        add_custom_command(TARGET moodify_core POST_BUILD
+    if(TARGET moodify_deploy_test_runtime AND TARGET Qt6::QOffscreenIntegrationPlugin)
+        add_custom_command(TARGET moodify_deploy_test_runtime POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/platforms
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                     $<TARGET_FILE:Qt6::QOffscreenIntegrationPlugin> ${CMAKE_BINARY_DIR}/platforms
-            COMMENT "Deploying qoffscreen platform plugin")
+            COMMENT "Deploying qoffscreen platform plugin"
+            VERBATIM)
     endif()
-    if(TARGET Qt6::QSQLiteDriverPlugin)
-        add_custom_command(TARGET moodify_core POST_BUILD
+    if(TARGET moodify_deploy_test_runtime AND TARGET Qt6::QSQLiteDriverPlugin)
+        add_custom_command(TARGET moodify_deploy_test_runtime POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/sqldrivers
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                     $<TARGET_FILE:Qt6::QSQLiteDriverPlugin> ${CMAKE_BINARY_DIR}/sqldrivers
-            COMMENT "Deploying QSQLite driver")
+            COMMENT "Deploying QSQLite driver"
+            VERBATIM)
     endif()
 endif()
 
