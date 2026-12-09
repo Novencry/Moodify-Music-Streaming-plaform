@@ -14,7 +14,9 @@ permissions:
 env:
   QT_VERSION: 6.8.0
   QT_KIT: win64_msvc2022_64
-  QT_MODULES: qtmultimedia,qtspeech
+  # Cache-key label only (commas are invalid in cache keys); the aqt
+  # install steps pass the modules space-separated.
+  QT_MODULES: qtmultimedia-qtspeech
 
 jobs:
   release:
@@ -43,7 +45,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: C:\Qt\${{ env.QT_VERSION }}\msvc2022_64
-          key: qt-${{ runner.os }}-${{ env.QT_VERSION }}-${{ env.QT_KIT }}-${{ env.QT_MODULES }}-v1
+          key: qt-${{ runner.os }}-${{ env.QT_VERSION }}-${{ env.QT_KIT }}-${{ env.QT_MODULES }}-v2
 
       - name: Install Qt (cache miss)
         if: steps.qt-cache.outputs.cache-hit != 'true'
