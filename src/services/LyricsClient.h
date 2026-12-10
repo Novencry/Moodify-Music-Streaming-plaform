@@ -1,10 +1,14 @@
 #pragma once
 
+#include <functional>
+
 #include <QHash>
+#include <QJsonObject>
 #include <QObject>
 #include <QSet>
 #include <QString>
 #include <QStringList>
+#include <QUrlQuery>
 
 #include "Track.h"
 
@@ -99,6 +103,16 @@ private:
     void tryLrcRed(const Query &q, int nextStep);
     void tryKuGou(const Query &q, int nextStep);
     void tryMegalobiz(const Query &q, int nextStep);
+    void tryMusixmatch(const Query &q, int nextStep);
+    void mxmEnsureSecret(const Query &q, int nextStep, std::function<void()> onReady);
+    void mxmEnsureToken(const Query &q, int nextStep, std::function<void()> onReady);
+    void mxmApiGet(const Query &q, int nextStep, const QString &method, QUrlQuery params,
+                   std::function<void(const QJsonObject &)> onOk);
+    void mxmRunSearch(const Query &q, int nextStep);
+    void mxmRunSubtitle(const Query &q, int nextStep, int commontrackId);
+    // True once the fetch was superseded or the parallel race was won:
+    // replies aborted at that point are not provider failures.
+    bool isQueryDone(const Query &q) const;
 
     static Format detectFormat(const QString &text);
     void loadDiskCache();

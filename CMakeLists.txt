@@ -206,6 +206,8 @@ qt_add_executable(MusicPlayer WIN32
     src/services/SecureTokenStore.h
     src/services/SpotifyClient.cpp
     src/services/SpotifyClient.h
+    src/services/SpotifyDownloader.cpp
+    src/services/SpotifyDownloader.h
     src/services/YouTubeClient.cpp
     src/services/YouTubeClient.h
 )

@@ -30,6 +30,7 @@
 #include "SearchPage.h"
 #include "SettingsPage.h"
 #include "SpotifyClient.h"
+#include "SpotifyDownloader.h"
 #include "Theme.h"
 #include "TitleBar.h"
 #include "TrackRegistry.h"
@@ -498,6 +499,27 @@ void MainWindow::connectSignals()
                     : QStringLiteral("You are using a local profile — there is no account to sign out of."));
         }
     });
+
+    // Direct Spotify downloader: route its progress through the player
+    // status bar so saving a playlist to mp3 is visible next to playback.
+    if (auto *downloader = Backend::instance()->downloader()) {
+        connect(downloader, &SpotifyDownloader::progress, this,
+                [](int done, int total, const QString &status) {
+                    if (total <= 0) {
+                        emit PlayerController::instance()->statusChanged(status);
+                        return;
+                    }
+                    emit PlayerController::instance()->statusChanged(
+                        QStringLiteral("%1 (%2/%3)").arg(status).arg(done).arg(total));
+                });
+        connect(downloader, &SpotifyDownloader::batchFinished, this,
+                [](int ok, int failed) {
+                    const QString message = failed == 0
+                        ? QStringLiteral("Downloaded %1 songs").arg(ok)
+                        : QStringLiteral("Downloaded %1 songs (%2 failed)").arg(ok).arg(failed);
+                    emit PlayerController::instance()->statusChanged(message);
+                });
+    }
 
     // Notifications: the service (public chart/release APIs + app
     // updates) feeds the title-bar bell; clicks navigate by category.

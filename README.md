@@ -15,6 +15,15 @@ This branch is upstream Moodify **v3.0.9** plus a full review, bug fixes, new fe
 # Changelog
 Newest first. Each entry is one round of work on this branch, with its upstream base.
 
+## 2026-12-11: direct Spotify downloader for imported playlists
+- **Upstream base:** 3.0.9.
+- **"Download as mp3":** a new item in the song right-click menu for Spotify (and YouTube) songs. It uses the same path the player already walks when a Spotify song starts — read the Spotify page for title and artist, find the YouTube match, run yt-dlp — but saves to a readable file name (`Artist - Title.mp3`) under `Music/Moodify` instead of the opaque playback cache. With ffmpeg available the file is a real mp3 with cover-art and metadata tags embedded, so Explorer previews and car stereos see the song. Without ffmpeg the file lands in its source container (webm/m4a) at the same name. If the mp3 is already on disk the menu item flips to "Show downloaded mp3" and opens the folder instead of downloading again.
+- **"Download playlist as mp3":** on the playlist page's "More" menu, queues every song in the view for download, one after the other. The player status line shows "Downloading … 42% (3/10)" while it runs. "Open download folder" sits next to it and opens the current target in Explorer.
+- **Where the files go:** defaults to `Music/Moodify`. Settings → **Storage → Download folder** has a picker to change it (and a Reset button to restore the default). The choice is remembered per profile.
+- **Why it's "direct":** this reuses work the app already did — the resolver's scraped title+artist, its YouTube match cache, its rejection list — so a song you already played once downloads without a second Spotify page fetch or a second YouTube search. Spotify sign-in is not needed (the public page is enough, the same way the Heartthrob worker does it).
+- **Not changed:** the playback cache. Streaming and prefetch keep using opaque names in AppData/Cache; these direct downloads are a separate, user-visible pile under Music.
+- **Checked:** build and all 17 test suites green. Not checked in the running app: no song has been downloaded end-to-end from a running build yet (the rebuilt exe is next to the old one you are still using, at `build\Moodify.running-locked.exe`; close your running instance to pick up the new build).
+
 ## 2026-12-09: narrow windows; streaming quality for cached songs
 - **Upstream base:** 3.0.9.
 - **Narrow windows:** the window can now be 640 px wide (it was 1080), so it fits a quarter of a portrait screen. Below 1080 px it switches to a compact layout: the library folds to its icon rail, the right panel steps aside, and the title and player bars drop their secondary buttons (theme, friend activity, devices, equalizer, fullscreen, mini-player). Opening Now playing or Queue then fills the content area; picking anything in the library or Home brings the page back. Widening the window restores the full layout as you left it.

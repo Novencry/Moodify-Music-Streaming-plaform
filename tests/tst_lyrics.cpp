@@ -7,6 +7,7 @@
 
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
+#include <QStandardPaths>
 #include <QTimer>
 
 #include <cstring>
@@ -72,15 +73,37 @@ private:
 class FakeNam : public QNetworkAccessManager
 {
 public:
+    struct Route {
+        QString urlPart;
+        QByteArray body;
+        int delayMs = 0;
+    };
+
     QByteArray lrclibBody;
     QByteArray simpBody;
     int lrclibDelayMs = 0;
     int simpDelayMs = 0;
+    QList<Route> routes;
+    QStringList requested;
+
+    int requestCount(const QString &urlPart) const
+    {
+        int n = 0;
+        for (const QString &url : requested)
+            n += url.contains(urlPart) ? 1 : 0;
+        return n;
+    }
 
 protected:
     QNetworkReply *createRequest(Operation, const QNetworkRequest &request,
                                  QIODevice *) override
     {
+        const QString url = request.url().toString();
+        requested.append(url);
+        for (const Route &route : routes) {
+            if (url.contains(route.urlPart))
+                return new FakeReply(request.url(), route.body, false, route.delayMs, this);
+        }
         const QString host = request.url().host();
         if (host == QStringLiteral("lrclib.net"))
             return new FakeReply(request.url(), lrclibBody, false, lrclibDelayMs, this);
@@ -106,6 +129,34 @@ void enableAllProviders()
         LyricsClient::setProviderEnabled(provider, true);
 }
 
+QByteArray mxmJson(int status, const QByteArray &body, const QByteArray &hint = {})
+{
+    QByteArray header = "\"status_code\":" + QByteArray::number(status);
+    if (!hint.isEmpty())
+        header += ",\"hint\":\"" + hint + "\"";
+    return "{\"message\":{\"header\":{" + header + "},\"body\":" + body + "}}";
+}
+
+// A working Musixmatch: page -> bundle (secret "testsecret", base64
+// reversed) -> token -> search -> line-synced subtitle.
+void addMusixmatchRoutes(FakeNam &nam, const QString &artist, const QString &title,
+                         int pageDelayMs = 0)
+{
+    nam.routes.append({QStringLiteral("www.musixmatch.com/search"),
+                       R"(<script src="/_next/static/chunks/pages/_app-abc123.js"></script>)",
+                       pageDelayMs});
+    nam.routes.append({QStringLiteral("_app-abc123.js"),
+                       R"(var s=x.from("==AdlJ3YlNHdzVGd".split(""));)"});
+    nam.routes.append({QStringLiteral("token.get"), mxmJson(200, R"({"user_token":"tok"})")});
+    nam.routes.append({QStringLiteral("track.search"),
+                       mxmJson(200, R"({"track_list":[{"track":{"commontrack_id":42,"track_name":")"
+                                        + title.toUtf8() + R"(","artist_name":")"
+                                        + artist.toUtf8()
+                                        + R"(","track_length":200,"has_subtitles":1}}]})")});
+    nam.routes.append({QStringLiteral("track.subtitle.get"),
+                       mxmJson(200, R"({"subtitle":{"subtitle_body":"[00:01.00] line one\n[00:03.00] line two"}})")});
+}
+
 } // namespace
 
 class TestLyricsMatch : public QObject
@@ -113,6 +164,14 @@ class TestLyricsMatch : public QObject
     Q_OBJECT
 
 private slots:
+    void initTestCase()
+    {
+        // QSettings drops every write without an organization name, which
+        // made enableOnlyProviders() a no-op.
+        QCoreApplication::setOrganizationName(QStringLiteral("MoodifyTests"));
+        QStandardPaths::setTestModeEnabled(true);
+    }
+
     void exactMatchScoresHigh()
     {
         QVERIFY(LyricsClient::isPlausibleMatch(QStringLiteral("Adele"),
@@ -256,6 +315,77 @@ private slots:
         QCOMPARE(failed.count(), 0);
         QCOMPARE(ready.at(0).at(3).value<LyricsClient::Format>(), LyricsClient::Format::Plain);
         QCOMPARE(ready.at(0).at(4).toString(), QStringLiteral("LRCLIB"));
+        enableAllProviders();
+    }
+
+    // Musixmatch's setup still running when another provider wins gets
+    // aborted; that abort must not switch Musixmatch off for the next song.
+    void musixmatchAbortedByWinnerStaysAvailable()
+    {
+        enableOnlyProviders({"lrclib", "musixmatch"});
+        {
+            FakeNam nam;
+            nam.lrclibBody = R"({"syncedLyrics":"[00:01.00]lrclib words"})";
+            nam.lrclibDelayMs = 5;
+            addMusixmatchRoutes(nam, QStringLiteral("MxmArtist1"), QStringLiteral("MxmSong1"), 300);
+            LyricsClient client(&nam);
+            QSignalSpy ready(&client, &LyricsClient::lyricsReady);
+            client.fetch(QStringLiteral("MxmArtist1"), QStringLiteral("MxmSong1"), QString(), 200,
+                         QString());
+            QVERIFY(ready.wait(3000));
+            QCOMPARE(ready.at(0).at(4).toString(), QStringLiteral("LRCLIB"));
+        }
+
+        enableOnlyProviders({"musixmatch"});
+        FakeNam nam;
+        addMusixmatchRoutes(nam, QStringLiteral("MxmArtist2"), QStringLiteral("MxmSong2"));
+        LyricsClient client(&nam);
+        QSignalSpy ready(&client, &LyricsClient::lyricsReady);
+        QSignalSpy failed(&client, &LyricsClient::lyricsFailed);
+        client.fetch(QStringLiteral("MxmArtist2"), QStringLiteral("MxmSong2"), QString(), 200,
+                     QString());
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count() + failed.count(), 1, 3000);
+        QCOMPARE(failed.count(), 0);
+        QCOMPARE(ready.at(0).at(3).value<LyricsClient::Format>(), LyricsClient::Format::Lrc);
+        QCOMPARE(ready.at(0).at(4).toString(), QStringLiteral("Musixmatch"));
+        QVERIFY(ready.at(0).at(2).toString().contains(QStringLiteral("line two")));
+        enableAllProviders();
+    }
+
+    // A token Musixmatch rejects (401) is dropped, so the next song asks
+    // for a fresh one instead of failing until the 24 h cache expires.
+    void musixmatchRejectedTokenIsRenewed()
+    {
+        enableOnlyProviders({"musixmatch"});
+        {
+            FakeNam nam;
+            addMusixmatchRoutes(nam, QStringLiteral("MxmArtist3"), QStringLiteral("MxmSong3"));
+            LyricsClient client(&nam);
+            QSignalSpy ready(&client, &LyricsClient::lyricsReady);
+            client.fetch(QStringLiteral("MxmArtist3"), QStringLiteral("MxmSong3"), QString(), 200,
+                         QString());
+            QVERIFY(ready.wait(3000));
+        }
+        {
+            FakeNam nam;
+            nam.routes.append({QStringLiteral("track.search"), mxmJson(401, "[]", "renew")});
+            addMusixmatchRoutes(nam, QStringLiteral("MxmArtist4"), QStringLiteral("MxmSong4"));
+            LyricsClient client(&nam);
+            QSignalSpy failed(&client, &LyricsClient::lyricsFailed);
+            client.fetch(QStringLiteral("MxmArtist4"), QStringLiteral("MxmSong4"), QString(), 200,
+                         QString());
+            QVERIFY(failed.wait(3000));
+            QCOMPARE(nam.requestCount(QStringLiteral("token.get")), 0);
+        }
+        FakeNam nam;
+        addMusixmatchRoutes(nam, QStringLiteral("MxmArtist5"), QStringLiteral("MxmSong5"));
+        LyricsClient client(&nam);
+        QSignalSpy ready(&client, &LyricsClient::lyricsReady);
+        client.fetch(QStringLiteral("MxmArtist5"), QStringLiteral("MxmSong5"), QString(), 200,
+                     QString());
+        QVERIFY(ready.wait(3000));
+        QCOMPARE(nam.requestCount(QStringLiteral("token.get")), 1);
+        QCOMPARE(ready.at(0).at(4).toString(), QStringLiteral("Musixmatch"));
         enableAllProviders();
     }
 };

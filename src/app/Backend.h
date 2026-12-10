@@ -11,6 +11,7 @@ namespace moodify {
 class YtDlp;
 class Player;
 class SpotifyClient;
+class SpotifyDownloader;
 class YouTubeClient;
 class LyricsClient;
 class LyricaClient;
@@ -45,6 +46,7 @@ public:
     YtDlp *ytdlp() const { return m_ytdlp; }
     Player *player() const { return m_player; }
     SpotifyClient *spotify() const { return m_spotify; }
+    SpotifyDownloader *downloader() const { return m_downloader; }
     YouTubeClient *youtube() const { return m_youtube; }
     LyricsClient *lyrics() const { return m_lyrics; }
     MetadataClient *metadata() const { return m_metadata; }
@@ -68,6 +70,7 @@ private:
     YtDlp *m_ytdlp = nullptr;
     Player *m_player = nullptr;
     SpotifyClient *m_spotify = nullptr;
+    SpotifyDownloader *m_downloader = nullptr;
     YouTubeClient *m_youtube = nullptr;
     LyricsClient *m_lyrics = nullptr;
     MetadataClient *m_metadata = nullptr;

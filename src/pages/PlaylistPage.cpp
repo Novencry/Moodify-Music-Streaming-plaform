@@ -1,6 +1,7 @@
 #include "PlaylistPage.h"
 
 #include "ArtworkCache.h"
+#include "Backend.h"
 #include "CoverWidget.h"
 #include "LocalLibrary.h"
 #include "Navigation.h"
@@ -8,6 +9,7 @@
 #include "SavedLibrary.h"
 #include "SegmentButton.h"
 #include "SegmentedTrack.h"
+#include "SpotifyDownloader.h"
 #include "Theme.h"
 #include "TrackMenu.h"
 #include "TrackTableView.h"
@@ -15,6 +17,7 @@
 #include <QButtonGroup>
 #include <QApplication>
 #include <QClipboard>
+#include <QDesktopServices>
 #include <QFrame>
 #include <QGraphicsDropShadowEffect>
 #include <QHBoxLayout>
@@ -29,6 +32,7 @@
 #include <QRandomGenerator>
 #include <QSignalBlocker>
 #include <QToolButton>
+#include <QUrl>
 #include <QVBoxLayout>
 
 
@@ -616,6 +620,31 @@ void PlaylistPage::setup(const QString &badge, const QString &title, const QStri
             if (!controller->isLiked(track))
                 controller->toggleLike(track);
         }
+    });
+    QAction *downloadAction = menu->addAction(QStringLiteral("Download playlist as mp3"));
+    connect(menu, &QMenu::aboutToShow, downloadAction, [this, downloadAction] {
+        bool anyDownloadable = false;
+        for (const Track &track : m_tracks) {
+            if (track.source == TrackSource::Spotify || track.source == TrackSource::YouTube) {
+                anyDownloadable = true;
+                break;
+            }
+        }
+        downloadAction->setEnabled(anyDownloadable && !m_tracks.isEmpty());
+    });
+    connect(downloadAction, &QAction::triggered, this, [this] {
+        auto *downloader = moodify::Backend::instance()->downloader();
+        downloader->enqueue(m_tracks);
+        emit PlayerController::instance()->statusChanged(
+            QStringLiteral("Downloading %1 songs to %2…")
+                .arg(m_tracks.size())
+                .arg(moodify::SpotifyDownloader::targetDir()));
+    });
+    QAction *openFolderAction = menu->addAction(QStringLiteral("Open download folder"));
+    connect(openFolderAction, &QAction::triggered, this, [] {
+        const QString dir = moodify::SpotifyDownloader::targetDir();
+        QDir().mkpath(dir);
+        QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
     });
     menu->addSeparator();
     QAction *artistAction = menu->addAction(QStringLiteral("Go to artist"));

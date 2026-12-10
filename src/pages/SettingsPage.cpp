@@ -13,6 +13,7 @@
 #include "SecureTokenStore.h"
 #include "UserProfile.h"
 #include "SpotifyClient.h"
+#include "SpotifyDownloader.h"
 #include "Theme.h"
 #include "ToggleSwitch.h"
 #include "YtDlp.h"
@@ -508,6 +509,51 @@ SettingsPage::SettingsPage(QWidget *parent)
         addRow(tr("Download cache"),
                tr("Songs and videos Moodify downloaded for playback"),
                cacheControl, QStringLiteral("cache downloads storage disk space clear delete"));
+    }
+
+    // Direct download folder (Download as mp3 / Download playlist).
+    {
+        auto *control = new QWidget(columnWidget);
+        auto *layout = new QVBoxLayout(control);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->setSpacing(6);
+        auto *pathLabel = new QLabel(control);
+        pathLabel->setObjectName(QStringLiteral("MutedLabel"));
+        pathLabel->setWordWrap(true);
+        auto *rowButtons = new QHBoxLayout();
+        rowButtons->setContentsMargins(0, 0, 0, 0);
+        rowButtons->setSpacing(6);
+        auto *chooseButton = new QPushButton(tr("Choose folder…"), control);
+        chooseButton->setObjectName(QStringLiteral("OutlinePill"));
+        chooseButton->setCursor(Qt::PointingHandCursor);
+        auto *resetButton = new QPushButton(tr("Reset"), control);
+        resetButton->setObjectName(QStringLiteral("OutlinePill"));
+        resetButton->setCursor(Qt::PointingHandCursor);
+        rowButtons->addWidget(chooseButton);
+        rowButtons->addWidget(resetButton);
+        rowButtons->addStretch(1);
+        layout->addWidget(pathLabel);
+        layout->addLayout(rowButtons);
+        const auto refresh = [pathLabel] {
+            pathLabel->setText(SpotifyDownloader::targetDir());
+        };
+        refresh();
+        connect(chooseButton, &QPushButton::clicked, this, [this, refresh] {
+            const QString folder = QFileDialog::getExistingDirectory(
+                this, tr("Choose download folder"), SpotifyDownloader::targetDir());
+            if (folder.isEmpty())
+                return;
+            SpotifyDownloader::setTargetDir(folder);
+            refresh();
+        });
+        connect(resetButton, &QPushButton::clicked, this, [refresh] {
+            SpotifyDownloader::setTargetDir(QString());
+            refresh();
+        });
+        addRow(tr("Download folder"),
+               tr("Where \"Download as mp3\" and \"Download playlist\" save Spotify songs"),
+               control,
+               QStringLiteral("download folder spotify mp3 save location music path"));
     }
 
     addSection(tr("Developer"));

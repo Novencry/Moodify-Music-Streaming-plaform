@@ -1,17 +1,22 @@
 #include "TrackMenu.h"
 
+#include "Backend.h"
 #include "LocalLibrary.h"
 #include "ModalDialog.h"
 #include "Navigation.h"
 #include "PlayerController.h"
+#include "SpotifyDownloader.h"
 #include "SpotifyTrackResolver.h"
 #include "Theme.h"
 
 #include <QApplication>
 #include <QClipboard>
+#include <QDesktopServices>
+#include <QFileInfo>
 #include <QMenu>
 #include <QPointer>
 #include <QRegularExpression>
+#include <QUrl>
 
 
 using namespace moodify;
@@ -179,6 +184,28 @@ void show(QWidget *parent, const Track &track, const QPoint &globalPosition, int
         QAction *rematchAction = menu->addAction(QStringLiteral("Wrong song? Find another match"));
         QObject::connect(rematchAction, &QAction::triggered, menu, [track] {
             rematchSpotifyTrack(track);
+        });
+    }
+
+    if (track.source == TrackSource::Spotify || track.source == TrackSource::YouTube) {
+        menu->addSeparator();
+        auto *downloader = moodify::Backend::instance()->downloader();
+        const QString expected = moodify::SpotifyDownloader::outputPath(
+            moodify::SpotifyDownloader::targetDir(), track);
+        const bool alreadyOnDisk = QFileInfo::exists(expected);
+        QAction *downloadAction = menu->addAction(
+            Theme::icon(QStringLiteral("download"), Theme::muted(), 16),
+            alreadyOnDisk ? QStringLiteral("Show downloaded mp3")
+                          : QStringLiteral("Download as mp3"));
+        QObject::connect(downloadAction, &QAction::triggered, menu, [track, expected, downloader] {
+            if (QFileInfo::exists(expected)) {
+                QDesktopServices::openUrl(
+                    QUrl::fromLocalFile(QFileInfo(expected).absolutePath()));
+                return;
+            }
+            downloader->enqueue(track);
+            emit PlayerController::instance()->statusChanged(
+                QStringLiteral("Downloading \"%1\"…").arg(track.title));
         });
     }
 

@@ -17,6 +17,7 @@
 #include "ScrobbleClient.h"
 #include "SecureTokenStore.h"
 #include "SpotifyClient.h"
+#include "SpotifyDownloader.h"
 #include "UpdateChecker.h"
 #include "YtDlp.h"
 #include "YouTubeClient.h"
@@ -51,6 +52,7 @@ Backend::Backend(QObject *parent)
     m_ytdlp = new YtDlp(this);
     m_player = new Player(this);
     m_spotify = new SpotifyClient(this);
+    m_downloader = new SpotifyDownloader(this);
     m_youtube = new YouTubeClient(this);
     m_lyrics = new LyricsClient(m_network, this);
     m_metadata = new MetadataClient(m_network, this);
