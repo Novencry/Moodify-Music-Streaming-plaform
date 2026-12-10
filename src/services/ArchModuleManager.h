@@ -11,6 +11,7 @@
 
 
 class QJSEngine;
+class QJSValue;
 class QNetworkAccessManager;
 namespace moodify {
 
@@ -59,12 +60,18 @@ private:
     struct LoadedModule {
         ArchModuleInfo info;
         QJSEngine *engine = nullptr;
+        // Android .arch manifest settings defaults (with QSettings
+        // overrides), handed to wrapped modules as context.settings.
+        QVariantMap androidSettings;
     };
 
     void clearLoaded();
     bool loadSingleModule(const QString &dirOrFile, LoadedModule &out);
     QVariant callModuleFunction(LoadedModule &mod, const QString &fnName,
                                 const QVariantMap &arg);
+    // Android modules are async (Promises): pump the event loop until
+    // the returned promise settles, then hand back its value.
+    QVariant settlePromise(LoadedModule &mod, const QJSValue &value);
     QVariant callModuleSearch(LoadedModule &mod, const QString &query);
     static QVariantMap trackToMap(const Track &t);
     static Track mapToTrack(const QVariantMap &m);

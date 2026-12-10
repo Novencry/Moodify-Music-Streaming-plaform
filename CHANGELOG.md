@@ -28,7 +28,14 @@ numbers in `setup/Moodify.nsi`.
   enables `MOODIFY_ARCH_MODULES` by default whenever Qt Qml is
   available (auto-disabled with a warning otherwise), `Backend`
   owns the manager, and Settings → Developer gains a JS-modules
-  section (installed list, import `.js`/`.arch`, reload).
+  section (installed list, import `.js`/`.arch`, reload). Android
+  `.arch` packages load as-is (ZIP unpack, Android manifest shape,
+  SHA-256 verification, manifest settings defaults, `fetch()` shim,
+  Promise settling, signature/result adaptation) — with one engine
+  limitation: Qt's QJSEngine parser rejects `async` shorthand syntax,
+  so modules must use promise chains on PC (shown as a load error
+  otherwise, never a crash). Playback consults arch providers before
+  the yt-dlp stream attempt.
 
 ## [3.4.9] - 2026-12-10
 

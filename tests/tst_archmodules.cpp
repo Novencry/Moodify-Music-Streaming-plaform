@@ -4,11 +4,82 @@
 #include "ArchModuleManager.h"
 #include "Track.h"
 #include "YtDlp.h"
+#include "ZipArchive.h"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QStandardPaths>
 #include <QNetworkAccessManager>
+
+namespace {
+
+// Android-style module script (async fetch + (song, context) args +
+// settings from the manifest). Written line-by-line with ordinary
+// strings: multi-line raw JS strings desync moc's lexer in this file.
+QByteArray androidStyleScript()
+{
+    // Promise-chain style (no async/await syntax): same Android
+    // signatures and fetch() usage, maximally portable across JS engines.
+    const QStringList lines = {
+        QStringLiteral("module.exports = {"),
+        QStringLiteral("  searchTracks: function(query, limit, context) {"),
+        QStringLiteral("    if (!context.settings.apiToken || context.settings.apiToken.value !== 'dev-token') return [];"),
+        QStringLiteral("    return [{ id: 'prov-9', title: 'Android Song', artists: ['Android Artist'], album: 'Android Album', duration: 200 }];"),
+        QStringLiteral("  },"),
+        QStringLiteral("  getTrackStreamUrl: function(trackId, quality, context) {"),
+        QStringLiteral("    return trackId === 'prov-9' ? { url: 'https://example.test/android.m4a', mimeType: 'audio/mp4' } : null;"),
+        QStringLiteral("  },"),
+        QStringLiteral("  getLyrics: function(song, context) {"),
+        QStringLiteral("    return fetch('https://127.0.0.1:9/lyrics')"),
+        QStringLiteral("      .catch(function(e) { return null; })"),
+        QStringLiteral("      .then(function() { return { format: 'lrc', lyrics: '[00:01.00]android style works for ' + song.title }; });"),
+        QStringLiteral("  }"),
+        QStringLiteral("};"),
+    };
+    return lines.join(QLatin1Char('\n')).toUtf8() + '\n';
+}
+
+// Android .arch manifest.json for the script above.
+QByteArray androidStyleManifest(const QByteArray &script, bool goodSha)
+{
+    const QString sha = goodSha
+        ? QString::fromLatin1(QCryptographicHash::hash(script, QCryptographicHash::Sha256).toHex())
+        : QStringLiteral("0000000000000000000000000000000000000000000000000000000000000000");
+    const QJsonObject settings{
+        {QStringLiteral("apiToken"),
+         QJsonObject{{QStringLiteral("type"), QStringLiteral("password")},
+                     {QStringLiteral("label"), QStringLiteral("Token")},
+                     {QStringLiteral("defaultValue"), QStringLiteral("dev-token")},
+                     {QStringLiteral("secret"), true}}}};
+    const QJsonObject module{
+        {QStringLiteral("id"), QStringLiteral("android-style")},
+        {QStringLiteral("name"), QStringLiteral("Android Style")},
+        {QStringLiteral("version"), QStringLiteral("2.0")},
+        {QStringLiteral("author"), QStringLiteral("test")},
+        {QStringLiteral("capabilities"),
+         QJsonArray{QStringLiteral("searchTracks"), QStringLiteral("getTrackStreamUrl"),
+                    QStringLiteral("getLyrics")}},
+        {QStringLiteral("settings"), settings}};
+    const QJsonObject root{{QStringLiteral("format"), QStringLiteral("moodify.module")},
+                           {QStringLiteral("formatVersion"), 1},
+                           {QStringLiteral("apiVersion"), 1},
+                           {QStringLiteral("entry"), QStringLiteral("provider.js")},
+                           {QStringLiteral("sha256"), sha},
+                           {QStringLiteral("module"), module}};
+    return QJsonDocument(root).toJson(QJsonDocument::Compact);
+}
+
+bool writeFile(const QString &path, const QByteArray &data)
+{
+    QFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.write(data) == data.size();
+}
+
+} // namespace
 
 using namespace moodify;
 
@@ -132,6 +203,101 @@ module.exports = {
         QCOMPARE(failSpy.count(), 0);
 
         QVERIFY(QDir(dir + QStringLiteral("/smoke-stream-module")).removeRecursively());
+    }
+
+    // Android .arch source compatibility: folder package with the
+    // Android manifest shape (sha256 verified, settings defaults
+    // plumbed into context.settings) and an async fetch()-based
+    // provider.js answering through the PC manager's synchronously
+    // shaped calls (promises settled by the manager's pump).
+    void androidStyleModuleLoadsAndAnswers()
+    {
+        const QString dir = ArchModuleManager::modulesDir() + QStringLiteral("/android-style");
+        QVERIFY(QDir().mkpath(dir));
+        const QByteArray script = androidStyleScript();
+        QVERIFY(writeFile(dir + QStringLiteral("/provider.js"), script));
+        QVERIFY(writeFile(dir + QStringLiteral("/manifest.json"), androidStyleManifest(script, true)));
+
+        QNetworkAccessManager net;
+        ArchModuleManager manager(&net);
+        QCOMPARE(manager.modules().size(), 1);
+        QVERIFY2(manager.modules().first().loaded,
+                 qPrintable(manager.modules().first().loadError));
+        QCOMPARE(manager.modules().first().name, QStringLiteral("Android Style"));
+
+        Track track;
+        track.title = QStringLiteral("Android Song");
+        track.artist = QStringLiteral("Android Artist");
+        QString lyrics;
+        QString provider;
+        QVERIFY(manager.getLyrics(track, lyrics, provider));
+        QCOMPARE(lyrics, QStringLiteral("[00:01.00]android style works for Android Song"));
+
+        const QVector<Track> found = manager.searchTracks(QStringLiteral("android"));
+        QCOMPARE(found.size(), 1);
+        QCOMPARE(found.first().title, QStringLiteral("Android Song"));
+        QCOMPARE(found.first().artist, QStringLiteral("Android Artist"));
+        QCOMPARE(found.first().durationSec, 200);
+        QCOMPARE(manager.getTrackStreamUrl(found.first()),
+                 QStringLiteral("https://example.test/android.m4a"));
+
+        QVERIFY(QDir(dir).removeRecursively());
+    }
+
+    void androidStyleBadShaIsRejected()
+    {
+        const QString dir = ArchModuleManager::modulesDir() + QStringLiteral("/android-badsha");
+        QVERIFY(QDir().mkpath(dir));
+        const QByteArray script = androidStyleScript();
+        QVERIFY(writeFile(dir + QStringLiteral("/provider.js"), script));
+        QVERIFY(writeFile(dir + QStringLiteral("/manifest.json"), androidStyleManifest(script, false)));
+
+        QNetworkAccessManager net;
+        ArchModuleManager manager(&net);
+        QCOMPARE(manager.modules().size(), 1);
+        QVERIFY(!manager.modules().first().loaded);
+        QVERIFY(manager.modules().first().loadError.contains(QStringLiteral("SHA-256")));
+
+        QVERIFY(QDir(dir).removeRecursively());
+    }
+
+    // A real .arch ZIP (stored entries) imports through
+    // importModuleFile's unpack path and loads as the same module.
+    void androidArchZipImports()
+    {
+        if (QStandardPaths::findExecutable(QStringLiteral("powershell")).isEmpty())
+            QSKIP("powershell not available for Expand-Archive");
+
+        const QByteArray script = androidStyleScript();
+        QByteArray zip;
+        QString error;
+        QVector<ZipEntry> entries;
+        entries.append({QStringLiteral("manifest.json"), androidStyleManifest(script, true)});
+        entries.append({QStringLiteral("provider.js"), script});
+        QVERIFY(writeStoredZip(entries, &zip, &error));
+        const QString zipPath = QDir::tempPath() + QStringLiteral("/moodify-android-style-test.arch");
+        QVERIFY(writeFile(zipPath, zip));
+
+        QNetworkAccessManager net;
+        ArchModuleManager manager(&net);
+        QString importError;
+        QVERIFY2(manager.importModuleFile(zipPath, &importError), qPrintable(importError));
+        QCOMPARE(manager.modules().size(), 1);
+        QVERIFY2(manager.modules().first().loaded,
+                 qPrintable(manager.modules().first().loadError));
+
+        Track track;
+        track.title = QStringLiteral("Android Song");
+        QString lyrics;
+        QString provider;
+        QVERIFY(manager.getLyrics(track, lyrics, provider));
+        QCOMPARE(lyrics, QStringLiteral("[00:01.00]android style works for Android Song"));
+
+        QFile::remove(zipPath);
+        // importModuleFile unpacks to modulesDir/<zip basename>.
+        QVERIFY(QDir(ArchModuleManager::modulesDir()
+                         + QStringLiteral("/moodify-android-style-test"))
+                    .removeRecursively());
     }
 
     void missingModuleDirIsNotFatal()

@@ -1,6 +1,9 @@
 #include "ArchModuleManager.h"
 
+#include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
@@ -103,6 +106,171 @@ function fetchJson(url, options) {
   var r = __archNet.request(opts.method || 'GET', url, opts.headers || {}, opts.body || '');
   try { return JSON.parse(r.body); } catch (e) { return null; }
 }
+// Android .arch API: global fetch() returning a Promise of a
+// Response-like object, bridged onto the synchronous __archNet.
+// Bodies are buffered by the bridge, so text()/json() resolve
+// immediately with the already-downloaded payload.
+var __archSettingsForSearch = {};
+if (typeof fetch === 'undefined') {
+  var fetch = function(url, options) {
+    var opts = options || {};
+    var headers = {};
+    var h = opts.headers;
+    if (h) {
+      if (typeof h.forEach === 'function') h.forEach(function(v, k) { headers[k] = v; });
+      else if (Array.isArray(h)) h.forEach(function(p) { headers[p[0]] = p[1]; });
+      else headers = h;
+    }
+    var body = '';
+    if (opts.body != null) body = (typeof opts.body === 'string') ? opts.body : String(opts.body);
+    var r = __archNet.request(String(opts.method || 'GET').toUpperCase(), String(url), headers, body);
+    if (r && r.error) return Promise.reject(new Error(String(r.error)));
+    if (r && !r.ok && !r.status) return Promise.reject(new Error('Network request failed'));
+    var bodyText = (r && r.body) || '';
+    var hdrs = (r && r.headers) || {};
+    return Promise.resolve({
+      ok: !!(r && r.ok),
+      status: (r && r.status) || 0,
+      headers: {
+        get: function(n) {
+          var want = String(n).toLowerCase();
+          for (var k in hdrs) if (k.toLowerCase() === want) return hdrs[k];
+          return null;
+        },
+        forEach: function(cb) { for (var k in hdrs) cb(hdrs[k], k); }
+      },
+      text: function() { return Promise.resolve(bodyText); },
+      json: function() { return Promise.resolve(JSON.parse(bodyText)); }
+    });
+  };
+}
+)JS";
+
+// Known limitation (verified on Qt 6.8): QJSEngine's parser rejects
+// `async` method shorthand / await syntax with a SyntaxError, so
+// Android modules written with async/await fail to load on PC (shown
+// as a load error in Settings) while promise-chain modules work.
+// Android's QuickJS accepts both styles.
+//
+// Android .arch compatibility wrapper, evaluated after the module
+// script: adapts Android signatures ((song, context), (trackId,
+// quality, context), Promise returns, {artists:[...]} shapes) to the
+// PC manager's single-map synchronous calls, and normalizes results
+// back. Modules written in the PC-native style (1-arg functions)
+// keep working: dispatch is by declared parameter count.
+const char kAndroidCompatBootstrap[] = R"JS(
+(function() {
+  var ex = module.exports;
+  function settingsFrom(arg) {
+    var out = {};
+    var s = (arg && arg.__archSettings) || __archSettingsForSearch || {};
+    for (var k in s) out[k] = { value: s[k] };
+    return out;
+  }
+  function songFrom(map) {
+    map = map || {};
+    var artist = map.artist || '';
+    var durMs = (map.durationSec || 0) * 1000;
+    return {
+      id: map.id || null, title: map.title || '', artist: artist,
+      artists: artist ? [artist] : [], album: map.album || null,
+      albumId: map.albumId || null, duration: durMs, durationMs: durMs,
+      durationSec: map.durationSec || 0,
+      artworkUrl: map.artworkUrl || null, thumbnailUrl: map.artworkUrl || null,
+      query: ((artist + ' - ' + (map.title || '')).trim()),
+      explicit: null, year: null, trackNumber: null, discNumber: null
+    };
+  }
+  function ctxFor(map) {
+    var s = songFrom(map);
+    return { settings: settingsFrom(map), song: s, track: s, metadata: s, item: s };
+  }
+  function chan(r, norm) {
+    if (r && typeof r.then === 'function') return r.then(function(v) { return norm(v); });
+    return norm(r);
+  }
+  function textOf(a) { return (a && typeof a === 'object') ? (a.name || '') : String(a == null ? '' : a); }
+  function normLyrics(r) {
+    if (typeof r === 'string') return r;
+    if (Array.isArray(r)) {
+      for (var i = 0; i < r.length; i++) { var n = normLyrics(r[i]); if (n) return n; }
+      return '';
+    }
+    if (r && typeof r === 'object') {
+      if (typeof r.lyrics === 'string') return r.lyrics;
+      if (typeof r.text === 'string') return r.text;
+    }
+    return '';
+  }
+  function normTracks(r) {
+    if (!r || typeof r !== 'object') return [];
+    var arr = Array.isArray(r) ? r : (r.tracks || r.items || []);
+    var out = [];
+    for (var i = 0; i < arr.length; i++) {
+      var t = arr[i];
+      if (!t) continue;
+      var artists = t.artists || (t.artist ? [t.artist] : []);
+      var artistStr = Array.isArray(artists) ? artists.map(textOf).join(', ') : String(artists);
+      var durSec = t.durationSec || Math.round((t.durationMs || ((t.duration || 0) * 1000)) / 1000);
+      out.push({
+        id: t.id || '', title: t.title || t.name || '', artist: artistStr,
+        album: (t.album && typeof t.album === 'object') ? (t.album.title || t.album.name || '') : (t.album || ''),
+        albumId: t.albumId || '', durationSec: durSec,
+        artworkUrl: t.artworkUrl || t.thumbnailUrl || ''
+      });
+    }
+    return out;
+  }
+  function normStream(r) {
+    if (typeof r === 'string') return r;
+    if (r && typeof r === 'object') return { url: r.url || r.streamUrl || '' };
+    return '';
+  }
+  function normMeta(r) {
+    if (!r || typeof r !== 'object') return {};
+    var out = {};
+    if (r.title) out.title = r.title;
+    if (r.album) out.album = (typeof r.album === 'object') ? (r.album.title || r.album.name || '') : r.album;
+    var artistStr = '';
+    if (Array.isArray(r.artists)) artistStr = r.artists.map(textOf).join(', ');
+    else if (r.artist) artistStr = String(r.artist);
+    if (artistStr) out.artist = artistStr;
+    if (r.artworkUrl) out.artworkUrl = r.artworkUrl;
+    if (r.thumbnailUrl) out.artworkUrl = r.thumbnailUrl;
+    return out;
+  }
+  function normCanvas(r) {
+    if (typeof r === 'string') return r;
+    if (r && typeof r === 'object') {
+      return { url: r.videoUrl || r.videoUrlVertical || r.animated || r.animatedVertical || r.staticImage || r.url || '' };
+    }
+    return '';
+  }
+  var norms = {
+    getLyrics: normLyrics, searchTracks: normTracks, getTrackStreamUrl: normStream,
+    getTrackMetadata: normMeta, getCanvas: normCanvas
+  };
+  for (var name in norms) {
+    (function(name) {
+      var orig = ex[name];
+      if (typeof orig !== 'function') return;
+      var androidStyle = orig.length >= 2;
+      ex[name] = function(arg) {
+        var r;
+        if (!androidStyle) {
+          r = orig(arg);
+        } else if (name === 'searchTracks') {
+          r = orig(arg, 10, { settings: settingsFrom(arg), song: null });
+        } else if (name === 'getTrackStreamUrl') {
+          r = orig(arg && arg.id, undefined, ctxFor(arg));
+        } else {
+          r = orig(songFrom(arg), ctxFor(arg));
+        }
+        return chan(r, norms[name]);
+      };
+    })(name);
+  }
+})();
 )JS";
 
 const char *const kKnownCapabilities[] = {
@@ -165,6 +333,34 @@ bool ArchModuleManager::loadSingleModule(const QString &dirOrFile, LoadedModule 
     QFileInfo fi(dirOrFile);
     QString entryJs;
     QString manifestPath;
+    QString androidSha256;
+
+    // Android .arch package dropped directly into the modules dir:
+    // unpack outside the scan dir (avoid duplicate registration with
+    // the folder import path) and load the folder.
+    if (!fi.isDir() && fi.suffix().compare(QStringLiteral("arch"), Qt::CaseInsensitive) == 0) {
+        const QString unpackDir =
+            QDir::tempPath() + QStringLiteral("/moodify-arch/") + fi.completeBaseName();
+        QDir(unpackDir).removeRecursively();
+        QDir().mkpath(unpackDir);
+        QProcess proc;
+        proc.start(QStringLiteral("powershell"),
+                   {QStringLiteral("-NoProfile"), QStringLiteral("-Command"),
+                    // ZipFile (not Expand-Archive): the .arch extension
+                    // is rejected by Expand-Archive despite ZIP content.
+                    QStringLiteral("Add-Type -AssemblyName System.IO.Compression.FileSystem; "
+                                   "[System.IO.Compression.ZipFile]::ExtractToDirectory('%1','%2')")
+                        .arg(QString(fi.absoluteFilePath()).replace('\'', "''"),
+                             QString(unpackDir).replace('\'', "''"))});
+        if (!proc.waitForFinished(15000) || proc.exitCode() != 0) {
+            out.info.id = fi.completeBaseName();
+            out.info.name = out.info.id;
+            out.info.filePath = dirOrFile;
+            out.info.loadError = tr("Failed to unpack .arch archive.");
+            return false;
+        }
+        return loadSingleModule(unpackDir, out);
+    }
 
     if (fi.isDir()) {
         manifestPath = fi.absoluteFilePath() + QStringLiteral("/manifest.json");
@@ -189,17 +385,64 @@ bool ArchModuleManager::loadSingleModule(const QString &dirOrFile, LoadedModule 
         QFile mf(manifestPath);
         if (mf.open(QIODevice::ReadOnly)) {
             const QJsonObject obj = QJsonDocument::fromJson(mf.readAll()).object();
-            if (!obj.value("id").toString().isEmpty())
-                out.info.id = obj.value("id").toString();
-            if (!obj.value("name").toString().isEmpty())
-                out.info.name = obj.value("name").toString();
-            if (!obj.value("version").toString().isEmpty())
-                out.info.version = obj.value("version").toString();
-            out.info.author = obj.value("author").toString();
-            out.info.description = obj.value("description").toString();
-            const QString mainRel = obj.value("main").toString();
-            if (!mainRel.isEmpty())
-                entryJs = fi.absoluteFilePath() + QLatin1Char('/') + mainRel;
+            const QJsonObject androidModule = obj.value(QStringLiteral("module")).toObject();
+            const bool androidManifest =
+                !androidModule.isEmpty()
+                && obj.value(QStringLiteral("format")).toString() == QStringLiteral("moodify.module");
+            if (androidManifest) {
+                // Android .arch manifest: identity lives under "module",
+                // entry script is obj.entry ("provider.js"), sha256 of
+                // the exact script bytes is verified below.
+                if (!androidModule.value(QStringLiteral("id")).toString().isEmpty())
+                    out.info.id = androidModule.value(QStringLiteral("id")).toString();
+                QString displayName = androidModule.value(QStringLiteral("displayName")).toString();
+                if (displayName.isEmpty())
+                    displayName = androidModule.value(QStringLiteral("name")).toString();
+                if (!displayName.isEmpty())
+                    out.info.name = displayName;
+                if (!androidModule.value(QStringLiteral("version")).toString().isEmpty())
+                    out.info.version = androidModule.value(QStringLiteral("version")).toString();
+                out.info.author = androidModule.value(QStringLiteral("author")).toString();
+                out.info.description = androidModule.value(QStringLiteral("description")).toString();
+                const QString entry = obj.value(QStringLiteral("entry")).toString();
+                if (!entry.isEmpty())
+                    entryJs = fi.absoluteFilePath() + QLatin1Char('/') + entry;
+                androidSha256 = obj.value(QStringLiteral("sha256")).toString().trimmed().toLower();
+                // Settings defaults (object-map or array declarations);
+                // QSettings overrides win when present.
+                const QJsonValue settingsValue = androidModule.value(QStringLiteral("settings"));
+                const auto applyDecl = [&](const QString &key, const QJsonValue &decl) {
+                    if (key.isEmpty())
+                        return;
+                    QVariant value = decl.toObject().value(QStringLiteral("defaultValue")).toVariant();
+                    const QSettings s;
+                    const QString qkey = QStringLiteral("archModules/%1/settings/%2")
+                                             .arg(out.info.id, key);
+                    if (s.contains(qkey))
+                        value = s.value(qkey);
+                    out.androidSettings.insert(key, value);
+                };
+                if (settingsValue.isObject()) {
+                    const QJsonObject settingsObj = settingsValue.toObject();
+                    for (auto it = settingsObj.begin(); it != settingsObj.end(); ++it)
+                        applyDecl(it.key(), it.value());
+                } else if (settingsValue.isArray()) {
+                    for (const QJsonValue &decl : settingsValue.toArray())
+                        applyDecl(decl.toObject().value(QStringLiteral("key")).toString(), decl);
+                }
+            } else {
+                if (!obj.value("id").toString().isEmpty())
+                    out.info.id = obj.value("id").toString();
+                if (!obj.value("name").toString().isEmpty())
+                    out.info.name = obj.value("name").toString();
+                if (!obj.value("version").toString().isEmpty())
+                    out.info.version = obj.value("version").toString();
+                out.info.author = obj.value("author").toString();
+                out.info.description = obj.value("description").toString();
+                const QString mainRel = obj.value("main").toString();
+                if (!mainRel.isEmpty())
+                    entryJs = fi.absoluteFilePath() + QLatin1Char('/') + mainRel;
+            }
         }
     }
 
@@ -217,7 +460,18 @@ bool ArchModuleManager::loadSingleModule(const QString &dirOrFile, LoadedModule 
         out.info.loadError = tr("Cannot read module script.");
         return false;
     }
-    const QString script = QString::fromUtf8(scriptFile.readAll());
+    const QByteArray scriptBytes = scriptFile.readAll();
+    if (!androidSha256.isEmpty()) {
+        const QString actual =
+            QString::fromLatin1(QCryptographicHash::hash(scriptBytes, QCryptographicHash::Sha256).toHex());
+        if (actual != androidSha256) {
+            out.info.loadError = tr("Script SHA-256 does not match the package manifest.");
+            return false;
+        }
+    }
+    QString script = QString::fromUtf8(scriptBytes);
+    if (script.startsWith(QChar(0xFEFF))) // UTF-8 BOM, tolerated by Android packages
+        script.remove(0, 1);
 
     auto *engine = new QJSEngine(this);
     auto *bridge = new ArchNetBridge(m_net, engine);
@@ -233,6 +487,17 @@ bool ArchModuleManager::loadSingleModule(const QString &dirOrFile, LoadedModule 
     const QJSValue res = engine->evaluate(script, entryJs);
     if (res.isError()) {
         out.info.loadError = res.toString();
+        engine->deleteLater();
+        return false;
+    }
+
+    // Android-style modules (async fetch, (song, context) signatures)
+    // are adapted in place; PC-native modules pass through by their
+    // declared parameter counts.
+    const QJSValue compat =
+        engine->evaluate(QString::fromLatin1(kAndroidCompatBootstrap), QStringLiteral("arch-compat"));
+    if (compat.isError()) {
+        out.info.loadError = compat.toString();
         engine->deleteLater();
         return false;
     }
@@ -286,7 +551,10 @@ bool ArchModuleManager::importModuleFile(const QString &sourcePath, QString *err
         QProcess proc;
         proc.start(QStringLiteral("powershell"),
                    {QStringLiteral("-NoProfile"), QStringLiteral("-Command"),
-                    QStringLiteral("Expand-Archive -LiteralPath '%1' -DestinationPath '%2' -Force")
+                    // ZipFile (not Expand-Archive): .arch extension is
+                    // rejected by Expand-Archive despite ZIP content.
+                    QStringLiteral("Add-Type -AssemblyName System.IO.Compression.FileSystem; "
+                                   "[System.IO.Compression.ZipFile]::ExtractToDirectory('%1','%2')")
                         .arg(QString(sourcePath).replace('\'', "''"),
                              QString(unpackDir).replace('\'', "''"))});
         if (!proc.waitForFinished(15000) || proc.exitCode() != 0) {
@@ -363,12 +631,52 @@ QVariant ArchModuleManager::callModuleFunction(LoadedModule &mod, const QString 
     if (!fn.isCallable())
         return {};
 
-    const QJSValue res = fn.call({mod.engine->toScriptValue(arg)});
+    QVariantMap enriched = arg;
+    enriched.insert(QStringLiteral("__archSettings"), mod.androidSettings);
+    const QJSValue res = fn.call({mod.engine->toScriptValue(enriched)});
     if (res.isError()) {
         qWarning() << "[arch-module]" << mod.info.id << fnName << res.toString();
         return {};
     }
-    return res.toVariant();
+    return settlePromise(mod, res);
+}
+
+QVariant ArchModuleManager::settlePromise(LoadedModule &mod, const QJSValue &value)
+{
+    if (!value.isObject() || !value.property(QStringLiteral("then")).isCallable())
+        return value.toVariant();
+    QJSEngine *engine = mod.engine;
+    engine->globalObject().setProperty(QStringLiteral("__archPromise"), value);
+    const QJSValue reg = engine->evaluate(QStringLiteral(
+        "__archSettle={done:false,result:undefined,error:''};"
+        "__archPromise.then(function(r){__archSettle.done=true;__archSettle.result=r;},"
+        "function(e){__archSettle.done=true;__archSettle.error=String(e);});"));
+    if (reg.isError()) {
+        qWarning() << "[arch-module]" << mod.info.id << "promise register:" << reg.toString();
+        return {};
+    }
+    // QV4 runs promise jobs from its event-loop integration: pump until
+    // the handlers above fire (Android modules are async throughout).
+    QElapsedTimer timer;
+    timer.start();
+    while (timer.elapsed() < 20000) {
+        const QJSValue settle =
+            engine->globalObject().property(QStringLiteral("__archSettle"));
+        if (settle.property(QStringLiteral("done")).toBool())
+            break;
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    }
+    const QJSValue settle = engine->globalObject().property(QStringLiteral("__archSettle"));
+    if (!settle.isObject() || !settle.property(QStringLiteral("done")).toBool()) {
+        qWarning() << "[arch-module]" << mod.info.id << "promise did not settle in 20s";
+        return {};
+    }
+    const QString error = settle.property(QStringLiteral("error")).toString();
+    if (!error.isEmpty()) {
+        qWarning() << "[arch-module]" << mod.info.id << "promise rejected:" << error;
+        return {};
+    }
+    return settle.property(QStringLiteral("result")).toVariant();
 }
 
 QVariant ArchModuleManager::callModuleSearch(LoadedModule &mod, const QString &query) {
@@ -380,10 +688,12 @@ QVariant ArchModuleManager::callModuleSearch(LoadedModule &mod, const QString &q
     QJSValue fn = exportsVal.property(QStringLiteral("searchTracks"));
     if (!fn.isCallable())
         return {};
+    mod.engine->globalObject().setProperty(QStringLiteral("__archSettingsForSearch"),
+                                            mod.engine->toScriptValue(mod.androidSettings));
     const QJSValue res = fn.call({QJSValue(query)});
     if (res.isError())
         return {};
-    return res.toVariant();
+    return settlePromise(mod, res);
 }
 
 QVector<Track> ArchModuleManager::searchTracks(const QString &query) {
