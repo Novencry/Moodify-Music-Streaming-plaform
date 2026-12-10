@@ -63,6 +63,28 @@ QString scrubLogText(const QString &text)
     return scrubbed;
 }
 
+// The vectored crash handler in main.cpp appends one symbolized stack
+// per crash to crash-stack.log. Reports flagged crashedLastSession used
+// to carry only the (usually crash-free) log tail, leaving the actual
+// faulting stack invisible in the filed issue; include the most recent
+// crash block so the report says what died.
+QString readCrashStackTail(int maxChars)
+{
+    const QString path = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+        + QStringLiteral("/crash-stack.log");
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+        return {};
+    const QString all = QString::fromUtf8(file.readAll());
+    const int start = all.lastIndexOf(QStringLiteral("=== Moodify crash"));
+    if (start < 0)
+        return {};
+    QString tail = all.mid(start);
+    if (tail.size() > maxChars)
+        tail = tail.left(maxChars);
+    return tail;
+}
+
 QString readLogTail(int maxLines)
 {
     const QString path = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
@@ -157,6 +179,12 @@ QJsonObject DiagnosticsReporter::collectSnapshot() const
     snapshot.insert(QStringLiteral("settings"), settingsSummary);
 
     snapshot.insert(QStringLiteral("logTail"), readLogTail(200));
+
+    if (m_crashedLastSession) {
+        const QString stack = readCrashStackTail(4000);
+        if (!stack.isEmpty())
+            snapshot.insert(QStringLiteral("crashStackTail"), scrubLogText(stack));
+    }
     return snapshot;
 }
 

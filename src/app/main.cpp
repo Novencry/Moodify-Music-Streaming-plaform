@@ -531,6 +531,32 @@ int main(int argc, char *argv[])
         || qEnvironmentVariableIsSet("SPOTIFYCLONE_SCREENSHOT");
     const QString instanceServerName = singleInstanceServerName();
 
+    // Early single-instance probe, before anything is constructed: a
+    // queued launch that only forwards its arguments to the running
+    // instance must not first build the whole Backend/MainWindow (which
+    // opened the SQLite library, spawned the DSP audio thread and fed
+    // the global thread pools) just to _Exit(0) moments later. Doing
+    // that flooded the shared log with interleaved startup lines and
+    // ended in "QWaitCondition: Destroyed while threads are still
+    // waiting" at process teardown (diagnostics #5). A missing server
+    // fails fast on Windows named pipes, so first launches pay no
+    // meaningful wait; 250 ms caps a wedged stale pipe.
+    if (!allowMultipleInstances) {
+        QLocalSocket probe;
+        probe.connectToServer(instanceServerName);
+        if (probe.waitForConnected(250)) {
+            const QString payload =
+                QCoreApplication::arguments().mid(1).join(QLatin1Char('\n'));
+            // Always send at least a newline so the running instance's
+            // readyRead fires and raises its window on plain relaunch.
+            probe.write(payload.isEmpty() ? QByteArray("\n") : payload.toUtf8());
+            probe.waitForBytesWritten(1000);
+            qInfo() << "Forwarded launch to the running Moodify instance";
+            std::fflush(nullptr);
+            _Exit(0);
+        }
+    }
+
     // Explicit service bundle for the widget tree. The remaining
     // singletons still own their instances; this is the migration seam
     // (see AppContext.h and docs/ARCHITECTURE.md).
@@ -585,85 +611,42 @@ int main(int argc, char *argv[])
         });
     }
 
+    // The early probe above already established that no other instance
+    // is listening, so this process owns the single-instance pipe: set
+    // up the forwarding server unconditionally.
     QLocalServer *instanceServer = nullptr;
     if (!allowMultipleInstances) {
-        // Async single-instance probe (was a blocking waitForConnected
-        // before the window existed): if a first instance answers,
-        // forward this launch and quit; otherwise (error/timeout)
-        // set up our own listening server. The server is only created
-        // after the probe fails, so removeServer() can never unlink a
-        // live instance's pipe from under the probe.
-        auto *probe = new QLocalSocket(&app);
-        auto settled = std::make_shared<bool>(false);
-        auto setupInstanceServer = [&app, &window, instanceServerName, &instanceServer, settled]() {
-            if (*settled)
-                return;
-            *settled = true;
-            instanceServer = new QLocalServer(&app);
-            QLocalServer::removeServer(instanceServerName);
-            if (instanceServer->listen(instanceServerName)) {
-                QObject::connect(instanceServer, &QLocalServer::newConnection, &app,
-                        [&instanceServer, &window] {
-                            QLocalSocket *socket = instanceServer->nextPendingConnection();
-                            if (!socket)
-                                return;
-                            QObject::connect(socket, &QLocalSocket::readyRead, &window,
-                                    [socket, &window] {
-                                        const QString payload =
-                                            QString::fromUtf8(socket->readAll());
-                                        window.restoreFromTray();
-                                        qInfo() << "Single instance: received forwarded launch";
-                                        // A Windows toast click forwards
-                                        // --notification-id=<base64url id>; open it
-                                        // exactly like a bell-row click.
-                                        for (const QString &arg :
-                                             payload.split(QLatin1Char('\n'),
-                                                           Qt::SkipEmptyParts)) {
-                                            const QString id =
-                                                notificationIdFromLaunchArgument(arg.trimmed());
-                                            if (!id.isEmpty())
-                                                window.activateNotificationById(id);
-                                        }
-                                        socket->disconnectFromServer();
-                                    });
-                            QObject::connect(socket, &QLocalSocket::disconnected, socket,
-                                    &QObject::deleteLater);
-                        });
-            }
-        };
-        QObject::connect(probe, &QLocalSocket::connected, &app,
-                [probe, &app, &window, settled]() {
-                    *settled = true;
-                    const QString payload =
-                        QCoreApplication::arguments().mid(1).join(QLatin1Char('\n'));
-                    // Always send at least a newline so the running instance's
-                    // readyRead fires and raises its window on plain relaunch.
-                    probe->write(payload.isEmpty() ? QByteArray("\n") : payload.toUtf8());
-                    probe->waitForBytesWritten(1000);
-                    qInfo() << "Forwarded launch to the running Moodify instance";
-                    // Terminate immediately, like the old pre-exec
-                    // return from main() did: quit() can be vetoed by
-                    // tray-hidden windows, and even exit() left this
-                    // process hanging in static/thread-pool teardown
-                    // (the fully-constructed duplicate shares leaked
-                    // singletons with the running instance's lifetime).
-                    // This instance only forwarded a launch, so skipping
-                    // teardown is safe; the window close above still
-                    // saves geometry state first.
-                    window.close();
-                    std::fflush(nullptr);
-                    _Exit(0);
-                });
-        QObject::connect(probe, &QLocalSocket::errorOccurred, &app,
-                [probe, setupInstanceServer](QLocalSocket::LocalSocketError) {
-                    setupInstanceServer();
-                    probe->deleteLater();
-                });
-        QTimer::singleShot(1000, probe, [probe, setupInstanceServer]() {
-            setupInstanceServer();
-            probe->deleteLater();
-        });
-        probe->connectToServer(instanceServerName);
+        instanceServer = new QLocalServer(&app);
+        QLocalServer::removeServer(instanceServerName);
+        if (instanceServer->listen(instanceServerName)) {
+            QObject::connect(instanceServer, &QLocalServer::newConnection, &app,
+                    [&instanceServer, &window] {
+                        QLocalSocket *socket = instanceServer->nextPendingConnection();
+                        if (!socket)
+                            return;
+                        QObject::connect(socket, &QLocalSocket::readyRead, &window,
+                                [socket, &window] {
+                                    const QString payload =
+                                        QString::fromUtf8(socket->readAll());
+                                    window.restoreFromTray();
+                                    qInfo() << "Single instance: received forwarded launch";
+                                    // A Windows toast click forwards
+                                    // --notification-id=<base64url id>; open it
+                                    // exactly like a bell-row click.
+                                    for (const QString &arg :
+                                         payload.split(QLatin1Char('\n'),
+                                                       Qt::SkipEmptyParts)) {
+                                        const QString id =
+                                            notificationIdFromLaunchArgument(arg.trimmed());
+                                        if (!id.isEmpty())
+                                            window.activateNotificationById(id);
+                                    }
+                                    socket->disconnectFromServer();
+                                });
+                        QObject::connect(socket, &QLocalSocket::disconnected, socket,
+                                &QObject::deleteLater);
+                    });
+        }
     }
 
 

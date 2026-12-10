@@ -157,6 +157,12 @@ PlayerController::PlayerController(QObject *parent)
         scrobbleFinalized(false, fraction);
         m_stats->finalizeCurrent(false, fraction);
     });
+    // Close the stats database while a QCoreApplication still exists
+    // (registered after the finalize handler above, so it runs second):
+    // otherwise ~ListeningStats runs during ~QCoreApplication teardown
+    // and QSqlDatabase warns on every quit (diagnostics #11/#12/#14/#15).
+    connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this,
+            [this] { if (m_stats) m_stats->closeDatabase(); });
 
     m_resolver = new YtDlp(this);
     connect(m_resolver, &YtDlp::audioReady, this, &PlayerController::onAudioReady);

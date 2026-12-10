@@ -209,6 +209,7 @@ signals:
 
 private:
     bool openDatabase();
+    void closeDatabase();
     void recoverIfDamaged(const QString &path);
     int salvageFrom(const QString &damagedPath);
     bool touchPlaylist(int playlistId);

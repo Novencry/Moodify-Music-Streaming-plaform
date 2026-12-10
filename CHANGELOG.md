@@ -6,6 +6,42 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
+## [3.4.9] - 2026-12-10
+
+### Added
+- **Together listening sessions**: host or join a shared listening room
+  by code (PlayerBar Together button) — host-authoritative queue,
+  position and play-state sync, guest control and add-track requests
+  with approvals, over the same relay protocol as the Android app.
+  Discord presence advertises the room while active, so friends can
+  join straight from Listen Along clicks.
+
+### Fixed
+- **Diagnostics-reported shutdown warnings** (from the 3.4.3–3.4.8
+  automated reports): the DSP engine now destroys itself on its own
+  audio thread instead of being deleted from the GUI thread
+  (`QObject::killTimer: Timers cannot be stopped from another
+  thread` on every quit); the SQLite library/stats connections close
+  on `aboutToQuit` instead of during `~QCoreApplication` teardown
+  (`QSqlDatabase requires a QCoreApplication` on every quit); and a
+  second launch now probes for a running instance *before*
+  constructing anything, so a forwarding launch no longer builds the
+  whole app (database, audio thread, thread pools) just to exit
+  (`QWaitCondition: Destroyed while threads are still waiting` plus a
+  flooded shared log). Crash reports flagged "crashed last session"
+  now also carry the most recent `crash-stack.log` stack, so the
+  filed issue shows what actually died.
+
+### Changed
+- **Packaging hardening**: CMake now requires `windeployqt` (a build
+  without the Qt runtime fails configure loudly instead of silently
+  shipping an unrunnable exe/installer); `make-setup.ps1` refreshes
+  `PATH` before tool discovery, validates staged binaries are real PE
+  executables (an unpulled Git-LFS `yt-dlp.exe` pointer is no longer
+  packaged as a ~130-byte stub), errors early when the build dir is
+  unconfigured, and locates `vc_redist.x64.exe` in the installed
+  MSVC toolchain.
+
 ## [3.4.8] - 2026-12-09
 
 ### Changed

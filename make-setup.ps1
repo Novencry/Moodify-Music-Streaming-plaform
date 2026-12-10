@@ -21,6 +21,10 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+
+# Pick up tools installed after this shell started (ffmpeg, yt-dlp, NSIS).
+$env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' +
+            [Environment]::GetEnvironmentVariable('Path', 'User')
 $root = $PSScriptRoot
 $buildDir = Join-Path $root "build"
 $distDir = Join-Path $root "dist"
@@ -40,6 +44,34 @@ function Find-Makensis {
         if (Test-Path $candidate) { return $candidate }
     }
     throw "makensis.exe not found. Install NSIS (https://nsis.sourceforge.io) or extract the portable zip to C:\Users\denze\tools\nsis, or pass -Makensis <path>."
+}
+
+# A vendored binary that was never pulled through Git LFS is a ~130-byte
+# text pointer, and a truncated copy can pass Test-Path while being
+# useless. Require a real PE header and a sane size before staging.
+function Assert-PeBinary {
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$Label
+    )
+    if (-not (Test-Path $Path)) { throw "$Label not found: $Path" }
+
+    $item = Get-Item $Path
+    if ($item.Length -lt 64KB) {
+        throw "$Label looks like a Git LFS pointer or truncated file ($($item.Length) bytes): $Path. Run 'git lfs pull' and retry."
+    }
+
+    $stream = [System.IO.File]::OpenRead($Path)
+    try {
+        $b0 = $stream.ReadByte()
+        $b1 = $stream.ReadByte()
+    }
+    finally {
+        $stream.Dispose()
+    }
+    if ($b0 -ne 0x4D -or $b1 -ne 0x5A) {
+        throw "$Label is not a Windows executable (missing MZ header): $Path"
+    }
 }
 
 # Verify a vendored tool against the hashes that scripts\fetch-tools.ps1
@@ -67,6 +99,9 @@ function Assert-VendoredTool([string]$Path) {
 }
 
 function Invoke-Build {
+    if (-not (Test-Path (Join-Path $buildDir "CMakeCache.txt"))) {
+        throw "Build directory is not configured: $buildDir. Run scripts\build.ps1 once, then re-run make-setup.ps1."
+    }
     $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
     if (-not (Test-Path $vswhere)) { throw "vswhere.exe not found; cannot locate the MSVC environment." }
     $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
@@ -90,6 +125,7 @@ else {
 
 $exe = Join-Path $buildDir "Moodify.exe"
 if (-not (Test-Path $exe)) { throw "Built executable not found: $exe" }
+Assert-PeBinary -Path $exe -Label "Built executable"
 
 Write-Host "Staging files into $stageDir ..." -ForegroundColor Cyan
 if (Test-Path $stageDir) { Remove-Item $stageDir -Recurse -Force }
@@ -109,8 +145,29 @@ Get-ChildItem $buildDir -File -Filter *.dll |
                                     "Qt6Quick.dll", "Qt6OpenGL.dll",
                                     "Qt6MultimediaWidgets.dll", "Qt6Concurrent.dll") } |
     ForEach-Object { Copy-Item $_.FullName $stageDir }
+# windeployqt does not copy the Microsoft VC++ redistributable, and
+# nothing puts vc_redist.x64.exe in the build dir: look in the installed
+# MSVC toolchain when it is not already staged there.
 $redist = Join-Path $buildDir "vc_redist.x64.exe"
-if (Test-Path $redist) { Copy-Item $redist $stageDir }
+if (-not (Test-Path $redist)) {
+    $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+    if (Test-Path $vswhere) {
+        $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+        if ($vsPath) {
+            $candidate = Get-ChildItem (Join-Path $vsPath "VC\Redist\MSVC") -Recurse -File -Filter "vc_redist.x64.exe" -ErrorAction SilentlyContinue |
+                Sort-Object FullName -Descending |
+                Select-Object -First 1
+            if ($candidate) { $redist = $candidate.FullName }
+        }
+    }
+}
+if (Test-Path $redist) {
+    Copy-Item $redist $stageDir
+    Write-Host "Staged vc_redist.x64.exe from $redist" -ForegroundColor Cyan
+}
+else {
+    Write-Warning "vc_redist.x64.exe not found; the installer will require the VC++ 2015-2022 x64 runtime to be installed separately."
+}
 
 # ffmpeg.exe is required by the Player DSP pipeline (10-band EQ); without it
 # the EQ silently bypasses on machines that have no ffmpeg on PATH.
@@ -131,6 +188,7 @@ else {
     if ($ffmpegCmd) { $ffmpegExe = $ffmpegCmd.Source }
 }
 if ($ffmpegExe) {
+    Assert-PeBinary -Path $ffmpegExe -Label "ffmpeg"
     if ($ffmpegExe -eq $vendoredFfmpeg) { Assert-VendoredTool $ffmpegExe }
     Copy-Item $ffmpegExe $stageDir
     Write-Host "Staged ffmpeg.exe from $ffmpegExe" -ForegroundColor Cyan
@@ -146,7 +204,18 @@ foreach ($candidate in @(
     (Join-Path $root "assets\tools\yt-dlp.exe"),
     (Join-Path $buildDir "yt-dlp.exe")
 )) {
-    if (Test-Path $candidate) { $ytdlpExe = $candidate; break }
+    if (Test-Path $candidate) {
+        # An unpulled LFS pointer would otherwise be packaged as a
+        # ~130-byte yt-dlp.exe: warn and try the next candidate / PATH.
+        try {
+            Assert-PeBinary -Path $candidate -Label "yt-dlp"
+            $ytdlpExe = $candidate
+            break
+        }
+        catch {
+            Write-Warning $_.Exception.Message
+        }
+    }
 }
 if (-not $ytdlpExe) {
     $ytdlpCmd = Get-Command yt-dlp -ErrorAction SilentlyContinue

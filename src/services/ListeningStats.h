@@ -41,6 +41,11 @@ public:
     explicit ListeningStats(const QString &databasePath, QObject *parent = nullptr);
     ~ListeningStats() override;
 
+    // Closes and deregisters the connection. Called on aboutToQuit by
+    // the owner (after the final play is finalized); the destructor
+    // calls it too, but only while a QCoreApplication still exists.
+    void closeDatabase();
+
     void recordStart(const Track &track);
     void finalizeCurrent(bool completedNaturally, double fractionPlayed);
     int scoringBonus(const Track &track) const;

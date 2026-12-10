@@ -2,6 +2,7 @@
 
 #include "TrackRegistry.h"
 
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
@@ -34,10 +35,20 @@ ListeningStats::ListeningStats(const QString &databasePath, QObject *parent)
         ? QStringLiteral("moodify-listening-stats")
         : QStringLiteral("moodify-listening-stats-%1")
               .arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
+    // No aboutToQuit close here: the owner registers one after its
+    // finalize-the-current-play handler, so the last write lands before
+    // the connection closes (see PlayerController's constructor).
 }
 
 ListeningStats::~ListeningStats()
 {
+    closeDatabase();
+}
+
+void ListeningStats::closeDatabase()
+{
+    if (!QCoreApplication::instance())
+        return;
     if (QSqlDatabase::contains(m_connectionName)) {
         {
             QSqlDatabase database = QSqlDatabase::database(m_connectionName);

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(MusicPlayer VERSION 3.4.8 LANGUAGES CXX)
+project(MusicPlayer VERSION 3.4.9 LANGUAGES CXX)
 
 # Default to Release so a bare `cmake -S . -B build` is never an
 # unoptimized accidental build.
@@ -503,15 +503,37 @@ include(cmake/StyleLint.cmake)
 add_dependencies(MusicPlayer StyleLint)
 
 if(WIN32)
-    find_program(WINDEPLOYQT_EXE windeployqt HINTS "${QT6_INSTALL_PREFIX}/bin")
-    if(WINDEPLOYQT_EXE)
-        add_custom_command(TARGET MusicPlayer POST_BUILD
-            COMMAND "${WINDEPLOYQT_EXE}" --no-opengl-sw
-                    --no-system-d3d-compiler --no-system-dxc-compiler
-                    --no-quick-import
-                    --dir "$<TARGET_FILE_DIR:MusicPlayer>" "$<TARGET_FILE:MusicPlayer>"
-            COMMENT "Deploying Qt runtime next to Moodify.exe")
+    # Qt's bin directory, derived from the Qt6 CMake package location.
+    get_filename_component(QT6_BIN_DIR "${Qt6_DIR}/../../../bin" ABSOLUTE)
+
+    # Older configurations may have cached a NOTFOUND or stale path. Clear it
+    # so a Qt install/move is picked up on the next configure.
+    if(DEFINED WINDEPLOYQT_EXE AND (NOT WINDEPLOYQT_EXE OR NOT EXISTS "${WINDEPLOYQT_EXE}"))
+        unset(WINDEPLOYQT_EXE CACHE)
     endif()
+
+    # NO_CACHE: keep the lookup fresh instead of persisting a failed result.
+    find_program(WINDEPLOYQT_EXE windeployqt
+        HINTS "${QT6_INSTALL_PREFIX}/bin" "${QT6_BIN_DIR}"
+        NO_CACHE)
+
+    # Required, not optional: without windeployqt the build produces an
+    # exe that cannot start outside a Qt developer machine, and the
+    # installer would silently ship that broken layout.
+    if(NOT WINDEPLOYQT_EXE)
+        message(FATAL_ERROR
+            "windeployqt was not found. It ships with Qt and is required to put "
+            "the Qt runtime next to Moodify.exe; without it the build directory "
+            "and the installer are not runnable. Install the full Qt 6 MSVC kit or "
+            "pass -DWINDEPLOYQT_EXE=<path> to CMake.")
+    endif()
+
+    add_custom_command(TARGET MusicPlayer POST_BUILD
+        COMMAND "${WINDEPLOYQT_EXE}" --no-opengl-sw
+                --no-system-d3d-compiler --no-system-dxc-compiler
+                --no-quick-import
+                --dir "$<TARGET_FILE_DIR:MusicPlayer>" "$<TARGET_FILE:MusicPlayer>"
+        COMMENT "Deploying Qt runtime next to Moodify.exe")
 endif()
 
 # Console diagnostic: downloads and plays a YouTube video id for a few seconds.

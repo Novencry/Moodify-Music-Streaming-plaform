@@ -87,10 +87,25 @@ LocalLibrary::LocalLibrary(const QString &databasePath, QObject *parent)
 {
     m_databasePath = databasePath;
     m_available = openDatabase();
+    // Close while the application object still exists: the singleton is
+    // parented to qApp, so its destructor otherwise runs during
+    // ~QCoreApplication, after QCoreApplication::instance() has been
+    // cleared, and QSqlDatabase warns "requires a QCoreApplication"
+    // (and may refuse the removal) on every quit.
+    if (QCoreApplication::instance())
+        connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this,
+                [this] { closeDatabase(); });
 }
 
 LocalLibrary::~LocalLibrary()
 {
+    closeDatabase();
+}
+
+void LocalLibrary::closeDatabase()
+{
+    if (!QCoreApplication::instance())
+        return;
     if (QSqlDatabase::contains(m_connectionName)) {
         {
             QSqlDatabase database = QSqlDatabase::database(m_connectionName);

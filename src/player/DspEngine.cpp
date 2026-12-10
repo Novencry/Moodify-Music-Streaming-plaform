@@ -70,10 +70,17 @@ DspEngine *DspEngine::create()
 void DspEngine::shutdown()
 {
     QThread *thread = m_thread;
-    QMetaObject::invokeMethod(this, [this] { stopOnThread(); }, Qt::BlockingQueuedConnection);
+    // Destroy on the audio thread itself, not the caller's: `this` lives
+    // there, and deleting it from the GUI thread made ~QObject try to
+    // stop the pump timer (and other thread-owned children) from the
+    // wrong thread ("QObject::killTimer: Timers cannot be stopped from
+    // another thread" on every quit, diagnostics #11/#12).
+    const bool stopped = QMetaObject::invokeMethod(
+        this, [this] { stopOnThread(); delete this; }, Qt::BlockingQueuedConnection);
+    if (!stopped) // thread already gone: affinity no longer matters
+        delete this;
     thread->quit();
     thread->wait();
-    delete this;
     delete thread;
 }
 
