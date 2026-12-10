@@ -99,11 +99,11 @@ Backend::Backend(QObject *parent)
     m_ai = new AiClient(m_network, this);
     markBackend("remaining clients");
 #ifdef MOODIFY_ARCH_MODULES
-    // Custom .arch JS lyrics modules (opt-in build): LyricsClient's
-    // fetch() consults this before the provider waterfall. The
-    // manager was previously never instantiated, deadening the path.
-    if (auto *arch = new ArchModuleManager(m_network, this))
-        m_lyrics->setArchModuleManager(arch);
+    // Custom .arch JS modules (Android parity): LyricsClient's
+    // fetch() consults this before the provider waterfall. Kept as a
+    // Backend member so Settings can list/import/reload modules.
+    m_archModules = new ArchModuleManager(m_network, this);
+    m_lyrics->setArchModuleManager(m_archModules);
 #endif
 }
 

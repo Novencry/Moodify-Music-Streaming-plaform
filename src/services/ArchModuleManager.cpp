@@ -526,7 +526,7 @@ QString ArchModuleManager::getHiResStreamUrl(const Track &track) {
     return {};
 }
 
-#include "ArchModuleManager.moc"
-
 } // namespace moodify
+
+#include "ArchModuleManager.moc"
 

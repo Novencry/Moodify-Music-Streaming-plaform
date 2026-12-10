@@ -6,6 +6,30 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
+## [Unreleased] - hybrid playback + lyrics parity
+
+### Added
+- **Stream-first playback (Android method)**: playback now resolves a
+  progressive stream URL (`yt-dlp -g`) and starts playing immediately,
+  falling back to the resumable download cache on any failure — and to
+  a forced download if a stream dies mid-play. Downloads gained
+  `--continue` (interrupted transfers resume from their `.part` file),
+  and streamed songs can fill the cache in the background while they
+  play (Settings → Playback: "Stream songs first", on by default).
+  Expiring stream URLs are never persisted into the playback session.
+- **Lyrics parity with Android**: **YouLyPlus** provider (TTML across
+  five mirrors, then word-timed LRC — same service as the Android
+  `youlyplus` module) and a **YouTube auto-subtitles** provider
+  (yt-dlp caption track converted to LRC, rolling-cue deduped) join
+  the parallel provider race. The karaoke word fill now sweeps as a
+  clipped left-to-right fill inside each word, matching the Android
+  accompanist renderer instead of blending per-word alpha.
+- **`.arch` JS modules wired on** (Android parity): the build now
+  enables `MOODIFY_ARCH_MODULES` by default whenever Qt Qml is
+  available (auto-disabled with a warning otherwise), `Backend`
+  owns the manager, and Settings → Developer gains a JS-modules
+  section (installed list, import `.js`/`.arch`, reload).
+
 ## [3.4.9] - 2026-12-10
 
 ### Added

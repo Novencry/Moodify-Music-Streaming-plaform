@@ -31,6 +31,13 @@ void PlayerController::saveSession() const
     // only touches its own copy.
     PlaybackSession session;
     session.queue = m_playback.queue();
+    // Streamed YouTube URLs expire within hours: never persist them.
+    // Clearing the path makes the restore re-resolve the track (the
+    // opportunistic cache fill usually has the file by then anyway).
+    for (Track &track : session.queue) {
+        if (track.localFile.contains(QStringLiteral("googlevideo.com")))
+            track.localFile.clear();
+    }
     session.currentIndex = m_playback.currentIndex();
     session.positionMs = m_positionMs;
     const QString path = defaultPlaybackSessionPath();
@@ -57,6 +64,9 @@ bool PlayerController::restoreSession()
             && !track.localFile.startsWith(QStringLiteral("http://"), Qt::CaseInsensitive)
             && !track.localFile.startsWith(QStringLiteral("https://"), Qt::CaseInsensitive)
             && !QFile::exists(track.localFile))
+            track.localFile.clear();
+        // Expiring stream URLs from a previous session must re-resolve.
+        if (track.localFile.contains(QStringLiteral("googlevideo.com")))
             track.localFile.clear();
     }
 

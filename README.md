@@ -10,6 +10,13 @@ required for most features.
 - **Radio & Play Next** from every track/artist/album menu.
 - **Downloads & offline mode**: per-playlist downloads, a Downloaded view,
   cache management, and an offline-only playback toggle.
+- **Stream-first playback** (hybrid, from the Android app's method):
+  songs start from a progressive stream and fall back to the resumable
+  download cache automatically; streamed songs can cachefill in the
+  background while they play (Settings → Playback).
+- **Lyrics parity with Android**: YouLyPlus (TTML/word-timed) and
+  YouTube auto-subtitles providers join the race, and the karaoke
+  fill sweeps inside each word like the Android renderer.
 - **Podcasts**: RSS subscriptions with episode lists, auto-downloads, and
   per-episode resume positions.
 - **Release Radar** on Home plus bell notifications for new releases from

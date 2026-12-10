@@ -165,7 +165,14 @@ PlayerController::PlayerController(QObject *parent)
             [this] { if (m_stats) m_stats->closeDatabase(); });
 
     m_resolver = new YtDlp(this);
+#ifdef MOODIFY_ARCH_MODULES
+    // .arch providers sit first in the playback chain (resolver only;
+    // prefetch/downloads keep the yt-dlp path so files land in cache).
+    if (auto *arch = Backend::instance()->archModules())
+        m_resolver->setArchModuleManager(arch);
+#endif
     connect(m_resolver, &YtDlp::audioReady, this, &PlayerController::onAudioReady);
+    connect(m_resolver, &YtDlp::streamReady, this, &PlayerController::onStreamReady);
     connect(m_resolver, &YtDlp::audioFailed, this, &PlayerController::onAudioFailed);
     connect(m_resolver, &YtDlp::audioProgress, this, [this](const QString &status) {
         emit statusChanged(status);
@@ -189,6 +196,18 @@ PlayerController::PlayerController(QObject *parent)
     m_prefetcher = new YtDlp(this);
     connect(m_prefetcher, &YtDlp::audioReady, this, &PlayerController::onPrefetchAudioReady);
     connect(m_prefetcher, &YtDlp::audioFailed, this, &PlayerController::onPrefetchAudioFailed);
+
+    // Opportunistic cache fill for streamed playback (see m_cacheFiller):
+    // completions are logged only — they must never take over playback.
+    m_cacheFiller = new YtDlp(this);
+    connect(m_cacheFiller, &YtDlp::audioReady, this,
+            [](const Track &track, const QString &filePath) {
+                qInfo() << "Cached streamed track" << track.title << "->" << filePath;
+            });
+    connect(m_cacheFiller, &YtDlp::audioFailed, this,
+            [](const Track &track, const QString &error) {
+                qWarning() << "Cache fill failed for" << track.title << ":" << error;
+            });
 
     m_videoResolver = new YtDlp(this);
     connect(m_videoResolver, &YtDlp::videoReady, this, &PlayerController::onVideoReady);
@@ -351,6 +370,19 @@ Player *PlayerController::ensurePlayer()
             m_videoActive = false;
             emit videoModeChanged(false);
             resolveAudio();
+            return;
+        }
+        // A streamed source that fails to load/decode (expired URL,
+        // codec the backend rejects) falls back to the resumable
+        // download for this track — once per track, so a broken
+        // download cannot loop back into another stream attempt.
+        if (m_currentIsStream && m_streamFallbackKey != trackKey(m_currentTrack)) {
+            qWarning() << "Stream playback failed, downloading instead:" << error;
+            m_streamFallbackKey = trackKey(m_currentTrack);
+            m_currentIsStream = false;
+            emit statusChanged(tr("Stream failed — downloading \"%1\" instead…")
+                                     .arg(m_currentTrack.title));
+            m_resolver->fetchAudioDownloadOnly(m_currentTrack);
             return;
         }
         qWarning() << "Player error:" << error;
@@ -661,12 +693,14 @@ void PlayerController::resolveAudio()
         return;
     }
     m_waitingForPrefetchedCurrent = false;
-    m_resolver->fetchAudio(request);
+    m_resolver->fetchAudioStreamFirst(request);
 }
 
 void PlayerController::startAudio(const QString &path)
 {
     qInfo() << "Starting audio" << path;
+    m_currentIsStream = path.startsWith(QStringLiteral("http://"), Qt::CaseInsensitive)
+        || path.startsWith(QStringLiteral("https://"), Qt::CaseInsensitive);
     m_simulated = false;
     m_timer.stop();
     ensurePlayer()->playFile(path);
@@ -777,6 +811,7 @@ void PlayerController::onAudioReady(const Track &track, const QString &filePath)
         return;
 
     qInfo() << "Audio ready" << filePath;
+    m_streamFallbackKey.clear();
     m_prefetchFailedKeys.remove(trackKey(m_currentTrack));
     m_prefetchFailedKeys.remove(trackKey(track));
     if (m_currentTrack.id.isEmpty() && !track.id.isEmpty()) {
@@ -794,6 +829,44 @@ void PlayerController::onAudioReady(const Track &track, const QString &filePath)
         startAudio(filePath);
     else
         emit statusChanged(tr("Ready to play \"%1\"").arg(m_currentTrack.title));
+}
+
+void PlayerController::onStreamReady(const Track &track, const QString &streamUrl)
+{
+    if (!sameSong(m_currentTrack, track))
+        return;
+
+    qInfo() << "Stream ready" << streamUrl.left(60) << "…";
+    m_prefetchFailedKeys.remove(trackKey(m_currentTrack));
+    m_prefetchFailedKeys.remove(trackKey(track));
+    if (m_currentTrack.id.isEmpty() && !track.id.isEmpty()) {
+        m_currentTrack.id = track.id;
+        m_currentTrack.source = TrackSource::YouTube;
+    }
+    if (!track.title.isEmpty())
+        m_currentTrack.title = track.title;
+    if (m_currentTrack.artworkUrl.isEmpty() && !track.artworkUrl.isEmpty())
+        m_currentTrack.artworkUrl = track.artworkUrl;
+    // Unlike a downloaded file the URL expires within hours: keep it in
+    // memory only (never in the persisted session), so a restart
+    // re-resolves the track instead of playing a dead link.
+    m_currentTrack.localFile = streamUrl;
+    if (m_playback.currentIndex() >= 0 && m_playback.currentIndex() < m_playback.queue().size())
+        m_playback.queue()[m_playback.currentIndex()] = m_currentTrack;
+
+    if (m_playing)
+        startAudio(streamUrl);
+    else
+        emit statusChanged(tr("Ready to play \"%1\"").arg(m_currentTrack.title));
+
+    // Opportunistic caching (Android-method hybrid): while the stream
+    // plays, fill the download cache in the background so the next play
+    // is local. The filler must never take over playback (see header).
+    if (YtDlp::opportunisticCacheEnabled() && !track.id.isEmpty()) {
+        Track fill = track;
+        fill.source = TrackSource::YouTube;
+        m_cacheFiller->fetchAudio(fill, true);
+    }
 }
 
 void PlayerController::onAudioFailed(const Track &track, const QString &error)

@@ -12,6 +12,7 @@
 
 class QNetworkAccessManager;
 class QNetworkReply;
+class QProcess;
 class QTimer;
 namespace moodify {
 class ArchModuleManager;
@@ -53,6 +54,12 @@ public:
                                  int queryDurationSec, int candDurationSec, bool synced);
 
     static QStringList allProviders();
+    // YouLyPlus v2 JSON -> timed (optionally word-timed) LRC or plain
+    // text; empty on malformed/empty input. Pure, unit-tested.
+    static QString parseYouLyPlusLyrics(const QByteArray &json);
+    // YouTube auto-caption WebVTT -> LRC: rolling-cue dedupe, tag
+    // stripping, centisecond timestamps. Pure, unit-tested.
+    static QString parseVttToLrc(const QByteArray &vtt);
     static bool isProviderEnabled(const QString &providerId);
     static void setProviderEnabled(const QString &providerId, bool enabled);
 
@@ -99,6 +106,11 @@ private:
     void tryLrcRed(const Query &q, int nextStep);
     void tryKuGou(const Query &q, int nextStep);
     void tryMegalobiz(const Query &q, int nextStep);
+    // Android parity providers: YouLyPlus (TTML mirroring + word-timed
+    // LRC, ported from the Android `youlyplus` module) and YouTube
+    // auto-subtitles via yt-dlp (Android's InnerTube transcript path).
+    void tryYouLyPlus(const Query &q, int nextStep);
+    void tryYouTubeSubtitles(const Query &q, int nextStep);
 
     static Format detectFormat(const QString &text);
     void loadDiskCache();
@@ -121,6 +133,8 @@ private:
     void cacheLyrics(const QString &key, const CacheEntry &entry);
 
     QNetworkAccessManager *m_net = nullptr;
+    // In-flight yt-dlp subtitle fetch for the YouTube provider.
+    QProcess *m_ytSubProcess = nullptr;
     // Every in-flight provider reply (parallel race tracks them all;
     // the old single-reply member aborted siblings by construction).
     QSet<QNetworkReply *> m_replies;

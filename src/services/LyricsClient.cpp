@@ -12,6 +12,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QProcess>
 #include <QDir>
 #include <QFile>
 #include <QRegularExpression>
@@ -131,6 +132,8 @@ QStringList LyricsClient::allProviders() {
         QStringLiteral("lrcred"),
         QStringLiteral("kugou"),
         QStringLiteral("megalobiz"),
+        QStringLiteral("youlyplus"),
+        QStringLiteral("youtube"),
     };
 }
 
@@ -176,6 +179,8 @@ void LyricsClient::abortAllReplies()
 void LyricsClient::cancel() {
     ++m_generation;
     abortAllReplies();
+    if (m_ytSubProcess && m_ytSubProcess->state() == QProcess::Running)
+        m_ytSubProcess->kill();
 }
 
 void LyricsClient::fetch(const Track &track) {
@@ -302,6 +307,10 @@ void LyricsClient::startParallel(const Query &q)
             tryKuGou(q, i);
         } else if (p == QStringLiteral("megalobiz")) {
             tryMegalobiz(q, i);
+        } else if (p == QStringLiteral("youlyplus")) {
+            tryYouLyPlus(q, i);
+        } else if (p == QStringLiteral("youtube")) {
+            tryYouTubeSubtitles(q, i);
         }
     }
 }
@@ -392,6 +401,14 @@ void LyricsClient::runStep(const Query &q, int stepIndex) {
             tryMegalobiz(q, i + 1);
             return;
         }
+        if (p == QStringLiteral("youlyplus")) {
+            tryYouLyPlus(q, i + 1);
+            return;
+        }
+        if (p == QStringLiteral("youtube")) {
+            tryYouTubeSubtitles(q, i + 1);
+            return;
+        }
     }
 
     if (!m_fallbackPlain.text.isEmpty() && m_fallbackPlain.gen == q.gen) {
@@ -405,6 +422,133 @@ void LyricsClient::runStep(const Query &q, int stepIndex) {
     }
 
     emit lyricsFailed(q.rawArtist, q.rawTitle, tr("No lyrics found across enabled providers."));
+}
+
+namespace {
+
+// "[mm:ss.mmm]" / "<mm:ss.mmm>" — millisecond precision when bracketed
+// (word tags), centiseconds are enough for plain LRC lines.
+QString lrcStamp(qint64 timeMs, bool bracketed, bool millis)
+{
+    const qint64 safe = qMax<qint64>(0, timeMs);
+    const qint64 minutes = safe / 60000;
+    const qint64 seconds = (safe % 60000) / 1000;
+    const qint64 frac = millis ? safe % 1000 : (safe % 1000) / 10;
+    const QString body = QStringLiteral("%1:%2.%3")
+                             .arg(minutes, 2, 10, QLatin1Char('0'))
+                             .arg(seconds, 2, 10, QLatin1Char('0'))
+                             .arg(frac, millis ? 3 : 2, 10, QLatin1Char('0'));
+    return bracketed ? QLatin1Char('[') + body + QLatin1Char(']') : QLatin1Char('<') + body + QLatin1Char('>');
+}
+
+bool parseVttTimestamp(const QString &text, qint64 &outMs)
+{
+    // "hh:mm:ss.mmm" or "mm:ss.mmm" (YouTube auto-captions use the former).
+    static const QRegularExpression re(QStringLiteral(R"(^(?:(\d+):)?(\d{1,2}):(\d{2})\.(\d{1,3})$)" ));
+    const auto match = re.match(text.trimmed());
+    if (!match.hasMatch())
+        return false;
+    const qint64 hours = match.captured(1).toLongLong();
+    const qint64 minutes = match.captured(2).toLongLong();
+    const qint64 seconds = match.captured(3).toLongLong();
+    QString frac = match.captured(4);
+    while (frac.size() < 3)
+        frac.append(QLatin1Char('0'));
+    outMs = ((hours * 60 + minutes) * 60 + seconds) * 1000 + frac.left(3).toLongLong();
+    return true;
+}
+
+} // namespace
+
+QString LyricsClient::parseYouLyPlusLyrics(const QByteArray &json)
+{
+    const QJsonObject root = QJsonDocument::fromJson(json).object();
+    const QJsonArray lines = root.value(QStringLiteral("lyrics")).toArray();
+    if (lines.isEmpty())
+        return QString();
+
+    const bool wordTimed = root.value(QStringLiteral("type")).toString()
+                               .compare(QStringLiteral("Word"), Qt::CaseInsensitive) == 0;
+    QStringList out;
+    bool anyTimed = false;
+    for (const QJsonValue &entry : lines) {
+        const QJsonObject line = entry.toObject();
+        if (!line.contains(QStringLiteral("time")))
+            continue;
+        anyTimed = true;
+        const qint64 timeMs = line.value(QStringLiteral("time")).toVariant().toLongLong();
+        QString text = lrcStamp(timeMs, true, true);
+        const QJsonArray syllabus = line.value(QStringLiteral("syllabus")).toArray();
+        bool usedSyllabus = false;
+        if (wordTimed && !syllabus.isEmpty()) {
+            for (const QJsonValue &s : syllabus) {
+                const QJsonObject syllable = s.toObject();
+                const QString stext = syllable.value(QStringLiteral("text")).toString();
+                if (stext.isEmpty() || !syllable.contains(QStringLiteral("time")))
+                    continue;
+                text += lrcStamp(syllable.value(QStringLiteral("time")).toVariant().toLongLong(),
+                                 false, true)
+                    + stext;
+                usedSyllabus = true;
+            }
+        }
+        if (!usedSyllabus)
+            text += line.value(QStringLiteral("text")).toString();
+        out.append(text);
+    }
+    if (anyTimed) {
+        const QString joined = out.join(QLatin1Char('\n'));
+        return joined.trimmed().isEmpty() ? QString() : joined;
+    }
+
+    QStringList plain;
+    for (const QJsonValue &entry : lines) {
+        const QString text = entry.toObject().value(QStringLiteral("text")).toString().trimmed();
+        if (!text.isEmpty())
+            plain.append(text);
+    }
+    return plain.join(QLatin1Char('\n'));
+}
+
+QString LyricsClient::parseVttToLrc(const QByteArray &vtt)
+{
+    static const QRegularExpression tagRe(QStringLiteral(R"(<[^>]*>)"));
+    const QStringList rawLines = QString::fromUtf8(vtt).split(QLatin1Char('\n'));
+    QStringList out;
+    QString previous;
+    for (int i = 0; i < rawLines.size(); ++i) {
+        const QString line = rawLines.at(i).trimmed();
+        const int arrow = line.indexOf(QStringLiteral(" --> "));
+        if (arrow < 0)
+            continue;
+        qint64 startMs = 0;
+        if (!parseVttTimestamp(line.left(arrow), startMs))
+            continue;
+        QStringList cue;
+        for (++i; i < rawLines.size(); ++i) {
+            const QString cueLine = rawLines.at(i).trimmed();
+            if (cueLine.isEmpty())
+                break;
+            const QString stripped = QString(cueLine).remove(tagRe).simplified();
+            if (!stripped.isEmpty())
+                cue.append(stripped);
+        }
+        --i;
+        QString text = cue.join(QStringLiteral(" "));
+        if (text.isEmpty())
+            continue;
+        // Auto-captions roll: each cue repeats the previous text and
+        // appends the new words. Emit only the new portion (with this
+        // cue's timestamp); identical repeats emit nothing.
+        if (!previous.isEmpty() && text.startsWith(previous)) {
+            text = text.mid(previous.size()).trimmed();
+            if (text.isEmpty())
+                continue;
+        }
+        out.append(lrcStamp(startMs, true, false) + text);
+        previous = cue.join(QStringLiteral(" "));
+    }
+    return out.join(QLatin1Char('\n'));
 }
 
 

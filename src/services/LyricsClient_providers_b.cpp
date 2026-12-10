@@ -1,6 +1,8 @@
 #include "LyricsClient.h"
 #include "LyricsClient_p.h"
 
+#include "YtDlp.h"
+
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -11,8 +13,15 @@
 #include <QSet>
 #include <QThreadPool>
 #include <QTimer>
+#include <QProcess>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QUrl>
 #include <QUrlQuery>
+
+#include <functional>
+#include <memory>
 
 namespace moodify {
 
@@ -332,6 +341,174 @@ void LyricsClient::tryMegalobiz(const Query &q, int nextStep) {
             }
         }
         runStep(q, nextStep);
+    });
+}
+
+// YouLyPlus (ported from the Android youlyplus module): TTML first
+// across five mirrors, then word-timed LRC. Each mirror is tried in
+// order; the parallel race settles this provider only at the very end.
+void LyricsClient::tryYouLyPlus(const Query &q, int nextStep) {
+    static const QStringList kMirrors = {
+        QStringLiteral("https://lyricsplus.binimum.org/"),
+        QStringLiteral("https://lyricsplus.prjktla.my.id/"),
+        QStringLiteral("https://lyricsplus.prjktla.workers.dev/"),
+        QStringLiteral("https://lyricsplus.atomix.one/"),
+        QStringLiteral("https://lyricsplus-seven.vercel.app/"),
+    };
+    auto makeRequest = std::make_shared<std::function<QNetworkRequest(const QString &)>>(
+        [q](const QString &url) {
+            QUrlQuery params;
+            params.addQueryItem(QStringLiteral("title"), q.title);
+            if (!q.artist.isEmpty())
+                params.addQueryItem(QStringLiteral("artist"), q.artist);
+            if (!q.album.isEmpty())
+                params.addQueryItem(QStringLiteral("album"), q.album);
+            if (q.durationSec > 0)
+                params.addQueryItem(QStringLiteral("duration"), QString::number(q.durationSec));
+            QUrl full(url);
+            full.setQuery(params);
+            QNetworkRequest req(full);
+            req.setHeader(QNetworkRequest::UserAgentHeader, kUserAgent);
+            req.setTransferTimeout(12000);
+            return req;
+        });
+
+    // Heap-owned so the async mirror chain stays alive after this
+    // stack frame returns (capturing stack std::functions by reference
+    // would dangle on the first reply).
+    auto tryLrcMirror = std::make_shared<std::function<void(int)>>();
+    auto tryTtmlMirror = std::make_shared<std::function<void(int)>>();
+    *tryTtmlMirror = [this, q, nextStep, makeRequest, tryLrcMirror, tryTtmlMirror](int index) {
+        if (index >= kMirrors.size()) {
+            (*tryLrcMirror)(0);
+            return;
+        }
+        QNetworkReply *reply =
+            trackReply(m_net->get((*makeRequest)(kMirrors.at(index) + QStringLiteral("v1/ttml/get"))));
+        connect(reply, &QNetworkReply::finished, this,
+                [this, reply, q, nextStep, index, tryTtmlMirror]() {
+                    reply->deleteLater();
+                    if (q.gen != m_generation)
+                        return;
+                    if (reply->error() == QNetworkReply::NoError) {
+                        const QString body = QString::fromUtf8(reply->readAll()).trimmed();
+                        QString ttml;
+                        if (body.startsWith(QLatin1Char('<'))) {
+                            ttml = body;
+                        } else {
+                            ttml = QJsonDocument::fromJson(body.toUtf8())
+                                         .object()
+                                         .value(QStringLiteral("ttml"))
+                                         .toString()
+                                         .trimmed();
+                        }
+                        if (!ttml.isEmpty() && ttml.startsWith(QLatin1Char('<'))) {
+                            acceptLyrics(q, q.rawArtist, q.rawTitle, ttml, Format::Ttml,
+                                         QStringLiteral("YouLyPlus"), nextStep);
+                            return;
+                        }
+                    }
+                    (*tryTtmlMirror)(index + 1);
+                });
+    };
+    *tryLrcMirror = [this, q, nextStep, makeRequest, tryLrcMirror](int index) {
+        if (index >= kMirrors.size()) {
+            runStep(q, nextStep);
+            return;
+        }
+        QNetworkReply *reply =
+            trackReply(m_net->get((*makeRequest)(kMirrors.at(index) + QStringLiteral("v2/lyrics/get"))));
+        connect(reply, &QNetworkReply::finished, this,
+                [this, reply, q, nextStep, index, tryLrcMirror]() {
+                    reply->deleteLater();
+                    if (q.gen != m_generation)
+                        return;
+                    if (reply->error() == QNetworkReply::NoError) {
+                        const QString lrc = parseYouLyPlusLyrics(reply->readAll());
+                        if (!lrc.isEmpty()) {
+                            acceptLyrics(q, q.rawArtist, q.rawTitle, lrc, detectFormat(lrc),
+                                         QStringLiteral("YouLyPlus"), nextStep);
+                            return;
+                        }
+                    }
+                    (*tryLrcMirror)(index + 1);
+                });
+    };
+    (*tryTtmlMirror)(0);
+}
+
+// YouTube auto-subtitles (Android parity: its InnerTube transcript
+// provider). PC has no InnerTube client, so the pinned yt-dlp fetches
+// the auto-caption WebVTT track and parseVttToLrc converts it.
+void LyricsClient::tryYouTubeSubtitles(const Query &q, int nextStep) {
+    if (q.videoId.isEmpty() || YtDlp::executable().isEmpty()) {
+        runStep(q, nextStep);
+        return;
+    }
+    if (m_ytSubProcess && m_ytSubProcess->state() == QProcess::Running)
+        m_ytSubProcess->kill();
+    const QString stem = QStringLiteral("moodify-ytsub-%1").arg(q.gen);
+    const QString templatePath =
+        QDir::tempPath() + QLatin1Char('/') + stem + QStringLiteral(".%(ext)s");
+    auto *process = new QProcess(this);
+    m_ytSubProcess = process;
+    auto settled = std::make_shared<bool>(false);
+    auto finish = [this, process, q, nextStep, stem, settled](const QString &lrc) {
+        if (*settled)
+            return;
+        *settled = true;
+        if (m_ytSubProcess == process)
+            m_ytSubProcess = nullptr;
+        process->deleteLater();
+        // Best-effort cleanup of the subtitle file(s) we asked for.
+        const QStringList files =
+            QDir(QDir::tempPath()).entryList({stem + QStringLiteral(".*")}, QDir::Files);
+        for (const QString &file : files)
+            QFile::remove(QDir::tempPath() + QLatin1Char('/') + file);
+        if (q.gen != m_generation)
+            return;
+        if (!lrc.isEmpty()) {
+            acceptLyrics(q, q.rawArtist, q.rawTitle, lrc, Format::Lrc,
+                         QStringLiteral("YouTube subtitles"), nextStep);
+            return;
+        }
+        runStep(q, nextStep);
+    };
+    connect(process, &QProcess::errorOccurred, this,
+            [finish](QProcess::ProcessError error) {
+                if (error == QProcess::FailedToStart)
+                    finish(QString());
+            });
+    connect(process, &QProcess::finished, this,
+            [this, process, q, nextStep, stem, finish](int code, QProcess::ExitStatus status) {
+                QString found;
+                if (status == QProcess::NormalExit && code == 0) {
+                    const QStringList files = QDir(QDir::tempPath())
+                                                  .entryList({stem + QStringLiteral("*.vtt")}, QDir::Files);
+                    for (const QString &file : files) {
+                        QFile handle(QDir::tempPath() + QLatin1Char('/') + file);
+                        if (handle.open(QIODevice::ReadOnly)) {
+                            found = parseVttToLrc(handle.readAll());
+                            break;
+                        }
+                    }
+                }
+                Q_UNUSED(q);
+                Q_UNUSED(nextStep);
+                finish(found);
+            });
+    const QStringList args = {
+        QStringLiteral("--skip-download"), QStringLiteral("--write-auto-subs"),
+        QStringLiteral("--sub-langs"), QStringLiteral("en.*"),
+        QStringLiteral("--sub-format"), QStringLiteral("vtt"),
+        QStringLiteral("--no-warnings"), QStringLiteral("--no-playlist"),
+        QStringLiteral("-o"), templatePath,
+        QStringLiteral("https://www.youtube.com/watch?v=%1").arg(q.videoId)};
+    process->start(YtDlp::executable(), args);
+    QTimer::singleShot(45000, process, [process, finish] {
+        if (process->state() == QProcess::Running)
+            process->kill();
+        finish(QString());
     });
 }
 

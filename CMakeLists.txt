@@ -15,10 +15,12 @@ set(CMAKE_AUTORCC ON)
 # CTest defines BUILD_TESTING and calls enable_testing() for us.
 include(CTest)
 
-# ArchModuleManager (.arch JS lyrics modules) is currently never
-# instantiated; building it pulls in the whole Qt Qml/Quick chain
-# (several MB of DLLs mapped at every launch). Off by default.
-option(MOODIFY_ARCH_MODULES "Build ArchModuleManager (needs Qt Qml)" OFF)
+# ArchModuleManager (.arch JS modules: lyrics/search/stream providers,
+# Android parity). Backend instantiates it and LyricsClient consults it
+# first. ON by default but auto-detected: when the Qt install lacks the
+# Qml module the build falls back to no-arch-modules with a warning,
+# never an error (same pattern as MOODIFY_TTS below).
+option(MOODIFY_ARCH_MODULES "Build ArchModuleManager (needs Qt Qml; auto-disabled when Qml is unavailable)" ON)
 option(MOODIFY_BUILD_TESTS "Build the QtTest unit tests in tests/" ${BUILD_TESTING})
 option(MOODIFY_USE_COMPILER_CACHE "Use sccache/ccache when available" OFF)
 # DJ narration via Qt TextToSpeech (OS speech engines). ON by default but
@@ -91,7 +93,13 @@ endif()
     endif()
 endif()
 if(MOODIFY_ARCH_MODULES)
-    find_package(Qt6 REQUIRED COMPONENTS Qml)
+    find_package(Qt6 COMPONENTS Qml QUIET)
+    if(NOT Qt6Qml_FOUND)
+        message(WARNING "MOODIFY_ARCH_MODULES is ON but the Qt6 Qml module was not found; "
+                        "ArchModuleManager (.arch JS modules) disabled for this build. "
+                        "Install it with: aqt install-qt windows desktop <version> win64_msvc2022_64")
+        set(MOODIFY_ARCH_MODULES OFF)
+    endif()
 endif()
 qt_standard_project_setup()
 

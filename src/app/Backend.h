@@ -12,6 +12,7 @@ class YtDlp;
 class Player;
 class SpotifyClient;
 class YouTubeClient;
+class ArchModuleManager;
 class LyricsClient;
 class LyricaClient;
 class MetadataClient;
@@ -58,6 +59,8 @@ public:
     SpotifyClient *spotify() const { return m_spotify; }
     YouTubeClient *youtube() const { return m_youtube; }
     LyricsClient *lyrics() const { return m_lyrics; }
+    // .arch JS modules manager; nullptr in builds without Qt Qml.
+    ArchModuleManager *archModules() const { return m_archModules; }
     MetadataClient *metadata() const { return m_metadata; }
     LyricaClient *lyrica() const { return m_lyrica; }
     // Lazily constructed (with its settings setup) on first use, so
@@ -95,6 +98,7 @@ private:
     SpotifyClient *m_spotify = nullptr;
     YouTubeClient *m_youtube = nullptr;
     LyricsClient *m_lyrics = nullptr;
+    ArchModuleManager *m_archModules = nullptr;
     MetadataClient *m_metadata = nullptr;
     LyricaClient *m_lyrica = nullptr;
     DiscordRichPresence *m_discord = nullptr;

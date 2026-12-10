@@ -119,6 +119,7 @@ signals:
 private slots:
     void tick();
     void onAudioReady(const Track &track, const QString &filePath);
+    void onStreamReady(const Track &track, const QString &streamUrl);
     void onVideoReady(const Track &track, const QString &filePath);
     void onVideoFailed(const Track &track, const QString &error);
     void onAudioFailed(const Track &track, const QString &error);
@@ -244,6 +245,16 @@ private:
     int m_pendingSeekMs = 0;
     int m_pendingSeekAttempts = 0;
     YtDlp *m_prefetcher = nullptr;
+    // Fills the download cache for a track that is already playing from
+    // a stream (opportunistic caching). Deliberately NOT the prefetcher:
+    // its ready callback may take over the current track, which must
+    // never restart a playing stream.
+    YtDlp *m_cacheFiller = nullptr;
+    // The current source is an expiring stream URL, not a local file.
+    bool m_currentIsStream = false;
+    // Track key for which the stream->download fallback already ran, so
+    // a failing download cannot loop back into another stream attempt.
+    QString m_streamFallbackKey;
     YtDlp *m_videoResolver = nullptr;
     bool m_videoActive = false; // a music video is actually playing
     bool m_videoWants = false; // user toggle: prefer video when available

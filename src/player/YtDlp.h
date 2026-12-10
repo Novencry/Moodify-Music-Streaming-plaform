@@ -12,6 +12,7 @@
 class QProcess;
 namespace moodify {
 
+class ArchModuleManager;
 class SpotifyTrackResolver;
 
 // One YouTube search hit as far as match selection cares: its id and its
@@ -60,7 +61,25 @@ public:
 
 
     void fetchAudio(const Track &track, bool prefetch = false);
+    // Playback entry point (Android-method hybrid): try a progressive
+    // stream first and fall back to the download cache on any failure.
+    // One-shot: only the next downloadVideo call on this instance may
+    // stream, so prefetch/download instances keep pure-download behavior.
+    void fetchAudioStreamFirst(const Track &track);
+    // Playback entry point that skips the stream attempt entirely (used
+    // when a streamed source errored mid-play).
+    void fetchAudioDownloadOnly(const Track &track);
+    // .arch JS providers (Android parity): consulted before the yt-dlp
+    // stream attempt on the playback resolver instance only.
+    void setArchModuleManager(ArchModuleManager *manager) { m_archModules = manager; }
     void fetchVideo(const Track &track);
+
+    // Settings switches for the stream-first path (default on).
+    static bool streamFirstEnabled();
+    static bool opportunisticCacheEnabled();
+    // Parse `yt-dlp -g` output: the first http(s) line, trimmed, or an
+    // empty string. Pure so the stream resolver is unit-testable.
+    static QString parseStreamUrl(const QByteArray &output);
 
     // Kill every yt-dlp child this object spawned (search and the
     // fire-and-forget audio/video downloads). Called before launching
@@ -138,6 +157,10 @@ signals:
     void searchFailed(const QString &error);
     void audioProgress(const QString &status);
     void audioReady(const Track &track, const QString &filePath);
+    // A progressive stream URL is ready to play (expires hours later;
+    // never persisted as a local file). The track's id is the resolved
+    // YouTube video id, ready for a follow-up download/cache fill.
+    void streamReady(const Track &track, const QString &streamUrl);
     void audioFailed(const Track &track, const QString &error);
     void videoReady(const Track &track, const QString &filePath);
     void videoFailed(const Track &track, const QString &error);
@@ -154,6 +177,14 @@ private:
     // toward the cache-cycle's "played" set via notePlayed().
     void downloadVideo(const Track &track, const QString &videoId, bool video = false,
                        bool forPlayback = false, const QString &spotifyId = QString());
+    // Resolve a direct stream URL with `yt-dlp -g`; on any failure fall
+    // back into downloadVideo (the pre-hybrid behavior), so streaming
+    // can never make playback worse than downloading.
+    void resolveStreamFirst(const Track &track, const QString &videoId, int effectiveQuality,
+                            int tier, const QString &spotifyId);
+    // Try .arch providers (searchTracks -> getTrackStreamUrl) and emit
+    // streamReady on a hit. Returns false when no provider answers.
+    bool tryArchStream(const Track &track);
     static QString findCachedFile(const QString &id, int minTier);
     static void removeLowerTierAudio(const QString &id, int tier);
     static QString findVideoFile(const QString &id);
@@ -161,6 +192,12 @@ private:
     static void pruneCacheImpl();
 
     QProcess *m_searchProcess = nullptr;
+    QProcess *m_streamProcess = nullptr;
+    // One-shot playback-mode flags for the next downloadVideo call on
+    // this instance (see fetchAudioStreamFirst/fetchAudioDownloadOnly).
+    bool m_streamNext = false;
+    bool m_nextDownloadOnly = false;
+    ArchModuleManager *m_archModules = nullptr;
     // Incremented by every search()/cancelSearch(). A search's process
     // finish captures its generation; the off-thread parse and the
     // queued emit both re-check it, so results from a superseded

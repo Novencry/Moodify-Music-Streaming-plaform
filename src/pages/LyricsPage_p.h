@@ -149,9 +149,12 @@ protected:
         const int spaceWidth = m_atomsSpaceWidth;
 
         const QColor litColor = m_hover ? m_hoverColor : m_color;
-        // ivLyrics karaoke: unfilled glyphs sit at half strength and the
-        // fill sweeps to full active colour as the line is sung.
-        const int unlitAlpha = int(litColor.alpha() * 0.5);
+        // Android accompanist karaoke: the word is drawn dim, then the
+        // lit colour is clipped in as a left-to-right sweep within the
+        // word itself (not a per-word alpha blend), so the fill edge
+        // travels through glyphs exactly like KaraokeLyricsView.
+        QColor unlitColor = litColor;
+        unlitColor.setAlpha(int(litColor.alpha() * 0.45));
         const qreal globalChar = m_wordProgress * m_atomsSimplifiedSize;
 
         int atomIndex = 0;
@@ -185,10 +188,17 @@ protected:
                                        : qBound(0.0, (globalChar - atom.startChar)
                                                          / atom.text.size(),
                                                 1.0);
-                QColor color = litColor;
-                color.setAlpha(int(unlitAlpha + (litColor.alpha() - unlitAlpha) * frac));
-                painter.setPen(color);
-                painter.drawText(QPoint(x, y), atom.text);
+                const QPoint atomPos(x, y);
+                painter.setPen(unlitColor);
+                painter.drawText(atomPos, atom.text);
+                if (frac > 0.0 && atom.width > 0) {
+                    painter.save();
+                    painter.setClipRect(QRectF(x, y - metrics.ascent(),
+                                               atom.width * frac, metrics.lineSpacing()));
+                    painter.setPen(litColor);
+                    painter.drawText(atomPos, atom.text);
+                    painter.restore();
+                }
                 x += atom.width;
             }
             atomIndex = lineEnd;

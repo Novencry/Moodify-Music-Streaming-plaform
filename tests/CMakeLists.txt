@@ -157,3 +157,12 @@ set_tests_properties(djsession PROPERTIES
 
 # Local tag editing round-trips (ID3v2 / FLAC fixtures built in-test).
 moodify_add_test(tags SOURCES tst_tags.cpp)
+
+# Stream-first resolution (hybrid): pure `yt-dlp -g` output parsing
+# behind the progressive-stream playback path.
+moodify_add_test(streamfirst SOURCES tst_streamfirst.cpp)
+
+# ArchModuleManager (.arch JS modules, Android parity): a JS module in
+# the modules dir loads and answers getLyrics end to end. Vacuous pass
+# when the build disabled arch modules (Qt Qml unavailable).
+moodify_add_test(archmodules SOURCES tst_archmodules.cpp)

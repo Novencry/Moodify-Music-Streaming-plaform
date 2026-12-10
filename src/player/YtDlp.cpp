@@ -3,6 +3,10 @@
 #include "Player.h"
 #include "SpotifyTrackResolver.h"
 
+#ifdef MOODIFY_ARCH_MODULES
+#include "ArchModuleManager.h"
+#endif
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -163,6 +167,7 @@ void YtDlp::stopAllProcesses() {
         retireProcess(process);
     }
     m_searchProcess = nullptr;
+    m_streamProcess = nullptr;
     ++m_spotifyGeneration;
 }
 
@@ -695,6 +700,133 @@ void YtDlp::fetchAudio(const Track &track, bool prefetch) {
     downloadVideo(track, track.id, false, !prefetch);
 }
 
+void YtDlp::fetchAudioStreamFirst(const Track &track)
+{
+    m_streamNext = true;
+    m_nextDownloadOnly = false;
+    fetchAudio(track, false);
+}
+
+void YtDlp::fetchAudioDownloadOnly(const Track &track)
+{
+    m_nextDownloadOnly = true;
+    m_streamNext = false;
+    fetchAudio(track, false);
+}
+
+bool YtDlp::streamFirstEnabled()
+{
+    return QSettings().value(QStringLiteral("moodify/settings/streamFirst"), true).toBool();
+}
+
+bool YtDlp::opportunisticCacheEnabled()
+{
+    return QSettings().value(QStringLiteral("moodify/settings/opportunisticCache"), true).toBool();
+}
+
+QString YtDlp::parseStreamUrl(const QByteArray &output)
+{
+    const QStringList lines = QString::fromUtf8(output).split(QLatin1Char('\n'));
+    for (const QString &line : lines) {
+        const QString trimmed = line.trimmed();
+        if (trimmed.startsWith(QStringLiteral("http://"), Qt::CaseInsensitive)
+            || trimmed.startsWith(QStringLiteral("https://"), Qt::CaseInsensitive))
+            return trimmed;
+    }
+    return QString();
+}
+
+bool YtDlp::tryArchStream(const Track &track)
+{
+#ifdef MOODIFY_ARCH_MODULES
+    if (!m_archModules)
+        return false;
+    // Android provider chain: module search by title/artist, then the
+    // module's own stream URL for its best candidate. Duration-shaped
+    // sanity is the module's job; a returned URL plays like any stream.
+    const QVector<Track> candidates = m_archModules->searchTracks(track.searchQuery());
+    for (const Track &candidate : candidates) {
+        const QString url = m_archModules->getTrackStreamUrl(candidate);
+        if (url.isEmpty())
+            continue;
+        Track ready = track;
+        if (!candidate.id.isEmpty())
+            ready.id = candidate.id;
+        if (!candidate.title.isEmpty())
+            ready.title = candidate.title;
+        if (!candidate.artist.isEmpty())
+            ready.artist = candidate.artist;
+        if (!candidate.artworkUrl.isEmpty() && ready.artworkUrl.isEmpty())
+            ready.artworkUrl = candidate.artworkUrl;
+        emit streamReady(ready, url);
+        return true;
+    }
+#else
+    Q_UNUSED(track);
+#endif
+    return false;
+}
+
+void YtDlp::resolveStreamFirst(const Track &track, const QString &videoId, int effectiveQuality,
+                               int tier, const QString &spotifyId)
+{
+    Q_UNUSED(tier);
+    if (m_streamProcess && m_streamProcess->state() == QProcess::Running)
+        m_streamProcess->kill();
+    auto *process = new QProcess(this);
+    m_streamProcess = process;
+    auto settled = std::make_shared<bool>(false);
+    auto fallback = [this, track, videoId, spotifyId, settled]() {
+        if (*settled)
+            return;
+        *settled = true;
+        downloadVideo(track, videoId, false, true, spotifyId);
+    };
+    connect(process, &QProcess::errorOccurred, this,
+            [this, process, fallback](QProcess::ProcessError error) {
+                if (error == QProcess::FailedToStart) {
+                    if (m_streamProcess == process)
+                        m_streamProcess = nullptr;
+                    process->deleteLater();
+                    fallback();
+                }
+            });
+    connect(process, &QProcess::finished, this,
+            [this, process, track, videoId, spotifyId, settled, fallback](int code,
+                                                                           QProcess::ExitStatus status) {
+                if (*settled)
+                    return;
+                *settled = true;
+                const QByteArray out = process->readAllStandardOutput();
+                if (m_streamProcess == process)
+                    m_streamProcess = nullptr;
+                process->deleteLater();
+                const QString url =
+                    (status == QProcess::NormalExit && code == 0) ? parseStreamUrl(out) : QString();
+                if (url.isEmpty()) {
+                    downloadVideo(track, videoId, false, true, spotifyId);
+                    return;
+                }
+                Track ready = track;
+                ready.id = videoId;
+                ready.source = TrackSource::YouTube;
+                emit streamReady(ready, url);
+                notePlayed(videoId);
+            });
+    emit audioProgress(tr("Streaming \"%1\"…").arg(track.title));
+    process->start(executable(),
+                   {QStringLiteral("-g"), QStringLiteral("-f"), audioFormatForQuality(effectiveQuality),
+                    QStringLiteral("--no-warnings"), QStringLiteral("--no-playlist"),
+                    QStringLiteral("https://www.youtube.com/watch?v=%1").arg(videoId)});
+    QTimer::singleShot(30000, process, [process, fallback] {
+        if (process->state() == QProcess::Running) {
+            process->kill();
+        }
+        fallback();
+    });
+    disablePowerThrottlingForProcess(process->processId());
+}
+
 void YtDlp::resolveSpotifyAudio(const Track &track, bool prefetch) {
     // Replay/prefetch of a track resolved earlier in this session:
     // go straight to the download (which itself hits the file cache
@@ -942,6 +1074,13 @@ void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video
     const int effectiveQuality =
         quality == 0 ? adaptiveTierForBandwidth(measuredBandwidthBps()) : quality;
     const int tier = qualityTier(effectiveQuality);
+    // One-shot playback-mode flags (stream-first / download-only): take
+    // them now so a cache hit or a fallback cannot leak them into the
+    // next request on this instance.
+    const bool streamWanted = m_streamNext && !m_nextDownloadOnly;
+    const bool downloadOnly = m_nextDownloadOnly;
+    m_streamNext = false;
+    m_nextDownloadOnly = false;
     const QString cached = video ? findVideoFile(videoId) : findCachedFile(videoId, tier);
     if (!cached.isEmpty()) {
         if (forPlayback)
@@ -963,6 +1102,18 @@ void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video
         if (forPlayback)
             it->forPlayback = true;
         (video ? it->videoWaiters : it->audioWaiters).append(qMakePair(this, track));
+        return;
+    }
+
+    // Hybrid provider chain (Android method): cache -> .arch provider
+    // stream -> yt-dlp progressive stream -> full download. Playback
+    // requests only — prefetch and explicit downloads go straight to
+    // the resumable downloader.
+    if (!video && forPlayback && streamWanted && !downloadOnly && tryArchStream(track)) {
+        return;
+    }
+    if (!video && forPlayback && streamWanted && !downloadOnly && streamFirstEnabled()) {
+        resolveStreamFirst(track, videoId, effectiveQuality, tier, spotifyId);
         return;
     }
 
@@ -1174,7 +1325,11 @@ void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video
     }
     args << "--no-playlist"
          << "--no-warnings"
-         << "--newline";
+         << "--newline"
+         // Downloads are their own resumable system (Android-method
+         // hybrid): an interrupted transfer resumes from its .part
+         // file instead of starting over.
+         << "--continue";
     {
         QSettings s;
         if (s.value(QStringLiteral("youtube/sponsorBlockRemove"), false).toBool()) {

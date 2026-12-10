@@ -258,6 +258,55 @@ private slots:
         QCOMPARE(ready.at(0).at(4).toString(), QStringLiteral("LRCLIB"));
         enableAllProviders();
     }
+
+    // YouLyPlus (Android parity): word-timed syllabus becomes
+    // enhanced LRC with <mm:ss.mmm> word tags.
+    void youLyPlusWordTimedBecomesEnhancedLrc()
+    {
+        const QByteArray body = R"({"type":"Word","lyrics":[
+            {"time":1000,"duration":2000,"text":"Hello world","syllabus":[
+                {"time":1000,"duration":900,"text":"Hello "},
+                {"time":1900,"duration":900,"text":"world"}]},
+            {"time":4000,"duration":1500,"text":"again","syllabus":[
+                {"time":4000,"duration":1400,"text":"again"}]}]})";
+        QCOMPARE(LyricsClient::parseYouLyPlusLyrics(body),
+                 QStringLiteral("[00:01.000]<00:01.000>Hello <00:01.900>world\n"
+                                "[00:04.000]<00:04.000>again"));
+    }
+
+    void youLyPlusLineTimedAndPlain()
+    {
+        const QByteArray lineTimed =
+            R"({"type":"Line","lyrics":[{"time":2500,"text":"first"},{"time":5000,"text":"second"}]})";
+        QCOMPARE(LyricsClient::parseYouLyPlusLyrics(lineTimed),
+                 QStringLiteral("[00:02.500]first\n[00:05.000]second"));
+        const QByteArray plain = R"({"lyrics":[{"text":" just "},{"text":"words"}]})";
+        QCOMPARE(LyricsClient::parseYouLyPlusLyrics(plain), QStringLiteral("just\nwords"));
+        QCOMPARE(LyricsClient::parseYouLyPlusLyrics(R"({"lyrics":[]})"), QString());
+        QCOMPARE(LyricsClient::parseYouLyPlusLyrics("not json"), QString());
+    }
+
+    // YouTube auto-captions: rolling cues repeat the previous line;
+    // only the new words are emitted, tags stripped, cues deduped.
+    void vttRollingCuesBecomeLrc()
+    {
+        const QByteArray vtt =
+            "WEBVTT\n\n"
+            "00:00:01.000 --> 00:00:03.000\n<c>hello</c>\n\n"
+            "00:00:03.000 --> 00:00:05.000\n<c>hello</c>\n<c>brave new</c>\n\n"
+            "00:00:05.000 --> 00:00:07.000\n<c>hello brave new</c>\n<c>world</c>\n\n"
+            "00:00:07.000 --> 00:00:09.000\n<c>hello brave new world</c>\n";
+        QCOMPARE(LyricsClient::parseVttToLrc(vtt),
+                 QStringLiteral("[00:01.00]hello\n[00:03.00]brave new\n[00:05.00]world"));
+        QCOMPARE(LyricsClient::parseVttToLrc(""), QString());
+        QCOMPARE(LyricsClient::parseVttToLrc("WEBVTT\n\nno cues here\n"), QString());
+    }
+
+    void androidParityProvidersRegistered()
+    {
+        QVERIFY(LyricsClient::allProviders().contains(QStringLiteral("youlyplus")));
+        QVERIFY(LyricsClient::allProviders().contains(QStringLiteral("youtube")));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestLyricsMatch)

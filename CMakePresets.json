@@ -14,7 +14,8 @@
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
         "CMAKE_PREFIX_PATH": "$env{QTDIR}",
         "MOODIFY_USE_COMPILER_CACHE": "ON",
-        "MOODIFY_TTS": "ON"
+        "MOODIFY_TTS": "ON",
+        "MOODIFY_ARCH_MODULES": "ON"
       }
     },
     {

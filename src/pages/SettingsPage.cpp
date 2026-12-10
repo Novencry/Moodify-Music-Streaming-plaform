@@ -23,6 +23,10 @@
 #include "YtDlp.h"
 #include "YouTubeClient.h"
 
+#ifdef MOODIFY_ARCH_MODULES
+#include "ArchModuleManager.h"
+#endif
+
 #include <QApplication>
 #include <QComboBox>
 #include <QCoreApplication>
@@ -418,6 +422,18 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
            tr("Blend the end of one song into the next"), crossfadeControl,
            QStringLiteral("fade overlap seconds"));
 
+    // Stream-first playback (Android-method hybrid): resolve a direct
+    // stream URL and start playing immediately; any failure falls back
+    // to the resumable download automatically.
+    addToggleRow(tr("Stream songs first"),
+                 tr("Start playback from a stream instead of downloading the whole song first; falls back to downloading automatically"),
+                 true, QStringLiteral("stream progressive buffering instant play"),
+                 QStringLiteral("moodify/settings/streamFirst"));
+    addToggleRow(tr("Cache streamed songs in the background"),
+                 tr("While a streamed song plays, download it into the cache so the next play is instant and available offline"),
+                 true, QStringLiteral("opportunistic cache background download offline"),
+                 QStringLiteral("moodify/settings/opportunisticCache"));
+
     auto *automixToggle = addToggleRow(
         tr("Automix"),
         tr("Extend your queue with similar songs and blend transitions smoothly"),
@@ -666,6 +682,62 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
     addRow(tr("Lyrics translation language"),
            tr("Target language for translated lyrics"),
            lyricaLanguage, QStringLiteral("lyrica translate language target"), true);
+
+#ifdef MOODIFY_ARCH_MODULES
+    // .arch JS modules (Android parity): folder/JS providers for
+    // lyrics (consulted before the built-in provider race), search,
+    // metadata, canvas and stream URLs. Import copies a .js or .arch
+    // file into the modules folder; reload rescans it.
+    addSection(tr("JS modules (.arch)"), true);
+    if (auto *arch = m_context.backend.archModules()) {
+        auto *archStatus = new QLabel(columnWidget);
+        archStatus->setWordWrap(true);
+        const auto refreshArchStatus = [arch, archStatus, this] {
+            const auto modules = arch->modules();
+            if (modules.isEmpty()) {
+                archStatus->setText(tr("No modules installed. Import a .js module, or drop a module "
+                                       "folder into %1")
+                                        .arg(ArchModuleManager::modulesDir()));
+                return;
+            }
+            QStringList lines;
+            for (const auto &module : modules) {
+                lines.append(tr("%1 (%2) — %3")
+                                 .arg(module.name,
+                                      module.version,
+                                      module.loaded ? tr("loaded") : module.loadError));
+            }
+            archStatus->setText(lines.join(QLatin1Char('\n')));
+        };
+        connect(arch, &ArchModuleManager::modulesChanged, this, refreshArchStatus);
+        refreshArchStatus();
+        addRow(tr("Installed modules"),
+               tr("JS providers consulted for lyrics before the built-in providers"),
+               archStatus, QStringLiteral("arch modules js plugins providers lyrics"), true);
+
+        auto *archButtons = new QWidget(columnWidget);
+        auto *archButtonsLayout = new QHBoxLayout(archButtons);
+        archButtonsLayout->setContentsMargins(0, 0, 0, 0);
+        auto *archImport = new QPushButton(tr("Import module…"), archButtons);
+        auto *archReload = new QPushButton(tr("Reload modules"), archButtons);
+        archButtonsLayout->addWidget(archImport);
+        archButtonsLayout->addWidget(archReload);
+        connect(archReload, &QPushButton::clicked, this, [arch] { arch->reloadModules(); });
+        connect(archImport, &QPushButton::clicked, this, [arch, archStatus, this] {
+            const QString path = QFileDialog::getOpenFileName(
+                this, tr("Import JS module"), QString(),
+                tr("JS modules (*.js *.arch);;All files (*)"));
+            if (path.isEmpty())
+                return;
+            QString error;
+            if (!arch->importModuleFile(path, &error))
+                archStatus->setText(tr("Import failed: %1").arg(error));
+        });
+        addRow(tr("Manage modules"),
+               tr("Import a .js/.arch module file or rescan the modules folder"),
+               archButtons, QStringLiteral("arch modules import reload js plugins"), true);
+    }
+#endif
 
     auto *romanizeToggle = addToggleRow(
         tr("Romanize lyrics"),
