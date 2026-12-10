@@ -74,6 +74,63 @@ function Assert-PeBinary {
     }
 }
 
+# Return the DLL names imported by a PE file (the loader's dependency list).
+# Used to decide what must be staged: a name on this list that windeployqt
+# deployed into the build dir must never be filtered out of the stage, or
+# the installed exe dies at launch with e.g. "Qt6Qml.dll was not found"
+# before main() even runs. Parsed directly so packaging needs no dumpbin.
+function Get-PeImportedDlls {
+    param(
+        [Parameter(Mandatory)][string]$Path
+    )
+    $bytes = [System.IO.File]::ReadAllBytes($Path)
+    if ($bytes.Length -lt 64 -or $bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) {
+        throw "Not a PE file: $Path"
+    }
+    $peOffset = [BitConverter]::ToInt32($bytes, 0x3C)
+    $sectionCount = [BitConverter]::ToUInt16($bytes, $peOffset + 6)
+    $optionalSize = [BitConverter]::ToUInt16($bytes, $peOffset + 20)
+    $optionalOffset = $peOffset + 24
+    $magic = [BitConverter]::ToUInt16($bytes, $optionalOffset)
+    # PE32+ puts the data directories 16 bytes later than PE32.
+    $dataDirOffset = $optionalOffset + $(if ($magic -eq 0x20B) { 112 } else { 96 })
+    $importRva = [BitConverter]::ToInt32($bytes, $dataDirOffset + 8)
+    if ($importRva -eq 0) { return @() }
+
+    $sections = @()
+    $sectionOffset = $optionalOffset + $optionalSize
+    for ($i = 0; $i -lt $sectionCount; $i++) {
+        $s = $sectionOffset + $i * 40
+        $sections += [PSCustomObject]@{
+            VirtualAddress = [BitConverter]::ToInt32($bytes, $s + 12)
+            VirtualSize    = [Math]::Max([BitConverter]::ToInt32($bytes, $s + 8), [BitConverter]::ToInt32($bytes, $s + 16))
+            RawOffset      = [BitConverter]::ToInt32($bytes, $s + 20)
+        }
+    }
+    $convertRva = {
+        param([int]$Rva)
+        foreach ($section in $sections) {
+            if ($Rva -ge $section.VirtualAddress -and $Rva -lt $section.VirtualAddress + $section.VirtualSize) {
+                return $section.RawOffset + ($Rva - $section.VirtualAddress)
+            }
+        }
+        return $Rva
+    }
+
+    $names = @()
+    $descriptorOffset = & $convertRva $importRva
+    while ($true) {
+        $nameRva = [BitConverter]::ToInt32($bytes, $descriptorOffset + 12)
+        if ($nameRva -eq 0) { break }
+        $nameOffset = & $convertRva $nameRva
+        $end = $nameOffset
+        while ($bytes[$end] -ne 0) { $end++ }
+        $names += [System.Text.Encoding]::ASCII.GetString($bytes, $nameOffset, $end - $nameOffset)
+        $descriptorOffset += 20
+    }
+    return $names
+}
+
 # Verify a vendored tool against the hashes that scripts\fetch-tools.ps1
 # recorded. Fail closed: a vendored copy that cannot be verified aborts
 # packaging instead of silently shipping unverified bits. Tools installed
@@ -135,15 +192,28 @@ Copy-Item $exe $stageDir
 # Qt runtime deployed next to the exe by windeployqt (dlls in the build root).
 # Safety net: never stage the software-OpenGL / shader-compiler DLLs even if
 # windeployqt was run without its --no-* flags (CMake post-build passes them).
-# The Qt6Qml/Qt6Quick/Qt6OpenGL chain is likewise excluded while
-# MOODIFY_ARCH_MODULES is OFF (the default); remove those names from the
-# exclusion list if you build with it ON.
+# The Qt6Qml/Qt6Quick/Qt6OpenGL chain is only excludable while the exe does
+# not import it. MOODIFY_ARCH_MODULES is ON by default (CMakePresets) and
+# links Qt6::Qml for QJSEngine, so such a build imports Qt6Qml.dll directly
+# and fails to launch on any machine without it -- the previous
+# unconditional exclusion shipped exactly that broken installer ("The code
+# execution cannot proceed because Qt6Qml.dll was not found"). Decide from
+# the exe's import table, not from a CMake cache flag: the cache still says
+# ON for a build where Qml was auto-disabled, and stale DLLs from an older
+# build can linger in the build dir either way.
+$exeDllImports = @(Get-PeImportedDlls -Path $exe)
+$excludedDlls = @("opengl32sw.dll", "dxcompiler.dll", "dxil.dll", "d3dcompiler_47.dll")
+$qmlChainDlls = @("Qt6Qml.dll", "Qt6QmlMeta.dll", "Qt6QmlModels.dll",
+                 "Qt6QmlWorkerScript.dll", "Qt6Quick.dll", "Qt6OpenGL.dll",
+                 "Qt6MultimediaWidgets.dll", "Qt6Concurrent.dll")
+if ($exeDllImports -contains "Qt6Qml.dll") {
+    Write-Host "Moodify.exe imports Qt6Qml.dll (QJSEngine / MOODIFY_ARCH_MODULES); staging the Qt Qml chain." -ForegroundColor Cyan
+}
+else {
+    $excludedDlls += $qmlChainDlls
+}
 Get-ChildItem $buildDir -File -Filter *.dll |
-    Where-Object { $_.Name -notin @("opengl32sw.dll", "dxcompiler.dll", "dxil.dll",
-                                    "d3dcompiler_47.dll", "Qt6Qml.dll", "Qt6QmlMeta.dll",
-                                    "Qt6QmlModels.dll", "Qt6QmlWorkerScript.dll",
-                                    "Qt6Quick.dll", "Qt6OpenGL.dll",
-                                    "Qt6MultimediaWidgets.dll", "Qt6Concurrent.dll") } |
+    Where-Object { $_.Name -notin $excludedDlls } |
     ForEach-Object { Copy-Item $_.FullName $stageDir }
 # windeployqt does not copy the Microsoft VC++ redistributable, and
 # nothing puts vc_redist.x64.exe in the build dir: look in the installed
@@ -251,6 +321,30 @@ $ttsPluginsStaged = Test-Path (Join-Path $stageDir "texttospeech")
 if ($ttsDllDeployed -and -not $ttsPluginsStaged) {
     throw "Qt6TextToSpeech.dll is deployed but no texttospeech plugins were staged; DJ narration would be silent. Check the windeployqt output in $buildDir."
 }
+
+# Fail packaging rather than ship an exe the Windows loader cannot start:
+# every DLL imported by Moodify.exe (and by every staged DLL) that
+# windeployqt deployed into the build dir must actually be in the stage.
+# DLLs with no file in the build dir (system / VC++ runtime) are provided
+# by Windows or vc_redist above and are not checked. This is the check
+# that would have caught the unconditional Qt6Qml exclusion before it
+# reached a user.
+$buildDllNames = @(Get-ChildItem $buildDir -File -Filter *.dll -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+$stagedDllNames = @(Get-ChildItem $stageDir -File -Filter *.dll -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+$missingDlls = @()
+$binariesToCheck = @($exe) + @(Get-ChildItem $stageDir -File -Filter *.dll | ForEach-Object { $_.FullName })
+foreach ($binary in $binariesToCheck) {
+    foreach ($imported in @(Get-PeImportedDlls -Path $binary)) {
+        if ($buildDllNames -contains $imported -and $stagedDllNames -notcontains $imported) {
+            $missingDlls += "$imported (imported by $(Split-Path $binary -Leaf))"
+        }
+    }
+}
+$missingDlls = @($missingDlls | Sort-Object -Unique)
+if ($missingDlls.Count -gt 0) {
+    throw "Staged files are missing DLLs the app imports, so the installed Moodify would not start:`n  $($missingDlls -join "`n  ")"
+}
+Write-Host "Verified every imported DLL deployed in the build dir is staged." -ForegroundColor Green
 
 $makensisExe = Find-Makensis
 Write-Host "Compiling installer with $makensisExe ..." -ForegroundColor Cyan

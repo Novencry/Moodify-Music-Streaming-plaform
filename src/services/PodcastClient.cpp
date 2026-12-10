@@ -91,8 +91,12 @@ void PodcastClient::onFeedFinished(QNetworkReply *reply, const QString &feedUrl)
         return;
     }
 
+    // NB: podcastSubscriptions() returns by value -- iterators taken from
+    // two separate calls would be mismatched (the bug class behind the
+    // taste-feedback startup crash fixed in a72b421). Bind one snapshot.
+    const auto existingSubscriptions = m_library->podcastSubscriptions();
     const bool wasSubscribed = std::any_of(
-        m_library->podcastSubscriptions().cbegin(), m_library->podcastSubscriptions().cend(),
+        existingSubscriptions.cbegin(), existingSubscriptions.cend(),
         [&feedUrl](const PodcastSubscription &sub) { return sub.feedUrl == feedUrl; });
     m_library->addPodcastSubscription(
         feedUrl, feed.title.isEmpty() ? feedUrl : feed.title, feed.artworkUrl);
