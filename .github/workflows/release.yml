@@ -16,11 +16,11 @@ env:
   QT_KIT: win64_msvc2022_64
   # Cache-key label only (commas are invalid in cache keys); the aqt
   # install steps pass the modules space-separated.
-  QT_MODULES: qtmultimedia-qtspeech-qtdeclarative
+  QT_MODULES: qtmultimedia-qtspeech
   # Shared Groq API key baked into release builds ONLY (build.yml/CI and
   # dev builds stay keyless), supplied from the GROQ_API_KEY Actions
   # secret so the key never enters git history. NOTE: the key is still
-  # extractable from the shipped binary — it is a shared free-tier key
+  # extractable from the shipped binary â€” it is a shared free-tier key
   # whose quota every install draws from. Rotate the Actions secret
   # when Groq revokes/limits it. A user's own Settings key always
   # overrides the baked one at runtime.
@@ -35,7 +35,7 @@ jobs:
     runs-on: windows-2022
     steps:
       # Manual clone (SHA-256 repo: actions/checkout cannot fetch it
-      # — see build.yml for the full clone step).
+      # â€” see build.yml for the full clone step).
       - name: Checkout
         shell: pwsh
         run: |
@@ -67,7 +67,7 @@ jobs:
           & $py --version
           & $py -m pip install --upgrade aqtinstall
           if ($LASTEXITCODE -ne 0) { throw "pip install aqtinstall failed" }
-          & $py -m aqt install-qt windows desktop $env:QT_VERSION $env:QT_KIT -m qtmultimedia qtspeech qtdeclarative --outputdir C:\Qt
+          & $py -m aqt install-qt windows desktop $env:QT_VERSION $env:QT_KIT -m qtmultimedia qtspeech --outputdir C:\Qt
           if ($LASTEXITCODE -ne 0) { throw "aqt install-qt failed" }
 
       - name: Set up MSVC environment
@@ -115,7 +115,7 @@ jobs:
           .\make-setup.ps1 -Makensis $makensis -SkipBuild
 
       # Curated notes: extract this tag's section from CHANGELOG.md
-      # ("## [x.y.z] - …" up to the next "## [") instead of GitHub's
+      # ("## [x.y.z] - â€¦" up to the next "## [") instead of GitHub's
       # auto-generated notes, so every release body matches the
       # changelog committed in the release commit itself.
       - name: Extract release notes from CHANGELOG.md
