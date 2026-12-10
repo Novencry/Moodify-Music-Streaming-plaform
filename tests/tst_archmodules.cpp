@@ -300,6 +300,48 @@ module.exports = {
                     .removeRecursively());
     }
 
+    // Real-world package probe (opt-in): point
+    // MOODIFY_TEST_ARCH_PACKAGE at a genuine Android .arch file to
+    // verify import + load + (optionally, via
+    // MOODIFY_TEST_ARCH_LYRICS="Artist|Title") a live getLyrics call
+    // through that exact package. Skipped in CI without the env var.
+    void externalAndroidPackageLoads()
+    {
+        const QString packagePath = qEnvironmentVariable("MOODIFY_TEST_ARCH_PACKAGE");
+        if (packagePath.isEmpty())
+            QSKIP("set MOODIFY_TEST_ARCH_PACKAGE to a .arch file to run");
+        QVERIFY(QFileInfo::exists(packagePath));
+
+        QNetworkAccessManager net;
+        ArchModuleManager manager(&net);
+        QString importError;
+        QVERIFY2(manager.importModuleFile(packagePath, &importError), qPrintable(importError));
+        QVERIFY(!manager.modules().isEmpty());
+        bool anyLoaded = false;
+        for (const auto &module : manager.modules())
+            anyLoaded = anyLoaded || module.loaded;
+        QVERIFY2(anyLoaded, "no module from the package loaded");
+
+        const QString lyricsSpec = qEnvironmentVariable("MOODIFY_TEST_ARCH_LYRICS");
+        if (!lyricsSpec.isEmpty()) {
+            const QStringList parts = lyricsSpec.split(QLatin1Char('|'));
+            QCOMPARE(parts.size(), 2);
+            Track track;
+            track.artist = parts.at(0);
+            track.title = parts.at(1);
+            QString lyrics;
+            QString provider;
+            QVERIFY2(manager.getLyrics(track, lyrics, provider),
+                     "module returned no lyrics for the requested song");
+            QVERIFY(!lyrics.trimmed().isEmpty());
+        }
+
+        // Clean up the imported folder so later tests stay deterministic.
+        const QString folder = ArchModuleManager::modulesDir() + QLatin1Char('/')
+            + QFileInfo(packagePath).completeBaseName();
+        QDir(folder).removeRecursively();
+    }
+
     void missingModuleDirIsNotFatal()
     {
         // reloadModules() on an empty/nonexistent dir yields zero
