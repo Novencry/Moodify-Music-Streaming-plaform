@@ -733,11 +733,15 @@ void PlaylistPage::setup(const QString &badge, const QString &title, const QStri
         downloadAction->setEnabled(anyDownloadable && !m_tracks.isEmpty());
     });
     connect(downloadAction, &QAction::triggered, this, [this] {
-        auto *downloader = moodify::Backend::instance()->downloader();
-        downloader->enqueue(m_tracks);
+        int downloadable = 0;
+        for (const Track &track : m_tracks) {
+            if (track.source == TrackSource::Spotify || track.source == TrackSource::YouTube)
+                ++downloadable;
+        }
+        moodify::Backend::instance()->downloader()->enqueue(m_tracks);
         emit PlayerController::instance()->statusChanged(
             QStringLiteral("Downloading %1 songs to %2…")
-                .arg(m_tracks.size())
+                .arg(downloadable)
                 .arg(moodify::SpotifyDownloader::targetDir()));
     });
     QAction *openFolderAction = menu->addAction(QStringLiteral("Open download folder"));

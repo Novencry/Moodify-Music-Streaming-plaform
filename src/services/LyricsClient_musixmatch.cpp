@@ -158,6 +158,7 @@ void LyricsClient::mxmEnsureToken(const Query &q, int nextStep, std::function<vo
               [this, q, nextStep, onReady](const QJsonObject &body) {
         const QString token = body.value(QStringLiteral("user_token")).toString();
         if (token.isEmpty()) {
+            mxmMarkInitFailed();
             runStep(q, nextStep);
             return;
         }
@@ -180,10 +181,14 @@ void LyricsClient::mxmApiGet(const Query &q, int nextStep, const QString &method
     req.setHeader(QNetworkRequest::UserAgentHeader, kMxmUA);
     req.setTransferTimeout(kMxmTimeoutMs);
     QNetworkReply *reply = trackReply(m_net->get(req));
-    connect(reply, &QNetworkReply::finished, this, [this, reply, q, nextStep, onOk]() {
+    const bool isTokenRequest = method == QStringLiteral("token.get");
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply, q, nextStep, onOk, isTokenRequest]() {
         reply->deleteLater();
         if (isQueryDone(q)) return;
         if (reply->error() != QNetworkReply::NoError) {
+            if (isTokenRequest)
+                mxmMarkInitFailed();
             runStep(q, nextStep);
             return;
         }
@@ -197,6 +202,8 @@ void LyricsClient::mxmApiGet(const Query &q, int nextStep, const QString &method
                 g_mxmBlockedAt = QDateTime::currentMSecsSinceEpoch();
         }
         if (status != 200) {
+            if (isTokenRequest)
+                mxmMarkInitFailed();
             runStep(q, nextStep);
             return;
         }

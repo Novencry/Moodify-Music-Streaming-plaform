@@ -270,13 +270,14 @@ void show(moodify::AppContext &context, QWidget *parent, const Track &track,
         auto *downloader = moodify::Backend::instance()->downloader();
         const QString expected = moodify::SpotifyDownloader::outputPath(
             moodify::SpotifyDownloader::targetDir(), track);
-        const bool alreadyOnDisk = QFileInfo::exists(expected);
+        const bool alreadyOnDisk =
+            !moodify::SpotifyDownloader::existingDownload(expected).isEmpty();
         QAction *downloadAction = menu->addAction(
             Theme::icon(QStringLiteral("download"), Theme::muted(), 16),
             alreadyOnDisk ? QStringLiteral("Show downloaded mp3")
                           : QStringLiteral("Download as mp3"));
         QObject::connect(downloadAction, &QAction::triggered, menu, [track, expected, downloader] {
-            if (QFileInfo::exists(expected)) {
+            if (!moodify::SpotifyDownloader::existingDownload(expected).isEmpty()) {
                 QDesktopServices::openUrl(
                     QUrl::fromLocalFile(QFileInfo(expected).absolutePath()));
                 return;

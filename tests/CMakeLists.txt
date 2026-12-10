@@ -71,6 +71,10 @@ moodify_add_test(listeningstats SOURCES tst_listeningstats.cpp SQLITE)
 # YtDlp quality mapping: pure format-selector strings per settings index.
 moodify_add_test(ytdlpquality SOURCES tst_ytdlpquality.cpp)
 
+# SpotifyDownloader official-track matching: pure title/artist/length
+# checks and yt-dlp --print parsing (no network).
+moodify_add_test(spotifydownloader SOURCES tst_spotifydownloader.cpp)
+
 # Search JSON parsing: the pure YtDlp::parseSearchJson behind the
 # off-thread search path — canned yt-dlp payloads, invalid input,
 # concurrent parses from pool threads, empty-search cancellation.

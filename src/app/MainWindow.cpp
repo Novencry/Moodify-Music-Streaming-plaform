@@ -1062,6 +1062,7 @@ void MainWindow::connectSignals()
                             if (auto *player = m_context.backend.existingPlayer())
                             player->stop();
                             m_context.backend.ytdlp()->stopAllProcesses();
+                            m_context.backend.downloader()->cancelAll();
                             const QPointer<UpdateDialog> guard(dialog);
                             // TerminateProcess is async: give the helpers
                             // a beat to actually exit (releasing their

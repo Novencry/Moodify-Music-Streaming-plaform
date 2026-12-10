@@ -6,6 +6,51 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
+## [Unreleased]
+
+### Added
+- **Download as mp3**: Spotify and YouTube songs can be saved as tagged
+  mp3 files (title, artist, cover art) named `Artist - Title.mp3`, one
+  at a time from the track menu ("Download as mp3", then "Show
+  downloaded mp3") or a whole playlist from its More menu ("Download
+  playlist as mp3", "Open download folder"). Files go to
+  `Music\Moodify` by default (Settings → Storage → Download folder).
+  Progress shows in the player status line. Separate from the offline
+  Download button, whose files live in the playback cache.
+- **Official track first for Spotify downloads**: the downloader now
+  saves the same recording Spotify plays. It first searches YouTube
+  Music's songs and accepts a hit only when title, artist and length
+  (within 4 s or 3%) match the Spotify track, rejecting covers, remixes,
+  live versions and music videos. Only then does it fall back to the
+  match playback already found, and last to the general YouTube search
+  (which can return a music video).
+- **Musixmatch lyrics provider**: joins the parallel provider race after
+  YouLyPlus and YouTube subtitles, with signed desktop-API requests,
+  cached token/secret, and a cool-down when Musixmatch blocks requests or
+  cannot hand out a token.
+
+### Fixed
+- **Downloader reliability**: a cancelled download can no longer restart
+  alongside a new one when the same song is queued again; cancelling no
+  longer replaces the batch summary with "Downloaded 0 songs".
+- **Already-downloaded detection**: without ffmpeg (files saved as
+  .webm/.m4a) and for titles with [brackets], saved songs are now
+  recognized, so they are skipped and the track menu offers "Show
+  downloaded mp3". With ffmpeg, a .webm left by a failed conversion no
+  longer counts as done.
+- **File names**: a `%` in a song title or download folder is kept
+  literally instead of being expanded by yt-dlp, and Windows-reserved
+  names (CON, NUL, ...) get a trailing underscore.
+- **Long downloads**: the fixed 5-minute limit is replaced by a stall
+  check (no progress for 2 minutes), so long tracks on slow connections
+  finish.
+- **Official-track artist check**: compares whole words, so a channel
+  named "Ava" no longer counts as "Ava Max".
+- **Playlist status count**: "Downloading N songs" counts only Spotify
+  and YouTube songs.
+- **Updates**: installing an app update now stops running mp3 downloads
+  first, so setup can replace the bundled yt-dlp.
+
 ## [3.5.0] - 2026-12-10
 
 ### Added
