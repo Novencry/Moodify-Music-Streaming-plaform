@@ -25,11 +25,11 @@ Icon "..\assets\icons\m.ico"
 UninstallIcon "..\assets\icons\m.ico"
 
 ; Keep in sync with CMakeLists.txt project VERSION (MOODIFY_VERSION).
-VIProductVersion "3.4.9.0"
+VIProductVersion "3.5.0.0"
 VIAddVersionKey "ProductName" "Moodify"
 VIAddVersionKey "FileDescription" "Moodify Setup"
 VIAddVersionKey "CompanyName" "Moodify"
-VIAddVersionKey "FileVersion" "3.4.9.0"
+VIAddVersionKey "FileVersion" "3.5.0.0"
 VIAddVersionKey "LegalCopyright" "Moodify"
 
 !define MUI_ICON "..\assets\icons\m.ico"
@@ -168,7 +168,7 @@ Section "Moodify" SecMain
 
     WriteRegStr HKCU "Software\Moodify" "InstallLocation" "$INSTDIR"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Moodify" "DisplayName" "Moodify"
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Moodify" "DisplayVersion" "3.4.9"
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Moodify" "DisplayVersion" "3.5.0"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Moodify" "Publisher" "Moodify"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Moodify" "DisplayIcon" "$INSTDIR\Moodify.exe"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Moodify" "UninstallString" '"$INSTDIR\Uninstall.exe"'

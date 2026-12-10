@@ -16,7 +16,7 @@ env:
   QT_KIT: win64_msvc2022_64
   # Cache-key label only (commas are invalid in cache keys); the aqt
   # install steps pass the modules space-separated.
-  QT_MODULES: qtmultimedia-qtspeech
+  QT_MODULES: qtmultimedia-qtspeech-qtdeclarative
   # Shared Groq API key baked into release builds ONLY (build.yml/CI and
   # dev builds stay keyless), supplied from the GROQ_API_KEY Actions
   # secret so the key never enters git history. NOTE: the key is still
@@ -67,7 +67,7 @@ jobs:
           & $py --version
           & $py -m pip install --upgrade aqtinstall
           if ($LASTEXITCODE -ne 0) { throw "pip install aqtinstall failed" }
-          & $py -m aqt install-qt windows desktop $env:QT_VERSION $env:QT_KIT -m qtmultimedia qtspeech --outputdir C:\Qt
+          & $py -m aqt install-qt windows desktop $env:QT_VERSION $env:QT_KIT -m qtmultimedia qtspeech qtdeclarative --outputdir C:\Qt
           if ($LASTEXITCODE -ne 0) { throw "aqt install-qt failed" }
 
       - name: Set up MSVC environment

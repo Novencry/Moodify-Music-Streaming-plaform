@@ -6,7 +6,7 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
-## [Unreleased] - hybrid playback + lyrics parity
+## [3.5.0] - 2026-12-10
 
 ### Added
 - **Stream-first playback (Android method)**: playback now resolves a
