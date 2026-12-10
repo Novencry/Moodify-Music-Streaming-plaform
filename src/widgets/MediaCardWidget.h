@@ -9,6 +9,9 @@
 class QEnterEvent;
 class QContextMenuEvent;
 class QVariantAnimation;
+namespace moodify {
+struct AppContext;
+}
 
 struct CardData {
     enum Kind { Playlist, Album, Artist, Song };
@@ -35,7 +38,7 @@ class MediaCardWidget : public QWidget
 {
     Q_OBJECT
 public:
-    explicit MediaCardWidget(QWidget *parent = nullptr);
+    explicit MediaCardWidget(moodify::AppContext &context, QWidget *parent = nullptr);
 
     void setData(const CardData &data);
     const CardData &data() const { return m_data; }
@@ -59,6 +62,7 @@ private:
     QRect playButtonRect() const;
     void animateHover(bool hovered);
 
+    moodify::AppContext &m_context;
     CardData m_data;
     QPixmap m_coverCache;
     int m_coverCacheSize = -1;

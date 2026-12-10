@@ -73,6 +73,13 @@ public:
     // first appended track, or -1 when nothing was appended.
     int appendTracks(const QVector<Track> &tracks);
 
+    // Inserts a track immediately after the current one ("Play next"):
+    // index+1 when something is current, appended otherwise. Current
+    // index, shuffle bag, and navigation history are remapped so they
+    // keep pointing at the same tracks. Duplicates are allowed.
+    // Returns the inserted index.
+    int insertNext(const Track &track);
+
     // Removes the track at `index`, remapping the shuffle bag and
     // navigation history and shifting the current index down when the
     // removal precedes it. Refuses (returns false) for invalid indices

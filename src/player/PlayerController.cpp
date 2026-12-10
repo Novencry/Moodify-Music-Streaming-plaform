@@ -1,4 +1,5 @@
 #include "PlayerController.h"
+#include "PlayerController_p.h"
 
 #include "ArtworkCache.h"
 #include "Backend.h"
@@ -35,46 +36,8 @@
 
 
 namespace moodify {
-namespace {
 
-
-// Prefetch only the next few tracks: 15 deep (the old value) meant up
-// to 15 search+download yt-dlp launches competing with playback.
-constexpr int kPrefetchCount = 3;
-
-bool hasCachedAudio(const Track &track)
-{
-    return !track.localFile.isEmpty() && QFile::exists(track.localFile);
-}
-
-bool isStreamUrl(const QString &value)
-{
-    return value.startsWith(QStringLiteral("http://"), Qt::CaseInsensitive)
-        || value.startsWith(QStringLiteral("https://"), Qt::CaseInsensitive);
-}
-
-
-
-
-bool sameSong(const Track &a, const Track &b)
-{
-    if (a.artist != b.artist)
-        return false;
-    return a.title == b.title || b.title.startsWith(a.title + QStringLiteral(" ("));
-}
-
-
-Track prefetchRequest(const Track &track)
-{
-    Track request = track;
-    if (!isStreamUrl(request.localFile))
-        request.localFile.clear();
-    if (request.id.isEmpty())
-        request.source = TrackSource::Spotify;
-    return request;
-}
-
-}
+using detail::sameSong;
 
 PlayerController *PlayerController::instance()
 {
@@ -158,6 +121,15 @@ PlayerController::PlayerController(QObject *parent)
             togglePlay();
         emit statusChanged(tr("Sleep timer finished — playback paused"));
     });
+    // Restore the Settings sleep-timer choice (index-persisted). The
+    // countdown arms on the next playback start (see startAudio), not
+    // at launch, so an idle app doesn't burn the timer.
+    {
+        static const int kSleepMinutes[] = {0, 15, 30, 45, 60, 90};
+        const int idx =
+            QSettings().value(QStringLiteral("moodify/settings/sleepTimer"), 0).toInt();
+        m_sleepTimerMinutes = kSleepMinutes[qBound(0, idx, 5)];
+    }
 
     m_volumeSaveTimer.setSingleShot(true);
     m_volumeSaveTimer.setInterval(250);
@@ -185,16 +157,32 @@ PlayerController::PlayerController(QObject *parent)
         scrobbleFinalized(false, fraction);
         m_stats->finalizeCurrent(false, fraction);
     });
+    // Close the stats database while a QCoreApplication still exists
+    // (registered after the finalize handler above, so it runs second):
+    // otherwise ~ListeningStats runs during ~QCoreApplication teardown
+    // and QSqlDatabase warns on every quit (diagnostics #11/#12/#14/#15).
+    connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this,
+            [this] { if (m_stats) m_stats->closeDatabase(); });
 
-    m_player = Backend::instance()->player();
     m_resolver = new YtDlp(this);
+#ifdef MOODIFY_ARCH_MODULES
+    // .arch providers sit first in the playback chain (resolver only;
+    // prefetch/downloads keep the yt-dlp path so files land in cache).
+    if (auto *arch = Backend::instance()->archModules())
+        m_resolver->setArchModuleManager(arch);
+#endif
     connect(m_resolver, &YtDlp::audioReady, this, &PlayerController::onAudioReady);
+    connect(m_resolver, &YtDlp::streamReady, this, &PlayerController::onStreamReady);
     connect(m_resolver, &YtDlp::audioFailed, this, &PlayerController::onAudioFailed);
     connect(m_resolver, &YtDlp::audioProgress, this, [this](const QString &status) {
         emit statusChanged(status);
     });
 
 
+
+    m_radioSearcher = new YtDlp(this);
+    connect(m_radioSearcher, &YtDlp::searchFinished, this, &PlayerController::onRadioSearchFinished);
+    connect(m_radioSearcher, &YtDlp::searchFailed, this, &PlayerController::onRadioSearchFailed);
 
     m_autoplaySearcher = new YtDlp(this);
     connect(m_autoplaySearcher, &YtDlp::searchFinished, this,
@@ -208,6 +196,18 @@ PlayerController::PlayerController(QObject *parent)
     m_prefetcher = new YtDlp(this);
     connect(m_prefetcher, &YtDlp::audioReady, this, &PlayerController::onPrefetchAudioReady);
     connect(m_prefetcher, &YtDlp::audioFailed, this, &PlayerController::onPrefetchAudioFailed);
+
+    // Opportunistic cache fill for streamed playback (see m_cacheFiller):
+    // completions are logged only — they must never take over playback.
+    m_cacheFiller = new YtDlp(this);
+    connect(m_cacheFiller, &YtDlp::audioReady, this,
+            [](const Track &track, const QString &filePath) {
+                qInfo() << "Cached streamed track" << track.title << "->" << filePath;
+            });
+    connect(m_cacheFiller, &YtDlp::audioFailed, this,
+            [](const Track &track, const QString &error) {
+                qWarning() << "Cache fill failed for" << track.title << ":" << error;
+            });
 
     m_videoResolver = new YtDlp(this);
     connect(m_videoResolver, &YtDlp::videoReady, this, &PlayerController::onVideoReady);
@@ -234,6 +234,36 @@ PlayerController::PlayerController(QObject *parent)
                     m_playback.queue()[m_playback.currentIndex()] = m_currentTrack;
             });
 
+    // Player creation + signal wiring deferred to ensurePlayer() so
+    // startup does not pay QMediaPlayer init before the first frame.
+
+    // Playback-session persistence (queue + track + position across
+    // restarts). Saves are debounced: position ticks at 4 Hz while
+    // playing, so an already-running save timer is not restarted —
+    // the session lands at least every few seconds during playback
+    // and synchronously on quit.
+    m_sessionSaveTimer.setSingleShot(true);
+    m_sessionSaveTimer.setInterval(2000);
+    connect(&m_sessionSaveTimer, &QTimer::timeout, this, [this] { saveSession(); });
+    const auto scheduleSessionSave = [this] {
+        if (!m_sessionSaveTimer.isActive())
+            m_sessionSaveTimer.start();
+    };
+    connect(this, &PlayerController::queueChanged, this, scheduleSessionSave);
+    connect(this, &PlayerController::trackChanged, this, scheduleSessionSave);
+    connect(this, &PlayerController::positionChanged, this, scheduleSessionSave);
+    connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this,
+            [this] { saveSession(); });
+
+    // Reopen where playback left off (paused at the saved position).
+    restoreSession();
+}
+
+Player *PlayerController::ensurePlayer()
+{
+    if (m_player)
+        return m_player;
+    m_player = Backend::instance()->player();
     connect(m_player, &Player::positionChanged, this, [this](qint64 ms) {
         if (m_simulated)
             return;
@@ -337,8 +367,22 @@ PlayerController::PlayerController(QObject *parent)
         if (m_player->videoMode()) {
             qWarning() << "Music video playback failed, falling back to audio:"
                        << error;
+            m_videoActive = false;
             emit videoModeChanged(false);
             resolveAudio();
+            return;
+        }
+        // A streamed source that fails to load/decode (expired URL,
+        // codec the backend rejects) falls back to the resumable
+        // download for this track — once per track, so a broken
+        // download cannot loop back into another stream attempt.
+        if (m_currentIsStream && m_streamFallbackKey != trackKey(m_currentTrack)) {
+            qWarning() << "Stream playback failed, downloading instead:" << error;
+            m_streamFallbackKey = trackKey(m_currentTrack);
+            m_currentIsStream = false;
+            emit statusChanged(tr("Stream failed — downloading \"%1\" instead…")
+                                     .arg(m_currentTrack.title));
+            m_resolver->fetchAudioDownloadOnly(m_currentTrack);
             return;
         }
         qWarning() << "Player error:" << error;
@@ -346,27 +390,7 @@ PlayerController::PlayerController(QObject *parent)
     });
     m_player->setVolume(effectiveVolume());
     applyAudioSettings();
-
-    // Playback-session persistence (queue + track + position across
-    // restarts). Saves are debounced: position ticks at 4 Hz while
-    // playing, so an already-running save timer is not restarted —
-    // the session lands at least every few seconds during playback
-    // and synchronously on quit.
-    m_sessionSaveTimer.setSingleShot(true);
-    m_sessionSaveTimer.setInterval(2000);
-    connect(&m_sessionSaveTimer, &QTimer::timeout, this, [this] { saveSession(); });
-    const auto scheduleSessionSave = [this] {
-        if (!m_sessionSaveTimer.isActive())
-            m_sessionSaveTimer.start();
-    };
-    connect(this, &PlayerController::queueChanged, this, scheduleSessionSave);
-    connect(this, &PlayerController::trackChanged, this, scheduleSessionSave);
-    connect(this, &PlayerController::positionChanged, this, scheduleSessionSave);
-    connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this,
-            [this] { saveSession(); });
-
-    // Reopen where playback left off (paused at the saved position).
-    restoreSession();
+    return m_player;
 }
 
 bool PlayerController::automixEnabled() const
@@ -531,6 +555,7 @@ void PlayerController::loadCurrent(bool autoplay)
         m_recentKeys.removeFirst();
     if (autoplay && m_stats)
         m_currentStartedAtMs = QDateTime::currentMSecsSinceEpoch();
+    m_videoActive = false;
     emit videoModeChanged(false);
 
     ArtworkCache::instance()->requestArtwork(m_currentTrack);
@@ -546,11 +571,13 @@ void PlayerController::loadCurrent(bool autoplay)
     // playing, including the simulated-clock path below where Player
     // itself reports Stopped: a throttled background process freezes
     // the 250ms tick and Repeat-All/Autoplay never advance.
-    m_player->setPowerThrottlingExempt(m_playing);
+    if (m_player)
+        m_player->setPowerThrottlingExempt(m_playing);
 
     if (!autoplay) {
         m_resolveDeferred = true;
-        m_player->stop();
+        if (m_player)
+            m_player->stop();
         m_timer.stop();
     }
 
@@ -589,108 +616,29 @@ void PlayerController::finishLoad(quint64 generation, const Track &track, bool a
         Backend::instance()->metadata()->fetch(track);
 }
 
-void PlayerController::loadPlayHistory()
-{
-    loadPlayHistoryFile(defaultPlayHistoryPath(), m_playHistory);
-    qInfo() << "Loaded play history:" << m_playHistory.size() << "tracks";
-}
-
-void PlayerController::savePlayHistory() const
-{
-    savePlayHistoryFile(defaultPlayHistoryPath(), m_playHistory);
-}
-
-void PlayerController::saveSession() const
-{
-    // Runs at least every 2 s during playback (position ticks):
-    // serialize + write off the GUI thread so a large queue's JSON
-    // can never hitch audio/UI. Snapshot is taken here; the worker
-    // only touches its own copy.
-    PlaybackSession session;
-    session.queue = m_playback.queue();
-    session.currentIndex = m_playback.currentIndex();
-    session.positionMs = m_positionMs;
-    const QString path = defaultPlaybackSessionPath();
-    QThreadPool::globalInstance()->start([session, path] {
-        savePlaybackSessionFile(path, session);
-    });
-}
-
-bool PlayerController::restoreSession()
-{
-    PlaybackSession session;
-    if (!loadPlaybackSessionFile(defaultPlaybackSessionPath(), session))
-        return false;
-    if (session.queue.isEmpty() || session.currentIndex < 0
-        || session.currentIndex >= session.queue.size())
-        return false;
-
-    QVector<Track> tracks = session.queue;
-    for (Track &track : tracks) {
-        // A vanished cache/local path must not wedge resume: clear it
-        // so playback re-resolves through yt-dlp instead. Remote URLs
-        // (Jamendo streams) are kept as-is.
-        if (!track.localFile.isEmpty()
-            && !track.localFile.startsWith(QStringLiteral("http://"), Qt::CaseInsensitive)
-            && !track.localFile.startsWith(QStringLiteral("https://"), Qt::CaseInsensitive)
-            && !QFile::exists(track.localFile))
-            track.localFile.clear();
-    }
-
-    m_playback.queue() = tracks;
-    m_playback.setCurrentIndex(session.currentIndex);
-    if (m_shuffle)
-        m_playback.rebuildShuffleBag();
-
-    // Paused load: emits track/position/state, stops the player,
-    // records the restored track as the latest history entry (it was
-    // the last thing played). Position is applied afterwards because
-    // loadCurrent resets it (and m_pendingSeekMs, which startAudio /
-    // onAudioReady consume on the first play press).
-    loadCurrent(false);
-
-    int positionMs = session.positionMs;
-    const int durationMs = m_currentTrack.durationSec * 1000;
-    if (positionMs < 0 || (durationMs > 0 && positionMs >= durationMs))
-        positionMs = 0; // quit at/after the end: restart this track
-    m_positionMs = positionMs;
-    m_pendingSeekMs = positionMs;
-    m_restorePendingResume = true;
-
-    emit queueChanged();
-    emitPositionChanged();
-
-    // Warm the resolver so pressing play is instant; with m_playing
-    // false the ready callback only stores the file, never starts it.
-    if (m_currentTrack.localFile.isEmpty()) {
-        resolveAudio();
-        m_resolveDeferred = false;
-    }
-
-    qInfo() << "Restored playback session:" << tracks.size() << "queued track(s),"
-            << "current at" << positionMs << "ms";
-    return true;
-}
-
-void PlayerController::recordPlayHistory(const Track &track)
-{
-    if (track.title.trimmed().isEmpty())
-        return;
-    const QString key = trackKey(track).toLower();
-    m_playHistory.removeIf(
-        [&key](const Track &entry) { return trackKey(entry).toLower() == key; });
-    Track entry = track;
-    if (!isStreamUrl(entry.localFile))
-        entry.localFile.clear();
-    m_playHistory.prepend(entry);
-    while (m_playHistory.size() > 60)
-        m_playHistory.removeLast();
-    m_historySaveTimer.start(); // debounced; flushed at quit via aboutToQuit
-    emit playHistoryChanged(m_playHistory);
-}
 
 void PlayerController::beginResolve()
 {
+    // Offline-only mode: local files and explicit downloads (whose cache
+    // files the resolver would find anyway) play; everything else stops
+    // with a clear status instead of touching the network.
+    if (QSettings().value(QStringLiteral("moodify/offlineOnly"), false).toBool()) {
+        const bool localOk = !m_currentTrack.localFile.isEmpty()
+            && QFile::exists(m_currentTrack.localFile)
+            && !m_currentTrack.localFile.startsWith(QStringLiteral("http://"), Qt::CaseInsensitive)
+            && !m_currentTrack.localFile.startsWith(QStringLiteral("https://"), Qt::CaseInsensitive);
+        bool available = localOk || LocalLibrary::instance()->isDownloaded(m_currentTrack);
+        if (!available && !m_currentTrack.id.isEmpty()) {
+            const QStringList names = QDir(YtDlp::cacheDir())
+                                          .entryList({m_currentTrack.id + QStringLiteral(".*")},
+                                                     QDir::Files);
+            available = !YtDlp::pickCachedAudio(names, m_currentTrack.id, 1).isEmpty();
+        }
+        if (!available) {
+            abandonLoad(tr("Offline mode: \"%1\" is not downloaded").arg(m_currentTrack.title));
+            return;
+        }
+    }
     if (m_currentTrack.localFile.startsWith(QStringLiteral("http://"), Qt::CaseInsensitive)
         || m_currentTrack.localFile.startsWith(QStringLiteral("https://"), Qt::CaseInsensitive)) {
         startAudio(m_currentTrack.localFile);
@@ -698,8 +646,12 @@ void PlayerController::beginResolve()
     }
 
     const TrackVariant variant = trackVariantOf(m_currentTrack);
-    const bool wantsVideo = variant == TrackVariant::MusicVideo
-        || variant == TrackVariant::LyricVideo;
+    const bool streamableSource = m_currentTrack.localFile.isEmpty()
+        || m_currentTrack.localFile.contains(QStringLiteral(".video."));
+    const bool wantsVideo = streamableSource
+        && (m_videoWants || variant == TrackVariant::MusicVideo
+            || variant == TrackVariant::LyricVideo)
+        && trackKey(m_currentTrack) != m_videoOptOutKey;
     if (wantsVideo && m_currentTrack.localFile.contains(QStringLiteral(".video."))
         && QFile::exists(m_currentTrack.localFile)) {
         startVideo(m_currentTrack.localFile);
@@ -741,32 +693,71 @@ void PlayerController::resolveAudio()
         return;
     }
     m_waitingForPrefetchedCurrent = false;
-    m_resolver->fetchAudio(request);
+    m_resolver->fetchAudioStreamFirst(request);
 }
 
 void PlayerController::startAudio(const QString &path)
 {
     qInfo() << "Starting audio" << path;
+    m_currentIsStream = path.startsWith(QStringLiteral("http://"), Qt::CaseInsensitive)
+        || path.startsWith(QStringLiteral("https://"), Qt::CaseInsensitive);
     m_simulated = false;
     m_timer.stop();
-    m_player->playFile(path);
+    ensurePlayer()->playFile(path);
     if (m_pendingSeekMs > 0)
-        m_player->seek(m_pendingSeekMs);
+        ensurePlayer()->seek(m_pendingSeekMs);
+    if (m_sleepTimerMinutes > 0 && !m_sleepTimer.isActive())
+        m_sleepTimer.start(m_sleepTimerMinutes * 60 * 1000);
     m_playing = true;
+    if (m_videoActive) {
+        m_videoActive = false;
+        emit videoModeChanged(false);
+    }
     emit statusChanged(QString());
     emit playbackStateChanged(true);
     schedulePrefetch();
+}
+
+void PlayerController::setVideoMode(bool enabled)
+{
+    m_videoWants = enabled;
+    if (!hasTrack())
+        return; // remembered for the next load (see beginResolve)
+    if (enabled) {
+        m_videoOptOutKey.clear();
+        if (m_videoActive)
+            return;
+        if (m_currentTrack.localFile.contains(QStringLiteral(".video."))
+            && QFile::exists(m_currentTrack.localFile)) {
+            startVideo(m_currentTrack.localFile);
+            return;
+        }
+        if (!m_currentTrack.localFile.isEmpty()
+            && !m_currentTrack.localFile.contains(QStringLiteral(".video.")))
+            return; // a local audio file has no video to switch to
+        emit statusChanged(tr("Loading music video \"%1\"…").arg(m_currentTrack.title));
+        m_timer.start();
+        m_videoResolver->fetchVideo(m_currentTrack);
+    } else {
+        m_videoOptOutKey = trackKey(m_currentTrack);
+        if (m_videoActive) {
+            // Reload as audio at the current position.
+            m_pendingSeekMs = m_positionMs;
+            loadCurrent(true);
+        }
+    }
 }
 
 void PlayerController::startVideo(const QString &path)
 {
     qInfo() << "Starting music video" << path;
     m_simulated = false;
+    m_videoActive = true;
     m_timer.stop();
     emit videoModeChanged(true);
-    m_player->playFileVideo(path);
+    ensurePlayer()->playFileVideo(path);
     if (m_pendingSeekMs > 0)
-        m_player->seek(m_pendingSeekMs);
+        ensurePlayer()->seek(m_pendingSeekMs);
     m_playing = true;
     emit videoModeChanged(true);
     emit statusChanged(QString());
@@ -802,6 +793,7 @@ void PlayerController::onVideoFailed(const Track &track, const QString &error)
         return;
 
     qWarning() << "Music video failed, falling back to audio:" << error.simplified();
+    m_videoActive = false;
     emit videoModeChanged(false);
     resolveAudio();
 }
@@ -819,6 +811,7 @@ void PlayerController::onAudioReady(const Track &track, const QString &filePath)
         return;
 
     qInfo() << "Audio ready" << filePath;
+    m_streamFallbackKey.clear();
     m_prefetchFailedKeys.remove(trackKey(m_currentTrack));
     m_prefetchFailedKeys.remove(trackKey(track));
     if (m_currentTrack.id.isEmpty() && !track.id.isEmpty()) {
@@ -836,6 +829,44 @@ void PlayerController::onAudioReady(const Track &track, const QString &filePath)
         startAudio(filePath);
     else
         emit statusChanged(tr("Ready to play \"%1\"").arg(m_currentTrack.title));
+}
+
+void PlayerController::onStreamReady(const Track &track, const QString &streamUrl)
+{
+    if (!sameSong(m_currentTrack, track))
+        return;
+
+    qInfo() << "Stream ready" << streamUrl.left(60) << "…";
+    m_prefetchFailedKeys.remove(trackKey(m_currentTrack));
+    m_prefetchFailedKeys.remove(trackKey(track));
+    if (m_currentTrack.id.isEmpty() && !track.id.isEmpty()) {
+        m_currentTrack.id = track.id;
+        m_currentTrack.source = TrackSource::YouTube;
+    }
+    if (!track.title.isEmpty())
+        m_currentTrack.title = track.title;
+    if (m_currentTrack.artworkUrl.isEmpty() && !track.artworkUrl.isEmpty())
+        m_currentTrack.artworkUrl = track.artworkUrl;
+    // Unlike a downloaded file the URL expires within hours: keep it in
+    // memory only (never in the persisted session), so a restart
+    // re-resolves the track instead of playing a dead link.
+    m_currentTrack.localFile = streamUrl;
+    if (m_playback.currentIndex() >= 0 && m_playback.currentIndex() < m_playback.queue().size())
+        m_playback.queue()[m_playback.currentIndex()] = m_currentTrack;
+
+    if (m_playing)
+        startAudio(streamUrl);
+    else
+        emit statusChanged(tr("Ready to play \"%1\"").arg(m_currentTrack.title));
+
+    // Opportunistic caching (Android-method hybrid): while the stream
+    // plays, fill the download cache in the background so the next play
+    // is local. The filler must never take over playback (see header).
+    if (YtDlp::opportunisticCacheEnabled() && !track.id.isEmpty()) {
+        Track fill = track;
+        fill.source = TrackSource::YouTube;
+        m_cacheFiller->fetchAudio(fill, true);
+    }
 }
 
 void PlayerController::onAudioFailed(const Track &track, const QString &error)
@@ -867,7 +898,8 @@ void PlayerController::abandonLoad(const QString &message)
         m_playing = false;
         emit playbackStateChanged(false);
     }
-    m_player->setPowerThrottlingExempt(false);
+    if (m_player)
+        m_player->setPowerThrottlingExempt(false);
     emit statusChanged(message);
 }
 
@@ -891,7 +923,7 @@ void PlayerController::togglePlay()
     }
 
     if (!m_simulated) {
-        m_player->togglePause();
+        ensurePlayer()->togglePause();
         return;
     }
 
@@ -921,7 +953,8 @@ void PlayerController::togglePlay()
         m_timer.stop();
     }
     emit playbackStateChanged(m_playing);
-    m_player->setPowerThrottlingExempt(m_playing);
+    if (m_player)
+        m_player->setPowerThrottlingExempt(m_playing);
 }
 
 void PlayerController::advanceToIndex(int index)
@@ -974,7 +1007,7 @@ void PlayerController::seekTo(int seconds)
     const int clamped = std::clamp(seconds, 0, qMax(1, m_currentTrack.durationSec));
     m_positionMs = clamped * 1000;
     if (!m_simulated)
-        m_player->seek(clamped * 1000);
+        ensurePlayer()->seek(clamped * 1000);
     emitPositionChanged();
 }
 
@@ -983,7 +1016,8 @@ void PlayerController::setVolume(int volume)
     m_volume = std::clamp(volume, 0, 100);
     if (m_volume > 0)
         m_muted = false;
-    m_player->setVolume(effectiveVolume());
+    if (m_player)
+        m_player->setVolume(effectiveVolume());
     // Persist debounced: slider drags fire this per step, and writing
     // QSettings twice per step churns the registry/settings sync on
     // the UI thread mid-drag. The audible change above is immediate.
@@ -994,7 +1028,8 @@ void PlayerController::setVolume(int volume)
 void PlayerController::toggleMute()
 {
     m_muted = !m_muted;
-    m_player->setVolume(effectiveVolume());
+    if (m_player)
+        m_player->setVolume(effectiveVolume());
     QSettings().setValue(QStringLiteral("moodify/muted"), m_muted);
     emit volumeChanged(m_volume, m_muted);
 }
@@ -1138,443 +1173,20 @@ void PlayerController::stopAtQueueEnd()
 {
     m_playing = false;
     m_timer.stop();
-    m_player->stop();
+    if (m_player)
+        m_player->stop();
     m_simulated = true;
     m_resolveDeferred = true;
     m_positionMs = 0;
     emitPositionChanged();
+    m_videoActive = false;
     emit videoModeChanged(false);
     emit playbackStateChanged(false);
-    m_player->setPowerThrottlingExempt(false);
+    if (m_player)
+        m_player->setPowerThrottlingExempt(false);
 }
 
-void PlayerController::maybeAutoplayNext()
-{
-    if (!hasTrack() || !autoplayEnabled()) {
-        stopAtQueueEnd();
-        return;
-    }
-    if (m_autoplayPending)
-        return;
 
-    startAutoplaySearch();
-}
-
-void PlayerController::maybeStartEarlyAutomix()
-{
-    // Automix: while the last queued track is still playing, search
-    // ahead (past the halfway point) and extend the queue before it
-    // ends, so the transition into the next song is seamless instead
-    // of a gap while a search runs at queue end.
-    if (!automixEnabled() || !m_playing || !hasTrack() || m_autoplayPending)
-        return;
-    if (m_repeat == RepeatOne || m_repeat == RepeatAll)
-        return;
-    if (m_playback.currentIndex() != m_playback.queue().size() - 1)
-        return;
-    if (m_currentTrack.durationSec < 60)
-        return;
-    const double fraction = double(m_positionMs) / (double(m_currentTrack.durationSec) * 1000.0);
-    if (fraction < 0.5)
-        return;
-    const QString key = trackKey(m_currentTrack);
-    if (key == m_automixSeedKey)
-        return;
-    m_automixSeedKey = key;
-    m_autoplayEarly = true;
-    startAutoplaySearch();
-}
-
-void PlayerController::startAutoplaySearch()
-{
-    m_autoplaySeed = m_currentTrack;
-
-    const QString genre = m_autoplaySeed.genre.trimmed();
-    const QString artist = m_autoplaySeed.artist.trimmed();
-
-    QStringList queries;
-    const auto addQuery = [&queries](const QString &query) {
-        const QString cleaned = query.simplified();
-        if (!cleaned.isEmpty() && !queries.contains(cleaned))
-            queries.append(cleaned);
-    };
-
-    if (!genre.isEmpty()) {
-        addQuery(QStringLiteral("%1 songs").arg(genre));
-        if (!artist.isEmpty())
-            addQuery(QStringLiteral("%1 %2 songs").arg(artist, genre));
-    }
-    if (!artist.isEmpty()) {
-        addQuery(QStringLiteral("%1 top songs").arg(artist));
-        addQuery(QStringLiteral("%1 songs").arg(artist));
-    }
-    if (queries.isEmpty())
-        addQuery(QStringLiteral("%1 songs").arg(m_autoplaySeed.title));
-
-    m_autoplayQueries = queries;
-    m_autoplayQueryIndex = 0;
-    m_autoplayPending = true;
-
-    const QString basis = !genre.isEmpty() ? genre
-                        : !artist.isEmpty() ? artist
-                                            : m_autoplaySeed.title;
-    qInfo() << "Autoplay: queue ended after" << m_autoplaySeed.title
-            << "- searching for more" << basis << "songs";
-    emit statusChanged(tr("Autoplay: finding more %1 songs…").arg(basis));
-    m_autoplaySearcher->search(m_autoplayQueries.first(), 15);
-}
-
-void PlayerController::onAutoplaySearchFinished(const QVector<Track> &tracks)
-{
-    if (!m_autoplayPending || !hasTrack())
-        return;
-
-
-
-    if (trackKey(m_currentTrack) != trackKey(m_autoplaySeed)) {
-        m_autoplayPending = false;
-        m_autoplayEarly = false;
-        return;
-    }
-
-    QSet<QString> queuedKeys;
-    for (const Track &queued : m_playback.queue())
-        queuedKeys.insert(trackKey(queued));
-    const QSet<QString> recentKeys(m_recentKeys.begin(), m_recentKeys.end());
-
-
-
-
-    struct ScoredCandidate {
-        Track track;
-        int score = 0;
-    };
-    const auto norm = [](const QString &text) {
-        return text.simplified().toLower();
-    };
-    const QString seedArtist = norm(m_autoplaySeed.artist);
-    const QString seedGenre = norm(m_autoplaySeed.genre);
-
-    QVector<ScoredCandidate> pool;
-    int rank = 0;
-    for (const Track &source : tracks) {
-        ++rank;
-        Track candidate = source;
-        if (candidate.title.trimmed().isEmpty())
-            continue;
-        const QString key = trackKey(candidate);
-        if (key == trackKey(m_autoplaySeed) || queuedKeys.contains(key)
-            || recentKeys.contains(key))
-            continue;
-
-        if (candidate.durationSec > 0
-            && (candidate.durationSec < 60 || candidate.durationSec > 600))
-            continue;
-        ensureDisplayData(candidate);
-        if (!m_autoplaySeed.genre.trimmed().isEmpty())
-            candidate.genre = m_autoplaySeed.genre.trimmed();
-
-        int score = qMax(0, 15 - rank);
-        const QString candidateArtist = norm(candidate.artist);
-        if (!seedArtist.isEmpty() && !candidateArtist.isEmpty()) {
-            if (candidateArtist == seedArtist)
-                score += 40;
-            else if (candidateArtist.contains(seedArtist) || seedArtist.contains(candidateArtist))
-                score += 25;
-        }
-        if (!seedGenre.isEmpty() && norm(candidate.genre) == seedGenre)
-            score += 15;
-        if (candidate.durationSec >= 150 && candidate.durationSec <= 300)
-            score += 12;
-        else if (candidate.durationSec >= 120 && candidate.durationSec <= 420)
-            score += 6;
-        if (candidate.explicitFlag == m_autoplaySeed.explicitFlag)
-            score += 4;
-        if (!candidate.album.isEmpty()
-            && norm(candidate.album) == norm(m_autoplaySeed.album))
-            score -= 15;
-        pool.append({candidate, score});
-    }
-
-    // Listening-history bonus for the whole pool in two aggregate
-    // queries (was two synchronous queries per candidate).
-    if (m_stats && !pool.isEmpty()) {
-        QVector<Track> poolTracks;
-        poolTracks.reserve(pool.size());
-        for (const ScoredCandidate &entry : pool)
-            poolTracks.append(entry.track);
-        const QVector<int> bonuses = m_stats->scoringBonuses(poolTracks);
-        for (int i = 0; i < pool.size() && i < bonuses.size(); ++i)
-            pool[i].score += bonuses.at(i);
-    }
-
-    QVector<Track> usable;
-    QHash<QString, int> artistCounts;
-    QString previousArtist = seedArtist;
-    while (!pool.isEmpty() && usable.size() < 12) {
-        int bestIndex = -1;
-        int bestScore = -1000000;
-        for (int i = 0; i < pool.size(); ++i) {
-            int adjusted = pool.at(i).score;
-            const QString artist = norm(pool.at(i).track.artist);
-            if (!artist.isEmpty() && artist == previousArtist)
-                adjusted -= 30;
-            if (artistCounts.value(artist) >= 2)
-                adjusted -= 20;
-            if (adjusted > bestScore) {
-                bestScore = adjusted;
-                bestIndex = i;
-            }
-        }
-        if (bestIndex < 0)
-            break;
-        const ScoredCandidate chosen = pool.takeAt(bestIndex);
-        previousArtist = norm(chosen.track.artist);
-        artistCounts[previousArtist] += 1;
-        usable.append(chosen.track);
-    }
-
-
-    if (usable.size() >= 3 || m_autoplayQueryIndex + 1 >= m_autoplayQueries.size()) {
-        finishAutoplay(usable);
-        return;
-    }
-
-    ++m_autoplayQueryIndex;
-    m_autoplaySearcher->search(m_autoplayQueries.at(m_autoplayQueryIndex), 15);
-}
-
-void PlayerController::onAutoplaySearchFailed(const QString &error)
-{
-    if (!m_autoplayPending)
-        return;
-    qWarning() << "Autoplay search failed:" << error.simplified();
-
-    if (!hasTrack() || trackKey(m_currentTrack) != trackKey(m_autoplaySeed)) {
-        m_autoplayPending = false;
-        m_autoplayEarly = false;
-        return;
-    }
-
-    if (m_autoplayQueryIndex + 1 < m_autoplayQueries.size()) {
-        ++m_autoplayQueryIndex;
-        m_autoplaySearcher->search(m_autoplayQueries.at(m_autoplayQueryIndex), 15);
-        return;
-    }
-
-    m_autoplayPending = false;
-    // An early Automix search that failed must not stop the track
-    // that is still playing — the queue simply stays unextended.
-    if (m_autoplayEarly && hasTrack() && trackKey(m_currentTrack) == trackKey(m_autoplaySeed)) {
-        m_autoplayEarly = false;
-        return;
-    }
-    m_autoplayEarly = false;
-    stopAtQueueEnd();
-}
-
-void PlayerController::finishAutoplay(const QVector<Track> &tracks)
-{
-    m_autoplayPending = false;
-
-    if (tracks.isEmpty() || !hasTrack()) {
-        m_autoplayEarly = false;
-        stopAtQueueEnd();
-        return;
-    }
-
-    // Early Automix finish: the seed track is still playing, so only
-    // extend the queue. Natural advance (EndOfMedia → next()) walks
-    // into the appended tracks with the Automix crossfade.
-    if (m_autoplayEarly && trackKey(m_currentTrack) == trackKey(m_autoplaySeed)) {
-        m_autoplayEarly = false;
-        m_playback.appendTracks(tracks);
-        TrackRegistry::instance()->remember(tracks);
-        emit queueChanged();
-        qInfo() << "Automix: extended queue with" << tracks.size() << "similar songs";
-        emit statusChanged(tr("Automix: queue extended with similar songs"));
-        schedulePrefetch();
-        return;
-    }
-    m_autoplayEarly = false;
-
-    const int firstIndex = m_playback.appendTracks(tracks);
-    TrackRegistry::instance()->remember(tracks);
-    emit queueChanged();
-
-    qInfo() << "Autoplay: continuing with" << tracks.first().title << "by"
-            << tracks.first().artist << "(" << tracks.size() << "songs queued)";
-    emit statusChanged(tr("Autoplay: playing similar songs"));
-
-    m_playback.recordCurrentInNavigationHistory();
-    m_playback.setCurrentIndex(firstIndex);
-    if (m_shuffle)
-        m_playback.rebuildShuffleBag();
-    loadCurrent(true);
-}
-
-void PlayerController::schedulePrefetch()
-{
-    if (!hasTrack() || m_playback.queue().isEmpty())
-        return;
-
-    const int queueSize = m_playback.queue().size();
-    QSet<QString> seen;
-    seen.insert(trackKey(m_currentTrack));
-
-
-
-    const QVector<int> upcoming =
-        m_playback.upcomingIndices(m_shuffle, m_repeat == RepeatAll, kPrefetchCount);
-
-    QVector<Track> candidates;
-    for (int i = 0; i < qMin(kPrefetchCount, int(upcoming.size())); ++i) {
-        const int index = upcoming.at(i);
-        if (index < 0 || index >= queueSize)
-            continue;
-
-        const Track &candidate = m_playback.queue().at(index);
-        const QString key = trackKey(candidate);
-        if (seen.contains(key))
-            continue;
-        seen.insert(key);
-
-        if (hasCachedAudio(candidate) || m_prefetchFailedKeys.contains(key))
-            continue;
-        if (candidate.localFile.startsWith(QStringLiteral("http"), Qt::CaseInsensitive))
-            continue;
-        if (candidate.durationSec > 1200)
-            continue;
-        if (m_prefetchActive && key == trackKey(m_prefetchCurrent))
-            continue;
-
-        candidates.append(candidate);
-    }
-
-    m_prefetchQueue = candidates;
-    if (!m_prefetchActive)
-        startNextPrefetch();
-}
-
-void PlayerController::startNextPrefetch()
-{
-    if (m_prefetchActive)
-        return;
-
-    while (!m_prefetchQueue.isEmpty()) {
-        const Track queued = m_prefetchQueue.takeFirst();
-
-
-
-        Track candidate;
-        bool found = false;
-        for (const Track &entry : m_playback.queue()) {
-            if (entry == queued) {
-                candidate = entry;
-                found = true;
-                break;
-            }
-        }
-        if (!found)
-            continue;
-
-        const QString key = trackKey(candidate);
-        if (hasCachedAudio(candidate) || m_prefetchFailedKeys.contains(key)
-            || candidate.durationSec > 1200)
-            continue;
-
-        m_prefetchCurrent = prefetchRequest(candidate);
-        m_prefetchActive = true;
-        qInfo() << "Prefetching upcoming song" << candidate.title << "by" << candidate.artist;
-        m_prefetcher->fetchAudio(m_prefetchCurrent, true);
-        return;
-    }
-
-    m_prefetchCurrent = Track();
-    m_prefetchActive = false;
-}
-
-void PlayerController::cachePrefetchedTrack(const Track &request, const Track &track,
-                                            const QString &filePath)
-{
-    const QString requestKey = trackKey(request);
-    for (Track &queued : m_playback.queue()) {
-        if (trackKey(queued) != requestKey)
-            continue;
-        queued.localFile = filePath;
-        if (queued.id.isEmpty() && !track.id.isEmpty()) {
-            queued.id = track.id;
-            queued.source = track.source;
-        }
-        if (!track.title.isEmpty())
-            queued.title = track.title;
-        if (queued.artworkUrl.isEmpty() && !track.artworkUrl.isEmpty())
-            queued.artworkUrl = track.artworkUrl;
-    }
-
-    if (hasTrack() && trackKey(m_currentTrack) == requestKey) {
-        if (m_currentTrack.id.isEmpty() && !track.id.isEmpty()) {
-            m_currentTrack.id = track.id;
-            m_currentTrack.source = track.source;
-        }
-        if (!track.title.isEmpty())
-            m_currentTrack.title = track.title;
-        if (m_currentTrack.artworkUrl.isEmpty() && !track.artworkUrl.isEmpty())
-            m_currentTrack.artworkUrl = track.artworkUrl;
-        m_currentTrack.localFile = filePath;
-    }
-}
-
-void PlayerController::onPrefetchAudioReady(const Track &track, const QString &filePath)
-{
-    const Track request = m_prefetchCurrent;
-    const QString requestKey = trackKey(request);
-    const bool isCurrent = hasTrack() && trackKey(m_currentTrack) == requestKey;
-    m_prefetchActive = false;
-    m_prefetchCurrent = Track();
-    m_prefetchFailedKeys.remove(requestKey);
-
-    cachePrefetchedTrack(request, track, filePath);
-    qInfo() << "Prefetched (cached)" << track.title << "->" << filePath;
-
-    if (isCurrent) {
-        m_waitingForPrefetchedCurrent = false;
-        storeResolvedFile(filePath);
-        if (m_playing)
-            startAudio(filePath);
-        else
-            emit statusChanged(tr("Ready to play \"%1\"").arg(m_currentTrack.title));
-    }
-
-    schedulePrefetch();
-}
-
-void PlayerController::onPrefetchAudioFailed(const Track &track, const QString &error)
-{
-    const Track request = m_prefetchCurrent;
-    const QString requestKey = trackKey(request);
-    qWarning() << "Prefetch failed for" << track.title << ":" << error.simplified();
-
-    m_prefetchActive = false;
-    m_prefetchCurrent = Track();
-    if (m_prefetchFailedKeys.size() > 1000)
-        m_prefetchFailedKeys.clear();
-    m_prefetchFailedKeys.insert(requestKey);
-
-    const bool wasWaitingForCurrent = hasTrack() && trackKey(m_currentTrack) == requestKey
-                                      && (m_waitingForPrefetchedCurrent || m_playing);
-    m_waitingForPrefetchedCurrent = false;
-
-    if (wasWaitingForCurrent && m_playing) {
-
-
-        beginResolve();
-        schedulePrefetch();
-        return;
-    }
-
-    schedulePrefetch();
-}
 
 } // namespace moodify
 

@@ -60,10 +60,22 @@ void applyIdleTheme();
 // User-selectable theme mode (persisted): Dynamic follows the current
 // artwork's luminance per track; Dark/Light pin the palette (the
 // "pure dark" mode ignores artwork). Cycled by the title-bar button.
-enum class ThemeMode { Dynamic, Dark, Light };
+enum class ThemeMode { Dynamic, Dark, Light, HighContrast };
 ThemeMode themeMode();
 void setThemeMode(ThemeMode mode);
 ThemeMode cycleThemeMode();
+// High-contrast palette (part of ThemeMode::HighContrast): opaque black
+// surfaces with white text for maximum legibility.
+bool highContrast();
+// UI font scaling (Settings -> Display): scales Theme::font() pixel
+// sizes. Persisted by callers under moodify/fontScale.
+// (Re)installs the UI translator for a language code ("" = follow the
+// system locale; "en"/unknown = no translator, source strings shown).
+// Safe to call live: the previous translator is removed first.
+void loadUiLanguage(const QString &code);
+
+void setFontScale(qreal scale);
+qreal fontScale();
 
 
 void applyTrackTheme(const Track &track);
@@ -92,15 +104,17 @@ QPixmap coverFor(const Track &track, int size);
 
 // Immersive lyric backdrops (ivLyrics-style): the track artwork, heavily
 // blurred and shaded so white lyric text stays readable over it.
-// artworkBackdrop() returns an empty image for a null artwork pixmap;
+// artworkBackdrop() returns an empty image for a null artwork image;
 // callers keep their plain-colour fallback for that case. Fetch the
 // artwork with coverFor() on the UI thread (its cache is not
-// synchronized); this function only does the multi-pass smoothing, so
-// it is safe — and intended — to run off the UI thread.
+// synchronized), convert with toImage() there, and hand the QImage to
+// this function: creating pixmaps off the UI thread is a crash vector,
+// QImages are safe everywhere. This function only does the multi-pass
+// smoothing, so it is safe — and intended — to run off the UI thread.
 // paintBackdropBlobs() layers three large, slow-drifting radial colour
 // glows (screen-blended, from the track's palette) over a backdrop;
 // `t` is seconds. Callers repaint on a gated timer while visible.
-QImage artworkBackdrop(const QPixmap &artwork, const QSize &targetSize);
+QImage artworkBackdrop(const QImage &artwork, const QSize &targetSize);
 void paintBackdropBlobs(QPainter &painter, const QRectF &rect, const QColor &color1,
                         const QColor &color2, qreal t);
 QPixmap avatar(const QString &name, const QColor &color1, const QColor &color2, int size);

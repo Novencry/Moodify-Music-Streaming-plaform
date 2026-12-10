@@ -33,7 +33,7 @@ public:
     // Settings → Display → announcements: hides the bell entirely
     // while off.
     void setNotificationsEnabled(bool enabled);
-    // Narrow windows: hide the theme and friend-activity buttons, let search shrink.
+    // Narrow windows: hide the theme button, let search shrink.
     void setCompact(bool compact);
 
 signals:
@@ -42,7 +42,6 @@ signals:
     void homeClicked();
     void searchChanged(const QString &text);
     void profileActionRequested(const QString &action);
-    void friendActivityToggled(bool enabled);
     void themeModeChanged();
     // A notification row was clicked; MainWindow marks it read and
     // navigates (album page / search / update check) by category.
@@ -72,7 +71,6 @@ private:
     QAction *m_searchAction = nullptr;
     QToolButton *m_back = nullptr;
     QToolButton *m_forward = nullptr;
-    QToolButton *m_friends = nullptr;
     QToolButton *m_themeButton = nullptr;
     QToolButton *m_bell = nullptr;
     QToolButton *m_profile = nullptr;

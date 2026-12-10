@@ -6,6 +6,9 @@
 
 class QEnterEvent;
 class QVariantAnimation;
+namespace moodify {
+struct AppContext;
+}
 
 
 
@@ -13,7 +16,7 @@ class BrowseTile : public QWidget
 {
     Q_OBJECT
 public:
-    explicit BrowseTile(QWidget *parent = nullptr);
+    explicit BrowseTile(moodify::AppContext &context, QWidget *parent = nullptr);
 
     void setCategory(const QString &title, const QColor &color, const QString &coverKey);
     QSize sizeHint() const override { return QSize(220, 110); }
@@ -31,6 +34,7 @@ protected:
 private:
     void animateHover(bool hovered);
 
+    moodify::AppContext &m_context;
     QString m_title;
     QString m_coverKey;
     QPixmap m_coverCache;

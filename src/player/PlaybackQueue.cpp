@@ -58,6 +58,21 @@ int PlaybackQueue::appendTracks(const QVector<Track> &tracks)
     return firstIndex;
 }
 
+int PlaybackQueue::insertNext(const Track &track)
+{
+    const int position = m_currentIndex >= 0 ? m_currentIndex + 1 : m_queue.size();
+    m_queue.insert(position, track);
+    const auto remap = [position](QVector<int> &indices) {
+        for (int &index : indices) {
+            if (index >= position)
+                ++index;
+        }
+    };
+    remap(m_shuffleBag);
+    remap(m_navigationHistory);
+    return position;
+}
+
 bool PlaybackQueue::removeAt(int index, Track *removed)
 {
     if (index < 0 || index >= m_queue.size() || index == m_currentIndex)

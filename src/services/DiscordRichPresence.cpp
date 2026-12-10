@@ -285,6 +285,28 @@ void DiscordRichPresence::onReadyRead() {
             if (m_trackActive)
                 sendActivity(true, m_lastDetails, m_lastState, m_lastAlbum,
                              m_lastStartedEpochSec, m_lastArtworkUrl);
+        } else if (frame.value(QStringLiteral("evt")) == QStringLiteral("JOIN")
+                   || frame.value(QStringLiteral("cmd")) == QStringLiteral("JOIN")) {
+            // Listen Along click: Discord delivers the join secret we
+            // advertised; the listener routes it to Together.
+            const QString secret =
+                frame.value(QStringLiteral("data")).toObject().value(QStringLiteral("secret")).toString();
+            if (!secret.isEmpty()) {
+                qInfo() << "Discord RPC: Listen Along join secret received";
+                emit joinSecretReceived(secret);
+            }
+        } else if (frame.value(QStringLiteral("evt")) == QStringLiteral("JOIN_REQUEST")) {
+            // A friend clicked Listen Along on this profile. Accept:
+            // joining only exposes the room code they already used,
+            // and the room's own approval flow still applies.
+            const QString userId = frame.value(QStringLiteral("data"))
+                                       .toObject()
+                                       .value(QStringLiteral("user"))
+                                       .toObject()
+                                       .value(QStringLiteral("id"))
+                                       .toString();
+            if (!userId.isEmpty())
+                replyJoinRequest(userId, true);
         } else if (frame.value(QStringLiteral("cmd")) == QStringLiteral("SET_ACTIVITY")
                    && frame.value(QStringLiteral("evt")) != QStringLiteral("ERROR")
                    && !frame.value(QStringLiteral("data")).toObject().contains(QStringLiteral("code"))) {
@@ -340,6 +362,30 @@ void DiscordRichPresence::clear() {
     sendActivity(false, QString(), QString(), QString(), 0);
 }
 
+void DiscordRichPresence::setJoinSecret(const QString &secret, const QString &partyId, int partySize)
+{
+    if (m_joinSecret == secret && m_partyId == partyId && m_partySize == partySize)
+        return;
+    m_joinSecret = secret;
+    m_partyId = partyId;
+    m_partySize = partySize;
+    if (m_trackActive)
+        sendActivity(true, m_lastDetails, m_lastState, m_lastAlbum, m_lastStartedEpochSec,
+                     m_lastArtworkUrl);
+}
+
+void DiscordRichPresence::replyJoinRequest(const QString &userId, bool accept)
+{
+    QJsonObject args;
+    args["user_id"] = userId;
+    args["accept"] = accept;
+    QJsonObject frame;
+    frame["cmd"] = QStringLiteral("JOIN_REQUEST_REPLY");
+    frame["args"] = args;
+    frame["nonce"] = QString::number(QRandomGenerator::global()->generate64(), 16);
+    sendFrame(1, frame);
+}
+
 void DiscordRichPresence::sendActivity(bool active, const QString &title, const QString &artist,
                                        const QString &album, qint64 startedEpochSec,
                                        const QString &artworkUrl) {
@@ -378,8 +424,10 @@ void DiscordRichPresence::sendActivityNow(bool active, const QString &title, con
     args["pid"] = double(QCoreApplication::applicationPid());
     if (active) {
         // Listening activity (type 2, not Playing) for the track shown in
-        // the bottom player bar, sent over the local IPC transport. No
-        // party/secrets: Listen Along join was removed.
+        // the bottom player bar, sent over the local IPC transport. When
+        // a Together room is active, secrets.join + party make Discord
+        // show Listen Along on this profile; clicking it delivers a
+        // JOIN dispatch with the room code (see onReadyRead).
         // Layout mirrors Spotify's Discord widget (within generic RPC
         // limits): header "Listening to Moodify" (name), bold song
         // title (details), "by <artist>" (state), album as the artwork
@@ -407,6 +455,17 @@ void DiscordRichPresence::sendActivityNow(bool active, const QString &title, con
         if (m_lastDurationSec > 0)
             timestamps["end"] = double(startedEpochSec + m_lastDurationSec);
         activity["timestamps"] = timestamps;
+        if (!m_joinSecret.isEmpty()) {
+            QJsonObject secrets;
+            secrets["join"] = m_joinSecret;
+            activity["secrets"] = secrets;
+            if (!m_partyId.isEmpty()) {
+                QJsonObject party;
+                party["id"] = m_partyId;
+                party["size"] = QJsonArray{qMax(1, m_partySize), 99};
+                activity["party"] = party;
+            }
+        }
         args["activity"] = activity;
     } else {
         args["activity"] = QJsonValue::Null;

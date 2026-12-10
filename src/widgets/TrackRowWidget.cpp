@@ -1,4 +1,5 @@
 #include "TrackRowWidget.h"
+#include "AppContext.h"
 
 #include "ArtworkCache.h"
 #include "Theme.h"
@@ -14,8 +15,9 @@
 
 
 using namespace moodify;
-TrackRowWidget::TrackRowWidget(QWidget *parent)
+TrackRowWidget::TrackRowWidget(moodify::AppContext &context, QWidget *parent)
     : QWidget(parent)
+    , m_context(context)
 {
     setCursor(Qt::PointingHandCursor);
     setAttribute(Qt::WA_Hover);
@@ -30,7 +32,7 @@ TrackRowWidget::TrackRowWidget(QWidget *parent)
                 m_hoverProgress = value.toReal();
                 update();
             });
-    connect(ArtworkCache::instance(), &ArtworkCache::artworkReady, this,
+    connect(&m_context.artworkCache, &ArtworkCache::artworkReady, this,
             [this](const QString &key) {
                 if (key == ArtworkCache::keyFor(m_track)) {
                     m_coverCache = QPixmap();
@@ -57,8 +59,8 @@ void TrackRowWidget::setTrack(const Track &track, int number, bool showCover,
     m_showCover = showCover;
     m_showPlayCount = showPlayCount;
     setToolTip(track.title + QStringLiteral(" • ") + track.artist);
-    ArtworkCache::instance()->requestArtwork(track);
-    ArtworkCache::instance()->registerInterest(ArtworkCache::keyFor(track), this);
+    m_context.artworkCache.requestArtwork(track);
+    m_context.artworkCache.registerInterest(ArtworkCache::keyFor(track), this);
     m_coverCache = QPixmap();
     update();
 }
@@ -213,5 +215,5 @@ void TrackRowWidget::mouseReleaseEvent(QMouseEvent *event)
 void TrackRowWidget::contextMenuEvent(QContextMenuEvent *event)
 {
     if (!m_track.title.isEmpty())
-        TrackMenus::show(this, m_track, event->globalPos());
+        TrackMenus::show(m_context, this, m_track, event->globalPos());
 }

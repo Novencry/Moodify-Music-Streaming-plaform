@@ -10,6 +10,7 @@
 #include <QPropertyAnimation>
 #include <QPushButton>
 #include <QShowEvent>
+#include <QTextEdit>
 #include <QVBoxLayout>
 
 namespace moodify {
@@ -39,7 +40,8 @@ QPushButton *makeButton(const QString &text, const QString &objectName, QWidget 
 } // namespace
 
 ModalDialog::ModalDialog(const QString &title, const QString &message, Mode mode,
-                         const QString &confirmText, QWidget *parent, bool password)
+                         const QString &confirmText, QWidget *parent, bool password,
+                         bool multiLine)
     : QDialog(parent ? parent->window() : nullptr)
 {
     setWindowTitle(title);
@@ -68,12 +70,19 @@ ModalDialog::ModalDialog(const QString &title, const QString &message, Mode mode
     }
 
     if (mode == Mode::Text) {
-        m_edit = new QLineEdit(card);
-        m_edit->setFixedHeight(38);
-        if (password)
-            m_edit->setEchoMode(QLineEdit::Password);
-        layout->addWidget(m_edit);
-        connect(m_edit, &QLineEdit::returnPressed, this, &QDialog::accept);
+        if (multiLine) {
+            m_multiEdit = new QTextEdit(card);
+            m_multiEdit->setFixedHeight(110);
+            m_multiEdit->setAcceptRichText(false);
+            layout->addWidget(m_multiEdit);
+        } else {
+            m_edit = new QLineEdit(card);
+            m_edit->setFixedHeight(38);
+            if (password)
+                m_edit->setEchoMode(QLineEdit::Password);
+            layout->addWidget(m_edit);
+            connect(m_edit, &QLineEdit::returnPressed, this, &QDialog::accept);
+        }
     }
 
     auto *buttons = new QHBoxLayout;
@@ -128,6 +137,9 @@ void ModalDialog::showEvent(QShowEvent *event)
     if (m_edit) {
         m_edit->setFocus();
         m_edit->selectAll();
+    } else if (m_multiEdit) {
+        m_multiEdit->setFocus();
+        m_multiEdit->selectAll();
     }
 }
 
@@ -153,12 +165,16 @@ void ModalDialog::mousePressEvent(QMouseEvent *event)
 
 QString ModalDialog::text() const
 {
+    if (m_multiEdit)
+        return m_multiEdit->toPlainText();
     return m_edit ? m_edit->text() : QString();
 }
 
 void ModalDialog::setText(const QString &text)
 {
-    if (m_edit)
+    if (m_multiEdit)
+        m_multiEdit->setPlainText(text);
+    else if (m_edit)
         m_edit->setText(text);
 }
 
@@ -167,6 +183,18 @@ QString ModalDialog::getText(QWidget *parent, const QString &title, const QStrin
                              bool password)
 {
     ModalDialog dialog(title, label, Mode::Text, confirmText, parent, password);
+    dialog.setText(initial);
+    const bool accepted = dialog.exec() == QDialog::Accepted;
+    if (ok)
+        *ok = accepted;
+    return dialog.text();
+}
+
+QString ModalDialog::getMultiLineText(QWidget *parent, const QString &title, const QString &label,
+                                      const QString &initial, const QString &confirmText,
+                                      bool *ok)
+{
+    ModalDialog dialog(title, label, Mode::Text, confirmText, parent, false, true);
     dialog.setText(initial);
     const bool accepted = dialog.exec() == QDialog::Accepted;
     if (ok)

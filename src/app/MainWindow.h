@@ -4,11 +4,13 @@
 #include <QAbstractNativeEventFilter>
 #include <QHash>
 #include <QPoint>
+#include <QSet>
 #include <QPointer>
 #include <QPixmap>
 #include <QVector>
 
 #include "Backend.h"
+#include "DjSession.h"
 #include "Track.h"
 
 class EqualizerPage;
@@ -19,6 +21,8 @@ class LyricsPage;
 class NowPlayingPanel;
 class PlayerBar;
 class PlaylistPage;
+class PodcastsPage;
+class WrappedPage;
 class ProfilePage;
 class QGraphicsOpacityEffect;
 class QPropertyAnimation;
@@ -35,6 +39,7 @@ namespace moodify {
 class CountryChartsManager;
 class MediaControls;
 class MiniPlayer;
+struct AppContext;
 struct NotificationItem;
 class WindowsToastNotifier;
 } // namespace moodify
@@ -45,7 +50,7 @@ class MainWindow : public QMainWindow, public QAbstractNativeEventFilter
 {
     Q_OBJECT
 public:
-    explicit MainWindow(QWidget *parent = nullptr);
+    explicit MainWindow(moodify::AppContext &context, QWidget *parent = nullptr);
     ~MainWindow() override;
 
     // Activates a notification by id (Windows toast click, delivered
@@ -91,6 +96,7 @@ private:
     void clearPendingAlbum();
     void openArtist(const QString &artistName);
     void openLikedSongs();
+    void openDownloaded();
     void openSpotifyLikedSongs();
     void openLocalPlaylist(int playlistId);
     void openLyrics();
@@ -99,6 +105,8 @@ private:
     // visit instead of all in the constructor before first paint).
     LyricsPage *ensureLyricsPage();
     ProfilePage *ensureProfilePage();
+    PodcastsPage *ensurePodcastsPage();
+    WrappedPage *ensureWrappedPage();
     SettingsPage *ensureSettingsPage();
     EqualizerPage *ensureEqualizerPage();
     void openEqualizer();
@@ -112,7 +120,30 @@ private:
     void setCompactLayout(bool compact);
     void syncCompactPanels();
     void toggleFullscreen();
+    // Live language switch: builds a fresh window (new translator is
+    // already installed) and swaps it in without restarting the process.
+    void recreateMainWindow();
     void toggleMiniPlayer();
+    // Spotify-style DJ session: thematic sets with spoken intros.
+    // toggleDjSession() starts it or hard-resets to the next set.
+    void toggleDjSession();
+    void startDjSession();
+    void stopDjSession();
+    void advanceDjSet();
+    void buildMoreDjSets();
+    void speakDjIntro(const moodify::DjSet &set);
+    void prefetchDjSetLines();
+    // API-sourced DJ sets: Deezer/iTunes related radio and a
+    // Groq-curated dataset resolved via iTunes Search. Both arrive
+    // async and append to the live session queue.
+    void requestDjApiSets();
+    void requestDjAiDataset();
+    void resolveDjAiDataset(const QVector<Track> &candidates);
+    void finishDjAiResolve(int generation);
+    bool appendDjApiSet(const QVector<Track> &candidates, const QString &name,
+                        const QString &reasonTag);
+    void persistDjSession();
+    void restoreDjSession();
     void restoreSpotifySession();
 
 
@@ -148,6 +179,7 @@ private:
     void updateResizeCursor(Qt::Edges edges);
     void clearResizeCursor();
 
+    moodify::AppContext &m_context;
     TitleBar *m_titleBar = nullptr;
     LibrarySidebar *m_sidebar = nullptr;
     QSplitter *m_splitter = nullptr;
@@ -167,6 +199,8 @@ private:
     SearchPage *m_searchPage = nullptr;
     SettingsPage *m_settingsPage = nullptr;
     ProfilePage *m_profilePage = nullptr;
+    PodcastsPage *m_podcastsPage = nullptr;
+    WrappedPage *m_wrappedPage = nullptr;
     LyricsPage *m_lyricsPage = nullptr;
 
     QVector<QWidget *> m_history;
@@ -203,6 +237,28 @@ private:
     QVariantAnimation *m_backdropFade = nullptr;
     qreal m_backdropFadeProgress = 1.0;
     bool m_minimizedToTray = false;
+    bool m_djGreeted = false;
+    bool m_djSessionActive = false;
+    QVector<moodify::DjSet> m_djSets;
+    int m_djSetIndex = -1;
+    QSet<QString> m_djUsedKeys;
+    moodify::PersonalizationInputs m_djInputs;
+    QHash<QString, int> m_djThemeSkips;
+    quint64 m_djDuckGeneration = 0; // stale duck-restore timers no-op
+    bool m_djShuffleWasOn = false; // shuffle paused for the session, restored on stop
+    int m_djApiGeneration = 0; // stale Deezer/iTunes replies are dropped
+    bool m_djApiInFlight = false;
+    quint64 m_djAiRequestId = 0;
+    bool m_djAiRequestInFlight = false;
+    int m_djAiGeneration = 0;
+    int m_djAiPending = 0; // iTunes resolutions outstanding
+    QVector<Track> m_djAiResolved; // validated AI picks awaiting set assembly
+    // Cloud AI (Groq) DJ lines: one batched request per queue, cached by
+    // track key; template djLineFor() remains the per-track fallback.
+    QHash<QString, QString> m_aiDjLines;
+    QSet<QString> m_aiDjRequestedKeys;
+    quint64 m_aiDjRequestId = 0;
+    bool m_aiDjRequestInFlight = false;
     bool m_resizeCursorActive = false;
     Qt::CursorShape m_resizeCursorShape = Qt::ArrowCursor;
     // Resize-drag smoothness: while dragging, expensive per-frame work

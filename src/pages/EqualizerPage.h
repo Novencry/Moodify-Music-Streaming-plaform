@@ -11,6 +11,9 @@ class QComboBox;
 class QLabel;
 class QPushButton;
 class QToolButton;
+namespace moodify {
+struct AppContext;
+}
 
 // In-window equalizer page: a normal page in the main content stack
 // (like Settings/Lyrics), not a separate dialog window. The graph is in
@@ -21,7 +24,7 @@ class EqualizerPage : public QWidget
 {
     Q_OBJECT
 public:
-    explicit EqualizerPage(QWidget *parent = nullptr);
+    explicit EqualizerPage(moodify::AppContext &context, QWidget *parent = nullptr);
 
     void setState(bool enabled, double preampDb,
                   const std::array<double, moodify::Player::kBandCount> &gains);
@@ -47,6 +50,7 @@ private:
     void refreshPowerIcon();
     QString defaultStatusText() const;
 
+    moodify::AppContext &m_context;
     EqGraphView *m_graph = nullptr;
     QToolButton *m_powerBtn = nullptr;
     QComboBox *m_presetCombo = nullptr;

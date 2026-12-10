@@ -4,18 +4,25 @@
 #include "ArchModuleManager.h"
 #endif
 
+#include "AiClient.h"
 #include "AlbumClient.h"
 #include "CountryChartClient.h"
 #include "DeezerAlbumClient.h"
 #include "DiscordRichPresence.h"
+#include "DiagnosticsReporter.h"
+#include "DownloadManager.h"
+#include "LocalLibrary.h"
 #include "JamendoClient.h"
 #include "LyricsClient.h"
 #include "LyricaClient.h"
 #include "MetadataClient.h"
 #include "NotificationService.h"
+#include "PodcastClient.h"
+#include "RecommendationClient.h"
 #include "Player.h"
 #include "ScrobbleClient.h"
 #include "SecureTokenStore.h"
+#include "TogetherSession.h"
 #include "SpotifyClient.h"
 #include "SpotifyDownloader.h"
 #include "UpdateChecker.h"
@@ -23,6 +30,7 @@
 #include "YouTubeClient.h"
 
 #include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QNetworkAccessManager>
 #include <QNetworkDiskCache>
 #include <QSettings>
@@ -40,6 +48,13 @@ Backend *Backend::instance()
 Backend::Backend(QObject *parent)
     : QObject(parent)
 {
+    QElapsedTimer backendTimer;
+    backendTimer.start();
+    const bool backendTiming = qEnvironmentVariableIsSet("MOODIFY_PROFILE_TIMING");
+    const auto markBackend = [&backendTimer, backendTiming](const char *phase) {
+        if (backendTiming)
+            qInfo() << "[startup][Backend]" << phase << backendTimer.elapsed() << "ms";
+    };
     m_network = new QNetworkAccessManager(this);
     // HTTP disk cache for the shared-NAM metadata/lyrics clients
     // (Spotify/YouTube/artwork keep their own managers, uncached).
@@ -49,8 +64,10 @@ Backend::Backend(QObject *parent)
         + QStringLiteral("/network"));
     diskCache->setMaximumCacheSize(50 * 1024 * 1024);
     m_network->setCache(diskCache);
+    markBackend("network + disk cache");
     m_ytdlp = new YtDlp(this);
-    m_player = new Player(this);
+    markBackend("YtDlp");
+    markBackend("Player (lazy)");
     m_spotify = new SpotifyClient(this);
     m_downloader = new SpotifyDownloader(this);
     m_youtube = new YouTubeClient(this);
@@ -73,6 +90,7 @@ Backend::Backend(QObject *parent)
                            QStringLiteral("en"))
                 .toString());
     }
+    markBackend("spotify/youtube/lyrics/metadata/lyrica + lyrica settings");
     m_countryChart = new CountryChartClient(m_network, this);
     m_albumClient = new AlbumClient(m_network, this);
     m_deezerAlbumClient = new DeezerAlbumClient(m_network, this);
@@ -80,13 +98,50 @@ Backend::Backend(QObject *parent)
     m_updateChecker = new UpdateChecker(m_network, this);
     m_notifications = new NotificationService(m_network, this);
     m_scrobbler = new ScrobbleClient(m_network, this);
+    m_ai = new AiClient(m_network, this);
+    markBackend("remaining clients");
 #ifdef MOODIFY_ARCH_MODULES
-    // Custom .arch JS lyrics modules (opt-in build): LyricsClient's
-    // fetch() consults this before the provider waterfall. The
-    // manager was previously never instantiated, deadening the path.
-    if (auto *arch = new ArchModuleManager(m_network, this))
-        m_lyrics->setArchModuleManager(arch);
+    // Custom .arch JS modules (Android parity): LyricsClient's
+    // fetch() consults this before the provider waterfall. Kept as a
+    // Backend member so Settings can list/import/reload modules.
+    m_archModules = new ArchModuleManager(m_network, this);
+    m_lyrics->setArchModuleManager(m_archModules);
 #endif
+}
+
+Player *Backend::player()
+{
+    if (!m_player)
+        m_player = new Player(this);
+    return m_player;
+}
+
+DownloadManager *Backend::downloads()
+{
+    if (!m_downloads)
+        m_downloads = new DownloadManager(LocalLibrary::instance(), this);
+    return m_downloads;
+}
+
+PodcastClient *Backend::podcasts()
+{
+    if (!m_podcasts)
+        m_podcasts = new PodcastClient(LocalLibrary::instance(), this);
+    return m_podcasts;
+}
+
+DiagnosticsReporter *Backend::diagnostics()
+{
+    if (!m_diagnostics)
+        m_diagnostics = new DiagnosticsReporter(m_network, LocalLibrary::instance(), this);
+    return m_diagnostics;
+}
+
+RecommendationClient *Backend::recommendations()
+{
+    if (!m_recommendations)
+        m_recommendations = new RecommendationClient(m_network, this);
+    return m_recommendations;
 }
 
 DiscordRichPresence *Backend::discord()
@@ -110,6 +165,36 @@ DiscordRichPresence *Backend::discord()
         m_discord->setEnabled(enabled);
     }
     return m_discord;
+}
+
+TogetherSession *Backend::together()
+{
+    if (!m_together) {
+        m_together = new TogetherSession(m_network, this);
+        // Discord Listen Along: advertise the active room's code in
+        // the presence (secrets.join) and route join clicks back into
+        // Together. The secret is "moodify-together:<join code>".
+        connect(m_together, &TogetherSession::stateChanged, this, [this] {
+            const QString secret = m_together->isActive() && !m_together->sessionCode().isEmpty()
+                ? QStringLiteral("moodify-together:") + m_together->sessionCode()
+                : QString();
+            const int partySize = qMax(1, m_together->participants().size());
+            discord()->setJoinSecret(secret, m_together->sessionId(), partySize);
+        });
+        connect(discord(), &DiscordRichPresence::joinSecretReceived, this,
+                [this](const QString &secret) {
+                    QString code = secret;
+                    const QString prefix = QStringLiteral("moodify-together:");
+                    if (code.startsWith(prefix))
+                        code = code.mid(prefix.size());
+                    code = code.trimmed().toUpper();
+                    if (code.isEmpty() || code == m_together->sessionCode())
+                        return;
+                    qInfo() << "Discord RPC: joining Together room" << code << "via Listen Along";
+                    m_together->joinWithCode(code);
+                });
+    }
+    return m_together;
 }
 
 } // namespace moodify

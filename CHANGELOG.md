@@ -6,6 +6,420 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
+## [3.5.0] - 2026-12-10
+
+### Added
+- **Stream-first playback (Android method)**: playback now resolves a
+  progressive stream URL (`yt-dlp -g`) and starts playing immediately,
+  falling back to the resumable download cache on any failure — and to
+  a forced download if a stream dies mid-play. Downloads gained
+  `--continue` (interrupted transfers resume from their `.part` file),
+  and streamed songs can fill the cache in the background while they
+  play (Settings → Playback: "Stream songs first", on by default).
+  Expiring stream URLs are never persisted into the playback session.
+- **Lyrics parity with Android**: **YouLyPlus** provider (TTML across
+  five mirrors, then word-timed LRC — same service as the Android
+  `youlyplus` module) and a **YouTube auto-subtitles** provider
+  (yt-dlp caption track converted to LRC, rolling-cue deduped) join
+  the parallel provider race. The karaoke word fill now sweeps as a
+  clipped left-to-right fill inside each word, matching the Android
+  accompanist renderer instead of blending per-word alpha.
+- **`.arch` JS modules wired on** (Android parity): the build now
+  enables `MOODIFY_ARCH_MODULES` by default whenever Qt Qml is
+  available (auto-disabled with a warning otherwise), `Backend`
+  owns the manager, and Settings → Developer gains a JS-modules
+  section (installed list, import `.js`/`.arch`, reload). Android
+  `.arch` packages load as-is (ZIP unpack, Android manifest shape,
+  SHA-256 verification, manifest settings defaults, `fetch()` shim,
+  Promise settling, signature/result adaptation) — with one engine
+  limitation: Qt's QJSEngine parser rejects `async` shorthand syntax,
+  so modules must use promise chains on PC (shown as a load error
+  otherwise, never a crash). Playback consults arch providers before
+  the yt-dlp stream attempt.
+
+## [3.4.9] - 2026-12-10
+
+### Added
+- **Together listening sessions**: host or join a shared listening room
+  by code (PlayerBar Together button) — host-authoritative queue,
+  position and play-state sync, guest control and add-track requests
+  with approvals, over the same relay protocol as the Android app.
+  Discord presence advertises the room while active, so friends can
+  join straight from Listen Along clicks.
+
+### Fixed
+- **Diagnostics-reported shutdown warnings** (from the 3.4.3–3.4.8
+  automated reports): the DSP engine now destroys itself on its own
+  audio thread instead of being deleted from the GUI thread
+  (`QObject::killTimer: Timers cannot be stopped from another
+  thread` on every quit); the SQLite library/stats connections close
+  on `aboutToQuit` instead of during `~QCoreApplication` teardown
+  (`QSqlDatabase requires a QCoreApplication` on every quit); and a
+  second launch now probes for a running instance *before*
+  constructing anything, so a forwarding launch no longer builds the
+  whole app (database, audio thread, thread pools) just to exit
+  (`QWaitCondition: Destroyed while threads are still waiting` plus a
+  flooded shared log). Crash reports flagged "crashed last session"
+  now also carry the most recent `crash-stack.log` stack, so the
+  filed issue shows what actually died.
+
+### Changed
+- **Packaging hardening**: CMake now requires `windeployqt` (a build
+  without the Qt runtime fails configure loudly instead of silently
+  shipping an unrunnable exe/installer); `make-setup.ps1` refreshes
+  `PATH` before tool discovery, validates staged binaries are real PE
+  executables (an unpulled Git-LFS `yt-dlp.exe` pointer is no longer
+  packaged as a ~130-byte stub), errors early when the build dir is
+  unconfigured, and locates `vc_redist.x64.exe` in the installed
+  MSVC toolchain.
+
+## [3.4.8] - 2026-12-09
+
+### Changed
+- **Diagnostics endpoint configured**: the relay worker from 3.4.7 is
+  deployed and its URL + shared secret are baked into release builds
+  via Actions secrets. Installs of 3.4.8+ now deliver their queued
+  anonymous diagnostics reports to GitHub issues (label
+  `diagnostics`) on launch; reports filed before deployment flush
+  from the local outbox on the first 3.4.8+ launch.
+
+## [3.4.7] - 2026-12-09
+
+### Added
+- **Diagnostics via GitHub (relay-ready)**: reports can now be sent
+  to a configurable endpoint with a baked shared-secret Bearer header
+  (`MOODIFY_DIAGNOSTICS_URL` / `MOODIFY_DIAGNOSTICS_TOKEN`, supplied
+  by the release workflow from Actions secrets). Ships with
+  `worker/diagnostics.js` — a free-tier Cloudflare Worker shim that
+  validates reports and files them as labelled GitHub issues using a
+  server-side token. Until the endpoint secrets are configured,
+  reports queue locally exactly as before.
+
+## [3.4.6] - 2026-12-09
+
+### Fixed
+- **Settings audit fixes**: the sleep timer chosen in Settings is now
+  restored at startup (previously the combo showed the saved value
+  but the countdown never armed until re-picked; it now arms on the
+  next playback start); the always-on diagnostics disclosure row is
+  visible without enabling Developer mode (it was accidentally
+  developer-only); clearing the Lyrica server URL restores the
+  default `http://127.0.0.1:9999` instead of permanently breaking
+  Lyrica; and turning DJ announcements off in Settings now stops an
+  active DJ session (it didn't emit `settingsChanged`).
+
+## [3.4.5] - 2026-12-09
+
+### Fixed
+- **Startup/playback crashes whenever any Hide or Ban-artist taste
+  feedback existed** (the app could stop starting entirely after
+  hiding/banning a track or artist): `HomePage::tastePreferences()`,
+  `PlaylistPage::filteredTracks()`, `SearchPage`'s pool filter, and
+  both `PlayerController` preference builders constructed a `QSet`
+  from `.begin()`/`.end()` taken on **two separate temporary
+  `QStringList`s** — iterators from different containers never compare
+  equal, so construction iterated past the first list's end into heap
+  garbage (AVs in `QString` copy / `QObject::deleteLater` at varying
+  offsets). All five sites now use the new
+  `LocalLibrary::tasteFeedbackKeySet()`, which builds the set from one
+  named list. Traced with a new permanent crash diagnostic: a vectored
+  exception handler that symbolizes the faulting stack into
+  `<app-data>/crash-stack.log` (WER/LocalDumps produced no dumps on
+  affected machines).
+
+## [3.4.4] - 2026-12-09
+
+### Added
+- **API-sourced DJ sets**: sessions now also pull sets from external
+  music APIs alongside the local ones. **Related radio** comes from
+  the keyless Deezer artist-radio + iTunes genre search
+  (`RecommendationClient`) seeded by your top artists/genres, and
+  **AI picks** are curated by the Groq model from your taste context
+  (favorite artists, on-repeat/liked songs, genres, current chart
+  toppers) and validated/resolved against the iTunes Search API —
+  hallucinated picks that don't resolve are dropped. Both arrive
+  asynchronously via generation-guarded requests and append to the
+  live session queue (taste filters and session dedupe apply, as
+  with every other set).
+
+## [3.4.3] - 2026-12-09
+
+### Added
+- **Date-aware DJ greetings in your IP timezone**: greetings now vary
+  by time and date ("Good evening, Ana — happy Friday", "slow Saturday
+  morning", Sunday-night resets) using the current time at your
+  IP-geolocated timezone (UTC offset fetched from ipapi.co and cached;
+  system time is the fallback) instead of the machine's configured
+  zone, and address you by your profile first name when one is set.
+  The Daylist vibe bucket follows the same clock.
+
+### Changed
+- **DJ set sources**: new **Country hits** set from the top of your
+  current country's chart and a **Rising hits** set from the chart's
+  climbing lower half; **Old favorites** (renamed throwbacks, relaxed
+  to 2+ plays untouched 30+ days) join On repeat, New discoveries,
+  Liked rewind, and the daypart vibe. Artist deep dives now mine only
+  your library/history — sessions no longer deep-dive the same
+  demo-catalog artist (e.g. Nova Lane) by default.
+
+## [3.4.2] - 2026-12-09
+
+### Fixed
+- **DJ speech was silent in installed builds**: `make-setup.ps1` staged
+  the Qt plugin folders but omitted `texttospeech`, so the installer
+  shipped `Qt6TextToSpeech.dll` without its SAPI/WinRT engine plugins
+  and `QTextToSpeech` found no engines ("No text-to-speech plug-ins
+  were found" in the log; DJ lines showed as text only). The staging
+  list now includes `texttospeech`, and packaging fails closed if the
+  plugins are missing while the TTS runtime is deployed. (3.4.1's
+  installer has the same packaging bug; its Groq baking is unaffected.)
+- **Proper DJ voice**: when Cloud AI is configured (personal key, or
+  the shared key baked into release builds since 3.4.1), DJ lines are
+  now spoken by Groq's neural speech API (Orpheus
+  `canopylabs/orpheus-v1-english`, voice "autumn", WAV via
+  `/openai/v1/audio/speech`) instead of the robotic OS voice, with
+  OS voices as automatic fallback on any failure. Also fixed in the
+  DJ: volume ducking no longer restores mid-line when intros follow
+  quickly, shuffle is paused during sessions (it defeated set-boundary
+  intros), and the DJ button state stays truthful on start failures
+  and hard resets.
+
+### Added
+- **Bisaya (Cebuano) interface language** (`ceb`, all Settings/dialog
+  strings translated; remaining strings fall back to English).
+- **Live language + font-size switching**: changing the interface
+  language or font size in Settings now applies immediately with no
+  restart and no playback interruption — the translator swaps live
+  and the main window recreates itself around the surviving playback
+  session; font sizes rescale across the whole widget tree.
+- **Podcasts redesign**: episode list now uses the same compact track
+  table as playlist pages (feed cover thumbnails, title/show, episode
+  publish date, duration, playing-row highlight), and subscriptions
+  show their feed artwork.
+
+### Removed
+- **Friend Activity button** (title bar) and **Connect to a device
+  button** (player bar, previously a placeholder menu with fake
+  devices) and their wiring.
+
+## [3.4.1] - 2026-12-09
+
+### Changed
+- **Release builds ship with Groq enabled**: the release workflow bakes
+  a shared free-tier Groq API key into the installer (CMake
+  `MOODIFY_GROQ_API_KEY`), so DJ set intros and the Discover Weekly
+  rerank work out of the box with no key entry. The toggle defaults
+  on in baked-key builds until the user turns it off, and a personal
+  key from Settings always overrides the shared one. Note the baked
+  key is extractable from the binary and its quota is shared across
+  installs; rotate the `GROQ_API_KEY` Actions secret if Groq limits
+  it. Dev/CI builds remain keyless (BYOK only).
+
+## [3.4.0] - 2026-12-09
+
+### Added
+- **Spotify-style DJ session**: pressing DJ on Home starts a session of
+  short thematic sets (On repeat, Throwbacks, artist deep dives, New
+  discoveries, Liked rewind, time-of-day vibe), each opened by a spoken
+  intro grounded in your real stats. Pressing DJ again hard-resets:
+  the rest of the set is cut, a skip is logged against its theme, and
+  the next set starts immediately (themes skipped three times drop
+  out). Optional Groq free-tier lines are prefetched per upcoming set;
+  local templates are the instant fallback. The active session is
+  persisted across restarts.
+- **Adaptive streaming (Automatic quality)**: the bitrate tier now
+  follows measured download bandwidth (EMA over yt-dlp's reported
+  speeds) instead of always taking the top tier, so weak connections
+  step down before they stall and strong ones step back up. The next
+  three queued tracks continue to prefetch silently into the cache.
+- **Local audio features**: energy, spectral centroid, tempo, and
+  zero-crossing rate are extracted on-device with FFmpeg for local
+  files and stored per track. Discover Weekly and Daylist now also
+  score candidates by audio-profile similarity (the cold-start signal
+  for never-played songs), history co-occurrence (tracks played next
+  to your anchors), and artist/genre/album/title text tokens — all
+  free and local, no paid services.
+
+### Removed
+- **Prompt player**: the Home prompt row and top-bar button, the
+  prompt-player setting, the `PromptPlaylist` service, and the
+  AiClient prompt-plan operation are gone. The DJ session replaces it.
+
+### Fixed
+- **DJ narration is audible now**: builds previously shipped with the
+  speech code compiled out (the Qt TextToSpeech module wasn't installed
+  in CI or requested by presets, so `speakLine()` was a no-op stub and
+  DJ lines only appeared as text). CMake now auto-detects the module
+  (non-fatal fallback to text-only), presets enable it, CI/setup
+  install `qtspeech`, and the speaker queues a line until the engine
+  reports Ready instead of dropping it.
+
+## [3.3.0] - 2026-12-09
+
+### Added
+- **Cloud AI (Groq free tier, BYOK)**: new `AiClient` talks to Groq's
+  OpenAI-compatible HTTPS API (no local-model endpoint) with the user's
+  own free API key (Settings → Developer → Cloud AI; key stored via
+  SecureTokenStore/DPAPI, model id configurable). The prompt player
+  sends the vibe text for a keyword/artist plan merged into the local
+  builder, DJ announcements prefetch one batched set of lines per
+  queue, and Discover Weekly gets one validated rerank per weekly
+  snapshot. All paths fall back to the existing local logic on
+  failure/429/timeout.
+
+## [3.2.3] - 2026-12-09
+
+### Fixed
+- **Release packaging robustness**: tool downloads retry with backoff
+  on transient errors (gyan.dev intermittently returns 503 under
+  load), and the release workflow caches the pinned, verified
+  yt-dlp/FFmpeg binaries between runs (hashes are still re-verified
+  against the pins before packaging).
+
+## [3.2.2] - 2026-12-09
+
+### Fixed
+- **Podcasts page layout**: subscriptions and episodes now sit in cards
+  on a scrollable column (text was washed out on the backdrop), the
+  subscription list sizes to its content, episode lists cap at the
+  newest 200 with a playing marker, and row spacing is readable.
+- **Removed the player-bar/mini-player video toggle buttons**: nothing
+  in the UI switches playback into music-video mode anymore — the
+  audio stream (highest available quality per Settings) is always what
+  plays. Music-video tracks still show video in the Now Playing /
+  fullscreen surfaces via the existing auto-video path.
+- **Prompt player actually plays**: personalized queues preferred
+  demo-catalog genre matches (which fail to resolve) over your own
+  library/history tracks; own tracks now outrank catalog-only ones in
+  prompt/mix scoring, and Discover Weekly additionally pulls real
+  recommendations from Deezer radio and iTunes search seeded by your
+  top artists/genres.
+- **First-playback cache race**: the 800 MB cache cycle could delete
+  the just-downloaded file before the player opened it on a fresh
+  (single-file) cache; the just-played file now survives the cycle.
+- **Cover art disappearing**: covers reverted to placeholder gradients
+  after cache eviction; widgets now keep the last loaded artwork, and
+  artwork decoding runs on a dedicated pool so slow networks/search
+  bursts don't starve visible covers.
+- **Lyrics backdrop crash**: the lyrics backdrop worker created a
+  `QPixmap` off the GUI thread (a known QtCore crash vector matching
+  the reported crash offset); backdrop generation is now QImage-only
+  on workers, and local crash dumps are enabled for the installed app.
+- **Home page reorganized**: Made for You leads, with dedicated
+  **Prompt player** and **DJ** toggle buttons in the top bar; the
+  share-link/profile-edit prompts now use the themed in-app dialogs
+  instead of plain system dialogs.
+
+## [3.2.1] - 2026-12-09
+
+### Fixed
+- **EQ on/off button now works**: the DSP mix ignored the equalizer
+  power toggle whenever loudnorm kept the pipeline running, so gains
+  kept applying while "off". The mix builder now gates EQ and the
+  preamp on the toggle (regression-tested).
+
+### Added
+- **Always-on diagnostics**: anonymous crash/performance reports so
+  bugs can be fixed from real-world logs. There is intentionally no
+  on/off setting (Settings carries a permanent disclosure row): app/OS
+  versions, device facts, aggregate counts, a scrubbed log tail, and a
+  previous-session crash flag — never listening history or personal
+  files. Reports queue locally until an endpoint is configured
+  (`MOODIFY_DIAGNOSTICS_URL` at build time or
+  `MOODIFY_DIAGNOSTICS_ENDPOINT` at run time).
+
+## [3.2.0] - 2026-12-09
+
+### Added
+- **Radio & Play Next**: "Start radio" (track, artist, and album/global
+  seeds) and a first-class "Play next" queue action in every track menu.
+  Radio queues blend your library, history, and stats instantly, then
+  extend from a follow-up search.
+- **Downloads & offline mode**: per-playlist Download toggle, a
+  **Downloaded** library view, cache/download management in Settings,
+  and an offline-only mode that only plays local/downloaded tracks.
+- **Podcast subscriptions**: follow RSS shows by URL, browse episodes,
+  auto-download new episodes, and per-episode resume positions.
+- **Release Radar**: a Home feed of new albums from artists you've
+  saved/followed, fed by existing release notifications.
+- **Made for You**: auto-refreshing Discover Weekly, Daily Mix, and
+  Daylist-style mixes, plus rule-based Smart Playlists (e.g. "played
+  30s+ last week", "rediscover forgotten favorites").
+- **Taste feedback**: Hide, Dislike, and "Don't play this artist" in
+  track menus — respected by radio, autoplay, mixes, search, and home.
+- **Your Year in Music**: a Wrapped-style recap (minutes, top artists,
+  tracks, genres) from Profile, with an exportable summary-card PNG.
+- **Backup & restore**: one-click local `.zip` bundle (library,
+  playlists, likes, taste rules, settings, history) with checksum
+  verification, staged restore applied at next launch.
+- **Playlist sharing**: copy a `moodify://playlist/…` link or export a
+  portable playlist file; import either from the Create menu.
+- **Video toggle & picture-in-picture**: watch music videos from the
+  player bar, and keep video playing in the mini-player.
+- **Local tag editing**: edit title/artist/album/cover on imported MP3
+  and FLAC files from the track menu; changes persist to the library.
+- **Accessibility**: UI font scaling, a high-contrast theme,
+  screen-reader announcements for track changes, and a customizable
+  keyboard-shortcuts editor in Settings.
+- **Prompt player & DJ announcements (optional)**: describe a vibe on
+  Home to build a queue locally; DJ intro lines per track (spoken when
+  built with `MOODIFY_TTS`), both opt-in in Settings.
+
+### Performance
+- Startup is faster (Player/media init and the Queue page now build
+  lazily after the first frame; env-gated `MOODIFY_PROFILE_TIMING`
+  logs the phases), repeat searches reuse cached provider results,
+  and lyrics/fullscreen backdrops no longer repaint while paused.
+
+## [3.1.0] - 2026-12-09
+
+### Added
+- **Compact layout for narrow windows**: the window now works down to
+  640 px wide. Below 1080 px the library folds to its icon rail, the
+  right panel swaps in for the page while open, and the title/player
+  bars drop secondary buttons; widening the window restores the full
+  layout exactly as left.
+- **Window snap**: dragging the frameless window by its title bar to a
+  screen edge or corner snaps to halves and quarters (and the top
+  edge maximizes, clamped to the monitor work area), using Windows'
+  own snap with the sizing frame hidden.
+- **Import from Spotify**: paste a playlist link from the Create menu
+  to import it as a local playlist — via the Web API when connected,
+  otherwise via Spotify's public embed page (capped at 100 tracks),
+  with artwork resolved afterwards. Invalid links and private or
+  deleted playlists get a clear message.
+- **Streaming quality applies to cached songs**: downloads are tagged
+  with their quality tier; a cached copy below the current setting is
+  fetched again at the chosen quality (the old copy still plays if
+  that fails).
+
+### Changed
+- **The DSP pipeline runs on its own audio thread**: with normalize,
+  EQ, pitch or spatial audio on, playback no longer stutters while
+  the window is being resized, and a brief output underrun no longer
+  restarts the whole pipeline (only a real device error does).
+- **Settings**: the normalize toggle is greyed out (with an
+  explanation) when ffmpeg is unavailable, since it only runs in the
+  ffmpeg pipeline. The crossfade range is now 1–12 s (a saved 0 s
+  behaves as the 1 s the slider shows).
+- The largest translation units were split up and the app/tests now
+  share one `moodify_core` library; CI gained Qt caching, a coverage
+  job and a formatting/static-analysis job, and bundled yt-dlp/FFmpeg
+  downloads are pinned and SHA-256-verified.
+
+### Fixed
+- **Damaged local library database**: a malformed `moodify.db`
+  (e.g. its journal split from the main file) is checked on open,
+  set aside and rebuilt from readable rows instead of failing every
+  playlist read and insert; the user is told once where the damaged
+  files were kept. Local playlist tracks now store `added_at`
+  (migrated) and show a Date added column.
+- **Search Artists row** shows real artists, not YouTube channel
+  names; non-breaking spaces in imported artist names are normalised.
+- **"Wrong song? Find another match"** forgets the rejected YouTube
+  match permanently (cached matches with off lengths are dropped),
+  so it is never picked again.
+
 ## [3.0.9] - 2026-12-07
 
 ### Fixed

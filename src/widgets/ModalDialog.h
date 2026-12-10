@@ -9,6 +9,7 @@ class QLabel;
 class QLineEdit;
 class QPropertyAnimation;
 class QPushButton;
+class QTextEdit;
 
 namespace moodify {
 
@@ -24,7 +25,7 @@ public:
 
     ModalDialog(const QString &title, const QString &message, Mode mode,
                 const QString &confirmText = QStringLiteral("OK"),
-                QWidget *parent = nullptr, bool password = false);
+                QWidget *parent = nullptr, bool password = false, bool multiLine = false);
 
     QString text() const;
     void setText(const QString &text);
@@ -35,6 +36,12 @@ public:
                            const QString &initial = {},
                            const QString &confirmText = QStringLiteral("OK"),
                            bool *ok = nullptr, bool password = false);
+
+    // Multi-line variant of getText (bio/notes style prompts).
+    static QString getMultiLineText(QWidget *parent, const QString &title, const QString &label,
+                                    const QString &initial = {},
+                                    const QString &confirmText = QStringLiteral("OK"),
+                                    bool *ok = nullptr);
 
     // Single-button information alert.
     static void inform(QWidget *parent, const QString &title, const QString &message);
@@ -53,6 +60,7 @@ private:
     QPixmap m_backdrop;
     QFrame *m_card = nullptr;
     QLineEdit *m_edit = nullptr;
+    QTextEdit *m_multiEdit = nullptr;
     QPropertyAnimation *m_fadeAnim = nullptr;
 };
 

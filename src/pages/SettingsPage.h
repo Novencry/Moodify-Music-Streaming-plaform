@@ -8,6 +8,9 @@ class QLabel;
 class QLineEdit;
 class QVBoxLayout;
 class ToggleSwitch;
+namespace moodify {
+struct AppContext;
+}
 
 
 
@@ -15,7 +18,7 @@ class SettingsPage : public QWidget
 {
     Q_OBJECT
 public:
-    explicit SettingsPage(QWidget *parent = nullptr);
+    explicit SettingsPage(moodify::AppContext &context, QWidget *parent = nullptr);
 
 signals:
     void openEqualizerRequested();
@@ -24,6 +27,9 @@ signals:
     // (now-playing panel behavior, announcements, Discord sharing,
     // profile sections) re-read their QSettings value on this.
     void settingsChanged();
+    // UI language changed (translator already reinstalled live); the
+    // main window recreates itself so every widget retranslates.
+    void languageChanged();
 
 private:
     struct Section {
@@ -46,6 +52,7 @@ private:
                                const QString &settingsKey = {}, bool developerOnly = false);
     void filterRows(const QString &text);
 
+    moodify::AppContext &m_context;
     QVBoxLayout *m_column = nullptr;
     QLineEdit *m_search = nullptr;
     QVector<Row> m_rows;

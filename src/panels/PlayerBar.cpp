@@ -1,16 +1,20 @@
 #include "PlayerBar.h"
 
+#include "AppContext.h"
+#include "Backend.h"
 #include "BarsLoader.h"
 #include "CoverWidget.h"
 #include "ElideLabel.h"
 #include "Navigation.h"
 #include "PlayerController.h"
 #include "Theme.h"
+#include "TogetherDialog.h"
+#include "TogetherSession.h"
 
+#include <QAccessible>
 #include <QGraphicsDropShadowEffect>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QMenu>
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QSignalBlocker>
@@ -77,8 +81,9 @@ bool sliderHandleContains(QSlider *slider, const QPoint &pos)
 
 }
 
-PlayerBar::PlayerBar(QWidget *parent)
+PlayerBar::PlayerBar(moodify::AppContext &context, QWidget *parent)
     : QFrame(parent)
+    , m_context(context)
 {
     setObjectName(QStringLiteral("PlayerBar"));
     setAttribute(Qt::WA_StyledBackground);
@@ -109,7 +114,7 @@ PlayerBar::PlayerBar(QWidget *parent)
     leftLayout->setContentsMargins(4, 4, 12, 4);
     leftLayout->setSpacing(10);
 
-    m_cover = new CoverWidget(left);
+    m_cover = new CoverWidget(m_context, left);
     m_cover->setFixedSize(48, 48);
     m_cover->setCornerRadius(10);
     leftLayout->addWidget(m_cover);
@@ -167,6 +172,7 @@ PlayerBar::PlayerBar(QWidget *parent)
     m_playPause->setCursor(Qt::PointingHandCursor);
     m_playPause->setIcon(Theme::icon(QStringLiteral("play"), Qt::white, 22));
     m_playPause->setIconSize(QSize(22, 22));
+    m_playPause->setAccessibleName(QStringLiteral("Play or pause"));
     
     controls->addWidget(m_playPause);
 
@@ -216,19 +222,16 @@ PlayerBar::PlayerBar(QWidget *parent)
     lyrics->setCheckable(true);
     m_lyricsButton = lyrics;
     QToolButton *queue = makeButton(QStringLiteral("queue"), QStringLiteral("Queue"), 17);
-    QToolButton *device = makeButton(QStringLiteral("device"), QStringLiteral("Connect to a device"), 17);
-    QMenu *deviceMenu = new QMenu(device);
-    deviceMenu->addAction(QStringLiteral("This computer"))->setCheckable(true);
-    deviceMenu->addAction(QStringLiteral("Living room speaker"));
-    deviceMenu->addAction(QStringLiteral("AirPods Pro"));
-    device->setMenu(deviceMenu);
-    device->setPopupMode(QToolButton::InstantPopup);
+
+    QToolButton *together = makeButton(QStringLiteral("friends"), QStringLiteral("Together session"), 17);
+    together->setCheckable(true);
+    m_togetherButton = together;
 
     m_mute = makeButton(QStringLiteral("volume"), QStringLiteral("Mute"), 17);
     m_volume = new QSlider(Qt::Horizontal, right);
     m_volume->setObjectName(QStringLiteral("VolumeSlider"));
     m_volume->setRange(0, 100);
-    m_volume->setValue(PlayerController::instance()->volume());
+    m_volume->setValue(m_context.playerController.volume());
 
 
     m_volume->setFixedWidth(128);
@@ -252,14 +255,14 @@ PlayerBar::PlayerBar(QWidget *parent)
     rightLayout->addWidget(nowPlaying);
     rightLayout->addWidget(lyrics);
     rightLayout->addWidget(queue);
-    rightLayout->addWidget(device);
+    rightLayout->addWidget(together);
     rightLayout->addSpacing(6);
     rightLayout->addWidget(m_mute);
     rightLayout->addWidget(m_volume);
     rightLayout->addWidget(equalizer);
     rightLayout->addWidget(fullscreen);
     rightLayout->addWidget(miniPlayer);
-    m_wideOnly = {device, equalizer, fullscreen, miniPlayer};
+    m_wideOnly = {equalizer, fullscreen, miniPlayer, together};
     root->addWidget(right, 3);
 
 
@@ -280,7 +283,7 @@ PlayerBar::PlayerBar(QWidget *parent)
     // of waking the UI thread 30x/s forever, even in the tray.
 
 
-    PlayerController *player = PlayerController::instance();
+    PlayerController *player = &m_context.playerController;
     connect(player, &PlayerController::trackChanged, this, &PlayerBar::updateTrack);
     connect(player, &PlayerController::playbackStateChanged, this, &PlayerBar::updatePlayback);
     connect(player, &PlayerController::positionChanged, this, &PlayerBar::updatePosition);
@@ -290,6 +293,7 @@ PlayerBar::PlayerBar(QWidget *parent)
     connect(player, &PlayerController::shuffleChanged, this, &PlayerBar::updateShuffle);
     connect(player, &PlayerController::repeatChanged, this, &PlayerBar::updateRepeat);
     connect(player, &PlayerController::volumeChanged, this, &PlayerBar::updateVolume);
+
     connect(player, &PlayerController::statusChanged, this, [this](const QString &status) {
         m_artist->setText(status.isEmpty() ? m_track.artist : status);
         if (m_loader)
@@ -302,6 +306,17 @@ PlayerBar::PlayerBar(QWidget *parent)
     connect(m_shuffle, &QToolButton::clicked, player, &PlayerController::toggleShuffle);
     connect(m_repeat, &QToolButton::clicked, player, &PlayerController::cycleRepeat);
     connect(m_like, &QToolButton::clicked, player, &PlayerController::toggleLikeCurrent);
+    connect(m_togetherButton, &QToolButton::clicked, this, [this] {
+        if (!m_togetherDialog)
+            m_togetherDialog = new TogetherDialog(m_context.backend.together(), this);
+        m_togetherDialog->show();
+        m_togetherDialog->raise();
+        m_togetherDialog->activateWindow();
+    });
+    connect(m_context.backend.together(), &TogetherSession::stateChanged, this, [this] {
+        setTogetherActive(m_context.backend.together()->isActive());
+    });
+    setTogetherActive(m_context.backend.together()->isActive());
     connect(m_mute, &QToolButton::clicked, player, &PlayerController::toggleMute);
     connect(m_volume, &QSlider::valueChanged, player, &PlayerController::setVolume);
     connect(m_volume, &QSlider::sliderMoved, this,
@@ -314,7 +329,7 @@ PlayerBar::PlayerBar(QWidget *parent)
     connect(m_progress, &QSlider::sliderReleased, this, [this] {
         m_seeking = false;
         hideScrubBubble();
-        PlayerController::instance()->seekTo(m_progress->value() / 1000);
+        m_context.playerController.seekTo(m_progress->value() / 1000);
         m_targetPositionMs = m_progress->value();
         m_positionClock.restart();
     });
@@ -323,7 +338,7 @@ PlayerBar::PlayerBar(QWidget *parent)
             || action == QAbstractSlider::SliderMove)
             return;
         const int positionMs = m_progress->sliderPosition();
-        PlayerController::instance()->seekTo(positionMs / 1000);
+        m_context.playerController.seekTo(positionMs / 1000);
         m_targetPositionMs = positionMs;
         m_positionClock.restart();
     });
@@ -338,7 +353,7 @@ PlayerBar::PlayerBar(QWidget *parent)
 
     connect(m_cover, &CoverWidget::clicked, this, [this] {
         if (!m_track.album.isEmpty())
-            Navigation::instance()->openAlbumRequested(m_track.album);
+            m_context.navigation.openAlbumRequested(m_track.album);
     });
     connect(nowPlaying, &QToolButton::clicked, this, &PlayerBar::nowPlayingToggled);
     connect(lyrics, &QToolButton::clicked, this, &PlayerBar::lyricsRequested);
@@ -407,6 +422,18 @@ void PlayerBar::setLyricsActive(bool active)
                                      : QStringLiteral("Lyrics"));
 }
 
+void PlayerBar::setTogetherActive(bool active)
+{
+    if (!m_togetherButton)
+        return;
+    m_togetherButton->setChecked(active);
+    m_togetherButton->setIcon(Theme::icon(QStringLiteral("friends"),
+                                          active ? Theme::green() : barInk(),
+                                          17));
+    m_togetherButton->setToolTip(active ? QStringLiteral("Together session (active)")
+                                        : QStringLiteral("Together session"));
+}
+
 QToolButton *PlayerBar::makeButton(const QString &icon, const QString &tooltip, int size)
 {
     auto *button = new QToolButton(this);
@@ -420,6 +447,8 @@ QToolButton *PlayerBar::makeButton(const QString &icon, const QString &tooltip, 
     button->setProperty("moodifyIconSize", size);
     button->setIconSize(QSize(size, size));
     button->setToolTip(tooltip);
+    button->setAccessibleName(tooltip);
+    button->setAccessibleDescription(tooltip);
     button->setCursor(Qt::PointingHandCursor);
     button->setFixedSize(28, 28);
     button->setAutoRaise(true);
@@ -468,7 +497,7 @@ void PlayerBar::refreshBarIcons()
                                     button->property("moodifyIconSize").toInt()));
     }
 
-    PlayerController *player = PlayerController::instance();
+    PlayerController *player = &m_context.playerController;
     updateShuffle(player->shuffleEnabled());
     updateRepeat(int(player->repeatMode()));
     updateVolume(player->volume(), player->muted());
@@ -484,6 +513,12 @@ void PlayerBar::updateTrack(const Track &track)
     m_track = track;
     m_title->setText(track.title);
     m_artist->setText(track.artist);
+    // Screen-reader announcement of the new track (see QAccessible).
+    m_title->setAccessibleName(
+        tr("Now playing: %1 by %2").arg(track.title, track.artist));
+    QAccessibleEvent announceEvent(m_title, QAccessible::NameChanged);
+    QAccessible::updateAccessibility(&announceEvent);
+
     m_cover->setCover(track.coverKey, track.color1, track.color2);
     m_targetPositionMs = 0;
     m_durationMs = qint64(track.durationSec) * 1000;
@@ -606,7 +641,7 @@ bool PlayerBar::eventFilter(QObject *watched, QEvent *event)
 {
 
     if (watched == m_volume && event->type() == QEvent::MouseButtonDblClick) {
-        PlayerController::instance()->setVolume(40);
+        m_context.playerController.setVolume(40);
         return true;
     }
 
@@ -643,7 +678,7 @@ bool PlayerBar::eventFilter(QObject *watched, QEvent *event)
             if (slider == m_progress) {
                 m_seeking = false;
                 hideScrubBubble();
-                PlayerController::instance()->seekTo(m_progress->value() / 1000);
+                m_context.playerController.seekTo(m_progress->value() / 1000);
                 m_targetPositionMs = m_progress->value();
                 m_positionClock.restart();
             }
@@ -655,8 +690,8 @@ bool PlayerBar::eventFilter(QObject *watched, QEvent *event)
 
 void PlayerBar::updateLiked()
 {
-    const bool liked = PlayerController::instance()->hasTrack()
-        && PlayerController::instance()->isLiked(PlayerController::instance()->currentTrack());
+    const bool liked = m_context.playerController.hasTrack()
+        && m_context.playerController.isLiked(m_context.playerController.currentTrack());
     m_like->setIcon(Theme::icon(liked ? QStringLiteral("heart-filled") : QStringLiteral("heart"),
                                liked ? Theme::green() : QColor(255, 255, 255, 175), 16));
     m_like->setToolTip(liked ? QStringLiteral("Remove from Liked Songs")

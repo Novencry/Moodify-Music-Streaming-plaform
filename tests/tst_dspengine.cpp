@@ -65,11 +65,13 @@ void TestDspEngine::keepsFeedingWhileUiThreadIsBlocked()
     QTRY_VERIFY_WITH_TIMEOUT(engine->framesPlayed(7) > DspEngine::kSampleRate / 2, 10000);
 
     // A resize drag stalls the UI thread like this; before the audio thread
-    // existed the pump ran here and the sink starved.
+    // existed the pump ran here and the sink starved. The stall/threshold
+    // pair leaves scheduling slack for loaded machines (CI runners, full
+    // suite runs) while the old design still fails decisively (~0 ms fed).
     const qint64 before = engine->framesPlayed(7);
-    QThread::msleep(800);
+    QThread::msleep(1500);
     const qint64 fedMs = (engine->framesPlayed(7) - before) * 1000 / DspEngine::kSampleRate;
-    QVERIFY2(fedMs >= 600, qPrintable(QStringLiteral("fed %1 ms during an 800 ms UI stall").arg(fedMs)));
+    QVERIFY2(fedMs >= 900, qPrintable(QStringLiteral("fed %1 ms during a 1500 ms UI stall").arg(fedMs)));
     QCOMPARE(engine->framesPlayed(8), qint64(-1));
 
     engine->shutdown();

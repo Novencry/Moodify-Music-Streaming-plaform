@@ -8,11 +8,16 @@
 class QWidget;
 
 
+namespace moodify {
+struct AppContext;
+}
+
 namespace TrackMenus {
 
 
 
-void show(QWidget *parent, const Track &track, const QPoint &globalPosition,
+void show(moodify::AppContext &context, QWidget *parent, const Track &track,
+          const QPoint &globalPosition,
           int queueIndex = -1, int localPlaylistId = -1);
 
 // A link that opens something real, or an empty string when there is none

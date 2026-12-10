@@ -1,10 +1,3 @@
-
-
-
-
-
-
-
 #include "Player.h"
 #include "YtDlp.h"
 
@@ -52,31 +45,37 @@ int main(int argc, char *argv[]) {
                          app.exit(exitCode);
                      });
 
-    QObject::connect(&ytdlp, &YtDlp::audioReady, &app,
-                     [&out, &app, &player, &exitCode, seconds](const Track &ready,
-                                                                const QString &path) {
-                         out << "audio: " << path << "\n";
+    // One ready-handler for both paths: a downloaded file (audioReady)
+    // and a progressive stream URL (streamReady, stream-first hybrid).
+    const auto onReady = [&out, &app, &player, &exitCode, seconds](const Track &ready,
+                                                                    const QString &path) {
+        out << "audio: " << path.left(90) << "\n";
+        out.flush();
+
+        player.setCurrentTrack(ready);
+        player.playFile(path);
+
+        QTimer::singleShot(seconds * 1000, &app, [&out, &app, &player, &exitCode]() {
+            const qint64 position = player.mediaPlayer()->position();
+            const auto state = player.state();
+            out << "position: " << position << " ms, state: " << int(state) << "\n";
+            out.flush();
+            if (position > 500 || state == QMediaPlayer::PlayingState) {
+                out << "OK\n";
+                exitCode = 0;
+            } else {
+                out << "FAILED: playback did not advance\n";
+                exitCode = 1;
+            }
+            app.exit(exitCode);
+        });
+    };
+    QObject::connect(&ytdlp, &YtDlp::audioReady, &app, onReady);
+    QObject::connect(&ytdlp, &YtDlp::streamReady, &app,
+                     [&out, onReady](const Track &ready, const QString &streamUrl) {
+                         out << "stream: " << streamUrl.left(90) << "\n";
                          out.flush();
-
-                         player.setCurrentTrack(ready);
-                         player.playFile(path);
-
-                         QTimer::singleShot(seconds * 1000, &app, [&out, &app, &player,
-                                                                   &exitCode]() {
-                             const qint64 position = player.mediaPlayer()->position();
-                             const auto state = player.state();
-                             out << "position: " << position << " ms, state: " << int(state)
-                                 << "\n";
-                             out.flush();
-                             if (position > 500 || state == QMediaPlayer::PlayingState) {
-                                 out << "OK\n";
-                                 exitCode = 0;
-                             } else {
-                                 out << "FAILED: playback did not advance\n";
-                                 exitCode = 1;
-                             }
-                             app.exit(exitCode);
-                         });
+                         onReady(ready, streamUrl);
                      });
 
     QTimer::singleShot(150000, &app, [&out, &app]() {
@@ -85,6 +84,7 @@ int main(int argc, char *argv[]) {
         app.exit(1);
     });
 
-    ytdlp.fetchAudio(track);
+    // Exercise the stream-first path exactly as PlayerController does.
+    ytdlp.fetchAudioStreamFirst(track);
     return app.exec();
 }

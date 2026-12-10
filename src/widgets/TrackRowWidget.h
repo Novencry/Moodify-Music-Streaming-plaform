@@ -8,6 +8,9 @@
 class QEnterEvent;
 class QContextMenuEvent;
 class QVariantAnimation;
+namespace moodify {
+struct AppContext;
+}
 
 
 
@@ -15,7 +18,7 @@ class TrackRowWidget : public QWidget
 {
     Q_OBJECT
 public:
-    explicit TrackRowWidget(QWidget *parent = nullptr);
+    explicit TrackRowWidget(moodify::AppContext &context, QWidget *parent = nullptr);
 
     void setTrack(const Track &track, int number = -1, bool showCover = true,
                   bool showPlayCount = true);
@@ -36,6 +39,7 @@ protected:
 private:
     void animateHover(bool hovered);
 
+    moodify::AppContext &m_context;
     Track m_track;
     QPixmap m_coverCache;
     int m_number = -1;

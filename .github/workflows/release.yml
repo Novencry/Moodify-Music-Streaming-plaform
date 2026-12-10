@@ -11,12 +11,31 @@ on:
 permissions:
   contents: write
 
+env:
+  QT_VERSION: 6.8.0
+  QT_KIT: win64_msvc2022_64
+  # Cache-key label only (commas are invalid in cache keys); the aqt
+  # install steps pass the modules space-separated.
+  QT_MODULES: qtmultimedia-qtspeech
+  # Shared Groq API key baked into release builds ONLY (build.yml/CI and
+  # dev builds stay keyless), supplied from the GROQ_API_KEY Actions
+  # secret so the key never enters git history. NOTE: the key is still
+  # extractable from the shipped binary â€” it is a shared free-tier key
+  # whose quota every install draws from. Rotate the Actions secret
+  # when Groq revokes/limits it. A user's own Settings key always
+  # overrides the baked one at runtime.
+  MOODIFY_GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+  # Diagnostics ingest (worker/README.md): empty secrets = reports
+  # queue locally in the installed app, nothing is sent.
+  MOODIFY_DIAGNOSTICS_URL: ${{ secrets.DIAGNOSTICS_ENDPOINT_URL }}
+  MOODIFY_DIAGNOSTICS_TOKEN: ${{ secrets.DIAGNOSTICS_SHARED_SECRET }}
+
 jobs:
   release:
     runs-on: windows-2022
     steps:
       # Manual clone (SHA-256 repo: actions/checkout cannot fetch it
-      # — see build.yml for the full clone step).
+      # â€” see build.yml for the full clone step).
       - name: Checkout
         shell: pwsh
         run: |
@@ -33,45 +52,61 @@ jobs:
 
       # Direct aqt install with the pinned interpreter by absolute
       # path (see build.yml).
-      - name: Install Qt 6.8 (MSVC 2022)
-        id: qt
+      - name: Cache Qt
+        id: qt-cache
+        uses: actions/cache@v4
+        with:
+          path: C:\Qt\${{ env.QT_VERSION }}\msvc2022_64
+          key: qt-${{ runner.os }}-${{ env.QT_VERSION }}-${{ env.QT_KIT }}-${{ env.QT_MODULES }}-v2
+
+      - name: Install Qt (cache miss)
+        if: steps.qt-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           $py = "${{ steps.python.outputs.python-path }}"
           & $py --version
           & $py -m pip install --upgrade aqtinstall
           if ($LASTEXITCODE -ne 0) { throw "pip install aqtinstall failed" }
-          & $py -m aqt install-qt windows desktop 6.8.0 win64_msvc2022_64 -m qtmultimedia --outputdir C:\Qt
+          & $py -m aqt install-qt windows desktop $env:QT_VERSION $env:QT_KIT -m qtmultimedia qtspeech --outputdir C:\Qt
           if ($LASTEXITCODE -ne 0) { throw "aqt install-qt failed" }
-          echo "qtPath=C:\Qt\6.8.0\msvc2022_64" >> $env:GITHUB_OUTPUT
 
       - name: Set up MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
 
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="${{ steps.qt.outputs.qtPath }}"
+        shell: pwsh
+        env:
+          QTDIR: C:\Qt\${{ env.QT_VERSION }}\msvc2022_64
+        run: |
+          cmake --preset release "-DMOODIFY_GROQ_API_KEY=$env:MOODIFY_GROQ_API_KEY" "-DMOODIFY_DIAGNOSTICS_URL=$env:MOODIFY_DIAGNOSTICS_URL" "-DMOODIFY_DIAGNOSTICS_TOKEN=$env:MOODIFY_DIAGNOSTICS_TOKEN"
+          if ($LASTEXITCODE -ne 0) { throw "cmake configure failed" }
 
       - name: Build
-        run: cmake --build build
+        run: cmake --build --preset release
 
       - name: Unit tests
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --preset release
 
       - name: Install NSIS
         run: choco install nsis -y --no-progress
 
+      # Cache the pinned, verified tools between releases so a transient
+      # gyan.dev outage (503s under load) cannot fail packaging; the
+      # fetch step below re-verifies hashes against the pins in
+      # scripts\fetch-tools.ps1 even on a cache hit. Bump the key when
+      # either pin in fetch-tools.ps1 changes.
+      - name: Cache bundled tools
+        uses: actions/cache@v4
+        with:
+          path: assets/tools
+          key: tools-yt-dlp-2026.12.06-ffmpeg-9.1-v1
+
       # make-setup.ps1 prefers vendored copies in assets\tools\ and
-      # falls back to PATH; fetch pinned-from-upstream copies here so
-      # the release installer is self-contained.
-      - name: Fetch bundled yt-dlp and ffmpeg
+      # falls back to PATH; fetch pinned, checksum-verified copies here
+      # so the release installer is self-contained and reproducible.
+      - name: Fetch and verify bundled yt-dlp and FFmpeg
         shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force assets\tools | Out-Null
-          Invoke-WebRequest https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe -OutFile assets\tools\yt-dlp.exe
-          Invoke-WebRequest https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip -OutFile $env:TEMP\ffmpeg.zip
-          Expand-Archive $env:TEMP\ffmpeg.zip -DestinationPath $env:TEMP\ffmpeg -Force
-          $ffmpeg = (Get-ChildItem $env:TEMP\ffmpeg -Recurse -Filter ffmpeg.exe | Select-Object -First 1).FullName
-          Copy-Item $ffmpeg assets\tools\ffmpeg.exe
+        run: ./scripts/fetch-tools.ps1
 
       - name: Package installer (dist\Moodify-Setup.exe)
         shell: pwsh
@@ -80,7 +115,7 @@ jobs:
           .\make-setup.ps1 -Makensis $makensis -SkipBuild
 
       # Curated notes: extract this tag's section from CHANGELOG.md
-      # ("## [x.y.z] - …" up to the next "## [") instead of GitHub's
+      # ("## [x.y.z] - â€¦" up to the next "## [") instead of GitHub's
       # auto-generated notes, so every release body matches the
       # changelog committed in the release commit itself.
       - name: Extract release notes from CHANGELOG.md

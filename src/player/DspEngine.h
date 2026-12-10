@@ -51,6 +51,14 @@ struct DspMix {
     std::array<PeakingBiquad, kBandCount> eq{};
 };
 
+// Builds the per-chunk DSP mix from Player state. The EQ power toggle
+// and system-EQ bypass both gate applyEq (and neutralize the preamp):
+// a mix built for a disabled EQ must leave the signal untouched even
+// when the pipeline runs for loudnorm/pitch/spatial reasons.
+DspMix makeDspMix(bool eqEnabled, bool systemEq, bool bitPerfect, double preampDb,
+                  const std::array<double, DspMix::kBandCount> &gainsDb, float volumePercent,
+                  bool crossfade, int crossfadeMs);
+
 // The FFmpeg decode -> EQ -> QAudioSink pump, on its own thread, so a busy
 // UI thread (a window resize drag starves its timers) cannot underrun the
 // sink. Every pipeline start gets a generation; signals carry it so the

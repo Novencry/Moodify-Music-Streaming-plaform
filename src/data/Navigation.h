@@ -1,7 +1,10 @@
 #pragma once
 
+#include "Track.h"
+
 #include <QObject>
 #include <QString>
+#include <QVector>
 
 
 
@@ -21,6 +24,9 @@ signals:
     // Local (on-device) liked songs; Spotify saved tracks are separate.
     void openLikedSongsRequested();
     void openSpotifyLikedSongsRequested();
+    // Virtual track collections (personal mixes, smart playlists):
+    // opens a generated PlaylistPage for the given tracks.
+    void openTracksRequested(const QString &title, const QVector<Track> &tracks);
     void openLyricsRequested();
     void openProfileRequested();
     void openSettingsRequested();

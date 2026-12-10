@@ -19,6 +19,9 @@ class QListWidget;
 class QPushButton;
 class QResizeEvent;
 class QWidget;
+namespace moodify {
+struct AppContext;
+}
 
 
 
@@ -26,13 +29,16 @@ class LibrarySidebar : public QFrame
 {
     Q_OBJECT
 public:
-    explicit LibrarySidebar(QWidget *parent = nullptr);
+    explicit LibrarySidebar(moodify::AppContext &context, QWidget *parent = nullptr);
 
     bool isCollapsed() const { return m_collapsed; }
     void setCollapsed(bool collapsed);
 
 
     void setSpotifyLibrary(const QVector<moodify::RemotePlaylist> &playlists);
+    // Re-queries the local library entries (also refreshes the
+    // Downloaded item's count/offline indicator).
+    void refreshLibraryItems();
 
     // Latest country chart (for Blend generation in the create menu).
     void setChartTracks(const QList<moodify::ChartTrack> &tracks);
@@ -50,6 +56,8 @@ signals:
     void openArtistRequested(int artistId);
     void openAlbumRequested(int albumId);
     void openLikedSongsRequested();
+    void openDownloadedRequested();
+    void openPodcastsRequested();
     void openSpotifyLikedSongsRequested();
     void openSpotifyPlaylistRequested(const QString &playlistId);
     void openLocalPlaylistRequested(int playlistId);
@@ -81,6 +89,8 @@ private:
     void finishSpotifyImport();
     void createFolder();
     void importM3uPlaylist();
+    void importSharedPlaylistFile();
+    void importSharedPlaylistLink();
     void exportM3uPlaylist(int playlistId);
     void startFolderRename(int folderId);
     void showCreateMenu(QWidget *anchor);
@@ -94,6 +104,7 @@ protected:
     void resizeEvent(QResizeEvent *event) override;
     void contextMenuEvent(QContextMenuEvent *event) override;
 
+    moodify::AppContext &m_context;
     QWidget *m_content = nullptr;
     QWidget *m_rail = nullptr;
     QListWidget *m_list = nullptr;

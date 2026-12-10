@@ -34,7 +34,13 @@ QString formatLrcTime(qint64 ms) {
 LyricaClient::LyricaClient(QNetworkAccessManager *network, QObject *parent)
     : QObject(parent), m_net(network) {}
 
-void LyricaClient::setBaseUrl(const QString &url) { m_baseUrl = url.trimmed(); }
+void LyricaClient::setBaseUrl(const QString &url)
+{
+    const QString clean = url.trimmed();
+    // Clearing the Settings field restores the default instead of
+    // permanently breaking Lyrica with an empty base URL.
+    m_baseUrl = clean.isEmpty() ? QStringLiteral("http://127.0.0.1:9999") : clean;
+}
 void LyricaClient::setApiKey(const QString &apiKey) { m_apiKey = apiKey.trimmed(); }
 void LyricaClient::setTranslate(bool enabled) { m_translate = enabled; }
 void LyricaClient::setRomanize(bool enabled) { m_romanize = enabled; }

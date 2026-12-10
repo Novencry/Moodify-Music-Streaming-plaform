@@ -13,17 +13,24 @@ class Player;
 class SpotifyClient;
 class SpotifyDownloader;
 class YouTubeClient;
+class ArchModuleManager;
 class LyricsClient;
 class LyricaClient;
 class MetadataClient;
+class PodcastClient;
+class RecommendationClient;
 class AlbumClient;
 class CountryChartClient;
 class DeezerAlbumClient;
+class DiagnosticsReporter;
 class DiscordRichPresence;
+class DownloadManager;
 class JamendoClient;
 class UpdateChecker;
 class NotificationService;
 class ScrobbleClient;
+class AiClient;
+class TogetherSession;
 
 
 struct RemotePlaylist {
@@ -44,16 +51,32 @@ public:
     static Backend *instance();
 
     YtDlp *ytdlp() const { return m_ytdlp; }
-    Player *player() const { return m_player; }
+    // Lazily constructed on first use (creating the QMediaPlayer-backed
+    // Player costs ~90 ms): startup must not pay it before first paint.
+    Player *player();
+    // The Player if it has been created already, else nullptr. For
+    // peek-only call sites that must not force creation at startup.
+    Player *existingPlayer() const { return m_player; }
     SpotifyClient *spotify() const { return m_spotify; }
     SpotifyDownloader *downloader() const { return m_downloader; }
     YouTubeClient *youtube() const { return m_youtube; }
     LyricsClient *lyrics() const { return m_lyrics; }
+    // .arch JS modules manager; nullptr in builds without Qt Qml.
+    ArchModuleManager *archModules() const { return m_archModules; }
     MetadataClient *metadata() const { return m_metadata; }
     LyricaClient *lyrica() const { return m_lyrica; }
     // Lazily constructed (with its settings setup) on first use, so
     // startup doesn't pay for RPC setup before the first frame.
     DiscordRichPresence *discord();
+    // Offline-download queue over the audio cache (lazy, like discord()).
+    DownloadManager *downloads();
+    // RSS podcast subscriptions (lazy, like discord()).
+    PodcastClient *podcasts();
+    // Always-on anonymous diagnostics (lazy, like discord()).
+    DiagnosticsReporter *diagnostics();
+    // Keyless recommendation feeds (Deezer radio / iTunes search) for
+    // Discover Weekly (lazy, like discord()).
+    RecommendationClient *recommendations();
     CountryChartClient *countryChart() const { return m_countryChart; }
     AlbumClient *albumClient() const { return m_albumClient; }
     DeezerAlbumClient *deezerAlbumClient() const { return m_deezerAlbumClient; }
@@ -61,6 +84,11 @@ public:
     UpdateChecker *updateChecker() const { return m_updateChecker; }
     NotificationService *notifications() const { return m_notifications; }
     ScrobbleClient *scrobbler() const { return m_scrobbler; }
+    // Groq cloud AI (DJ lines, mix reranking; lazy
+    // configuration from QSettings/SecureTokenStore in its ctor).
+    AiClient *ai() const { return m_ai; }
+    // Together listening sessions (lazy, like discord()).
+    TogetherSession *together();
     QNetworkAccessManager *network() const { return m_network; }
 
 private:
@@ -73,9 +101,14 @@ private:
     SpotifyDownloader *m_downloader = nullptr;
     YouTubeClient *m_youtube = nullptr;
     LyricsClient *m_lyrics = nullptr;
+    ArchModuleManager *m_archModules = nullptr;
     MetadataClient *m_metadata = nullptr;
     LyricaClient *m_lyrica = nullptr;
     DiscordRichPresence *m_discord = nullptr;
+    DownloadManager *m_downloads = nullptr;
+    PodcastClient *m_podcasts = nullptr;
+    DiagnosticsReporter *m_diagnostics = nullptr;
+    RecommendationClient *m_recommendations = nullptr;
     CountryChartClient *m_countryChart = nullptr;
     AlbumClient *m_albumClient = nullptr;
     DeezerAlbumClient *m_deezerAlbumClient = nullptr;
@@ -83,6 +116,8 @@ private:
     UpdateChecker *m_updateChecker = nullptr;
     NotificationService *m_notifications = nullptr;
     ScrobbleClient *m_scrobbler = nullptr;
+    AiClient *m_ai = nullptr;
+    TogetherSession *m_together = nullptr;
 };
 
 } // namespace moodify

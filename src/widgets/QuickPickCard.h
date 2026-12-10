@@ -8,13 +8,16 @@
 class QEnterEvent;
 class QContextMenuEvent;
 class QVariantAnimation;
+namespace moodify {
+struct AppContext;
+}
 
 
 class QuickPickCard : public QWidget
 {
     Q_OBJECT
 public:
-    explicit QuickPickCard(QWidget *parent = nullptr);
+    explicit QuickPickCard(moodify::AppContext &context, QWidget *parent = nullptr);
 
     void setData(const CardData &data);
     QSize sizeHint() const override { return QSize(280, 64); }
@@ -36,6 +39,7 @@ private:
     QRect playButtonRect() const;
     void animateHover(bool hovered);
 
+    moodify::AppContext &m_context;
     CardData m_data;
     QPixmap m_coverCache;
     int m_coverCacheSize = -1;

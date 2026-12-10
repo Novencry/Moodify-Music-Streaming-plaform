@@ -91,6 +91,7 @@ ArtworkCache::ArtworkCache(QObject *parent)
     : QObject(parent)
     , m_network(new QNetworkAccessManager(this))
 {
+    m_decodePool.setMaxThreadCount(4);
     QDir().mkpath(diskCacheDir());
 }
 
@@ -232,7 +233,7 @@ void ArtworkCache::fetch(const QString &key, const QString &url, const QString &
         // the only reason Qt6::Concurrent was linked). The common
         // paint sizes (track-row covers quantize to 48, media cards
         // to 160) are pre-scaled here too, for the same reason.
-        QThreadPool::globalInstance()->start(
+        m_decodePool.start(
             [this, data, key, sourceUrl, requestKey, httpStatus]() {
                 QImage image;
                 if (!image.loadFromData(data))
@@ -336,7 +337,7 @@ bool ArtworkCache::loadFromDisk(const QString &key, const QString &url,
     std::error_code ec;
     std::filesystem::last_write_time(
         path.toStdString(), std::filesystem::file_time_type::clock::now(), ec);
-    QThreadPool::globalInstance()->start([this, path, key, url, requestKey] {
+    m_decodePool.start([this, path, key, url, requestKey] {
         QImage image(path);
         QHash<int, QImage> variants;
         if (!image.isNull()) {
@@ -369,7 +370,7 @@ bool ArtworkCache::loadFromDisk(const QString &key, const QString &url,
 void ArtworkCache::saveToDisk(const QString &requestKey, const QImage &image)
 {
     const QString path = diskFilePath(requestKey);
-    QThreadPool::globalInstance()->start([path, image] {
+    m_decodePool.start([path, image] {
         if (image.save(path, "PNG"))
             pruneArtworkCacheDir(diskCacheDir());
     });
