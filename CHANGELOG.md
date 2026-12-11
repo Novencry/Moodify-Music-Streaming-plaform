@@ -51,6 +51,27 @@ numbers in `setup/Moodify.nsi`.
 - **Updates**: installing an app update now stops running mp3 downloads
   first, so setup can replace the bundled yt-dlp.
 
+## [3.5.1] - 2026-12-10
+
+### Fixed
+- **Installer shipped without `Qt6Qml.dll`**: `make-setup.ps1` excluded
+  the whole Qt Qml chain unconditionally, but `MOODIFY_ARCH_MODULES`
+  (on by default since 3.5.0) links `Qt6::Qml` for `QJSEngine`, so the
+  installed app failed to launch on machines without a Qt install with
+  "The code execution cannot proceed because Qt6Qml.dll was not
+  found". Staging now keys off the exe's PE import table (the Qml
+  chain is staged iff `Moodify.exe` imports `Qt6Qml.dll`) and fails
+  packaging whenever a DLL the app imports is missing from the stage,
+  so this class of packaging bug cannot ship silently again.
+- **PodcastClient mismatched iterators**: the subscription check in
+  `onFeedFinished` took `cbegin()`/`cend()` from two separate
+  by-value `podcastSubscriptions()` temporaries — the same UB pattern
+  behind the taste-feedback startup crash fixed in 3.4.5, missed by
+  that audit. It now binds one snapshot, like the rest of the file.
+  (A reported Debug-build startup crash in `HomePage::
+  tastePreferences` was this already-fixed 3.4.5 bug in a stale
+  pre-fix binary; current builds are unaffected.)
+
 ## [3.5.0] - 2026-12-10
 
 ### Added
