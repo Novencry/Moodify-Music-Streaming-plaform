@@ -343,6 +343,14 @@ QString YtDlp::findExecutable() {
     if (!fromEnv.isEmpty() && QFileInfo::exists(fromEnv))
         return cached = fromEnv;
 
+    // Updater-managed pinned copy (MoodifyUpdater downloads it there
+    // only when no usable copy exists anywhere). Wins over PATH so the
+    // shipped yt-dlp version is the one playback is tested with.
+    const QString managedTools =
+        qEnvironmentVariable("LOCALAPPDATA") + "/Moodify/tools/yt-dlp.exe";
+    if (QFileInfo::exists(managedTools))
+        return cached = managedTools;
+
     const QString onPath = QStandardPaths::findExecutable("yt-dlp");
     if (!onPath.isEmpty())
         return cached = onPath;

@@ -116,18 +116,26 @@ void UpdateChecker::onCheckFinished(QNetworkReply *reply)
     }
     qInfo() << "Update available: v" << tag << "(current v" << currentVersion() << ")";
 
+    // Prefer the single-file updater (MoodifyUpdater.exe); older
+    // releases only carry the NSIS installer, which still works as the
+    // fallback so an ancient install can step straight to current.
     QUrl downloadUrl;
     qint64 installerBytes = -1;
-    for (const QJsonValue &value : root.value(QStringLiteral("assets")).toArray()) {
-        const QJsonObject asset = value.toObject();
-        if (asset.value(QStringLiteral("name")).toString()
-            == QStringLiteral("Moodify-Setup.exe")) {
-            downloadUrl = QUrl(asset.value(QStringLiteral("browser_download_url")).toString());
-            installerBytes = asset.value(QStringLiteral("size")).toVariant().toLongLong();
-            if (installerBytes <= 0)
-                installerBytes = -1;
-            break;
+    const QStringList preferredAssets = {QStringLiteral("MoodifyUpdater.exe"),
+                                         QStringLiteral("Moodify-Setup.exe")};
+    for (const QString &assetName : preferredAssets) {
+        for (const QJsonValue &value : root.value(QStringLiteral("assets")).toArray()) {
+            const QJsonObject asset = value.toObject();
+            if (asset.value(QStringLiteral("name")).toString() == assetName) {
+                downloadUrl = QUrl(asset.value(QStringLiteral("browser_download_url")).toString());
+                installerBytes = asset.value(QStringLiteral("size")).toVariant().toLongLong();
+                if (installerBytes <= 0)
+                    installerBytes = -1;
+                break;
+            }
         }
+        if (!downloadUrl.isEmpty())
+            break;
     }
     if (downloadUrl.isEmpty()) {
         emit checkFailed(tr("Moodify %1 has no installer asset.").arg(tag));
@@ -142,7 +150,10 @@ void UpdateChecker::downloadUpdate(const QUrl &url)
         return;
 
     const QString dir = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
-    const QString path = dir + QStringLiteral("/Moodify-Setup.exe");
+    QString fileName = url.fileName();
+    if (fileName.isEmpty())
+        fileName = QStringLiteral("MoodifyUpdater.exe");
+    const QString path = dir + QLatin1Char('/') + fileName;
     QFile::remove(path);
 
     m_downloadFile = new QFile(path, this);

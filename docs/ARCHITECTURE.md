@@ -1,5 +1,82 @@
 # Architecture notes
 
+## Diagrams
+
+System shape (the same diagram is embedded in the
+[README](../README.md#architecture--diagrams)):
+
+```mermaid
+flowchart TB
+    subgraph UI["Presentation — src/pages · src/panels · src/widgets · src/theme"]
+        MAIN["MainWindow<br/>Home · Search · Library · Player · Lyrics · Settings"]
+    end
+    CTX["AppContext<br/>composition root built in main()"]
+    subgraph SVC["Services — src/app · src/services · src/data"]
+        BC["Backend + PlayerController<br/>orchestration, DJ · mixes · radio"]
+        PQ["PlaybackQueue · PlayHistoryStore<br/>queue/shuffle/repeat · history"]
+        BC --- PQ
+    end
+    subgraph RES["Stream resolution — first hit wins"]
+        direction LR
+        R1["Local / downloaded file"]
+        R2["Audio cache<br/>(resumable, prefetch ×3)"]
+        R3[".arch JS modules<br/>(QJSEngine)"]
+        R4["yt-dlp progressive stream<br/>settings quality tier"]
+        R5["yt-dlp download<br/>cache fill"]
+        R1 --> R2 --> R3 --> R4 --> R5
+    end
+    DSP["Player — Qt Multimedia ⇄ FFmpeg DSP<br/>10-band EQ · loudnorm · crossfade · pitch/spatial<br/>own audio thread"]
+    CAT["Catalogs, fetched on demand<br/>YouTube · Spotify metadata/import · Jamendo<br/>Deezer · Radio Browser · iTunes · MusicBrainz"]
+    LYR["Lyrics race<br/>YouLyPlus · YouTube subtitles · synced providers<br/>→ lyrics.ovh plain-text fallback"]
+    EXT["On demand<br/>Discord presence + sign-in · Together rooms<br/>RSS podcasts · AI (Groq BYOK) · diagnostics relay"]
+    STO[("On-device storage<br/>SQLite moodify.db · JSON history/library<br/>DPAPI tokens · audio cache · podcasts/")]
+    MAIN --> CTX --> BC
+    BC -->|"resolve audio"| RES --> DSP
+    BC --> CAT
+    BC -.-> LYR
+    BC -.-> EXT
+    BC <--> STO
+    DSP -->|"now playing"| MAIN
+```
+
+What happens when you play a song:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User
+    participant UI as Pages/widgets (AppContext)
+    participant PC as PlayerController
+    participant RES as Stream resolver
+    participant DSP as Player (Qt Multimedia / FFmpeg)
+    participant DB as SQLite + JSON stores
+
+    User->>UI: Pick a track (Home · Search · Library · DJ · radio)
+    UI->>PC: Play queue
+    PC->>RES: Resolve audio for current track
+    RES->>DB: Local/downloaded or cached file?
+    alt Cache miss
+        RES->>.arch modules: provider stream?
+        alt No module stream
+            RES->>RES: yt-dlp -g progressive stream (quality tier)
+            Note over RES: Stream URL is never persisted (it expires)
+        end
+    end
+    RES-->>PC: Stream URL / local file
+    PC->>DSP: Play (DSP chain when EQ/loudnorm/pitch/spatial on)
+    DSP-->>UI: Position/metadata — player bar, mini-player,<br/>fullscreen, SMTC media keys
+    PC->>DB: Record play/skip/like (feeds recommenders, DJ, mixes)
+    PC->>RES: Prefetch next three queued tracks silently
+    Note over PC,DSP: Stream dies mid-play → forced download;<br/>song fails while playing → skip (stop after 5 in a row)
+```
+
+Privacy boundary: library, history, settings, tokens and caches
+live on the PC (SQLite + JSON + DPAPI + files). Network is touched
+only for features in use — catalogs, lyrics, artwork, podcasts,
+Discord/Together, the optional Groq AI key, update checks, and the
+always-on anonymous diagnostics reports (aggregate counts and a
+scrubbed log tail only; see the README's data section).
+
 ## Layout
 
 | Directory | Contents |

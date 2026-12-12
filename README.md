@@ -5,7 +5,7 @@ and Deezer catalogs, local files, lyrics, an FFmpeg DSP chain (10-band EQ,
 loudnorm, crossfade, pitch/spatial), and a local-first library — no account
 required for most features.
 
-**Current release: v3.7.0.** Highlights:
+**Current release: v3.7.1.** Highlights:
 
 - **Android design parity**: the same visual language as the Android
   app — Poppins typography, expressive shapes, and real frosted-glass
@@ -67,14 +67,96 @@ required for most features.
   gets one AI rerank per weekly refresh. Cloud-only (no local model
   endpoint); every feature falls back to its local logic when AI is
   off, unconfigured, or rate-limited.
+- **Together listening sessions**: host or join a shared listening
+  room by code from the player bar — host-authoritative queue,
+  position and play-state sync, guest control and add-track requests
+  with approvals — and Discord presence advertises the room so
+  friends can join from Listen Along clicks.
+- **JS modules (`.arch`)**: Android `.arch` provider packages load
+  on PC as-is (Settings → Developer → JS modules: install, reload,
+  per-module settings). Playback consults module providers before
+  the yt-dlp stream attempt.
+- **Lyrics.ovh fallback & universal links**: a plain-text
+  lyrics.ovh last-resort when every synced provider misses, and
+  “Copy universal link (song.link)” in track menus — a link that
+  fans out to the recipient's own streaming service (link-out only).
 
 - **Changelog:** [CHANGELOG.md](CHANGELOG.md) · **Contributing/build:** [CONTRIBUTING.md](CONTRIBUTING.md) · **Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - **Upstream README:** [README.upstream.md](README.upstream.md) (the original project this fork builds on).
 
 **Contents**
+- [Screenshots](#screenshots)
+- [Architecture & diagrams](#architecture--diagrams)
 - [Changelog](#changelog)
 - [Code review](#code-review)
 - [What's left to do](#whats-left-to-do)
+
+---
+
+## Screenshots
+
+|  |  |
+|---|---|
+| ![Home](screenshots/01-home.png) | ![Playing on Home](screenshots/02-playing-home.png) |
+| *Home — Made for You mixes, library rail, glass player bar* | *Playing — Now Playing panel and frosted player bar* |
+| ![Fullscreen player with lyrics](screenshots/03-fullscreen.png) | ![Search suggestions](screenshots/10-search.png) |
+| *Fullscreen player with synced lyrics* | *Search — suggestions while typing* |
+| ![Settings](screenshots/09-settings.png) | ![Mini-player](screenshots/07-miniplayer.png) |
+| *Settings — grouped cards, audio quality* | *Mini-player — picture-in-picture bar* |
+
+More captures (dark variants, player-bar close-ups, playlist views)
+live in [`screenshots/`](screenshots/).
+
+## Architecture & diagrams
+
+Desktop layout mirrors the Android app: presentation → services →
+playback → storage, with catalogs and stream resolution behind one
+provider chain. Full notes (AppContext injection, secrets, testing)
+are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+```mermaid
+flowchart TB
+    subgraph UI["Presentation — src/pages · src/panels · src/widgets · src/theme"]
+        MAIN["MainWindow<br/>Home · Search · Library · Player · Lyrics · Settings"]
+    end
+    CTX["AppContext<br/>composition root built in main()"]
+    subgraph SVC["Services — src/app · src/services · src/data"]
+        BC["Backend + PlayerController<br/>orchestration, DJ · mixes · radio"]
+        PQ["PlaybackQueue · PlayHistoryStore<br/>queue/shuffle/repeat · history"]
+        BC --- PQ
+    end
+    subgraph RES["Stream resolution — first hit wins"]
+        direction LR
+        R1["Local / downloaded file"]
+        R2["Audio cache<br/>(resumable, prefetch ×3)"]
+        R3[".arch JS modules<br/>(QJSEngine)"]
+        R4["yt-dlp progressive stream<br/>settings quality tier"]
+        R5["yt-dlp download<br/>cache fill"]
+        R1 --> R2 --> R3 --> R4 --> R5
+    end
+    DSP["Player — Qt Multimedia ⇄ FFmpeg DSP<br/>10-band EQ · loudnorm · crossfade · pitch/spatial<br/>own audio thread"]
+    CAT["Catalogs, fetched on demand<br/>YouTube · Spotify metadata/import · Jamendo<br/>Deezer · Radio Browser · iTunes · MusicBrainz"]
+    LYR["Lyrics race<br/>YouLyPlus · YouTube subtitles · synced providers<br/>→ lyrics.ovh plain-text fallback"]
+    EXT["On demand<br/>Discord presence + sign-in · Together rooms<br/>RSS podcasts · AI (Groq BYOK) · diagnostics relay"]
+    STO[("On-device storage<br/>SQLite moodify.db · JSON history/library<br/>DPAPI tokens · audio cache · podcasts/")]
+    MAIN --> CTX --> BC
+    BC -->|"resolve audio"| RES --> DSP
+    BC --> CAT
+    BC -.-> LYR
+    BC -.-> EXT
+    BC <--> STO
+    DSP -->|"now playing"| MAIN
+```
+
+**Playing a song:** the queue hands the track to `PlayerController`,
+the resolver chain above returns a stream or cached file (stream
+URLs are never persisted — they expire), and the player starts it
+immediately, background-filling the cache when enabled. The next
+three queued tracks prefetch silently; a failed song is skipped
+while playing (stopping after five failures in a row). Plays,
+skips and likes land in the local SQLite store and feed the
+on-device recommenders and the DJ/mix builders. See the sequence
+diagram in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#diagrams).
 
 ---
 
@@ -239,7 +321,7 @@ Newest first, in two groups. Full detail, split into Added, Changed and Fixed, i
 - **Build checks:**
   - the full build passes with warnings as errors;
   - the style lint (12 rules) passes;
-  - all 28 test suites pass.
+  - all 33 test suites pass.
 - **Checked in the running app:**
   - the app starts on 3.0.6 with our changes;
   - the update dialog and Create popover are solid with rounded corners;

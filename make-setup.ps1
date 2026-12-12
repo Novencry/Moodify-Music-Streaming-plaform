@@ -7,6 +7,15 @@
     2. Stages the executable + deployed Qt runtime into dist\stage.
     3. Compiles setup\Moodify.nsi with NSIS into dist\Moodify-Setup.exe.
 
+    With -Updater it instead stages into dist\updater-stage WITHOUT
+    ffmpeg.exe/yt-dlp.exe (the updater never ships or replaces them;
+    pinned copies are downloaded on demand), then runs
+    MoodifyPayloadPacker to append that payload to the built
+    MoodifyUpdater.exe, producing the single-file
+    dist\MoodifyUpdater.exe (fresh install + update + uninstall, no
+    PowerShell, no NSIS). The tool download pins come from
+    assets\tools\tools.lock.json when present.
+
     NSIS is looked up in, in order: $env:MAKENSIS, PATH,
     C:\Users\denze\tools\nsis\makensis.exe, C:\Program Files (x86)\NSIS\makensis.exe.
     A portable copy can be dropped at C:\Users\denze\tools\nsis (see README).
@@ -17,7 +26,8 @@
 [CmdletBinding()]
 param(
     [string]$Makensis = "",
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [switch]$Updater
 )
 
 $ErrorActionPreference = "Stop"
@@ -29,7 +39,9 @@ $root = $PSScriptRoot
 $buildDir = Join-Path $root "build"
 $distDir = Join-Path $root "dist"
 $stageDir = Join-Path $distDir "stage"
+if ($Updater) { $stageDir = Join-Path $distDir "updater-stage" }
 $setupExe = Join-Path $distDir "Moodify-Setup.exe"
+$updaterExe = Join-Path $distDir "MoodifyUpdater.exe"
 
 function Find-Makensis {
     if ($Makensis -and (Test-Path $Makensis)) { return $Makensis }
@@ -163,10 +175,12 @@ function Invoke-Build {
     if (-not (Test-Path $vswhere)) { throw "vswhere.exe not found; cannot locate the MSVC environment." }
     $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
     $batch = Join-Path $env:TEMP "moodify-make-setup.cmd"
+    $targets = "MusicPlayer"
+    if ($Updater) { $targets = "MusicPlayer MoodifyUpdater MoodifyPayloadPacker" }
     @"
 @echo off
 call "$vsPath\VC\Auxiliary\Build\vcvars64.bat" >nul
-cmake --build "$buildDir" --target MusicPlayer
+cmake --build "$buildDir" --target $targets
 "@ | Set-Content -Path $batch -Encoding ASCII
     & cmd /c $batch
     if ($LASTEXITCODE -ne 0) { throw "cmake build failed with exit code $LASTEXITCODE" }
@@ -257,7 +271,10 @@ else {
     $ffmpegCmd = Get-Command ffmpeg -ErrorAction SilentlyContinue
     if ($ffmpegCmd) { $ffmpegExe = $ffmpegCmd.Source }
 }
-if ($ffmpegExe) {
+if ($Updater) {
+    Write-Host "Updater mode: ffmpeg.exe is not shipped or replaced (downloaded on demand when missing)." -ForegroundColor Cyan
+}
+elseif ($ffmpegExe) {
     Assert-PeBinary -Path $ffmpegExe -Label "ffmpeg"
     if ($ffmpegExe -eq $vendoredFfmpeg) { Assert-VendoredTool $ffmpegExe }
     Copy-Item $ffmpegExe $stageDir
@@ -291,7 +308,10 @@ if (-not $ytdlpExe) {
     $ytdlpCmd = Get-Command yt-dlp -ErrorAction SilentlyContinue
     if ($ytdlpCmd) { $ytdlpExe = $ytdlpCmd.Source }
 }
-if ($ytdlpExe) {
+if ($Updater) {
+    Write-Host "Updater mode: yt-dlp.exe is not shipped or replaced (downloaded on demand when missing)." -ForegroundColor Cyan
+}
+elseif ($ytdlpExe) {
     if ($ytdlpExe -eq (Join-Path $root "assets\tools\yt-dlp.exe")) {
         Assert-VendoredTool $ytdlpExe
     }
@@ -345,6 +365,49 @@ if ($missingDlls.Count -gt 0) {
     throw "Staged files are missing DLLs the app imports, so the installed Moodify would not start:`n  $($missingDlls -join "`n  ")"
 }
 Write-Host "Verified every imported DLL deployed in the build dir is staged." -ForegroundColor Green
+
+# Updater mode: pack the (helper-free) stage into a copy of the built
+# MoodifyUpdater.exe. The packer compresses each file (LZMS) and writes
+# a SHA-256 manifest; the tool pins below let the updater download
+# hash-verified yt-dlp/FFmpeg on demand when the user has no copy.
+if ($Updater) {
+    $updaterTemplate = Join-Path $buildDir "MoodifyUpdater.exe"
+    $packerExe = Join-Path $buildDir "MoodifyPayloadPacker.exe"
+    if (-not (Test-Path $updaterTemplate) -or -not (Test-Path $packerExe)) {
+        throw "Updater binaries not built ($updaterTemplate / $packerExe). Re-run without -SkipBuild, or build the MoodifyUpdater and MoodifyPayloadPacker targets first."
+    }
+    # App version from the CMake project version (NSIS hardcodes a copy).
+    $cmakeText = Get-Content (Join-Path $root "CMakeLists.txt") -Raw
+    $appVersion = if ($cmakeText -match 'project\(MusicPlayer VERSION ([0-9.]+)') { $Matches[1] } else { $null }
+    if (-not $appVersion) { throw "Could not read the project version from CMakeLists.txt." }
+
+    $packArgs = @("--template", $updaterTemplate, "--stage", $stageDir, "--out", $updaterExe, "--version", $appVersion)
+    $lockPath = Join-Path $root "assets\tools\tools.lock.json"
+    if (Test-Path $lockPath) {
+        $lock = Get-Content $lockPath -Raw | ConvertFrom-Json
+        $ytEntry = $lock.PSObject.Properties['yt-dlp.exe'].Value
+        if ($ytEntry -and $ytEntry.url -and $ytEntry.sha256) {
+            $packArgs += @("--tool", "yt-dlp.exe", [string]$ytEntry.url, [string]$ytEntry.sha256)
+        }
+        $ffEntry = $lock.PSObject.Properties['ffmpeg.exe'].Value
+        if ($ffEntry -and $ffEntry.url -and $ffEntry.zipSha256 -and $ffEntry.sha256) {
+            $packArgs += @("--tool-zip", "ffmpeg.exe", [string]$ffEntry.url, [string]$ffEntry.zipSha256, [string]$ffEntry.sha256)
+        }
+        Write-Host "Updater will manage helper downloads from tools.lock.json pins." -ForegroundColor Cyan
+    }
+    else {
+        Write-Warning "No tools.lock.json; the updater will not download yt-dlp/FFmpeg (users need them on PATH or in the install folder)."
+    }
+
+    Write-Host "Packing MoodifyUpdater.exe (version $appVersion)..." -ForegroundColor Cyan
+    & $packerExe @packArgs
+    if ($LASTEXITCODE -ne 0) { throw "MoodifyPayloadPacker failed with exit code $LASTEXITCODE" }
+    if (-not (Test-Path $updaterExe)) { throw "Updater was not produced: $updaterExe" }
+    Assert-PeBinary -Path $updaterExe -Label "MoodifyUpdater"
+    $sizeMb = [math]::Round((Get-Item $updaterExe).Length / 1MB, 1)
+    Write-Host "Done: $updaterExe ($sizeMb MB)" -ForegroundColor Green
+    return
+}
 
 $makensisExe = Find-Makensis
 Write-Host "Compiling installer with $makensisExe ..." -ForegroundColor Cyan

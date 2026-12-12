@@ -221,6 +221,44 @@ fix a problem that came in with that upstream release.
 
 # Upstream releases (from `main`)
 
+## [3.7.1] - 2026-12-12
+
+### Added
+- **Single-file native updater (`MoodifyUpdater.exe`)**: one standalone
+  Win32 EXE (no Qt, no PowerShell, no sidecar scripts) with the
+  Moodify+Qt payload compressed inside it. Spotify-style: confirm an
+  update in-app → Moodify closes itself → updater swaps the files →
+  Moodify reopens automatically. It also does fresh installs and
+  uninstalls, installs a companion copy of itself in the install folder
+  (`--check-update` notices new releases and hands off to the new
+  updater), and creates the same shortcuts/registry entries as the
+  NSIS installer. The running app is closed natively (WM_CLOSE, then
+  `TerminateProcess` fallback, scoped to the install folder by full
+  image path) — the old PowerShell helper-killer is no longer needed
+  for updates.
+- **Helpers are no longer shipped or replaced**: the updater payload
+  excludes loose `ffmpeg.exe`/`yt-dlp.exe`, so updates never collide
+  with a locked helper and existing copies (install folder, PATH, or
+  the updater-managed `%LOCALAPPDATA%\Moodify\tools\`) are left alone.
+  Only when no usable copy exists does the updater download the pinned,
+  hash-verified builds from `tools.lock.json` into that tools folder;
+  both resolvers (`Player::ffmpegExecutable`, `YtDlp::executable`)
+  prefer it, with the legacy install-folder copies kept as fallbacks.
+- **Packaging**: `make-setup.ps1 -Updater` stages helper-free (same
+  missing-DLL verification as the NSIS path) and runs
+  `MoodifyPayloadPacker` to produce `dist\MoodifyUpdater.exe`; the
+  release workflow publishes it alongside the legacy
+  `Moodify-Setup.exe` (older installs only look for that asset, and it
+  stays the fallback). The in-app updater prefers `MoodifyUpdater.exe`
+  and falls back to `Moodify-Setup.exe`.
+- **Checked**: Release build green (warnings as errors); new
+  `bundledtools` suite passes; `tools\updater\test-updater.ps1` passes
+  all scenarios end to end (graceful WM_CLOSE close + swap + reopen,
+  forced close of a WM_CLOSE-ignoring process, corrupt payload rejected
+  before the install is touched, uninstall keeps user files);
+  `make-setup.ps1 -Updater` packs the real payload and the packed
+  updater installs/starts correctly; default NSIS packaging unchanged.
+
 ## [3.7.0] - 2026-12-12
 
 ### Changed

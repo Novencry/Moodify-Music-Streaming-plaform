@@ -182,3 +182,7 @@ moodify_add_test(radiobrowser SOURCES tst_radiobrowser.cpp)
 # Discord OAuth callback handling: strict scheme/path/state checks, error
 # text capping and Application ID validation (no network, no registry).
 moodify_add_test(discordauth SOURCES tst_discordauth.cpp)
+
+# Updater-managed tool copies: %LOCALAPPDATA%\Moodify\tools wins in both
+# the yt-dlp and FFmpeg resolvers (env/PATH/legacy copies stay behind it).
+moodify_add_test(bundledtools SOURCES tst_bundledtools.cpp)

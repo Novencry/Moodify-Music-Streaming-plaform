@@ -148,3 +148,22 @@ NSIS is looked up in `$env:MAKENSIS`, `PATH`, then the conventional install
 locations. The output is `dist\Moodify-Setup.exe`. Version tags (`v*`) build
 and publish the installer from `.github/workflows/release.yml`; keep
 `CHANGELOG.md` and the NSIS version in sync with the tag.
+
+The single-file native updater is packaged from the same staging with
+`-Updater` (helper-free stage; `MoodifyPayloadPacker` appends the
+compressed payload to the built `MoodifyUpdater.exe`):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\make-setup.ps1 -Updater
+```
+
+The output is `dist\MoodifyUpdater.exe` — one EXE that fresh-installs,
+updates (closes Moodify natively, no PowerShell), and uninstalls. It
+never ships or replaces loose `ffmpeg.exe`/`yt-dlp.exe`; when the user
+has no usable copy it downloads the pinned builds from
+`tools.lock.json` into `%LOCALAPPDATA%\Moodify\tools\`. Test it end to
+end (dummy Moodify processes, no install touched) with:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\updater\test-updater.ps1
+```
