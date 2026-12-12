@@ -1,5 +1,6 @@
 #include "DiscordBotSetup.h"
 
+#include "BotInstaller.h"
 #include "SecureTokenStore.h"
 
 #include <QCoreApplication>
@@ -131,8 +132,16 @@ QString findBotDir(const QString &appDir)
 
 QString configuredBotDir()
 {
+    // Settings choice, then a repo checkout next to this build (dev), then
+    // the copy installed from Settings > Install bot.
     const QString chosen = QSettings().value(QStringLiteral("moodify/discordBot/folder")).toString();
-    return isBotDir(chosen) ? chosen : findBotDir(QCoreApplication::applicationDirPath());
+    if (isBotDir(chosen))
+        return chosen;
+    const QString checkout = findBotDir(QCoreApplication::applicationDirPath());
+    if (!checkout.isEmpty())
+        return checkout;
+    const QString installed = BotInstaller::botDir();
+    return isBotDir(installed) ? QDir::toNativeSeparators(installed) : QString();
 }
 
 QString envFilePath(const QString &botDir)
@@ -287,6 +296,13 @@ QProcessEnvironment botProcessEnvironment(const QString &botDir)
     const QString token = storedBotToken(botDir);
     if (!token.isEmpty())
         environment.insert(QString::fromLatin1(kTokenEnvKey), token);
+    // scripts/bot.ps1 runs the bot with Moodify's private Node when present.
+    const QString node = BotInstaller::privateNodeExecutable();
+    if (!node.isEmpty()) {
+        environment.insert(QStringLiteral("MOODIFY_NODE"), QDir::toNativeSeparators(node));
+        environment.insert(QStringLiteral("PATH"), QDir::toNativeSeparators(QFileInfo(node).absolutePath())
+                                                       + QLatin1Char(';') + environment.value(QStringLiteral("PATH")));
+    }
     return environment;
 }
 

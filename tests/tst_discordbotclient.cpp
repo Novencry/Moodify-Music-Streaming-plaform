@@ -1,5 +1,6 @@
 #include "DiscordBotClient.h"
 #include "DiscordBotSetup.h"
+#include "BotInstaller.h"
 
 #include <QJsonArray>
 #include <QJsonObject>
@@ -251,6 +252,73 @@ private slots:
         QCOMPARE(DiscordBotSetup::botProcessEnvironment(bot.path()).value(QStringLiteral("DISCORD_BOT_TOKEN")),
                  QStringLiteral("secret-token"));
         QVERIFY(!DiscordBotSetup::moveEnvTokenToStore(bot.path(), &error)); // nothing left to move
+    }
+
+    void embeddedBotUnpacksUpdatesAndRemoves()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        QString error;
+        bool lockChanged = false;
+        QVERIFY2(BotInstaller::unpackBundle(root.path(), &error, &lockChanged), qPrintable(error));
+        QVERIFY(lockChanged); // first install
+        const QString bot = BotInstaller::botDir(root.path());
+        QVERIFY(DiscordBotSetup::isBotDir(bot));
+        QVERIFY(QFileInfo::exists(bot + QStringLiteral("/package-lock.json")));
+        QVERIFY(QFileInfo::exists(root.filePath(QStringLiteral("scripts/bot.ps1"))));
+        QCOMPARE(DiscordBotSetup::startScriptPath(bot).replace(QLatin1Char('\\'), QLatin1Char('/')),
+                 QDir::cleanPath(root.filePath(QStringLiteral("scripts/bot.ps1"))));
+        // Only what the bot needs to run.
+        QVERIFY(!QFileInfo::exists(bot + QStringLiteral("/.env.example")));
+        QVERIFY(!QFileInfo::exists(bot + QStringLiteral("/test")));
+        QVERIFY(!QFileInfo::exists(bot + QStringLiteral("/Dockerfile")));
+        QCOMPARE(BotInstaller::installedVersion(bot), BotInstaller::embeddedVersion());
+        QVERIFY(BotInstaller::isInstalled(root.path()));
+        QVERIFY(!BotInstaller::updateAvailable(root.path()));
+
+        // Update keeps the user's settings and data, and drops stale sources.
+        QFile env(bot + QStringLiteral("/.env"));
+        QVERIFY(env.open(QIODevice::WriteOnly));
+        env.write("OWNER_USER_ID=123456789012345678\n");
+        env.close();
+        QVERIFY(QDir(bot).mkpath(QStringLiteral("data")));
+        QFile token(bot + QStringLiteral("/data/bot-token.protected"));
+        QVERIFY(token.open(QIODevice::WriteOnly));
+        token.write("x");
+        token.close();
+        QFile stale(bot + QStringLiteral("/src/removed-in-new-version.js"));
+        QVERIFY(stale.open(QIODevice::WriteOnly));
+        stale.close();
+
+        QVERIFY2(BotInstaller::unpackBundle(root.path(), &error, &lockChanged), qPrintable(error));
+        QVERIFY(!lockChanged);
+        QVERIFY(QFileInfo::exists(bot + QStringLiteral("/.env")));
+        QVERIFY(QFileInfo::exists(bot + QStringLiteral("/data/bot-token.protected")));
+        QVERIFY(!QFileInfo::exists(stale.fileName()));
+
+        QVERIFY2(BotInstaller::removeInstall(root.path(), &error), qPrintable(error));
+        QVERIFY(!QFileInfo::exists(bot));
+        QVERIFY(!QFileInfo::exists(root.filePath(QStringLiteral("scripts"))));
+        QVERIFY(!BotInstaller::isInstalled(root.path()));
+    }
+
+    void nodeDownloadIsCheckedAgainstItsHash()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QFile file(dir.filePath(QStringLiteral("node.zip")));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("abc");
+        file.close();
+        // SHA-256 of "abc".
+        QVERIFY(BotInstaller::sha256Matches(file.fileName(),
+                                            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
+        QVERIFY(!BotInstaller::sha256Matches(file.fileName(),
+                                             "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc"));
+        const BotInstaller::NodeRelease release = BotInstaller::nodeRelease();
+        QVERIFY(release.url.startsWith(QStringLiteral("https://nodejs.org/dist/")));
+        QCOMPARE(release.sha256.size(), 64);
+        QVERIFY(release.url.endsWith(release.folder + QStringLiteral(".zip")));
     }
 
     void guildsParse()

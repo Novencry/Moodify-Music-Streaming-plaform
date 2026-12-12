@@ -14,6 +14,7 @@
 #include "PlayHistoryStore.h"
 #include "PlaybackSessionStore.h"
 #include "YtDlp.h"
+#include "LeadingSilence.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -702,6 +703,21 @@ void PlayerController::resolveAudio()
     m_resolver->fetchAudioStreamFirst(request);
 }
 
+// Jumps over dead air at the start of a downloaded YouTube song once the
+// background check answers (it lands during the silence, so it is not heard).
+void PlayerController::skipLeadingSilence(const QString &path)
+{
+    if (m_currentIsStream || !LeadingSilence::isDownloadedSong(path)
+        || !QSettings().value(QStringLiteral("moodify/settings/trimLeadingSilence"), true).toBool())
+        return;
+    const QString key = trackKey(m_currentTrack);
+    LeadingSilence::detect(this, path, [this, key](int skipMs) {
+        if (skipMs <= 0 || trackKey(m_currentTrack) != key || m_pendingSeekMs > 0 || m_positionMs >= skipMs)
+            return;
+        ensurePlayer()->seek(skipMs);
+    });
+}
+
 void PlayerController::startAudio(const QString &path)
 {
     qInfo() << "Starting audio" << path;
@@ -712,6 +728,8 @@ void PlayerController::startAudio(const QString &path)
     ensurePlayer()->playFile(path);
     if (m_pendingSeekMs > 0)
         ensurePlayer()->seek(m_pendingSeekMs);
+    else
+        skipLeadingSilence(path);
     if (m_sleepTimerMinutes > 0 && !m_sleepTimer.isActive())
         m_sleepTimer.start(m_sleepTimerMinutes * 60 * 1000);
     m_playing = true;

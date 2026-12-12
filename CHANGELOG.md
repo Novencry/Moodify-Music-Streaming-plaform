@@ -147,6 +147,17 @@ fix a problem that came in with that upstream release.
   the file is owner-only; a failed pairing keeps its reason on screen; the
   track menu offers Play in Discord whenever paired instead of a stale
   "Bot offline"; start/stop errors are whole translatable sentences.
+- **Install the Discord bot from Moodify**: the bot ships inside
+  Moodify.exe (source only, about 130 KB). Settings > Install bot unpacks
+  it to `%LOCALAPPDATA%\Moodify\bot`, downloads a private Node.js 24
+  (checked against its published SHA-256) and the bot's libraries, and
+  points the bot at Moodify's own yt-dlp and ffmpeg. Update bot replaces
+  only the bot's files; Remove bot deletes it, its token and its Node.js.
+  Nothing is installed system-wide. Not yet run for real.
+- **Skip silence at the start of songs** (Settings > Playback, on by
+  default): songs downloaded from YouTube start at the first sound,
+  skipping 0.15 to 3 s of near-digital silence; quiet intros, long silent
+  intros, your own files, podcasts and radio are never touched.
 - **Play in Discord, follow me**: right-click a song or a Your Library
   playlist and choose Play in Discord. Moodify starts the bot, the bot joins
   the voice channel you are in (it knows you as the owner of the Discord

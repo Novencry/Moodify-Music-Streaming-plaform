@@ -76,48 +76,88 @@ $env:MOODIFY_PROFILE = 'test'; $env:SPOTIFYCLONE_START = 'settings:discord'; $en
 
 ## 4. Discord voice bot, start to finish (about 15 minutes)
 
-**You need:** Node.js 22 or newer (`node -v`), and a Discord server where
-you can add bots.
+How it works now: right-click a song or a Your Library playlist, **Play in
+Discord**. Moodify starts the bot, the bot joins the voice channel **you**
+are in, follows you between channels, takes pause/skip/previous from
+Moodify's player bar, and exits when the play is over or Moodify closes.
+Design: [DISCORD_BOT_INSTALL_PLAN.md](DISCORD_BOT_INSTALL_PLAN.md).
 
-1. **Create the bot.** In Settings, Discord voice bot, click **1. Open
-   Developer Portal**.
-   - New Application, any name.
-   - General Information: copy the **Application ID** into Moodify's
-     Application ID field.
-   - Bot tab: **Reset Token**, copy the token (Discord shows it once).
-2. **Invite it.** Click **2. Invite to a server**. The browser opens
-   Discord's invite page asking only for **Connect** and **Speak**. Pick
-   your server.
-3. **Save the token.** Paste it into the Bot token field, click **3. Save
-   token to bot folder**.
-   - **Pass:** the field clears and `bot\.env` exists with the token.
-   - **Pass:** `git status` in the worktree does not list `bot\.env`.
-4. **Install and start.** Click **Install bot**, wait, then **Start bot**.
-   - **Pass:** the bot shows as online and Moodify pairs by itself (both
-     run on this PC). "Pair with the bot" shows paired.
-5. **Allow a server.** Under **Servers**, tick your server.
-6. **Play.** Join a voice channel yourself. In Moodify, right-click a
-   song, **Play in Discord**, pick the server and channel.
-   - **Pass:** the bot joins and you hear the song in Discord.
-   - **Pass:** Pause, Resume, Skip and **Leave voice channel** work.
+**You need:** a Discord server where you can add bots. Node.js is not
+needed: **Install bot** downloads a private copy.
+
+**Your build vs. an installed copy.** Your build runs from the repo, so it
+uses the repo's `bot` folder (a checkout next to the exe wins). To test the
+install-from-Moodify path, do step 1, then set **Bot folder** to
+`%LOCALAPPDATA%\Moodify\bot` and save the token again (step 3).
+
+1. **Install the bot.** Settings, Discord voice bot, **Install bot**.
+   - **Pass:** the row shows "Getting Node.js... N%", "Installing the bot's
+     libraries...", then "Installed (version 0.1.0)".
+   - **Pass:** `%LOCALAPPDATA%\Moodify` has `bot`, `scripts` and `node`;
+     nothing was installed system-wide (no new entry in Apps).
+2. **Create the bot in Discord.** Click **1. Open Developer Portal**.
+   - New Application, any name. Bot tab: turn **Public Bot** off,
+     **Reset Token**, copy the token (shown once).
+3. **Save the token.** Paste it, click **2. Save bot token**.
+   - **Pass:** the Application ID fills in by itself; the status says the
+     token is saved, encrypted.
+   - **Pass:** `bot\.env` has no `DISCORD_BOT_TOKEN` line, and
+     `bot\data\bot-token.protected` exists and is not readable text.
+   - Your existing token (repo `bot\.env`) moves over the first time you
+     open this Settings page.
+4. **Invite it.** Click **3. Invite to a server**: Discord asks only for
+   **Connect** and **Speak**. Pick your server. No server list to tick.
+5. **Play a song.** Join a voice channel yourself. Right-click a song,
+   **Play in Discord**.
+   - **Pass:** player bar says "Starting the Discord bot...", then
+     "Joining your voice channel..."; the bot joins your channel and you
+     hear the song in Discord; local playback is paused.
+   - **Pass:** a Discord icon appears next to the queue button; hovering
+     shows the channel; the bar shows the bot's song.
+   - **Pass:** play/pause, previous and next in the player bar control the
+     bot.
+6. **Play a playlist.** Right-click a playlist in Your Library, **Play in
+   Discord**. **Pass:** it plays in Moodify's order; Next skips.
+7. **Follow you.** While a song plays, move to another voice channel (also
+   in another server the bot is in). **Pass:** the bot follows and the song
+   continues from where it was.
+8. **It ends by itself.** **Pass:** after the last song the bot leaves and
+   `node.exe` exits; the Discord icon disappears and the bar says "Discord
+   play ended".
 
 ### Edge cases
 
 | Test | How | Pass |
 |---|---|---|
-| Offline | **Stop bot**, then right-click a song | "Play in Discord: Bot offline", greyed out |
-| Server not allowed | Untick your server, try Play in Discord | "No voice channels in allowed servers" |
-| Idle leave | Leave the bot in voice with nothing playing | It leaves after about 5 minutes; the program keeps running |
-| Kicked | Disconnect the bot from voice in Discord | It stops claiming to play |
-| No token | Rename `bot\.env`, run `scripts\bot.ps1 start` | Refuses to start with a clear message |
-| Never on its own | Reboot, or close Moodify | The bot does not start until you start it |
-| Resource use | While playing, check Task Manager | Low CPU on `node.exe`; one `yt-dlp.exe` and no ffmpeg for most songs |
-| Deploy | Push a tag `bot-v0.0.1` | GitHub Actions builds an image to GHCR; nothing runs it |
+| Not in voice | Leave voice, then Play in Discord | "Join a voice channel in a server the bot is in."; no `node.exe` left running |
+| You leave voice mid-song | Disconnect yourself | Bot pauses; rejoin within 15 s and it resumes in your channel; after 15 s it leaves and exits |
+| Long pause | Pause from the player bar for over 1 minute | Bot leaves and exits |
+| Moodify closes | Close Moodify while the bot plays | Bot leaves within a few seconds; no `node.exe` left |
+| Moodify crashes | End `Moodify.exe` in Task Manager while it plays | Same as above (the bot watches Moodify's process) |
+| Stop | Discord icon, **Stop playing in Discord** | Bot leaves and exits |
+| Someone else's ID | Settings, **Who the bot follows**, paste a friend's user ID | The bot joins their channel instead |
+| Port in use | Start the bot twice (`scripts\bot.ps1 start` in two windows) | The second says the port is in use, no stack trace |
+| Manual start | `scripts\bot.ps1 start` without Moodify | Refuses: DISCORD_BOT_TOKEN is not set (Moodify passes it) |
+| Update | After a Moodify release with a newer bot | **Update bot** appears; updating keeps the token and settings |
+| Remove | **Remove bot**, confirm | `%LOCALAPPDATA%\Moodify\bot`, `scripts`, `node` are gone |
+| Resource use | While playing, check Task Manager | Low CPU on `node.exe`; one `yt-dlp.exe`, ffmpeg only for songs without Opus |
+
+### Silence at the start of songs
+
+| Test | How | Pass |
+|---|---|---|
+| Gap removed | Play a YouTube or Spotify song twice (the second play is from the cache), press Next between songs | The next song starts without the short gap |
+| Quiet intros kept | A song with a quiet, audible intro | The intro still plays from the start |
+| Own files untouched | Play one of your own music files | Starts at 0:00 as before |
+| Setting | Settings, Playback, **Skip silence at the start of songs** off | Songs start at 0:00 again |
+
+The first play of a song streams and is not trimmed; trimming applies once
+the song is in the cache or downloaded.
 
 ### Cleaning up
 
-- **Stop bot** (or `scripts\bot.ps1 stop` in the worktree), close the test
-  Moodify.
+- Close the test Moodify (the bot exits with it). **Remove bot** deletes the
+  installed copy, its token and its Node.js.
 - To remove the test bot completely, delete the application in the
   Developer Portal. That also invalidates the token.
 
@@ -148,9 +188,12 @@ you can add bots.
 
 ### Not verified yet (needs you or a missing tool)
 
-- **Real Discord**: bot voice playback and its CPU while playing, kick
-  and move detection, the "Bot offline" menu state, Discord sign-in, and
-  the "Ask to join" prompt (needs a second account).
+- **Real Discord**: the whole of section 4 (install from Moodify, the
+  Node.js download, play for you, follow you, the end rules, the player-bar
+  remote), Discord sign-in for Rich Presence, and the "Ask to join" prompt
+  (needs a second account).
+- **Silence trim on real songs**: rules are unit-tested; no song has been
+  played to hear it.
 - **Docker image build**: Docker is not installed on this PC.
 - **The two bot workflows on GitHub**: valid YAML only; they run for real
   on the first push that touches `bot/` and the first `bot-v*` tag.
@@ -166,11 +209,9 @@ you can add bots.
 
 | Item | Why | Who |
 |---|---|---|
-| Run section 4 with your bot | The only way to prove real playback | You, about 15 min |
-| Merge this branch into `azu` | After section 4 passes | Small |
-| Push `azu` | Nothing from 2026-12-11 onward is pushed | Your call |
+| Run section 4 with your bot | The only way to prove real playback | You, about 20 min |
+| Push `azu` | Nothing from 2026-12-11 onward is pushed | Your call, after section 4 |
 | Report the security findings upstream | Upstream 3.7.0 still has the language crash, `.arch` injection, zip-slip, public diagnostics and the broken radio host | Your call |
-| Shared Groq key | Release builds contain it in plain text; needs a proxy or bring-your-own-key | Your decision |
-| Leading silence on YouTube audio | Trim 0.4 to 0.9 s at the start of songs or not | Your decision |
-| Other languages | Filipino, Cebuano, Indonesian, Japanese, Korean fall back to English for these strings | Needs a translator |
+| Shared Groq key | Release builds contain it in plain text; needs a proxy or bring-your-own-key | Your decision (not tested) |
+| Later bot ideas | S11 to S14 in DISCORD_BOT_INSTALL_PLAN.md | Later |
 | Progress bar keyboard and wheel seek | Not implemented yet | Small |

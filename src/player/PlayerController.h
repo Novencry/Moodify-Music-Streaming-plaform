@@ -165,6 +165,7 @@ private:
     void emitPositionChanged();
     void beginResolve();
     void startAudio(const QString &path);
+    void skipLeadingSilence(const QString &path);
     void stopAtQueueEnd();
     // A load or playback error leaves nothing to play: stop the clock and
     // the playing state, surface `message`, and make the next Play resolve

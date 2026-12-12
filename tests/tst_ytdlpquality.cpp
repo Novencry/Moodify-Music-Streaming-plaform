@@ -1,4 +1,5 @@
 #include "YtDlp.h"
+#include "LeadingSilence.h"
 
 #include <QtTest>
 
@@ -9,6 +10,38 @@ class TestYtDlpQuality : public QObject
     Q_OBJECT
 
 private slots:
+    void leadingSilenceIsSkippedOnlyWhenShortAndAtTheStart()
+    {
+        using moodify::LeadingSilence::skipFromSilenceDetect;
+        // Typical YouTube gap: 0.612 s of dead air, land 50 ms before the sound.
+        QCOMPARE(skipFromSilenceDetect(QStringLiteral(
+                     "[silencedetect @ 0x1] silence_start: 0\n"
+                     "[silencedetect @ 0x1] silence_end: 0.612 | silence_duration: 0.612\n")),
+                 562);
+        QCOMPARE(skipFromSilenceDetect(QStringLiteral("silence_start: -0.000023\nsilence_end: 0.4 | x\n")), 350);
+        // A pause later in the song is music.
+        QCOMPARE(skipFromSilenceDetect(QStringLiteral("silence_start: 1.2\nsilence_end: 1.5 | x\n")), 0);
+        // Silent for the whole analyzed window: a deliberate long intro.
+        QCOMPARE(skipFromSilenceDetect(QStringLiteral("silence_start: 0\n")), 0);
+        // Longer than 3 s: part of the song.
+        QCOMPARE(skipFromSilenceDetect(QStringLiteral("silence_start: 0\nsilence_end: 3.5 | x\n")), 0);
+        // Too short to be worth a seek.
+        QCOMPARE(skipFromSilenceDetect(QStringLiteral("silence_start: 0\nsilence_end: 0.1 | x\n")), 0);
+        // No silence found (quiet but audible intro).
+        QCOMPARE(skipFromSilenceDetect(QString()), 0);
+    }
+
+    void onlyDownloadedYouTubeSongsAreTrimmed()
+    {
+        using moodify::LeadingSilence::isDownloadedSong;
+        QVERIFY(isDownloadedSong(YtDlp::cacheDir() + QStringLiteral("/dQw4w9WgXcQ.webm")));
+        QVERIFY(isDownloadedSong(YtDlp::offlineDir() + QStringLiteral("/dQw4w9WgXcQ.m4a")));
+        QVERIFY(!isDownloadedSong(YtDlp::cacheDir() + QStringLiteral("/My Song.mp3")));
+        QVERIFY(!isDownloadedSong(QDir::homePath() + QStringLiteral("/Music/dQw4w9WgXcQ.mp3")));
+        QVERIFY(!isDownloadedSong(QStringLiteral("https://example.com/dQw4w9WgXcQ.mp3")));
+        QVERIFY(!isDownloadedSong(QString()));
+    }
+
     void qualityMapsToAbrBands()
     {
         // Automatic: unconstrained best audio.

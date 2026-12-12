@@ -331,6 +331,10 @@ add_library(moodify_core STATIC
     src/services/DiscordBotClient.h
     src/services/DiscordBotSetup.cpp
     src/services/DiscordBotSetup.h
+    src/player/LeadingSilence.cpp
+    src/player/LeadingSilence.h
+    src/services/BotInstaller.cpp
+    src/services/BotInstaller.h
     src/services/DiscordRemote.cpp
     src/services/DiscordRemote.h
     src/services/ScrobbleClient.cpp
@@ -387,6 +391,19 @@ target_link_libraries(moodify_core PUBLIC
     Qt6::Svg
     Qt6::Sql
 )
+
+# Discord bot, embedded and dormant until Settings > Install bot
+# (docs/DISCORD_BOT_INSTALL_PLAN.md D1/D2): only what it needs to run, no
+# tests, Docker files, docs or .env template.
+file(GLOB MOODIFY_BOT_SOURCES CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} bot/src/*.js)
+qt_add_resources(moodify_core moodify_bot_bundle
+    PREFIX /moodify-bot
+    BASE ${CMAKE_CURRENT_SOURCE_DIR}
+    FILES ${MOODIFY_BOT_SOURCES} bot/package.json bot/package-lock.json scripts/bot.ps1)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS bot/package.json)
+file(READ ${CMAKE_CURRENT_SOURCE_DIR}/bot/package.json MOODIFY_BOT_PACKAGE_JSON)
+string(JSON MOODIFY_BOT_VERSION GET "${MOODIFY_BOT_PACKAGE_JSON}" version)
+target_compile_definitions(moodify_core PUBLIC MOODIFY_BOT_VERSION="${MOODIFY_BOT_VERSION}")
 
 if(MOODIFY_TTS AND Qt6TextToSpeech_FOUND)
     target_compile_definitions(moodify_core PUBLIC MOODIFY_TTS=1)

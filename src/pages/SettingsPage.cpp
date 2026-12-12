@@ -437,6 +437,11 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
                  tr("While a streamed song plays, download it into the cache so the next play is instant and available offline"),
                  true, QStringLiteral("opportunistic cache background download offline"),
                  QStringLiteral("moodify/settings/opportunisticCache"));
+    addToggleRow(tr("Skip silence at the start of songs"),
+                 tr("Songs downloaded from YouTube start at the first sound, skipping up to 3 s of dead air. "
+                    "Quiet intros and your own files are never touched"),
+                 true, QStringLiteral("silence gap trim intro start skip dead air"),
+                 QStringLiteral("moodify/settings/trimLeadingSilence"));
 
     auto *automixToggle = addToggleRow(
         tr("Automix"),

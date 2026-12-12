@@ -125,6 +125,8 @@ public:
     // Explicit downloads (DownloadManager) live here, a sibling of
     // cacheDir(): the cache cycle and prune never touch it.
     static QString offlineDir();
+    // The yt-dlp Moodify uses (YTDLP_PATH, PATH, then known install places).
+    static QString findExecutable();
     static bool isCacheFile(const QString &path);
     // Moves a file out of cacheDir() into offlineDir() and returns its
     // new path; any other path (or a failed move) is returned unchanged.
@@ -180,7 +182,6 @@ signals:
     void videoFailed(const Track &track, const QString &error);
 
 private:
-    static QString findExecutable();
     void resolveSpotifyAudio(const Track &track, bool prefetch);
     void searchYouTube(const Track &track, const QString &query, int expectedDurationSec,
                        bool prefetch, const QString &rememberAs);

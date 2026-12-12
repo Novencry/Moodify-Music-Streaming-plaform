@@ -1,8 +1,8 @@
 # Discord bot: install-on-demand plan
 
 Status: **planned, mostly not built, nothing tested with real Discord.**
-Written 2026-12-13. Built so far: S2, S6, and phases A and B of the
-lifecycle (see "Status of each item"); none of it run against real Discord.
+Written 2026-12-13. Built so far: S2, S6, phases A and B of the lifecycle,
+and phase C (install on demand); none of it run against real Discord.
 Companion to [DISCORD_BOT.md](DISCORD_BOT.md), which describes the bot
 itself.
 
@@ -201,7 +201,8 @@ later can follow.
 | S6 | Built 2026-12-13: `storeBotToken`, `moveEnvTokenToStore`, `botProcessEnvironment`; Start and Restart pass the token. Unit-tested (token moves out of `.env`, file is not clear text); not tried with a real bot start. |
 | Phase A (bot) | Built 2026-12-13, unit-tested only (90 bot tests): owner lookup (`owner.js`) with `OWNER_USER_ID` override; optional server allowlist; `/me/*` routes (`me.js`); follow the owner in and across servers keeping the player; 15 s wait, 1-minute pause limit, end after the last track, everyone gone; exit when done (`BOT_EXIT_WHEN_DONE`, also after a failed start) and when Moodify's process is gone (`MOODIFY_PID`, `watch.js`); last-resort handler (`lastresort.js`). |
 | Phase B (Moodify) | Built 2026-12-13, unit-tested only: `DiscordRemote` (start on demand with `MOODIFY_PID` and `BOT_EXIT_WHEN_DONE`, auto-pair, poll `/me/state`, keep the PC awake while playing); Play in Discord on songs and Your Library playlists; player bar play/pause/previous/next go to the bot during a Discord play, show its song, and a Discord icon with Stop; local playback pauses; "Who the bot follows" field in Settings. |
-| D1 to D8, S1 | Planned (install on demand, phase C). |
+| Phase C (install on demand, D1 to D8) | Built 2026-12-13, unit-tested only: bot bundle embedded in the exe (`qt_add_resources`, version from `bot/package.json`); `BotInstaller` unpacks to `%LOCALAPPDATA%\\Moodify\\bot`, downloads Node.js v24.24.0 (SHA-256 pinned, x64 and ARM64) to `%LOCALAPPDATA%\\Moodify\\node`, unzips with Windows `tar`, runs `npm ci` with it, points the bot at Moodify's yt-dlp and ffmpeg; Install / Update / Remove bot in Settings; `bot.ps1` uses the private Node (`MOODIFY_NODE`). The Node download and `npm ci` have never run. |
+| S1 | Partly: install runs in the background while you do the portal steps; not one guided panel yet. |
 | S3, S7 | Replaced / dropped. |
 | S8 | Decided, planned. |
 | S11 to S14 | Later. |

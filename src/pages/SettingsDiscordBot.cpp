@@ -4,6 +4,8 @@
 #include "Backend.h"
 #include "DiscordBotClient.h"
 #include "DiscordBotSetup.h"
+#include "BotInstaller.h"
+#include "ModalDialog.h"
 #include "MnemonicText.h"
 #include "PlayerController.h"
 
@@ -123,16 +125,76 @@ void SettingsPage::addDiscordBotSection(QWidget *columnWidget)
     DiscordBotClient *bot = m_context.backend.discordBot();
     addSection(tr("Discord voice bot"));
 
-    // Bot folder: where bot/ lives on this PC (found next to the build).
+    // Bot folder: the Settings choice, a repo checkout next to the build, or
+    // the copy installed below.
     auto *folderEdit = new QLineEdit(columnWidget);
-    {
-        QString folder = QSettings().value(kFolderKey).toString();
-        if (!DiscordBotSetup::isBotDir(folder))
-            folder = DiscordBotSetup::findBotDir(QCoreApplication::applicationDirPath());
-        folderEdit->setText(folder);
-    }
+    folderEdit->setText(DiscordBotSetup::configuredBotDir());
     folderEdit->setPlaceholderText(tr("Folder that contains the bot (bot\\src\\index.js)"));
     const auto botDir = [folderEdit] { return folderEdit->text().trimmed(); };
+
+    // Install, update or remove the bot that ships inside Moodify.exe.
+    if (BotInstaller *installer = m_context.backend.botInstaller()) {
+        QVBoxLayout *layout = nullptr;
+        QWidget *control = column(columnWidget, &layout);
+        QHBoxLayout *buttons = row(layout);
+        auto *installButton = pillButton(tr("Install bot"), control);
+        auto *updateButton = pillButton(tr("Update bot"), control);
+        auto *removeButton = pillButton(tr("Remove bot"), control);
+        buttons->addWidget(installButton);
+        buttons->addWidget(updateButton);
+        buttons->addWidget(removeButton);
+        buttons->addStretch(1);
+        auto *installStatus = mutedLabel(control);
+        installStatus->setTextFormat(Qt::PlainText);
+        layout->addWidget(installStatus);
+
+        const auto refreshInstall = [installer, installButton, updateButton, removeButton, installStatus] {
+            const bool installed = BotInstaller::isInstalled();
+            const bool busy = installer->isBusy();
+            installButton->setVisible(!installed);
+            updateButton->setVisible(installed && BotInstaller::updateAvailable());
+            removeButton->setVisible(installed);
+            for (QPushButton *button : {installButton, updateButton, removeButton})
+                button->setEnabled(!busy);
+            if (busy)
+                return;
+            installStatus->setText(
+                !installed ? tr("Not installed. Install downloads Node.js (about 30 MB) and the bot's libraries "
+                                "(about 26 MB) into your user folder; nothing is installed system-wide.")
+                : BotInstaller::updateAvailable()
+                    ? tr("Installed version %1. Version %2 is included in this Moodify.")
+                          .arg(BotInstaller::installedVersion(BotInstaller::botDir()), BotInstaller::embeddedVersion())
+                    : tr("Installed (version %1).").arg(BotInstaller::installedVersion(BotInstaller::botDir())));
+        };
+        refreshInstall();
+        connect(installButton, &QPushButton::clicked, installer, &BotInstaller::install);
+        connect(updateButton, &QPushButton::clicked, installer, &BotInstaller::update);
+        connect(removeButton, &QPushButton::clicked, this, [this, installer] {
+            if (ModalDialog::confirm(this, tr("Remove the Discord bot"),
+                                     tr("Stop the bot and delete it, its saved token and its private Node.js "
+                                        "from this PC? You can install it again later."),
+                                     tr("Remove bot")))
+                installer->remove();
+        });
+        connect(installer, &BotInstaller::progress, installStatus,
+                [installStatus, refreshInstall](const QString &text) {
+                    refreshInstall();
+                    installStatus->setText(text);
+                });
+        connect(installer, &BotInstaller::finished, installStatus,
+                [installStatus, refreshInstall, folderEdit](bool ok, const QString &message) {
+                    refreshInstall();
+                    folderEdit->setText(DiscordBotSetup::configuredBotDir());
+                    if (!ok)
+                        installStatus->setText(message);
+                    else
+                        emit PlayerController::instance()->noticeShown(message);
+                });
+        addRow(tr("Discord bot"),
+               tr("The bot that plays Moodify in your Discord voice channel. It runs only while you play "
+                  "something there."),
+               control, QStringLiteral("discord bot install update remove node download"));
+    }
     // A token saved by an earlier version lives in bot/.env: move it into the
     // encrypted store once (Start passes it to the bot from there).
     if (DiscordBotSetup::isBotDir(botDir())) {

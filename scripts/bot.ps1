@@ -49,7 +49,9 @@ function Start-Bot {
         try { npm ci --omit=dev --no-audit --no-fund } finally { Pop-Location }
     }
     Remove-Item $logFile, "$logFile.err" -Force -ErrorAction SilentlyContinue
-    $proc = Start-Process -FilePath 'node' -ArgumentList '--max-old-space-size=64', 'src/index.js' `
+    # Moodify's private Node (Settings > Install bot) when set, else PATH.
+    $node = if ($env:MOODIFY_NODE -and (Test-Path -LiteralPath $env:MOODIFY_NODE)) { $env:MOODIFY_NODE } else { 'node' }
+    $proc = Start-Process -FilePath $node -ArgumentList '--max-old-space-size=64', 'src/index.js' `
         -WorkingDirectory $botDir -WindowStyle Hidden -PassThru `
         -RedirectStandardOutput $logFile -RedirectStandardError "$logFile.err"
     Set-Content -Path $pidFile -Value $proc.Id -Encoding ascii

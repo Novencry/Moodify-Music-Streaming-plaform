@@ -460,11 +460,9 @@ build\Moodify.exe
 
 ## Your decisions
 - **Shared Groq key.** Release builds still compile the shared Groq key in as plain text, so anyone with the installer can use it. Fixing it needs a small proxy server, or bring-your-own-key only.
-- **Leading silence.** Many YouTube audio files start with 0.4 to 0.9 s of silence, which is the gap after Next. Trimming it makes songs start instantly, but it shifts seek positions and song lengths. Yes or no?
 
 ## Open, not started
 - **Progress bar keyboard and wheel seek:** the player-bar slider is a plain `QSlider` (1 s steps); there is no wheel or arrow-key seek yet.
-- **Translations:** Filipino, Cebuano, Indonesian, Japanese and Korean have no translations for the track menu and the newer Settings rows; they fall back to English.
 - **Local-network remote control:** design only, in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Not checked in the running app yet (code-reviewed, build and tests green)
