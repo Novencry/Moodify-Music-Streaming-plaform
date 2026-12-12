@@ -1,14 +1,17 @@
 # Testing and status: review fixes and Discord voice bot
 
-Last updated: 2026-12-12.
+Last updated: 2026-12-13.
 
-This covers two pieces of work:
+This covers:
 
-- **Upstream merges and fixes on `azu`**: upstream 3.5.1, 3.6.0 and 3.7.0
-  are merged, and the problems found in each are fixed.
-- **Discord voice bot**: merged into `azu` on top of 3.7.0.
+- **Upstream merges and fixes on `azu`**: upstream 3.5.1 to 3.7.1 are
+  merged, and the problems found in each are fixed.
+- **Discord voice bot**: install from Moodify, play in your voice channel,
+  follow you, Moodify as the remote.
+- **Silence at the start of songs.**
 
-Nothing is pushed.
+`azu` is pushed (2026-12-13). Everything here has passed automated tests
+only; the sections below are the checks by hand.
 
 ---
 
@@ -210,7 +213,6 @@ the song is in the cache or downloaded.
 | Item | Why | Who |
 |---|---|---|
 | Run section 4 with your bot | The only way to prove real playback | You, about 20 min |
-| Push `azu` | Nothing from 2026-12-11 onward is pushed | Your call, after section 4 |
 | Report the security findings upstream | Upstream 3.7.0 still has the language crash, `.arch` injection, zip-slip, public diagnostics and the broken radio host | Your call |
 | Shared Groq key | Release builds contain it in plain text; needs a proxy or bring-your-own-key | Your decision (not tested) |
 | Later bot ideas | S11 to S14 in DISCORD_BOT_INSTALL_PLAN.md | Later |

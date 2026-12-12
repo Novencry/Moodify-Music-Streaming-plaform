@@ -537,7 +537,7 @@ build\Moodify.exe
 
 ## Needs you
 - **Discord voice bot:** merged into `azu`. Real playback needs your own bot token; follow `docs/TESTING_AND_STATUS.md`.
-- **Push `azu`:** nothing from 2026-12-11 onward is pushed.
+- **Test by hand:** everything since the 3.7.0 merge is pushed (on upstream 3.7.1) but has only passed automated tests; run `docs/TESTING_AND_STATUS.md` section 4.
 - **Report upstream:** upstream 3.7.0 still has the language-switch crash, the `.arch` command injection, the backup-restore path bug, the public diagnostics issues and the broken radio host. The fixes here are only on `azu`.
 
 ## Your decisions
