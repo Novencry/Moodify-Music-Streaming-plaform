@@ -346,11 +346,11 @@ void show(moodify::AppContext &context, QWidget *parent, const Track &track,
     // the Odesli public API was retired in 2026 (allowlist-only now),
     // so nothing here calls it.
     QAction *universalAction =
-        menu->addAction(QStringLiteral("Copy universal link (song.link)"));
+        menu->addAction(QCoreApplication::translate("TrackMenu", "Copy universal link (song.link)"));
     universalAction->setEnabled(!link.isEmpty());
     QObject::connect(universalAction, &QAction::triggered, menu, [&context, link] {
         QApplication::clipboard()->setText(QStringLiteral("https://song.link/%1").arg(link));
-        emit context.playerController.statusChanged(QStringLiteral("Universal link copied"));
+        emit context.playerController.statusChanged(QCoreApplication::translate("TrackMenu", "Universal link copied"));
     });
 
     if (track.source == TrackSource::Spotify && SpotifyTrackResolver::isTrackId(track.id)) {

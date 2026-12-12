@@ -747,6 +747,513 @@ Redirect URI: http://127.0.0.1:8888/callback</translation>
             <source>Notification pop-ups appear without a sound (no ping)</source>
             <translation>Ang mga notification pop-up makita nga walay tingog (walay ping)</translation>
         </message>
+        <message>
+            <source>No settings match your search.</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Needs ffmpeg, which was not found on this PC</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Stream songs first</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Start playback from a stream instead of downloading the whole song first; falls back to downloading automatically</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Cache streamed songs in the background</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>While a streamed song plays, download it into the cache so the next play is instant and available offline</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>DJ announcements</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>A short spoken-style intro line for each track (text, or voice when built with speech)</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Remove all downloads</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Delete every explicitly downloaded track (files and records)? The Downloaded library view will be empty.</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Remove downloads</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Offline only</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Only play tracks with a local file or an explicit download</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Choose folder…</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Choose download folder</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Download folder</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Where &quot;Download as mp3&quot; and &quot;Download playlist&quot; save Spotify songs</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>JS modules (.arch)</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>No modules installed. Import a .js module, or drop a module folder into %1</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>%1 (%2) — %3</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>loaded</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Installed modules</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>JS providers consulted for lyrics before the built-in providers</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Import module…</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Reload modules</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Import JS module</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>JS modules (*.js *.arch);;All files (*)</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Import failed: %1</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Manage modules</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Import a .js/.arch module file or rescan the modules folder</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Cloud AI (Groq free tier)</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Use Groq cloud AI</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Enhance DJ set intros and Discover Weekly with a free-tier Groq model (shared release key or your own API key; local logic remains the fallback)</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Groq model</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Free-tier model id on api.groq.com (change it if Groq retires the default)</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Groq API key</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Free key from console.groq.com — stored with Windows DPAPI, never in plain text</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Discord account</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Sign in with Discord (opens the Discord authorization page in your browser)</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Moodify&apos;s interface language — applies immediately</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Dynamic (follows artwork)</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Dark</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Light</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>High contrast</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Theme</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>High contrast uses opaque black surfaces with white text</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>100% (default)</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>110%</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>125%</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>150%</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>85%</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Font size</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Scales interface text — applies immediately</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Backup &amp; restore</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Export backup…</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Restore backup…</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Export backup</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Moodify backup (*.zip)</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Backup saved</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Backup failed</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Restore backup</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Backup verified</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Restore failed</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Restart Moodify to finish restoring this backup.</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Library backup</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>One .zip with your library, playlists, likes, taste feedback, settings and listening history — restore it on any PC</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Send crash reports</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>After a crash, send a report on the next launch</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Reports are only sent after Moodify crashed in the previous session. A report contains the app version, your OS and device facts, aggregate library counts, an anonymous install id, and the last lines of the app log, which can include song titles and searches. File paths are redacted.</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Crash report contents</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Keyboard shortcuts</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Discord voice bot</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Folder that contains the bot (bot\src\index.js)</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Browse...</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Bot folder</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>The bot runs on your PC or your own server, never on Moodify&apos;s side</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>1. Open Developer Portal</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Application ID</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>2. Invite to a server</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Bot token</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>3. Save token to bot folder</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Paste the Application ID from the portal&apos;s General Information page.</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Pick your server in the browser. The bot only asks for Connect and Speak.</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Token saved to %1 only. Restart the bot if it is running.</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Could not save the token: %1</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Set up the bot</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Create a bot in Discord, invite it, then hand its token to the bot folder</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Pairing code</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Pair</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Unpair</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Not paired. Start the bot here to pair automatically, or enter the code from its log (it lasts 5 minutes).</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Bot offline: nothing answered at %1.</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Paired and online. Right-click a song and choose Play in Discord.</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Paired. Checking the bot...</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Pairing with the bot on this PC...</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Install bot</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Start bot</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Stop bot</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Choose the bot folder first.</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Node.js 22 or newer is needed. Get it from &lt;a href=&quot;%1&quot;&gt;nodejs.org&lt;/a&gt;, then press Install again.</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Installing (npm ci)...</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Installed.</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Install failed: %1</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>scripts\bot.ps1 was not found next to the bot folder.</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Stopping...</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Starting...</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>The bot did not %1: %2</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Bot stopped.</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Bot running.</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Run the bot</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>It runs only after you start it here or with scripts\bot.ps1, and stops when you stop it</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Bot address</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Leave as is when the bot runs on this PC</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Pairing...</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Pair with the bot</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Only a pairing token is kept here, protected like your other keys. The Discord bot token stays in the bot folder.</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Load servers</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Save and restart bot</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Pair with the bot first.</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Loading...</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>The bot is in no server yet. Use the invite button above.</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Tick the servers the bot may play in.</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>Could not save: %1</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message numerus="yes">
+            <source>Saved %n server(s). Restarting the bot...</source>
+            <translation type="unfinished">
+                <numerusform></numerusform>
+                <numerusform></numerusform>
+            </translation>
+        </message>
+        <message>
+            <source>Servers</source>
+            <translation type="unfinished"></translation>
+        </message>
+        <message>
+            <source>The bot refuses to play anywhere you have not ticked</source>
+            <translation type="unfinished"></translation>
+        </message>
     </context>
     <context>
         <name>moodify::ModalDialog</name>
@@ -1107,6 +1614,21 @@ Ang pag-restart mosira sa Moodify (mohunong ang playback) ug molusad sa installe
     </message>
     <message>
         <source>Downloading &quot;%1&quot;…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copy universal link (song.link)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Universal link copied</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>SearchPage</name>
+    <message>
+        <source>Live radio: radio-browser.info</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
