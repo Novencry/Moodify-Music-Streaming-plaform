@@ -6,15 +6,18 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
+This file has two parts:
+
+- **Our changes:** work on the `azu` fork that is not in upstream.
+- **Upstream releases:** the release notes from upstream (`main`), kept
+  word for word. `azu` has every upstream release up to 3.7.0 merged in.
+
+# Our changes (`azu` fork, not in upstream)
+
 ## [Unreleased]
 
-### Fixed (2026-12-12 review)
-- **Discord bot:** a missing or broken yt-dlp no longer crashes the bot, and a download that never starts gives up after 25 s instead of keeping the bot in the channel. Moodify waits up to 90 s for Join and Play, and a slow answer no longer shows the bot as Offline. A wrong pairing code keeps the previous pairing; unpairing no longer flips the status back to Online.
-- **Player bar:** one-off messages ("Link copied", "Downloaded N songs", bot and DJ messages) now show for a few seconds without the loading spinner, then the artist line comes back.
-- **Cache:** a cached song is deleted only when the file itself cannot be decoded, not on device or network errors.
-- **Modules:** re-importing a broken `.arch` keeps the installed module of that name.
-- **Backup restore:** a restore that rolls back keeps every staged file for the retry, and server addresses, endpoints and folders are never taken from a backup file.
-- **Settings:** long paragraphs (crash report contents) sit under their title at full width; server, channel and playlist names with "&" show correctly.
+Nothing here is pushed or released yet. Items marked "(upstream x.y.z)"
+fix a problem that came in with that upstream release.
 
 ### Added
 - **Discord voice bot**: a private, self-hosted bot (`bot/`, Node 22,
@@ -32,94 +35,124 @@ numbers in `setup/Moodify.nsi`.
 - **Bot image**: `bot-deploy.yml` builds a Docker image to GHCR on a
   `bot-v*` tag or a manual run and deploys nothing; `bot-ci.yml` runs
   the bot tests when `bot/` changes.
-- **Translations**: the track menu, the newer Settings rows and the
-  radio search title are translatable, with Spanish done.
 - **Download as mp3**: Spotify and YouTube songs can be saved as tagged
   mp3 files (title, artist, cover art) named `Artist - Title.mp3`, one
   at a time from the track menu ("Download as mp3", then "Show
   downloaded mp3") or a whole playlist from its More menu ("Download
   playlist as mp3", "Open download folder"). Files go to
   `Music\Moodify` by default (Settings → Storage → Download folder).
-  Progress shows in the player status line. Separate from the offline
-  Download button, whose files live in the playback cache.
-- **Official track first for Spotify downloads**: the downloader now
-  saves the same recording Spotify plays. It first searches YouTube
-  Music's songs and accepts a hit only when title, artist and length
-  (within 4 s or 3%) match the Spotify track, rejecting covers, remixes,
-  live versions and music videos. Only then does it fall back to the
-  match playback already found, and last to the general YouTube search
-  (which can return a music video).
+  Separate from the offline Download button, whose files live in the
+  playback cache.
+- **Official track first for Spotify downloads**: the downloader saves
+  the same recording Spotify plays. It first searches YouTube Music's
+  songs and accepts a hit only when title, artist and length (within 4 s
+  or 3%) match, rejecting covers, remixes, live versions and music
+  videos. Only then does it fall back to the match playback already
+  found, and last to the general YouTube search.
 - **Musixmatch lyrics provider**: joins the parallel provider race after
   YouLyPlus and YouTube subtitles, with signed desktop-API requests,
   cached token/secret, and a cool-down when Musixmatch blocks requests or
   cannot hand out a token.
+- **Send crash reports** toggle in Settings, with a paragraph that says
+  what a report contains.
+- **Translations**: the track menu, the newer Settings rows and the
+  radio search title are translatable, with Spanish done. Other languages
+  show English for these until translated.
+
+### Changed
+- **Crash reports** (upstream 3.2.1 sent diagnostics on every launch as
+  public GitHub issues, with the log tail): reports now go only after a
+  crash, can be turned off, redact drive and network paths, and Together
+  room codes are no longer logged.
+- **Offline downloads** live in their own folder that the 800 MiB cache
+  cycle never clears; existing ones are moved there on first start.
+- **Radio search** (upstream 3.6.0) uses the API mirrors (`all.`, `de1.`,
+  `fi1.`, `de2.`) with failover, because `api.radio-browser.info`
+  answers 404 to every API call.
+- **Lyrics**: lyrics.ovh is only used when no other source has lyrics.
+- **Long downloads**: the fixed 5-minute limit is replaced by a stall
+  check (no progress for 2 minutes).
+- **Updates**: installing an app update stops running mp3 downloads
+  first, so setup can replace the bundled yt-dlp.
+- **Player bar messages**: one-off messages ("Link copied", "Downloaded
+  N songs", bot and DJ messages) show for a few seconds without the
+  loading spinner, then the artist line comes back. Before, they stayed
+  until the next song started.
+- **Backup**: tokens and keys are not exported, and server addresses,
+  endpoints and folders are never taken from a backup file (so a restore
+  no longer brings back a custom Lyrica or Together server or the
+  download folder).
+- **Settings layout**: wide controls and long paragraphs sit under their
+  row text at full width instead of squeezing it.
+- **Modules**: module network calls are http(s) only.
 
 ### Fixed
-- **Downloader reliability**: a cancelled download can no longer restart
-  alongside a new one when the same song is queued again; cancelling no
-  longer replaces the batch summary with "Downloaded 0 songs".
+- **Language switch crash** (upstream): changing the language deleted a
+  main window that lived on the stack; the window is now heap-owned and
+  tray, second launch and notification restores follow the current window.
+- **Security** (upstream): `.arch` unpack no longer splices paths into a
+  PowerShell command; backup restore rejects `..\` entries and malformed
+  zips and keeps the old database until the new one is in place; share
+  links, FLAC covers over 16 MiB and podcast/artwork URLs are bounded.
+- **Together and Discord** (upstream): the host enforces its
+  guest-control and add-track settings; Discord "Ask to join" asks the
+  host first.
+- **Discord sign-in** (upstream 3.6.0): any `discord-` launch argument is
+  treated as a callback, so a crafted link cannot pass extra options to
+  Qt; callbacks with the wrong state, scheme or path are ignored instead
+  of cancelling a sign-in in progress; error text from Discord is shown
+  as plain text and length-capped; the link handler is removed on
+  disconnect; saved tokens refresh at startup.
+- **Radio stations** (upstream 3.6.0): stream and icon addresses must be
+  real http(s) URLs; station ids are checked before the listen click is
+  reported.
+- **Search suggestions** (upstream 3.6.0): clearing or submitting the
+  search cancels the pending request, so the old list cannot pop back up.
+- **Press feedback** (upstream 3.7.0): cards, tiles and covers no longer
+  stay shrunk when a press is interrupted (widget hidden, window
+  deactivated mid-press).
+- **Font** (upstream 3.7.0): a bundled Poppins font that fails to load is
+  logged instead of silently falling back to Segoe UI.
+- **Playback** (upstream): a skipped song no longer keeps downloading;
+  artist radio appends instead of restarting the song; a stream that
+  fails mid-song resumes at the same spot; a corrupt cached file is
+  re-fetched; quitting after the last song counts it as fully played;
+  songs added from the artist page get their real duration.
+- **Cache**: a cached song is deleted only when the file itself cannot
+  be decoded, not on device or network errors.
+- **Library** (upstream): podcast, smart-playlist and delete writes check
+  their database commit.
+- **Backup restore**: a restore that rolls back keeps every staged file,
+  so the retry on the next launch is complete.
+- **Modules**: re-importing a broken `.arch` keeps the installed module
+  of that name.
+- **Discord bot**: a missing or broken yt-dlp no longer crashes the bot,
+  and a download that never starts gives up after 25 s instead of
+  keeping the bot in the channel. Moodify waits up to 90 s for Join and
+  Play, and a slow answer no longer shows the bot as Offline. A wrong
+  pairing code keeps the previous pairing; unpairing no longer flips the
+  status back to Online.
+- **Settings**: server, channel and playlist names with "&" show
+  correctly.
+- **Downloader**: a cancelled download can no longer restart alongside a
+  new one when the same song is queued again; cancelling no longer
+  replaces the batch summary with "Downloaded 0 songs".
 - **Already-downloaded detection**: without ffmpeg (files saved as
   .webm/.m4a) and for titles with [brackets], saved songs are now
-  recognized, so they are skipped and the track menu offers "Show
-  downloaded mp3". With ffmpeg, a .webm left by a failed conversion no
-  longer counts as done.
+  recognized; with ffmpeg, a .webm left by a failed conversion no longer
+  counts as done.
 - **File names**: a `%` in a song title or download folder is kept
   literally instead of being expanded by yt-dlp, and Windows-reserved
   names (CON, NUL, ...) get a trailing underscore.
-- **Long downloads**: the fixed 5-minute limit is replaced by a stall
-  check (no progress for 2 minutes), so long tracks on slow connections
-  finish.
 - **Official-track artist check**: compares whole words, so a channel
   named "Ava" no longer counts as "Ava Max".
 - **Playlist status count**: "Downloading N songs" counts only Spotify
   and YouTube songs.
-- **Updates**: installing an app update now stops running mp3 downloads
-  first, so setup can replace the bundled yt-dlp.
-- **Language switch crash**: changing the language deleted a main window
-  that lived on the stack; the window is now heap-owned and tray, second
-  launch and notification restores follow the current window.
-- **Downloads kept**: offline downloads live in their own folder that the
-  800 MiB cache cycle never clears; existing ones are moved there.
-- **Security**: `.arch` unpack no longer splices paths into a PowerShell
-  command; module network calls are http(s) only; backup restore rejects
-  `..\` entries and malformed zips, keeps the old database until the new
-  one is in place, and no longer exports tokens or keys; share links,
-  FLAC covers over 16 MiB and podcast/artwork URLs are bounded.
-- **Privacy**: diagnostics are sent only after a crash, can be turned off
-  in Settings, redact drive and network paths, and the disclosure says
-  what the log tail can contain. Together room codes are not logged.
-- **Together and Discord**: the host enforces its guest-control and
-  add-track settings; Discord "Ask to join" asks the host first.
-- **Playback**: a skipped song no longer keeps downloading; artist radio
-  appends instead of restarting the song; a stream that fails mid-song
-  resumes at the same spot; a corrupt cached file is re-fetched; quitting
-  after the last song counts it as fully played; songs added from the
-  artist page get their real duration.
-- **Library**: podcast, smart-playlist and delete writes check their
-  database commit.
-- **Radio search works**: 3.6.0 queried `api.radio-browser.info`, which
-  answers 404 to every API call, so the radio section never filled. It
-  now uses the API mirrors (`all.`, `de1.`, `fi1.`, `de2.`) and moves to
-  the next one when a mirror fails.
-- **Radio stations**: stream and icon addresses must be real http(s)
-  URLs; station ids are checked before the listen click is reported.
-- **Discord sign-in**: any `discord-` launch argument is treated as a
-  callback, so a crafted link cannot pass extra options to Qt; callbacks
-  with the wrong state, scheme or path are ignored instead of cancelling
-  a sign-in in progress; error text from Discord is shown as plain text
-  and length-capped; the link handler is removed on disconnect; saved
-  tokens refresh at startup.
-- **Search suggestions**: clearing or submitting the search cancels the
-  pending suggestions request, so the old list cannot pop back up.
-- **Lyrics**: lyrics.ovh is only used when no other source has lyrics.
 - **DJ tests**: the DJ clock no longer looks up the time zone online
-  during tests (the source of the hanging `ai` test), and the lookup
-  now gives up after 5 s.
-- **Press feedback (3.7.0)**: cards, tiles and covers no longer stay
-  shrunk when a press is interrupted (widget hidden, window deactivated
-  mid-press).
-- **Font (3.7.0)**: a bundled Poppins font that fails to load is logged
-  instead of silently falling back to Segoe UI.
+  during tests (the source of the hanging `ai` test), and the lookup now
+  gives up after 5 s.
+
+# Upstream releases (from `main`)
 
 ## [3.7.0] - 2026-12-12
 

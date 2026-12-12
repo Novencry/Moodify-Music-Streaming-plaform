@@ -79,7 +79,14 @@ required for most features.
 ---
 
 # Changelog
-Newest first. Entries after the 3.1.0 merge are this fork's own rounds of work; older entries record the `azu` branch history it grew from.
+Newest first, in two groups. Full detail, split into Added, Changed and Fixed, is in [CHANGELOG.md](CHANGELOG.md).
+
+**Our changes (`azu`, not in upstream):**
+
+## 2026-12-12: code review and hidden UI bug pass
+- **Reviewed:** our changes since upstream (services, Discord bot, UI) by three reviewers, plus screenshots of 8 screens.
+- **Fixed:** the bot crashing on a missing yt-dlp and hanging on a stalled download; Moodify showing the bot Offline while it played; a wrong pairing code dropping a working pairing; player-bar messages that never cleared; cached songs deleted on any playback error; a broken `.arch` import deleting the installed module; partial backup restores, and backups able to change where data is sent; the squeezed crash-report paragraph in Settings; "&" in server, channel and playlist names. Details in [CHANGELOG.md](CHANGELOG.md).
+- **Checked:** build, 36/36 app tests, 40/40 bot tests, Settings screenshots. **Not tested by hand as a user yet.**
 
 ## 2026-12-12: upstream 3.5.1 to 3.7.0 merged, reviewed and fixed
 - **Merged:** upstream 3.5.1, 3.6.0 and 3.7.0 into `azu`; every fork fix was checked again after each merge (window crash fix, offline downloads, Spotify downloader, Musixmatch, compact layout, window snap, crash-report opt-out).
@@ -88,6 +95,18 @@ Newest first. Entries after the 3.1.0 merge are this fork's own rounds of work; 
 - **Things that did not work:** radio search (3.6.0) queried a host that answers 404 to every API call and never returned a station; it now uses the API mirrors with failover. Offline downloads lived in the cache that the 800 MiB cycle wipes; they now have their own folder. A skipped song kept downloading; artist radio restarted the current song; songs added from the artist page showed 0:00.
 - **Tests:** the intermittent `ai` hang came from the DJ clock looking up the time zone online during tests with no timeout; fixed, and the whole suite now also passes in parallel. 35 suites, none of them use the network.
 - **Checked:** build (StyleLint included) and all tests after each step; language switch both ways, second-launch restore, Settings layout and a live radio search in the running app.
+
+## 2026-12-11: direct Spotify downloader for imported playlists
+- **Upstream base:** 3.0.9.
+- **"Download as mp3":** a new item in the song right-click menu for Spotify (and YouTube) songs. It uses the same path the player already walks when a Spotify song starts — read the Spotify page for title and artist, find the YouTube match, run yt-dlp — but saves to a readable file name (`Artist - Title.mp3`) under `Music/Moodify` instead of the opaque playback cache. With ffmpeg available the file is a real mp3 with cover-art and metadata tags embedded, so Explorer previews and car stereos see the song. Without ffmpeg the file lands in its source container (webm/m4a) at the same name. If the mp3 is already on disk the menu item flips to "Show downloaded mp3" and opens the folder instead of downloading again.
+- **"Download playlist as mp3":** on the playlist page's "More" menu, queues every song in the view for download, one after the other. The player status line shows "Downloading … 42% (3/10)" while it runs. "Open download folder" sits next to it and opens the current target in Explorer.
+- **Where the files go:** defaults to `Music/Moodify`. Settings → **Storage → Download folder** has a picker to change it (and a Reset button to restore the default). The choice is remembered per profile.
+- **Why it's "direct":** this reuses work the app already did — the resolver's scraped title+artist, its YouTube match cache, its rejection list — so a song you already played once downloads without a second Spotify page fetch or a second YouTube search. Spotify sign-in is not needed (the public page is enough, the same way the Heartthrob worker does it).
+- **Not changed:** the playback cache. Streaming and prefetch keep using opaque names in AppData/Cache; these direct downloads are a separate, user-visible pile under Music.
+- **Checked:** build and all 17 test suites green. Not checked in the running app: no song has been downloaded end-to-end from a running build yet (the rebuilt exe is next to the old one you are still using, at `build\Moodify.running-locked.exe`; close your running instance to pick up the new build).
+
+**Already in upstream (`main`):** the entries below are also in upstream's README; some started on `azu` and were taken in upstream.
+
 
 ## 2026-12-11: Android design parity (PC skin)
 - **Same visual language as the Android app, at PC sizes:** Poppins everywhere in the stylesheet (the font was already bundled); expressive shapes (menus 24, dialogs 28, cards/thumbs 16, list thumbs ~10-ratio, list pills stadium-rounded); accent-tinted section titles in Settings with grouped-card rows.
@@ -112,15 +131,6 @@ Newest first. Entries after the 3.1.0 merge are this fork's own rounds of work; 
 - **Accessibility:** font scaling, high-contrast theme, screen-reader track announcements, customizable keyboard shortcuts.
 - **Optional AI:** local prompt-to-playlist on Home ("something for a rainy drive") and opt-in DJ intro lines.
 - **Checked:** build and all 28 test suites green; new suites cover radio seeding, downloads, RSS parsing/resume, mixes/smart rules, backup round-trip, tag round-trips, prompt/DJ, and accessibility. Startup improved by the measured lazy-Player/lazy-Queue deferrals and search-result caching (see `MOODIFY_PROFILE_TIMING`).
-
-## 2026-12-11: direct Spotify downloader for imported playlists
-- **Upstream base:** 3.0.9.
-- **"Download as mp3":** a new item in the song right-click menu for Spotify (and YouTube) songs. It uses the same path the player already walks when a Spotify song starts — read the Spotify page for title and artist, find the YouTube match, run yt-dlp — but saves to a readable file name (`Artist - Title.mp3`) under `Music/Moodify` instead of the opaque playback cache. With ffmpeg available the file is a real mp3 with cover-art and metadata tags embedded, so Explorer previews and car stereos see the song. Without ffmpeg the file lands in its source container (webm/m4a) at the same name. If the mp3 is already on disk the menu item flips to "Show downloaded mp3" and opens the folder instead of downloading again.
-- **"Download playlist as mp3":** on the playlist page's "More" menu, queues every song in the view for download, one after the other. The player status line shows "Downloading … 42% (3/10)" while it runs. "Open download folder" sits next to it and opens the current target in Explorer.
-- **Where the files go:** defaults to `Music/Moodify`. Settings → **Storage → Download folder** has a picker to change it (and a Reset button to restore the default). The choice is remembered per profile.
-- **Why it's "direct":** this reuses work the app already did — the resolver's scraped title+artist, its YouTube match cache, its rejection list — so a song you already played once downloads without a second Spotify page fetch or a second YouTube search. Spotify sign-in is not needed (the public page is enough, the same way the Heartthrob worker does it).
-- **Not changed:** the playback cache. Streaming and prefetch keep using opaque names in AppData/Cache; these direct downloads are a separate, user-visible pile under Music.
-- **Checked:** build and all 17 test suites green. Not checked in the running app: no song has been downloaded end-to-end from a running build yet (the rebuilt exe is next to the old one you are still using, at `build\Moodify.running-locked.exe`; close your running instance to pick up the new build).
 
 ## 2026-12-09: narrow windows; streaming quality for cached songs
 - **Upstream base:** 3.0.9.
