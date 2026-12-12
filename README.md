@@ -467,4 +467,4 @@ build\Moodify.exe
 
 ## Housekeeping (on the dev machine)
 - **Start-menu shortcuts:** "Moodify" and "Moodify Dev" both open `build\Moodify.exe`.
-- **Moved-aside executables:** `build\Moodify.azu-running.exe` is the build your open Moodify runs from; delete it once that Moodify is closed.
+- **Build folder:** only the current `build\Moodify.exe`; the moved-aside copies and the old `MusicPlayer.exe` test copy were removed on 2026-12-12.
