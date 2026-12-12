@@ -32,6 +32,15 @@ QuickPickCard::QuickPickCard(moodify::AppContext &context, QWidget *parent)
                 m_hoverProgress = value.toReal();
                 update();
             });
+
+    m_pressAnimation = new QVariantAnimation(this);
+    m_pressAnimation->setDuration(180);
+    m_pressAnimation->setEasingCurve(Theme::easeOutQuint());
+    connect(m_pressAnimation, &QVariantAnimation::valueChanged, this,
+            [this](const QVariant &value) {
+                m_pressProgress = value.toReal();
+                update();
+            });
     connect(&m_context.artworkCache, &ArtworkCache::artworkReady, this,
             [this](const QString &key) {
                 if (key == m_data.coverKey
@@ -51,6 +60,18 @@ void QuickPickCard::animateHover(bool hovered)
     m_hoverAnimation->setStartValue(m_hoverProgress);
     m_hoverAnimation->setEndValue(hovered ? 1.0 : 0.0);
     m_hoverAnimation->start();
+}
+
+void QuickPickCard::animatePress(bool pressed)
+{
+    if (!m_pressAnimation)
+        return;
+    m_pressAnimation->stop();
+    m_pressAnimation->setDuration(
+        Theme::scaledDuration(180, m_pressProgress, pressed ? 1.0 : 0.0));
+    m_pressAnimation->setStartValue(m_pressProgress);
+    m_pressAnimation->setEndValue(pressed ? 1.0 : 0.0);
+    m_pressAnimation->start();
 }
 
 void QuickPickCard::setData(const CardData &data)
@@ -75,6 +96,14 @@ void QuickPickCard::paintEvent(QPaintEvent *)
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setRenderHint(QPainter::SmoothPixmapTransform);
 
+    // Android list-card press feedback: scale to 0.98 while pressed.
+    const qreal pressScale = 1.0 - 0.02 * m_pressProgress;
+    if (pressScale < 0.999) {
+        painter.translate(width() / 2.0, height() / 2.0);
+        painter.scale(pressScale, pressScale);
+        painter.translate(-width() / 2.0, -height() / 2.0);
+    }
+
     const qreal hover = m_hoverProgress;
     const QColor cardColor = Theme::card();
     const QColor hoverColor = Theme::hover();
@@ -90,7 +119,7 @@ void QuickPickCard::paintEvent(QPaintEvent *)
     glass.setColorAt(0.0, topColor);
     glass.setColorAt(1.0, baseColor);
     QPainterPath cardShape;
-    cardShape.addRoundedRect(QRectF(rect()).adjusted(0, 0, -1, -1), 12, 12);
+    cardShape.addRoundedRect(QRectF(rect()).adjusted(0, 0, -1, -1), 16, 16);
     painter.setPen(Qt::NoPen);
     painter.fillPath(cardShape, glass);
     painter.setPen(QColor(255, 255, 255, 26));
@@ -115,13 +144,13 @@ void QuickPickCard::paintEvent(QPaintEvent *)
 
     const int textX = cover.right() + 12;
     const int textWidth = width() - textX - int(12 + hover * 52);
-    painter.setFont(Theme::font(13, QFont::DemiBold));
+    painter.setFont(Theme::font(14, QFont::DemiBold));
     painter.setPen(Theme::text());
-    painter.drawText(QRect(textX, 12, textWidth, 18), Qt::AlignLeft | Qt::AlignVCenter,
+    painter.drawText(QRect(textX, 12, textWidth, 20), Qt::AlignLeft | Qt::AlignVCenter,
                      painter.fontMetrics().elidedText(m_data.title, Qt::ElideRight, textWidth));
-    painter.setFont(Theme::font(11));
+    painter.setFont(Theme::font(12));
     painter.setPen(Theme::muted());
-    painter.drawText(QRect(textX, 32, textWidth, 16), Qt::AlignLeft | Qt::AlignVCenter,
+    painter.drawText(QRect(textX, 35, textWidth, 18), Qt::AlignLeft | Qt::AlignVCenter,
                      painter.fontMetrics().elidedText(m_data.subtitle, Qt::ElideRight, textWidth));
 
     if (hover > 0.01) {
@@ -133,9 +162,9 @@ void QuickPickCard::paintEvent(QPaintEvent *)
         painter.save();
         painter.setOpacity(hover);
         painter.setPen(Qt::NoPen);
-        painter.setBrush(Theme::green());
+        painter.setBrush(QColor(255, 255, 255, 240));
         painter.drawEllipse(button);
-        const QPixmap icon = Theme::iconPixmap(QStringLiteral("play"), Qt::black, 16);
+        const QPixmap icon = Theme::iconPixmap(QStringLiteral("play"), Qt::black, 18);
         painter.drawPixmap(button.center() - QPoint(icon.width() / 2, icon.height() / 2), icon);
         painter.restore();
     }
@@ -155,9 +184,17 @@ void QuickPickCard::leaveEvent(QEvent *event)
     QWidget::leaveEvent(event);
 }
 
+void QuickPickCard::mousePressEvent(QMouseEvent *event)
+{
+    if (event->button() == Qt::LeftButton)
+        animatePress(true);
+    QWidget::mousePressEvent(event);
+}
+
 void QuickPickCard::mouseReleaseEvent(QMouseEvent *event)
 {
     if (event->button() == Qt::LeftButton) {
+        animatePress(false);
         const QPointer<QuickPickCard> self(this);
         if (m_hover && playButtonRect().contains(event->position().toPoint()))
             emit playRequested();

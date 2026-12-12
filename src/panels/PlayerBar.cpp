@@ -94,9 +94,9 @@ PlayerBar::PlayerBar(moodify::AppContext &context, QWidget *parent)
 
 
     auto *shadow = new QGraphicsDropShadowEffect(this);
-    shadow->setBlurRadius(18);
-    shadow->setOffset(0, 3);
-    shadow->setColor(QColor(0, 0, 0, 80));
+    shadow->setBlurRadius(22);
+    shadow->setOffset(0, 4);
+    shadow->setColor(QColor(0, 0, 0, 100));
     setGraphicsEffect(shadow);
     m_shadowEffect = shadow;
 
@@ -116,7 +116,7 @@ PlayerBar::PlayerBar(moodify::AppContext &context, QWidget *parent)
 
     m_cover = new CoverWidget(m_context, left);
     m_cover->setFixedSize(48, 48);
-    m_cover->setCornerRadius(10);
+    m_cover->setCornerRadius(12);
     leftLayout->addWidget(m_cover);
 
     // Download/resolve indicator (Uiverse bars loader): shown while a
@@ -540,12 +540,11 @@ void PlayerBar::updatePlayback(bool playing)
     m_playPause->setIcon(Theme::icon(playing ? QStringLiteral("pause") : QStringLiteral("play"),
                                      Qt::white, 22));
     m_playPause->setToolTip(playing ? QStringLiteral("Pause") : QStringLiteral("Play"));
-    // A drop-shadow effect forces an offscreen render of the whole bar
-    // on every repaint; during playback the progress slider repaints
-    // at 30 fps, so disable the shadow while playing (it returns when
-    // paused, when repaints are rare).
-    if (m_shadowEffect)
-        m_shadowEffect->setEnabled(!playing);
+    // The shadow stays on during playback: it is what makes the glass
+    // bar read as floating above the backdrop (Android's floating bars
+    // keep their elevation while playing too). The 30 fps progress
+    // repaint is confined to the slider/labels by the change guards in
+    // smoothTick(), so the effect layer stays cheap enough.
     if (!playing)
         smoothTick(); // final sync to the last reported position
     updateSmoothTimer();

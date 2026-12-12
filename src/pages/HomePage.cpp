@@ -61,7 +61,7 @@ HomePage::HomePage(moodify::AppContext &context, QWidget *parent)
         chip->setProperty("chip", true);
         chip->setCheckable(true);
         chip->setCursor(Qt::PointingHandCursor);
-        chip->setFixedHeight(30);
+        chip->setFixedHeight(32);
         return chip;
     };
     m_allButton = makeChip(QStringLiteral("All"));

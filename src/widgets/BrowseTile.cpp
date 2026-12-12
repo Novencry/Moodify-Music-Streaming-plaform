@@ -26,6 +26,15 @@ BrowseTile::BrowseTile(moodify::AppContext &context, QWidget *parent)
                 m_hoverProgress = value.toReal();
                 update();
             });
+
+    m_pressAnimation = new QVariantAnimation(this);
+    m_pressAnimation->setDuration(180);
+    m_pressAnimation->setEasingCurve(Theme::easeOutQuint());
+    connect(m_pressAnimation, &QVariantAnimation::valueChanged, this,
+            [this](const QVariant &value) {
+                m_pressProgress = value.toReal();
+                update();
+            });
     connect(&m_context.artworkCache, &moodify::ArtworkCache::artworkReady, this,
             [this](const QString &key) {
                 if (key == m_coverKey) {
@@ -46,6 +55,18 @@ void BrowseTile::animateHover(bool hovered)
     m_hoverAnimation->start();
 }
 
+void BrowseTile::animatePress(bool pressed)
+{
+    if (!m_pressAnimation)
+        return;
+    m_pressAnimation->stop();
+    m_pressAnimation->setDuration(
+        Theme::scaledDuration(180, m_pressProgress, pressed ? 1.0 : 0.0));
+    m_pressAnimation->setStartValue(m_pressProgress);
+    m_pressAnimation->setEndValue(pressed ? 1.0 : 0.0);
+    m_pressAnimation->start();
+}
+
 void BrowseTile::setCategory(const QString &title, const QColor &color, const QString &coverKey)
 {
     m_title = title;
@@ -63,6 +84,13 @@ void BrowseTile::paintEvent(QPaintEvent *)
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setRenderHint(QPainter::SmoothPixmapTransform);
 
+    const qreal pressScale = 1.0 - 0.04 * m_pressProgress;
+    if (pressScale < 0.999) {
+        painter.translate(width() / 2.0, height() / 2.0);
+        painter.scale(pressScale, pressScale);
+        painter.translate(-width() / 2.0, -height() / 2.0);
+    }
+
     const qreal hover = m_hoverProgress;
     const QColor hoverColor = m_color.lighter(112);
     const QColor fillColor(
@@ -71,7 +99,7 @@ void BrowseTile::paintEvent(QPaintEvent *)
         int(m_color.blue() + (hoverColor.blue() - m_color.blue()) * hover));
 
     QPainterPath tile;
-    tile.addRoundedRect(QRectF(rect()).adjusted(0, 0, -1, -1), 8, 8);
+    tile.addRoundedRect(QRectF(rect()).adjusted(0, 0, -1, -1), 16, 16);
     painter.setClipPath(tile);
     // Frosted glass tile: translucent vertical gradient + specular edge.
     QColor gradTop = fillColor.lighter(112);
@@ -134,9 +162,18 @@ void BrowseTile::leaveEvent(QEvent *event)
     QWidget::leaveEvent(event);
 }
 
-void BrowseTile::mouseReleaseEvent(QMouseEvent *event)
+void BrowseTile::mousePressEvent(QMouseEvent *event)
 {
     if (event->button() == Qt::LeftButton)
+        animatePress(true);
+    QWidget::mousePressEvent(event);
+}
+
+void BrowseTile::mouseReleaseEvent(QMouseEvent *event)
+{
+    if (event->button() == Qt::LeftButton) {
+        animatePress(false);
         emit clicked(m_title);
+    }
     QWidget::mouseReleaseEvent(event);
 }

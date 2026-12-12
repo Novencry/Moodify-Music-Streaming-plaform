@@ -136,10 +136,10 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
     outer->addStretch(1);
 
     auto *columnWidget = new QWidget(content);
-    columnWidget->setMaximumWidth(760);
+    columnWidget->setMaximumWidth(800);
     columnWidget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     m_column = new QVBoxLayout(columnWidget);
-    m_column->setContentsMargins(12, 24, 12, 40);
+    m_column->setContentsMargins(16, 24, 16, 32);
     m_column->setSpacing(0);
 
     auto *title = new QLabel(tr("Settings"), columnWidget);
@@ -1225,6 +1225,8 @@ void SettingsPage::addSection(const QString &title, bool developerOnly)
     headerLayout->setContentsMargins(0, 22, 0, 4);
     headerLayout->setSpacing(0);
     auto *label = new QLabel(title, header);
+    // Android section titles take the (dynamic) primary color.
+    label->setObjectName(QStringLiteral("SettingSectionTitle"));
     label->setFont(Theme::font(20, QFont::Bold));
     headerLayout->addWidget(label);
     m_column->addWidget(header);
@@ -1239,7 +1241,9 @@ void SettingsPage::addRow(const QString &title, const QString &subtitle, QWidget
     auto *row = new QFrame(m_column->parentWidget());
     row->setObjectName(QStringLiteral("SettingRow"));
     auto *layout = new QHBoxLayout(row);
-    layout->setContentsMargins(0, 14, 0, 14);
+    // Android preference rows pad their group content at h20/v16 (at
+    // phone scale); h16/v14 keeps the same breathing room at PC density.
+    layout->setContentsMargins(16, 14, 16, 14);
     layout->setSpacing(20);
 
     auto *text = new QVBoxLayout;

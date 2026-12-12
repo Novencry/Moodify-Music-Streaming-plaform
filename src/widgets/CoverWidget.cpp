@@ -27,6 +27,15 @@ CoverWidget::CoverWidget(moodify::AppContext &context, QWidget *parent)
                 update();
             });
 
+    m_pressAnimation = new QVariantAnimation(this);
+    m_pressAnimation->setDuration(180);
+    m_pressAnimation->setEasingCurve(Theme::easeOutQuint());
+    connect(m_pressAnimation, &QVariantAnimation::valueChanged, this,
+            [this](const QVariant &value) {
+                m_pressProgress = value.toReal();
+                update();
+            });
+
     m_coverFadeAnimation = new QVariantAnimation(this);
     m_coverFadeAnimation->setDuration(320);
     m_coverFadeAnimation->setEasingCurve(Theme::easeOutQuint());
@@ -47,6 +56,18 @@ void CoverWidget::animateHover(bool hovered)
     m_hoverAnimation->setStartValue(m_hoverProgress);
     m_hoverAnimation->setEndValue(hovered ? 1.0 : 0.0);
     m_hoverAnimation->start();
+}
+
+void CoverWidget::animatePress(bool pressed)
+{
+    if (!m_pressAnimation)
+        return;
+    m_pressAnimation->stop();
+    m_pressAnimation->setDuration(
+        Theme::scaledDuration(180, m_pressProgress, pressed ? 1.0 : 0.0));
+    m_pressAnimation->setStartValue(m_pressProgress);
+    m_pressAnimation->setEndValue(pressed ? 1.0 : 0.0);
+    m_pressAnimation->start();
 }
 
 void CoverWidget::setCover(const QPixmap &cover)
@@ -109,6 +130,14 @@ void CoverWidget::paintEvent(QPaintEvent *)
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setRenderHint(QPainter::SmoothPixmapTransform);
+
+    // Android press feedback: shrink toward the center while pressed.
+    const qreal pressScale = 1.0 - 0.03 * m_pressProgress;
+    if (pressScale < 0.999) {
+        painter.translate(width() / 2.0, height() / 2.0);
+        painter.scale(pressScale, pressScale);
+        painter.translate(-width() / 2.0, -height() / 2.0);
+    }
 
     QPainterPath clip;
     if (m_circular)
@@ -200,9 +229,10 @@ void CoverWidget::paintEvent(QPaintEvent *)
         painter.save();
         painter.setOpacity(hover);
         painter.setPen(Qt::NoPen);
-        painter.setBrush(Theme::green());
+        // Android overlay play button: surface circle, contrasting glyph.
+        painter.setBrush(QColor(255, 255, 255, 240));
         painter.drawEllipse(button);
-        const QPixmap icon = Theme::iconPixmap(QStringLiteral("play"), Qt::black, 18);
+        const QPixmap icon = Theme::iconPixmap(QStringLiteral("play"), Qt::black, 20);
         painter.drawPixmap(button.center() - QPoint(icon.width() / 2, icon.height() / 2), icon);
         painter.restore();
     }
@@ -222,9 +252,17 @@ void CoverWidget::leaveEvent(QEvent *event)
     QWidget::leaveEvent(event);
 }
 
+void CoverWidget::mousePressEvent(QMouseEvent *event)
+{
+    if (event->button() == Qt::LeftButton)
+        animatePress(true);
+    QWidget::mousePressEvent(event);
+}
+
 void CoverWidget::mouseReleaseEvent(QMouseEvent *event)
 {
     if (event->button() == Qt::LeftButton) {
+        animatePress(false);
         const QPointer<CoverWidget> self(this);
         emit clicked();
         if (!self)

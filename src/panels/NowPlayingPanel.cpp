@@ -147,12 +147,12 @@ public:
         if (option.state & QStyle::State_MouseOver) {
             painter->setPen(Qt::NoPen);
             painter->setBrush(QColor(0, 0, 0, 10));
-            painter->drawRoundedRect(QRectF(row), 6, 6);
+            painter->drawRoundedRect(QRectF(row), 16, 16);
         }
 
         const QRect cover(row.left() + 4, row.center().y() - 20, 40, 40);
         QPainterPath clip;
-        clip.addRoundedRect(QRectF(cover), 4, 4);
+        clip.addRoundedRect(QRectF(cover), 8, 8);
         painter->save();
         painter->setClipPath(clip);
         m_artworkCache.registerInterest(
@@ -341,7 +341,9 @@ void NowPlayingPanel::buildNowPlayingView()
 
     m_cover = new CoverWidget(m_context, content);
     m_cover->setFixedSize(240, 240);
-    m_cover->setCornerRadius(8);
+    // Android player artwork radius (16dp); the fade overlay clips with
+    // Theme::kMediaRadius, which carries the same value.
+    m_cover->setCornerRadius(16);
     m_cover->setHoverPlayEnabled(true);
     connect(m_cover, &CoverWidget::clicked, this, [this] {
         m_context.playerController.togglePlay();

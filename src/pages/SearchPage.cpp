@@ -65,7 +65,7 @@ QPushButton *makeChip(QWidget *parent, const QString &text)
     chip->setProperty("chip", true);
     chip->setCheckable(true);
     chip->setCursor(Qt::PointingHandCursor);
-    chip->setFixedHeight(30);
+    chip->setFixedHeight(32);
     return chip;
 }
 

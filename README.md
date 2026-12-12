@@ -5,8 +5,13 @@ and Deezer catalogs, local files, lyrics, an FFmpeg DSP chain (10-band EQ,
 loudnorm, crossfade, pitch/spatial), and a local-first library — no account
 required for most features.
 
-**Current release: v3.6.0.** Highlights:
+**Current release: v3.7.0.** Highlights:
 
+- **Android design parity**: the same visual language as the Android
+  app — Poppins typography, expressive shapes, and real frosted-glass
+  panels/player bar over the blurred-artwork backdrop — with Android
+  motion timings (1000 ms backdrop crossfade, press-scale cards,
+  surface play pills) adapted to desktop sizes.
 - **Live radio in search**: playable stations from Radio Browser
   (radio-browser.info, no key/account) as their own search section.
 - **Search suggestions while typing**: history matches plus remote
@@ -75,6 +80,13 @@ required for most features.
 
 # Changelog
 Newest first. Entries after the 3.1.0 merge are this fork's own rounds of work; older entries record the `azu` branch history it grew from.
+
+## 2026-12-11: Android design parity (PC skin)
+- **Same visual language as the Android app, at PC sizes:** Poppins everywhere in the stylesheet (the font was already bundled); expressive shapes (menus 24, dialogs 28, cards/thumbs 16, list thumbs ~10-ratio, list pills stadium-rounded); accent-tinted section titles in Settings with grouped-card rows.
+- **Glass that reads as glass:** the floating player bar is now a translucent tint over the blurred-artwork backdrop in both modes (bright specular top stop, stronger rim, shadow kept while playing), panel specular edges are stronger, and the backdrop wash is lighter so artwork color shows through the frost. The mini-player paints the blurred cover under its tint with a specular rim; the player/lyrics backdrops use Android's BLUR_GRADIENT stop ramp (`.55/.48/.42/.38/.35` + black `.05`).
+- **Motion:** backdrop crossfade 420 → 1000 ms and page fade 250 ms from transparent (Android's values); cards/tiles/covers gained the Android press-scale (0.96 grid, 0.98 list rows); overlay play buttons are now surface-colored circles like Android's; the fullscreen transport adopts Android's arrangement (slider above transport, surface play pill with the 90 ms corner morph, translucent skip/toggle tiles) at desktop sizes.
+- **Lyrics:** distance fade follows Android's ramp toward ~0.10 alpha, distant lines get a soft-focus overdraw blur again, backdrop crossfade 700 ms.
+- **Checked:** release build (StyleLint included) and the accessibility/dropdown/toggletab/appcontext/lyrics suites pass; screenshots of Home (idle + playing), the player bar, fullscreen player with lyrics, and the mini-player verified in-app.
 
 ## 2026-12-09: 3.2.1 — EQ power fix; always-on diagnostics
 - **EQ on/off fixed:** turning the equalizer off now actually bypasses it. The DSP mix ignored the power toggle whenever loudnorm kept the pipeline running, so gains kept applying. Regression-tested at the mix-builder level.

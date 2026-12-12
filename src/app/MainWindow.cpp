@@ -151,7 +151,8 @@ MainWindow::MainWindow(moodify::AppContext &context, QWidget *parent)
 
 
     m_backdropFade = new QVariantAnimation(this);
-    m_backdropFade->setDuration(420);
+    // Android PlayerBackground crossfades artwork over 1000 ms.
+    m_backdropFade->setDuration(1000);
     m_backdropFade->setEasingCurve(Theme::easeOutQuint());
     connect(m_backdropFade, &QVariantAnimation::valueChanged, this,
             [this](const QVariant &value) {
@@ -316,7 +317,9 @@ void MainWindow::setupUi()
     // (Repeatedly installing/uninstalling the effect crashes in QtWidgets.)
     m_pageFade->setEnabled(false);
     m_pageFadeAnimation = new QPropertyAnimation(m_pageFade, "opacity", this);
-    m_pageFadeAnimation->setDuration(240);
+    // Android top-level transitions: fadeIn 250 ms (fadeOut 200 ms there;
+    // this single effect fades the incoming page in over the old one).
+    m_pageFadeAnimation->setDuration(250);
     m_pageFadeAnimation->setEasingCurve(Theme::easeOutQuint());
     connect(m_pageFadeAnimation, &QPropertyAnimation::finished, this, [this] {
         m_pageFade->setEnabled(false);

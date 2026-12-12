@@ -145,8 +145,8 @@ void MainWindow::updateNavButtons()
     if (m_pageFadeAnimation) {
         m_pageFadeAnimation->stop();
         m_pageFade->setEnabled(true);
-        m_pageFade->setOpacity(0.2);
-        m_pageFadeAnimation->setStartValue(0.2);
+        m_pageFade->setOpacity(0.0);
+        m_pageFadeAnimation->setStartValue(0.0);
         m_pageFadeAnimation->setEndValue(1.0);
         m_pageFadeAnimation->start();
     }

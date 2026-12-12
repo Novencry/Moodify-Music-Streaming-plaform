@@ -70,7 +70,10 @@ void TrackDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
         const QRect pill(6, option.rect.y() + 3, qMax(0, rowWidth - 12),
                          option.rect.height() - 6);
         QPainterPath path;
-        path.addRoundedRect(QRectF(pill), 10, 10);
+        // Android's active list container is a 20dp pill (24dp inner in
+        // the segmented list shape); idle rows read as the same pill,
+        // tinted by hover/selection like the Android list rows.
+        path.addRoundedRect(QRectF(pill), 20, 20);
         QColor fill;
         if (dark) {
             fill = QColor(255, 255, 255, hovered ? 46 : 28);
@@ -90,7 +93,7 @@ void TrackDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
         painter->drawPath(path);
         painter->setPen(Qt::NoPen);
         if (view && view->keyboardFocused() && view->currentIndex().row() == index.row())
-            Theme::paintFocusRing(painter, option.widget, QRectF(pill), 10);
+            Theme::paintFocusRing(painter, option.widget, QRectF(pill), 20);
     }
 
     const QRect r = option.rect.adjusted(6, 0, -6, 0);
@@ -107,14 +110,16 @@ void TrackDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
         break;
     }
     case TrackTableModel::TitleColumn: {
-        const QRect cover(r.left(), r.center().y() - 20, 40, 40);
+        // Android list-thumb radius ratio, at the PC row's thumb size.
+        const int coverSize = 40;
+        const QRect cover(r.left(), r.center().y() - coverSize / 2, coverSize, coverSize);
         QPainterPath clip;
-        clip.addRoundedRect(QRectF(cover), 4, 4);
+        clip.addRoundedRect(QRectF(cover), 8, 8);
         painter->save();
         painter->setClipPath(clip);
         m_context.artworkCache.registerInterest(
             moodify::ArtworkCache::keyFor(track), option.widget);
-        painter->drawPixmap(cover, Theme::coverFor(track, 40));
+        painter->drawPixmap(cover, Theme::coverFor(track, coverSize));
         painter->restore();
 
         const int textX = cover.right() + 10;

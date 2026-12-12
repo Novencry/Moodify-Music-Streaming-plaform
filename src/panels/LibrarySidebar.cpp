@@ -111,7 +111,7 @@ LibrarySidebar::LibrarySidebar(moodify::AppContext &context, QWidget *parent)
         chip->setProperty("chip", true);
         chip->setCheckable(true);
         chip->setCursor(Qt::PointingHandCursor);
-        chip->setFixedHeight(28);
+        chip->setFixedHeight(32);
         chip->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         connect(chip, &QPushButton::clicked, this, &LibrarySidebar::applyFilterState);
         m_chips.append(chip);

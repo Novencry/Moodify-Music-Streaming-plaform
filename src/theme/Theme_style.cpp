@@ -10,7 +10,7 @@ namespace {
 const char *kStyleSheet = R"QSS(
 QWidget {
     color: #F5F5F7;
-    font-family: "Segoe UI", "Inter", "Helvetica Neue", Arial;
+    font-family: "Poppins", "Segoe UI", "Inter", "Helvetica Neue", Arial;
     font-size: 13px;
 }
 QMainWindow, QWidget#RootWindow, QWidget#TitleBar {
@@ -19,20 +19,20 @@ QMainWindow, QWidget#RootWindow, QWidget#TitleBar {
 QFrame#Sidebar {
     background-color: rgba(26, 26, 36, 102);
     border-radius: 24px;
-    border: 1px solid rgba(255, 255, 255, 96);
+    border: 1px solid rgba(255, 255, 255, 130);
 }
 QFrame#RightPanel {
     background-color: rgba(26, 26, 36, 102);
     border-radius: 24px;
-    border: 1px solid rgba(255, 255, 255, 64);
+    border: 1px solid rgba(255, 255, 255, 110);
 }
 QFrame#ContentCard {
     background-color: rgba(22, 22, 30, 102);
 }
 QFrame#PlayerBar {
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255, 255, 255, 89), stop:0.45 rgba(255, 255, 255, 79), stop:1 rgba(255, 255, 255, 70));
-    border: 1px solid rgba(255, 255, 255, 96);
-    border-radius: 36px;
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255, 255, 255, 128), stop:0.45 rgba(255, 255, 255, 108), stop:1 rgba(255, 255, 255, 92));
+    border: 1px solid rgba(255, 255, 255, 140);
+    border-radius: 32px;
 }
 QWidget#PlayerBarNowPlaying {
     background-color: rgba(0, 0, 0, 55);
@@ -76,14 +76,14 @@ QFrame#PlayerBar QSlider::handle:horizontal:hover {
 }
 QFrame#SidebarHeaderChip {
     background-color: rgba(255, 255, 255, 26);
-    border: 1px solid rgba(255, 255, 255, 52);
-    border-radius: 14px;
+    border: 1px solid rgba(255, 255, 255, 64);
+    border-radius: 16px;
 }
 QPushButton#SidebarCreate {
     background: transparent;
     border: none;
-    border-radius: 12px;
-    padding: 10px 12px;
+    border-radius: 16px;
+    padding: 12px 16px;
     color: #EDEDF2;
     font-weight: 600;
     text-align: left;
@@ -93,15 +93,18 @@ QPushButton#SidebarCreate:hover {
 }
 QFrame#Card {
     background-color: rgba(34, 34, 44, 208);
-    border-radius: 14px;
-    border: 1px solid rgba(255, 255, 255, 34);
+    border-radius: 16px;
+    border: 1px solid rgba(255, 255, 255, 44);
 }
 QFrame#Card:hover {
     background-color: rgba(58, 58, 74, 235);
 }
 QFrame#SettingRow {
-    background: transparent;
+    background: rgba(255, 255, 255, 13);
     border-bottom: 1px solid rgba(255, 255, 255, 22);
+}
+QLabel#SettingSectionTitle {
+    color: #1DB954;
 }
 QLabel {
     background: transparent;
@@ -130,8 +133,8 @@ QLabel#Badge {
 QLineEdit {
     background-color: rgba(255, 255, 255, 24);
     border: 1px solid rgba(255, 255, 255, 34);
-    border-radius: 12px;
-    padding: 8px 14px;
+    border-radius: 16px;
+    padding: 10px 16px;
     color: #F5F5F7;
     placeholder-text-color: rgba(255, 255, 255, 130);
     selection-background-color: #1DB954;
@@ -141,15 +144,15 @@ QLineEdit:focus {
     border: 1px solid #1DB954;
 }
 QLineEdit#SidebarSearch {
-    border-radius: 6px;
-    padding: 6px 10px;
+    border-radius: 12px;
+    padding: 8px 12px;
     font-size: 12px;
 }
 QPushButton {
     background: transparent;
     border: none;
-    border-radius: 10px;
-    padding: 6px 10px;
+    border-radius: 12px;
+    padding: 8px 14px;
     color: #C9C9D1;
     font-weight: 600;
 }
@@ -166,8 +169,8 @@ QPushButton:checked {
 QPushButton[chip="true"] {
     background-color: rgba(255, 255, 255, 20);
     color: #EDEDF2;
-    border-radius: 14px;
-    padding: 5px 12px;
+    border-radius: 16px;
+    padding: 7px 14px;
     font-weight: 500;
 }
 QPushButton[chip="true"]:hover {
@@ -180,8 +183,8 @@ QPushButton[chip="true"]:checked {
 QPushButton#GreenPill {
     background-color: #1DB954;
     color: #FFFFFF;
-    border-radius: 18px;
-    padding: 10px 22px;
+    border-radius: 20px;
+    padding: 10px 24px;
     font-weight: 700;
     font-size: 14px;
 }
@@ -190,8 +193,8 @@ QPushButton#GreenPill:hover {
 }
 QPushButton#OutlinePill {
     border: 1px solid rgba(255, 255, 255, 44);
-    border-radius: 16px;
-    padding: 7px 16px;
+    border-radius: 18px;
+    padding: 8px 18px;
     color: #F5F5F7;
 }
 QPushButton#OutlinePill:hover {
@@ -200,7 +203,7 @@ QPushButton#OutlinePill:hover {
 }
 QPushButton#IconButton, QToolButton#IconButton {
     background: transparent;
-    border-radius: 15px;
+    border-radius: 18px;
     padding: 6px;
 }
 QPushButton#IconButton[compactIcon="true"], QToolButton#IconButton[compactIcon="true"] {
@@ -248,8 +251,8 @@ QToolButton::menu-indicator {
 QComboBox {
     background-color: rgba(255, 255, 255, 22);
     border: 1px solid rgba(255, 255, 255, 34);
-    border-radius: 10px;
-    padding: 7px 12px;
+    border-radius: 12px;
+    padding: 8px 14px;
     color: #F5F5F7;
     min-height: 18px;
 }
@@ -344,13 +347,14 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
     width: 0;
 }
 QMenu {
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #363642, stop:1 #1E1E28);
-    border: 1px solid rgba(255, 255, 255, 48);
-    padding: 6px;
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #3B3B4A, stop:1 #1E1E28);
+    border: 1px solid rgba(255, 255, 255, 64);
+    padding: 8px;
+    min-width: 240px;
 }
 QMenu::item {
-    padding: 8px 32px 8px 12px;
-    border-radius: 10px;
+    padding: 10px 36px 10px 14px;
+    border-radius: 12px;
     color: #F5F5F7;
 }
 QMenu::item:selected {
@@ -404,8 +408,9 @@ QListWidget::item:selected {
 QToolTip {
     background-color: rgba(34, 34, 44, 250);
     color: #F5F5F7;
-    border: 1px solid rgba(255, 255, 255, 40);
-    padding: 5px;
+    border: 1px solid rgba(255, 255, 255, 56);
+    border-radius: 12px;
+    padding: 8px 12px;
 }
 QFrame#CreateMenuDivider {
     background-color: rgba(255, 255, 255, 28);
@@ -517,7 +522,7 @@ QString styleSheet()
                "QMenu { border-radius: %1px; }"
                "QComboBoxPrivateContainer { border-radius: %2px; }"
                "QFrame#ModalCard { border-radius: %3px; }"
-               "QFrame#ContentCard { border: %4px solid rgba(255, 255, 255, 84);"
+               "QFrame#ContentCard { border: %4px solid rgba(255, 255, 255, 120);"
                " border-radius: %5px; }"
                "QFrame#VideoFrame { background-color: #000000; border-radius: %6px; }")
                .arg(detail::kMenuRadius).arg(detail::kComboPopupRadius).arg(kModalCardRadius)
@@ -526,8 +531,11 @@ QString styleSheet()
     // Liquid-glass panels: vertical gradient (lighter specular top edge
     // fading down) over the translucent accent-tinted base colors.
     const auto glassGradient = [](const QColor &base) {
-        QColor top = base.lighter(124);
-        top.setAlpha(qMin(255, base.alpha() + 28));
+        // Android glass specular: a bright top edge (Haze shader glass
+        // specularIntensity 0.32) over the ~20% tint, so panels read as
+        // frosted glass over the blurred backdrop instead of flat slabs.
+        QColor top = base.lighter(142);
+        top.setAlpha(qMin(255, base.alpha() + 46));
         return QStringLiteral(
                    "qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 %1, stop:1 %2)")
             .arg(cssColor(top), cssColor(base));
@@ -576,6 +584,7 @@ QString styleSheet()
                " QFrame#PlayerBar QLabel#SmallMuted {"
                " color: rgba(30, 30, 36, 168); }"
                "QFrame#ContentCard QLabel#SectionTitle { color: #14141A; }"
+               "QFrame#ContentCard QLabel#SettingSectionTitle { color: #1DB954; }"
                "QFrame#ContentCard QLabel#Badge {"
                " background-color: rgba(0, 0, 0, 16); color: #26262E; }"
                "QFrame#Sidebar QPushButton, QFrame#ContentCard QPushButton,"
@@ -630,6 +639,7 @@ QString styleSheet()
                " border: 1px solid rgba(0, 0, 0, 30); color: #26262E; }"
                "QFrame#ContentCard QCheckBox { color: #26262E; }"
                "QFrame#ContentCard QFrame#SettingRow {"
+               " background: rgba(255, 255, 255, 90);"
                " border-bottom: 1px solid rgba(0, 0, 0, 18); }"
                "QFrame#PlayerBar QSlider::groove:horizontal {"
                " background: rgba(0, 0, 0, 42); }"
@@ -653,12 +663,16 @@ QString styleSheet()
     if (palette.darkMode) {
         // Player bar in dark glass (the base rule is the light sanded
         // gradient; labels/sliders already use light colors there).
+        // Android's glass bars tint at ~0.20-0.42 over a blurred backdrop;
+        // the window backdrop here is already blurred artwork, so the bar
+        // only needs a translucent tint (bright specular top stop) for the
+        // color to show through as frosted glass, like the panels.
         qss += QStringLiteral(
                    "QFrame#PlayerBar {"
                    " background: qlineargradient(x1:0, y1:0, x2:0, y2:1,"
-                   " stop:0 rgba(46, 48, 60, 208), stop:0.5 rgba(32, 34, 44, 218),"
-                   " stop:1 rgba(21, 21, 29, 228));"
-                   " border: 1px solid rgba(255, 255, 255, 72); }"
+                   " stop:0 rgba(64, 66, 84, 150), stop:0.5 rgba(38, 40, 54, 168),"
+                   " stop:1 rgba(24, 24, 34, 188));"
+                   " border: 1px solid rgba(255, 255, 255, 120); }"
                    "QFrame#PlayerBar QSlider::groove:horizontal {"
                    " background: rgba(255, 255, 255, 55); }");
     }
@@ -679,7 +693,7 @@ QString styleSheet()
                 "QLineEdit#GlobalSearch {"
                 " background: qlineargradient(x1:0, y1:0, x2:0, y2:1,"
                 " stop:0 rgba(255, 255, 255, 216), stop:1 rgba(255, 255, 255, 205));"
-                " border: 1px solid rgba(255, 255, 255, 96);"
+                " border: 1px solid rgba(255, 255, 255, 120);"
                 " border-radius: 20px;"
                 " padding: 9px 16px;"
                 " color: #1E1E24;"
@@ -720,7 +734,7 @@ QString styleSheet()
                             "QLineEdit#GlobalSearch {"
                             " background: qlineargradient(x1:0, y1:0, x2:0, y2:1,"
                             " stop:0 %1, stop:1 %2);"
-                            " border: 1px solid rgba(255, 255, 255, 72);"
+                            " border: 1px solid rgba(255, 255, 255, 110);"
                             " border-radius: 20px;"
                             " padding: 9px 16px;"
                             " color: #F5F5F7;"
@@ -780,8 +794,8 @@ QString styleSheet()
                "QFrame#EqCard {"
                " background: qlineargradient(x1:0, y1:0, x2:0, y2:1,"
                " stop:0 rgba(54, 54, 66, 244), stop:1 rgba(28, 28, 38, 248));"
-               " border: 1px solid rgba(255, 255, 255, 52);"
-               " border-radius: 20px; }"
+               " border: 1px solid rgba(255, 255, 255, 64);"
+               " border-radius: 24px; }"
                "QFrame#EqCard QLabel { color: #F5F5F7; background: transparent; }"
                "QFrame#EqCard QLabel#MutedLabel, QFrame#EqCard QLabel#SmallMuted {"
                " color: rgba(255, 255, 255, 165); }"
@@ -800,7 +814,7 @@ QString styleSheet()
                "QFrame#EqCard QPushButton#OutlinePill {"
                " background: transparent;"
                " border: 1px solid rgba(255, 255, 255, 44);"
-               " border-radius: 16px; padding: 7px 16px; color: #F5F5F7; }"
+               " border-radius: 18px; padding: 8px 18px; color: #F5F5F7; }"
                "QFrame#EqCard QPushButton#OutlinePill:hover {"
                " border-color: #FFFFFF; background: rgba(255, 255, 255, 16); }"
                "QFrame#EqCard QToolButton#IconButton:hover {"

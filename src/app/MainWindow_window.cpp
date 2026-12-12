@@ -159,10 +159,10 @@ void MainWindow::regenerateBackdrop()
         source = QImage(24, 24, QImage::Format_RGB32);
         QPainter painter(&source);
         QLinearGradient gradient(0, 0, 24, 24);
-        gradient.setColorAt(0.0, Theme::accent().darker(215));
-        gradient.setColorAt(0.45, QColor("#2E1B40"));
-        gradient.setColorAt(0.75, QColor("#16293A"));
-        gradient.setColorAt(1.0, QColor("#10262B"));
+        gradient.setColorAt(0.0, Theme::accent().darker(155));
+        gradient.setColorAt(0.45, QColor("#3D2560"));
+        gradient.setColorAt(0.75, QColor("#1F4066"));
+        gradient.setColorAt(1.0, QColor("#16424E"));
         painter.fillRect(source.rect(), gradient);
         painter.end();
     }
@@ -192,10 +192,14 @@ void MainWindow::regenerateBackdrop()
         if (!luminances.isEmpty()) {
             std::sort(luminances.begin(), luminances.end());
             const double bright = luminances.at(luminances.size() * 8 / 10);
-            constexpr double kTarget = 0.24;
+            // Android's BLUR_GRADIENT only clamps the gradient colors'
+            // value to 0.58 and adds black 0.05; the wash here just keeps
+            // the brightest areas readable through the glass panels, at
+            // the cost of some artwork color on pale covers.
+            constexpr double kTarget = 0.32;
             constexpr double kWash = 0.04;
             if (bright > kTarget) {
-                const double alpha = qMin(0.85, (bright - kTarget) / (bright - kWash));
+                const double alpha = qMin(0.72, (bright - kTarget) / (bright - kWash));
                 painter.fillRect(backdrop.rect(), QColor(10, 10, 16, qRound(alpha * 255)));
             }
         }
@@ -203,10 +207,10 @@ void MainWindow::regenerateBackdrop()
         // dark glass panels to stay readable while the artwork color
         // shows through (reference-style full-window backdrop). The
         // crossfade animation in paintEvent is unchanged.
-        painter.fillRect(backdrop.rect(), QColor(10, 10, 16, 30));
+        painter.fillRect(backdrop.rect(), QColor(10, 10, 16, 16));
         QLinearGradient wash(0, 0, 0, backdrop.height());
-        wash.setColorAt(0.0, QColor(10, 10, 16, 24));
-        wash.setColorAt(1.0, QColor(10, 10, 16, 8));
+        wash.setColorAt(0.0, QColor(10, 10, 16, 14));
+        wash.setColorAt(1.0, QColor(10, 10, 16, 5));
         painter.fillRect(backdrop.rect(), wash);
         painter.end();
         // Scale to the window here, off the UI thread, so each crossfade

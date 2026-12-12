@@ -146,7 +146,7 @@ FullscreenPlayer::FullscreenPlayer(moodify::AppContext &context, QWidget *parent
     column->addStretch(1);
 
     m_cover = new CoverWidget(m_context, music);
-    m_cover->setCornerRadius(12);
+    m_cover->setCornerRadius(16);
     m_cover->setFixedSize(300, 300);
     auto *coverShadow = new QGraphicsDropShadowEffect(m_cover);
     coverShadow->setBlurRadius(48);
@@ -175,24 +175,8 @@ FullscreenPlayer::FullscreenPlayer(moodify::AppContext &context, QWidget *parent
     column->addSpacing(22);
 
 
-    auto *controls = new QHBoxLayout;
-    controls->setSpacing(6);
-    controls->addStretch(1);
-    m_shuffle = makeControlButton(QStringLiteral("shuffle"), QStringLiteral("Shuffle"), 17);
-    auto *previous = makeControlButton(QStringLiteral("prev"), QStringLiteral("Previous"), 22);
-    m_playPause = makeControlButton(QStringLiteral("play"), QStringLiteral("Play"), 27);
-    auto *next = makeControlButton(QStringLiteral("next"), QStringLiteral("Next"), 22);
-    m_repeat = makeControlButton(QStringLiteral("repeat"), QStringLiteral("Repeat"), 17);
-    controls->addWidget(m_shuffle);
-    controls->addWidget(previous);
-    controls->addWidget(m_playPause);
-    controls->addWidget(next);
-    controls->addWidget(m_repeat);
-    controls->addStretch(1);
-    column->addLayout(controls);
-    column->addSpacing(12);
-
-
+    // Android's player stacks slider + times above the transport row;
+    // the transport itself keeps its desktop-adapted sizes (below).
     auto *progressRow = new QHBoxLayout;
     progressRow->setSpacing(10);
     progressRow->addStretch(1);
@@ -215,8 +199,28 @@ FullscreenPlayer::FullscreenPlayer(moodify::AppContext &context, QWidget *parent
     progressRow->addWidget(m_total);
     progressRow->addStretch(1);
     column->addLayout(progressRow);
-    column->addSpacing(10);
+    column->addSpacing(12);
 
+    // Transport (Android V4 arrangement, desktop-adapted sizes): a
+    // surface-colored play pill whose corners morph with the state,
+    // flanked by translucent skip tiles and smaller toggle tiles.
+    auto *controls = new QHBoxLayout;
+    controls->setSpacing(12);
+    controls->addStretch(1);
+    m_shuffle = makeControlButton(QStringLiteral("shuffle"), QStringLiteral("Shuffle"), 20, 44, 16, 20);
+    auto *previous = makeControlButton(QStringLiteral("prev"), QStringLiteral("Previous"), 26, 52, 18, 38);
+    m_playPause = makeControlButton(QStringLiteral("play"), QStringLiteral("Play"), 36, 72, 40, 255);
+    m_playPause->setIcon(Theme::icon(QStringLiteral("play"), Qt::black, 36));
+    auto *next = makeControlButton(QStringLiteral("next"), QStringLiteral("Next"), 26, 52, 18, 38);
+    m_repeat = makeControlButton(QStringLiteral("repeat"), QStringLiteral("Repeat"), 20, 44, 16, 20);
+    controls->addWidget(m_shuffle);
+    controls->addWidget(previous);
+    controls->addWidget(m_playPause);
+    controls->addWidget(next);
+    controls->addWidget(m_repeat);
+    controls->addStretch(1);
+    column->addLayout(controls);
+    column->addSpacing(16);
 
     auto *volumeRow = new QHBoxLayout;
     volumeRow->setSpacing(8);
@@ -278,7 +282,8 @@ FullscreenPlayer::FullscreenPlayer(moodify::AppContext &context, QWidget *parent
     m_bgFadeAnim = new QVariantAnimation(this);
     m_bgFadeAnim->setStartValue(0.0);
     m_bgFadeAnim->setEndValue(1.0);
-    m_bgFadeAnim->setDuration(480);
+    // Android's player background crossfades over 1000 ms.
+    m_bgFadeAnim->setDuration(1000);
     m_bgFadeAnim->setEasingCurve(Theme::easeOutQuint());
     connect(m_bgFadeAnim, &QVariantAnimation::valueChanged, this,
             [this](const QVariant &value) {
@@ -369,7 +374,7 @@ QToolButton *FullscreenPlayer::makeTopButton(const QString &icon, const QString 
 }
 
 QToolButton *FullscreenPlayer::makeControlButton(const QString &icon,
-                                                const QString &tooltip, int size)
+                                                const QString &tooltip, int size, int extent, int radius, int bgAlpha)
 {
     auto *button = new QToolButton(this);
     button->setIcon(Theme::icon(icon, Qt::white, size));
@@ -377,13 +382,30 @@ QToolButton *FullscreenPlayer::makeControlButton(const QString &icon,
     button->setToolTip(tooltip);
     button->setCursor(Qt::PointingHandCursor);
     button->setAutoRaise(true);
-    const int extent = size + 22;
-    button->setFixedSize(extent, extent);
+    const int buttonExtent = extent >= 0 ? extent : size + 22;
+    const int buttonRadius = radius >= 0 ? radius : buttonExtent / 2;
+    button->setFixedSize(buttonExtent, buttonExtent);
     button->setStyleSheet(QStringLiteral(
-        "QToolButton { border:none; border-radius:%1px; background:transparent; }"
-        "QToolButton:hover { background:rgba(255,255,255,35); }")
-        .arg(extent / 2));
+        "QToolButton { border:none; border-radius:%1px; background:rgba(255,255,255,%2); }"
+        "QToolButton:hover { background:rgba(255,255,255,%3); }"
+        "QToolButton:pressed { background:rgba(255,255,255,%4); }")
+        .arg(buttonRadius)
+        .arg(bgAlpha)
+        .arg(qMin(255, bgAlpha + 30))
+        .arg(qMin(255, bgAlpha + 55)));
     return button;
+}
+
+void FullscreenPlayer::applyPlayRadius(int radius)
+{
+    m_playRadius = radius;
+    if (m_playPause) {
+        m_playPause->setStyleSheet(QStringLiteral(
+            "QToolButton { border:none; border-radius:%1px; background:#FFFFFF; }"
+            "QToolButton:hover { background:#FFFFFF; }"
+            "QToolButton:pressed { background:rgba(255,255,255,200); }")
+            .arg(radius));
+    }
 }
 
 void FullscreenPlayer::updateTrack(const Track &track)
@@ -426,8 +448,21 @@ void FullscreenPlayer::updatePlayback(bool playing)
 {
     m_playing = playing;
     m_playPause->setIcon(
-        Theme::icon(playing ? QStringLiteral("pause") : QStringLiteral("play"), Qt::white, 27));
+        Theme::icon(playing ? QStringLiteral("pause") : QStringLiteral("play"), Qt::black, 36));
     m_playPause->setToolTip(playing ? QStringLiteral("Pause") : QStringLiteral("Play"));
+    // Corner morph (Android: 90 ms linear tween, tighter while playing).
+    const int targetRadius = playing ? 26 : 40;
+    if (!m_playRadiusAnim) {
+        m_playRadiusAnim = new QVariantAnimation(this);
+        m_playRadiusAnim->setDuration(90);
+        m_playRadiusAnim->setEasingCurve(QEasingCurve::Linear);
+        connect(m_playRadiusAnim, &QVariantAnimation::valueChanged, this,
+                [this](const QVariant &value) { applyPlayRadius(value.toInt()); });
+    }
+    m_playRadiusAnim->stop();
+    m_playRadiusAnim->setStartValue(m_playRadius);
+    m_playRadiusAnim->setEndValue(targetRadius);
+    m_playRadiusAnim->start();
     if (!playing)
         smoothTick(); // final sync to the last reported position
     updateSmoothTimer();
@@ -610,8 +645,16 @@ void FullscreenPlayer::updateShuffle(bool enabled)
 {
     m_shuffle->setIcon(Theme::icon(QStringLiteral("shuffle"),
                                    enabled ? QColor(Qt::white)
-                                           : QColor(255, 255, 255, 110),
-                                   17));
+                                           : QColor(255, 255, 255, 153),
+                                   20));
+    // Android toggle tiles: faint ground when off, stronger when on.
+    m_shuffle->setStyleSheet(QStringLiteral(
+        "QToolButton { border:none; border-radius:16px; background:rgba(255,255,255,%1); }"
+        "QToolButton:hover { background:rgba(255,255,255,%2); }"
+        "QToolButton:pressed { background:rgba(255,255,255,%3); }")
+        .arg(enabled ? 51 : 20)
+        .arg(enabled ? 81 : 50)
+        .arg(enabled ? 106 : 75));
     m_shuffle->setToolTip(enabled ? QStringLiteral("Disable shuffle")
                                   : QStringLiteral("Enable shuffle"));
 }
@@ -621,8 +664,15 @@ void FullscreenPlayer::updateRepeat(int mode)
     m_repeat->setIcon(Theme::icon(mode == 2 ? QStringLiteral("repeat-one")
                                             : QStringLiteral("repeat"),
                                   mode > 0 ? QColor(Qt::white)
-                                           : QColor(255, 255, 255, 110),
-                                  17));
+                                           : QColor(255, 255, 255, 153),
+                                  20));
+    m_repeat->setStyleSheet(QStringLiteral(
+        "QToolButton { border:none; border-radius:16px; background:rgba(255,255,255,%1); }"
+        "QToolButton:hover { background:rgba(255,255,255,%2); }"
+        "QToolButton:pressed { background:rgba(255,255,255,%3); }")
+        .arg(mode > 0 ? 51 : 20)
+        .arg(mode > 0 ? 81 : 50)
+        .arg(mode > 0 ? 106 : 75));
     m_repeat->setToolTip(mode == 2 ? QStringLiteral("Repeat one")
                                    : mode == 1 ? QStringLiteral("Repeat all")
                                                : QStringLiteral("Enable repeat"));
@@ -717,7 +767,7 @@ void FullscreenPlayer::resizeEvent(QResizeEvent *event)
     QWidget::resizeEvent(event);
 
     if (m_cover) {
-        const int side = qBound(150, qMin(width() / 5, height() - 460), 400);
+        const int side = qBound(150, qMin(width() / 5, height() - 500), 400);
         m_cover->setFixedSize(side, side);
     }
     if (m_bgDebounce)

@@ -4,6 +4,7 @@
 #include <QWidget>
 
 class QEnterEvent;
+class QMouseEvent;
 class QVariantAnimation;
 namespace moodify {
 struct AppContext;
@@ -33,11 +34,13 @@ protected:
     void paintEvent(QPaintEvent *event) override;
     void enterEvent(QEnterEvent *event) override;
     void leaveEvent(QEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
 
 private:
     QRect playButtonRect() const;
     void animateHover(bool hovered);
+    void animatePress(bool pressed);
 
     moodify::AppContext &m_context;
     QPixmap m_cover;
@@ -61,9 +64,12 @@ private:
     QSize m_liveScaledForSize;
     qint64 m_liveCacheKey = 0;
     bool m_circular = false;
-    int m_radius = 8;
+    // Android list-thumbnail radius (10dp); grid/player callers pass 16.
+    int m_radius = 10;
     bool m_hoverPlay = false;
     bool m_hover = false;
     qreal m_hoverProgress = 0.0;
     QVariantAnimation *m_hoverAnimation = nullptr;
+    qreal m_pressProgress = 0.0;
+    QVariantAnimation *m_pressAnimation = nullptr;
 };

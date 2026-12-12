@@ -49,7 +49,9 @@ protected:
 
 private:
     QToolButton *makeTopButton(const QString &icon, const QString &tooltip);
-    QToolButton *makeControlButton(const QString &icon, const QString &tooltip, int size);
+    QToolButton *makeControlButton(const QString &icon, const QString &tooltip, int size,
+                                   int extent = -1, int radius = -1, int bgAlpha = 0);
+    void applyPlayRadius(int radius);
     void updateTrack(const Track &track);
     void updatePlayback(bool playing);
     void updatePosition(int position, int duration);
@@ -94,6 +96,10 @@ private:
     QToolButton *m_repeat = nullptr;
     QToolButton *m_mute = nullptr;
     QSlider *m_volume = nullptr;
+    // Play-button corner morph (Android: 90 ms tween between the
+    // playing/paused radii), adapted to the desktop button size.
+    int m_playRadius = 40;
+    QVariantAnimation *m_playRadiusAnim = nullptr;
     LyricsPage *m_lyrics = nullptr;
     bool m_seeking = false;
     bool m_playing = false;

@@ -6,6 +6,33 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
+## [3.7.0] - 2026-12-12
+
+### Changed
+- **Android design parity (PC skin)**: the desktop app adopts the
+  Android app's visual language at PC sizes — Poppins typography
+  (bundled font, used by the stylesheet too), M3-expressive shapes
+  (menus 24, dialogs 28, cards/thumbnails 16, stadium list pills),
+  and accent-tinted Settings section titles over grouped-card rows.
+- **Glass that reads as glass**: the floating player bar is a
+  translucent tint over the blurred-artwork backdrop in both modes
+  (bright specular top stop, stronger rim, shadow kept while
+  playing); panel specular edges are stronger and the backdrop wash
+  is lighter so artwork color shows through the frost; the
+  mini-player paints the blurred cover under its tint with a
+  specular rim; player/lyrics backdrops use Android's
+  BLUR_GRADIENT stop ramp (`.55/.48/.42/.38/.35` + black `.05`).
+- **Motion**: backdrop crossfade 420 → 1000 ms and page fade 250 ms
+  from transparent (Android's values); cards/tiles/covers gained
+  Android press-scale feedback (0.96 grid, 0.98 list rows); overlay
+  play buttons are surface-colored circles like Android's; the
+  fullscreen transport adopts Android's arrangement (slider above
+  transport, surface play pill with the 90 ms corner morph,
+  translucent skip/toggle tiles) at desktop sizes.
+- **Lyrics**: distance fade follows Android's ramp toward ~0.10
+  alpha, distant lines get a soft-focus overdraw blur, backdrop
+  crossfade 700 ms.
+
 ## [3.6.0] - 2026-12-11
 
 ### Added

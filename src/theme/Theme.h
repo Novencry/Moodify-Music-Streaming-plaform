@@ -24,8 +24,10 @@ namespace Theme {
 // callers so a clipped page stays concentric with the card.
 constexpr int kContentCardRadius = 24;
 constexpr int kContentCardBorder = 1;
-constexpr int kMediaRadius = 8;
-constexpr int kModalCardRadius = 24;
+// Android grid-thumbnail radius (16dp); list thumbs use 10dp (CoverWidget default).
+constexpr int kMediaRadius = 16;
+// Android dialogs use the expressive extra-large shape (28dp).
+constexpr int kModalCardRadius = 28;
 
 QColor green();
 QColor background();

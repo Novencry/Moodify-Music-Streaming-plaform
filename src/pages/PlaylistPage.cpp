@@ -90,7 +90,7 @@ public:
 
         auto *cover = new CoverWidget(m_context, this);
         cover->setFixedSize(190, 190);
-        cover->setCornerRadius(8);
+        cover->setCornerRadius(16);
         cover->setCover(coverKey, color1, color2);
         layout->addWidget(cover, 0, Qt::AlignBottom);
 
