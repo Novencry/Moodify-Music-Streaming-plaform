@@ -21,6 +21,7 @@
 #include "RadioBrowserClient.h"
 #include "RecommendationClient.h"
 #include "Player.h"
+#include "DiscordBotClient.h"
 #include "ScrobbleClient.h"
 #include "SecureTokenStore.h"
 #include "TogetherSession.h"
@@ -100,6 +101,8 @@ Backend::Backend(QObject *parent)
     m_updateChecker = new UpdateChecker(m_network, this);
     m_notifications = new NotificationService(m_network, this);
     m_scrobbler = new ScrobbleClient(m_network, this);
+    m_discordBot = new DiscordBotClient(m_network, this);
+    m_discordBot->checkStatus();
     m_ai = new AiClient(m_network, this);
     markBackend("remaining clients");
 #ifdef MOODIFY_ARCH_MODULES

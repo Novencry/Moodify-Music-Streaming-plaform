@@ -2,6 +2,7 @@
 #include "AppContext.h"
 
 #include "Backend.h"
+#include "DiscordBotClient.h"
 #include "LocalLibrary.h"
 #include "LocalTagDialog.h"
 #include "ModalDialog.h"
@@ -63,6 +64,85 @@ void rematchSpotifyTrack(moodify::AppContext &context, const Track &track)
     emit player->statusChanged(QStringLiteral("Another match will be used next time"));
 }
 
+// "Play in Discord": the remembered voice channel first, then every voice
+// channel the bot can see (fetched when the submenu opens), then controls
+// for whatever the bot is playing.
+void addDiscordBotMenu(QMenu *menu, DiscordBotClient *bot, const Track &track)
+{
+    // One status call per menu: the answer applies the next time it opens.
+    bot->checkStatus();
+    if (bot->reachability() != DiscordBotClient::Reachability::Online) {
+        QAction *offline = menu->addAction(Theme::icon(QStringLiteral("share"), Theme::muted(), 16),
+                                           QStringLiteral("Play in Discord: Bot offline"));
+        offline->setEnabled(false);
+        return;
+    }
+
+    QMenu *discord = menu->addMenu(Theme::icon(QStringLiteral("share"), Theme::muted(), 16),
+                                   QStringLiteral("Play in Discord"));
+    QPointer<DiscordBotClient> client(bot);
+
+    const DiscordBotClient::Target last = bot->lastTarget();
+    if (last.isValid()) {
+        QAction *again = discord->addAction(
+            QStringLiteral("Play in %1").arg(last.channelName.isEmpty() ? QStringLiteral("last channel")
+                                                                        : last.channelName));
+        QObject::connect(again, &QAction::triggered, discord, [client, last, track] {
+            if (client)
+                client->playIn(last, track);
+        });
+        discord->addSeparator();
+    }
+
+    QAction *loading = discord->addAction(QStringLiteral("Loading voice channels..."));
+    loading->setEnabled(false);
+    QAction *controlsSeparator = discord->addSeparator();
+    const auto addControl = [discord, client](const QString &label, void (DiscordBotClient::*command)()) {
+        QAction *action = discord->addAction(label);
+        QObject::connect(action, &QAction::triggered, discord, [client, command] {
+            if (client)
+                (client.data()->*command)();
+        });
+    };
+    addControl(QStringLiteral("Pause"), &DiscordBotClient::pause);
+    addControl(QStringLiteral("Resume"), &DiscordBotClient::resume);
+    addControl(QStringLiteral("Skip"), &DiscordBotClient::skip);
+    addControl(QStringLiteral("Leave voice channel"), &DiscordBotClient::leave);
+
+    QObject::connect(bot, &DiscordBotClient::guildsReady, discord,
+                     [discord, loading, controlsSeparator, client, track](
+                         const QVector<DiscordBotClient::Guild> &guilds) {
+                         int channels = 0;
+                         for (const DiscordBotClient::Guild &guild : guilds) {
+                             for (const DiscordBotClient::VoiceChannel &channel : guild.voiceChannels) {
+                                 auto *action = new QAction(
+                                     QStringLiteral("%1 / %2").arg(guild.name, channel.name), discord);
+                                 const DiscordBotClient::Target target{guild.id, channel.id, channel.name};
+                                 QObject::connect(action, &QAction::triggered, discord,
+                                                  [client, target, track] {
+                                                      if (client)
+                                                          client->playIn(target, track);
+                                                  });
+                                 discord->insertAction(controlsSeparator, action);
+                                 ++channels;
+                             }
+                         }
+                         loading->setText(channels == 0
+                                              ? QStringLiteral("No voice channels in allowed servers")
+                                              : QStringLiteral("Choose a voice channel:"));
+                     });
+    QObject::connect(bot, &DiscordBotClient::guildsFailed, discord,
+                     [loading, client](const QString &message) {
+                         const bool offline = client
+                             && client->reachability() == DiscordBotClient::Reachability::Offline;
+                         loading->setText(offline ? QStringLiteral("Bot offline") : message);
+                     });
+    QObject::connect(discord, &QMenu::aboutToShow, discord, [client] {
+        if (client)
+            client->fetchGuilds();
+    }, Qt::SingleShotConnection);
+}
+
 }
 
 void show(moodify::AppContext &context, QWidget *parent, const Track &track,
@@ -98,6 +178,9 @@ void show(moodify::AppContext &context, QWidget *parent, const Track &track,
     QObject::connect(radioAction, &QAction::triggered, menu, [&context, track] {
         context.playerController.startRadio(track);
     });
+
+    if (DiscordBotClient *bot = context.backend.discordBot(); bot && bot->isPaired())
+        addDiscordBotMenu(menu, bot, track);
 
     if (localPlaylistId >= 0) {
         QAction *removeAction = menu->addAction(QStringLiteral("Remove from playlist"));

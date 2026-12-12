@@ -58,6 +58,9 @@ moodify_add_test(locallibrary SOURCES tst_locallibrary.cpp SQLITE)
 # SecureTokenStore: DPAPI round-trip, legacy plaintext migration.
 moodify_add_test(securetokenstore SOURCES tst_securetokenstore.cpp)
 
+# DiscordBotClient: request building and track payloads for the voice bot.
+moodify_add_test(discordbotclient SOURCES tst_discordbotclient.cpp)
+
 # NotificationService: dedup/read-state/persistence against QSettings
 # (no network: refresh() with a null network manager is a no-op).
 moodify_add_test(notifications SOURCES tst_notifications.cpp)

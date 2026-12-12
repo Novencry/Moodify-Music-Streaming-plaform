@@ -1,0 +1,36 @@
+// Discord close code for an invalid or reset bot token.
+const INVALID_TOKEN_CLOSE = 4004;
+
+export function describeLoginFailure(error) {
+  const code = error?.code;
+  if (code === 'TokenInvalid' || code === INVALID_TOKEN_CLOSE || /invalid token/i.test(error?.message ?? '')) {
+    return 'Discord rejected DISCORD_BOT_TOKEN (invalid or reset). Copy a new token from the Developer Portal into bot/.env.';
+  }
+  if (code === 'DisallowedIntents' || code === 4014) {
+    return 'Discord refused the requested gateway intents. Check the bot settings in the Developer Portal.';
+  }
+  return `Could not log in to Discord: ${error?.message ?? error}`;
+}
+
+// One login attempt. On failure the process exits with a clear message;
+// there is deliberately no retry loop, so a bad token never hammers Discord.
+export async function loginOnce({ client, token, exit, log = console.error }) {
+  try {
+    await client.login(token);
+    return true;
+  } catch (error) {
+    log(`[bot] Not starting: ${describeLoginFailure(error)}`);
+    exit(1);
+    return false;
+  }
+}
+
+// A token revoked while running closes the gateway with 4004: stop instead
+// of reconnecting.
+export function exitOnRevokedToken({ client, exit, log = console.error }) {
+  client.on('shardDisconnect', (event) => {
+    if (event?.code !== INVALID_TOKEN_CLOSE) return;
+    log(`[bot] Stopping: ${describeLoginFailure({ code: INVALID_TOKEN_CLOSE })}`);
+    exit(1);
+  });
+}

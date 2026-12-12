@@ -936,6 +936,7 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
     addRow(tr("Discord account"),
            tr("Sign in with Discord (opens the Discord authorization page in your browser)"),
            discordControl, QStringLiteral("discord connect login oauth sign in account authorization url"));
+    addDiscordBotSection(columnWidget);
 
     addSection(tr("Scrobbling (ListenBrainz)"), true);
     auto *scrobbleToggle = addToggleRow(

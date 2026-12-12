@@ -1,0 +1,196 @@
+#include "DiscordBotClient.h"
+#include "DiscordBotSetup.h"
+
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkRequest>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QtTest>
+
+using namespace moodify;
+
+class TestDiscordBotClient : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void addressValidation()
+    {
+        QVERIFY(DiscordBotClient::isValidAddress(QStringLiteral("http://127.0.0.1:7837")));
+        QVERIFY(DiscordBotClient::isValidAddress(QStringLiteral("https://bot.example.com/moodify")));
+        QVERIFY(!DiscordBotClient::isValidAddress(QString()));
+        QVERIFY(!DiscordBotClient::isValidAddress(QStringLiteral("127.0.0.1:7837")));
+        QVERIFY(!DiscordBotClient::isValidAddress(QStringLiteral("file:///C:/x")));
+        QVERIFY(!DiscordBotClient::isValidAddress(QStringLiteral("http://user:pw@host")));
+        QVERIFY(!DiscordBotClient::isValidAddress(QStringLiteral("http://host/?x=1")));
+    }
+
+    void requestCarriesTokenAndJson()
+    {
+        const QNetworkRequest request = DiscordBotClient::buildRequest(
+            QUrl(QStringLiteral("http://127.0.0.1:7837/")), QStringLiteral("/play"), QStringLiteral("tok"));
+        QCOMPARE(request.url().toString(), QStringLiteral("http://127.0.0.1:7837/play"));
+        QCOMPARE(request.rawHeader("Authorization"), QByteArray("Bearer tok"));
+        QCOMPARE(request.header(QNetworkRequest::ContentTypeHeader).toString(), QStringLiteral("application/json"));
+        QVERIFY(!request.hasRawHeader("Origin"));
+        QCOMPARE(request.attribute(QNetworkRequest::RedirectPolicyAttribute).toInt(),
+                 int(QNetworkRequest::ManualRedirectPolicy));
+    }
+
+    void requestKeepsBasePathAndQuery()
+    {
+        const QNetworkRequest request = DiscordBotClient::buildRequest(
+            QUrl(QStringLiteral("https://h/moodify")), QStringLiteral("/state?guildId=123"), QString());
+        QCOMPARE(request.url().toString(), QStringLiteral("https://h/moodify/state?guildId=123"));
+        QVERIFY(!request.hasRawHeader("Authorization"));
+    }
+
+    void youtubeTrackSendsItsId()
+    {
+        Track track;
+        track.source = TrackSource::YouTube;
+        track.id = QStringLiteral("dQw4w9WgXcQ");
+        track.title = QStringLiteral("Song");
+        track.artist = QStringLiteral("Band");
+        track.durationSec = 213;
+        const QJsonObject payload = DiscordBotClient::trackPayload(track);
+        QCOMPARE(payload.value(QStringLiteral("youtubeId")).toString(), track.id);
+        QCOMPARE(payload.value(QStringLiteral("title")).toString(), track.title);
+        QCOMPARE(payload.value(QStringLiteral("artist")).toString(), track.artist);
+        QCOMPARE(payload.value(QStringLiteral("durationSec")).toInt(), 213);
+    }
+
+    void spotifyTrackUsesCachedMatchOrMetadata()
+    {
+        Track track;
+        track.source = TrackSource::Spotify;
+        track.id = QStringLiteral("4uLU6hMCjMI75M1A2tKUQC");
+        track.title = QStringLiteral("Song");
+        QVERIFY(!DiscordBotClient::trackPayload(track).contains(QStringLiteral("youtubeId")));
+        QCOMPARE(DiscordBotClient::trackPayload(track, QStringLiteral("abcdefghijk"))
+                     .value(QStringLiteral("youtubeId")).toString(),
+                 QStringLiteral("abcdefghijk"));
+        QVERIFY(!DiscordBotClient::trackPayload(track, QStringLiteral("not-an-id"))
+                     .contains(QStringLiteral("youtubeId")));
+    }
+
+    void localFileIdIsNotSentAsYoutubeId()
+    {
+        Track track;
+        track.id = QStringLiteral("local:C:/Music/a.mp3");
+        track.title = QStringLiteral("A");
+        const QJsonObject payload = DiscordBotClient::trackPayload(track);
+        QVERIFY(!payload.contains(QStringLiteral("youtubeId")));
+        QVERIFY(!payload.contains(QStringLiteral("durationSec")));
+    }
+
+    void reachabilityFromReplies()
+    {
+        using R = DiscordBotClient::Reachability;
+        QCOMPARE(DiscordBotClient::reachabilityFor(200), R::Online);
+        QCOMPARE(DiscordBotClient::reachabilityFor(0), R::Offline);
+        QCOMPARE(DiscordBotClient::reachabilityFor(502), R::Offline);
+        QCOMPARE(DiscordBotClient::reachabilityFor(401), R::Unpaired);
+        QCOMPARE(DiscordBotClient::reachabilityFor(409), R::Online);
+    }
+
+    // Real socket to a closed localhost port: no bot, no Discord. Settings go
+    // to this test executable's own QSettings scope.
+    void unreachableBotReportsOffline()
+    {
+        QNetworkAccessManager network;
+        DiscordBotClient client(&network);
+        QVERIFY(client.setAddress(QStringLiteral("http://127.0.0.1:1")));
+        QSignalSpy finished(&client, &DiscordBotClient::pairingFinished);
+        client.pair(QStringLiteral("123456"));
+        QVERIFY(finished.wait(20000));
+        QCOMPARE(finished.at(0).at(0).toBool(), false);
+        QVERIFY(finished.at(0).at(1).toString().contains(QStringLiteral("offline")));
+        QCOMPARE(client.reachability(), DiscordBotClient::Reachability::Offline);
+        QVERIFY(!client.isPaired());
+    }
+
+    void inviteUrlAsksOnlyForVoice()
+    {
+        const QString url = DiscordBotSetup::inviteUrl(QStringLiteral(" 123456789012345678 "));
+        QCOMPARE(url, QStringLiteral("https://discord.com/oauth2/authorize?client_id=123456789012345678"
+                                     "&scope=bot&permissions=3145728"));
+        QCOMPARE(DiscordBotSetup::kInvitePermissions, qint64(1048576 + 2097152));
+        QVERIFY(DiscordBotSetup::inviteUrl(QStringLiteral("abc")).isEmpty());
+        QVERIFY(DiscordBotSetup::inviteUrl(QStringLiteral("123&scope=admin")).isEmpty());
+    }
+
+    void envValuesReplaceInPlaceAndAppend()
+    {
+        const QString before = QStringLiteral("# comment\r\nDISCORD_BOT_TOKEN=\r\nBOT_PORT=7837\r\n");
+        const QString after = DiscordBotSetup::withEnvValues(
+            before, {{QStringLiteral("DISCORD_BOT_TOKEN"), QStringLiteral("abc\nEVIL=1")},
+                     {QStringLiteral("ALLOWED_GUILD_IDS"), QStringLiteral("1,2")}});
+        QCOMPARE(after, QStringLiteral("# comment\nDISCORD_BOT_TOKEN=abcEVIL=1\nBOT_PORT=7837\nALLOWED_GUILD_IDS=1,2\n"));
+        QCOMPARE(DiscordBotSetup::envValue(after, QStringLiteral("BOT_PORT")), QStringLiteral("7837"));
+        QVERIFY(DiscordBotSetup::envValue(after, QStringLiteral("EVIL")).isEmpty());
+    }
+
+    void botFolderSetupRoundTrip()
+    {
+        QTemporaryDir repo;
+        QVERIFY(repo.isValid());
+        QDir root(repo.path());
+        QVERIFY(root.mkpath(QStringLiteral("bot/src")));
+        QVERIFY(root.mkpath(QStringLiteral("build")));
+        for (const QString &file : {QStringLiteral("bot/src/index.js"), QStringLiteral("bot/package.json")}) {
+            QFile f(root.filePath(file));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+        }
+        {
+            QFile example(root.filePath(QStringLiteral("bot/.env.example")));
+            QVERIFY(example.open(QIODevice::WriteOnly));
+            example.write("DISCORD_BOT_TOKEN=\nALLOWED_GUILD_IDS=\n");
+        }
+        const QString botDir = DiscordBotSetup::findBotDir(root.filePath(QStringLiteral("build")));
+        QCOMPARE(QDir::cleanPath(QDir::fromNativeSeparators(botDir)), QDir::cleanPath(root.filePath(QStringLiteral("bot"))));
+        QVERIFY(DiscordBotSetup::findBotDir(QDir::tempPath() + QStringLiteral("/no-such-place")).isEmpty());
+
+        QString error;
+        QVERIFY(DiscordBotSetup::writeEnv(botDir, {{QStringLiteral("ALLOWED_GUILD_IDS"),
+                                                    QStringLiteral("123456789012345678,bad")}}, &error));
+        QCOMPARE(DiscordBotSetup::allowedGuildIds(botDir), QStringList{QStringLiteral("123456789012345678")});
+
+        QVERIFY(DiscordBotSetup::readPairingCode(botDir).isEmpty());
+        QVERIFY(root.mkpath(QStringLiteral("bot/data")));
+        QFile code(root.filePath(QStringLiteral("bot/data/pairing-code")));
+        QVERIFY(code.open(QIODevice::WriteOnly));
+        code.write("042137\n2026-12-12T10:00:00.000Z\n");
+        code.close();
+        QCOMPARE(DiscordBotSetup::readPairingCode(botDir), QStringLiteral("042137"));
+        QVERIFY(!DiscordBotSetup::writeEnv(repo.path(), {}, &error));
+    }
+
+    void guildsParse()
+    {
+        const QJsonObject reply{{QStringLiteral("guilds"),
+                                 QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("1")},
+                                                        {QStringLiteral("name"), QStringLiteral("Home")},
+                                                        {QStringLiteral("voiceChannels"),
+                                                         QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("2")},
+                                                                                {QStringLiteral("name"), QStringLiteral("General")}},
+                                                                    QJsonObject{{QStringLiteral("name"), QStringLiteral("no id")}}}}},
+                                            QJsonObject{{QStringLiteral("name"), QStringLiteral("no id")}}}}};
+        const auto guilds = DiscordBotClient::parseGuilds(reply);
+        QCOMPARE(guilds.size(), 1);
+        QCOMPARE(guilds.at(0).name, QStringLiteral("Home"));
+        QCOMPARE(guilds.at(0).voiceChannels.size(), 1);
+        QCOMPARE(guilds.at(0).voiceChannels.at(0).name, QStringLiteral("General"));
+        QVERIFY(guilds.at(0).allowed);
+        const auto setup = DiscordBotClient::parseGuilds(QJsonObject{
+            {QStringLiteral("guilds"), QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("9")},
+                                                              {QStringLiteral("allowed"), false}}}}});
+        QCOMPARE(setup.size(), 1);
+        QVERIFY(!setup.at(0).allowed);
+    }
+};
+
+QTEST_GUILESS_MAIN(TestDiscordBotClient)
+#include "tst_discordbotclient.moc"

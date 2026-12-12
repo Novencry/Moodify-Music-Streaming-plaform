@@ -4,6 +4,8 @@
 #include <QVector>
 #include <QWidget>
 
+#include <functional>
+
 class QLabel;
 class QLineEdit;
 class QVBoxLayout;
@@ -31,6 +33,9 @@ signals:
     // main window recreates itself so every widget retranslates.
     void languageChanged();
 
+protected:
+    void showEvent(QShowEvent *event) override;
+
 private:
     struct Section {
         QWidget *header = nullptr;
@@ -51,6 +56,8 @@ private:
                                const QString &extraKeywords = {},
                                const QString &settingsKey = {}, bool developerOnly = false);
     void filterRows(const QString &text);
+    // Discord voice bot setup and pairing (SettingsDiscordBot.cpp).
+    void addDiscordBotSection(QWidget *columnWidget);
 
     moodify::AppContext &m_context;
     QVBoxLayout *m_column = nullptr;
@@ -58,5 +65,6 @@ private:
     QVector<Row> m_rows;
     QVector<Section> m_sections;
     QLabel *m_noResults = nullptr;
+    std::function<void()> m_restartDiscordBot;
     bool m_developerMode = false;
 };

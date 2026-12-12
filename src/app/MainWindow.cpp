@@ -16,6 +16,7 @@
 #include "DeezerAlbumClient.h"
 #include "DjNarration.h"
 #include "ListeningStats.h"
+#include "DiscordBotClient.h"
 #include "DiscordRichPresence.h"
 #include "EqualizerPage.h"
 #include "FullscreenPlayer.h"
@@ -1763,6 +1764,11 @@ void MainWindow::connectSignals()
             });
     if (discordPlayer->hasTrack() && discordPlayer->isPlaying())
         publishDiscordTrack();
+
+    connect(m_context.backend.discordBot(), &DiscordBotClient::statusMessage, this,
+            [this](const QString &message) {
+                emit m_context.playerController.statusChanged(message);
+            });
 
     connect(&m_context.backend, &Backend::discordJoinRequested, this,
             [this](const QString &userId, const QString &username) {

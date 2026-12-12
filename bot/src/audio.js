@@ -1,0 +1,119 @@
+import { spawn } from 'node:child_process';
+import { pickSearchMatch } from './match.js';
+import { BotError } from './errors.js';
+
+const SEARCH_RESULTS = 5;
+
+function runCapture(command, args, { timeoutMs = 30_000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    let stdout = '';
+    let stderr = '';
+    const timer = setTimeout(() => child.kill(), timeoutMs);
+    child.stdout.on('data', (chunk) => { stdout += chunk; });
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    child.on('error', (error) => { clearTimeout(timer); reject(error); });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (code === 0) resolve(stdout);
+      else reject(new Error(`${command} exited with ${code}: ${stderr.trim().slice(0, 300)}`));
+    });
+  });
+}
+
+export function parseSearchOutput(stdout) {
+  return stdout
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .flatMap((line) => {
+      try {
+        const entry = JSON.parse(line);
+        return typeof entry.id === 'string' ? [{ id: entry.id, durationSec: Number(entry.duration) || 0 }] : [];
+      } catch {
+        return [];
+      }
+    });
+}
+
+export function searchQuery(track) {
+  return `ytsearch${SEARCH_RESULTS}:${[track.artist, track.title].filter(Boolean).join(' ')}`;
+}
+
+export const OPUS_FORMAT = 'bestaudio[acodec=opus]';
+
+// Resolves true once the process has written its first bytes (left unread
+// in the stream), false if it exits or fails to start before that.
+export function firstOutput(child) {
+  return new Promise((resolve) => {
+    const done = (value) => {
+      child.stdout.off('readable', onReadable);
+      child.off('close', onEnd);
+      child.off('error', onEnd);
+      resolve(value);
+    };
+    const onReadable = () => done(child.stdout.readableLength > 0);
+    const onEnd = () => done(false);
+    child.stdout.once('readable', onReadable);
+    child.once('close', onEnd);
+    child.once('error', onEnd);
+  });
+}
+
+export function createAudioSource({ ytDlpPath, ffmpegPath, run = runCapture, spawnProcess = spawn }) {
+  async function resolveVideoId(track) {
+    if (track.youtubeId) return track.youtubeId;
+    let stdout;
+    try {
+      stdout = await run(ytDlpPath, ['--dump-json', '--flat-playlist', '--no-warnings', '--', searchQuery(track)]);
+    } catch (error) {
+      console.error('[audio] search failed:', error.message);
+      throw new BotError('The bot could not search YouTube (is yt-dlp installed and up to date?).');
+    }
+    const candidates = parseSearchOutput(stdout);
+    const index = pickSearchMatch(candidates, track.durationSec);
+    if (index < 0) throw new BotError(`No YouTube match for "${track.title}".`);
+    return candidates[index].id;
+  }
+
+  // Normal path: YouTube's own webm/opus stream goes straight to Discord
+  // (StreamType.WebmOpus is demuxed, never decoded or re-encoded), so one
+  // yt-dlp process is the whole pipeline. Only when a video has no opus
+  // format does ffmpeg transcode to Ogg Opus.
+  async function open(videoId) {
+    const url = `https://www.youtube.com/watch?v=${videoId}`;
+    const direct = spawnProcess(
+      ytDlpPath,
+      ['-f', OPUS_FORMAT, '--no-playlist', '--quiet', '--no-warnings', '--no-part', '-o', '-', '--', url],
+      { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true },
+    );
+    if (await firstOutput(direct)) {
+      return { stream: direct.stdout, inputType: 'webm/opus', stop: () => direct.kill() };
+    }
+    direct.kill();
+
+    const ytdlp = spawnProcess(
+      ytDlpPath,
+      ['-f', 'bestaudio/best', '--no-playlist', '--quiet', '--no-warnings', '--no-part', '-o', '-', '--', url],
+      { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true },
+    );
+    const ffmpeg = spawnProcess(
+      ffmpegPath,
+      ['-loglevel', 'error', '-i', 'pipe:0', '-vn', '-c:a', 'libopus', '-b:a', '128k', '-f', 'ogg', 'pipe:1'],
+      { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true },
+    );
+    ytdlp.stdout.pipe(ffmpeg.stdin);
+    ffmpeg.stdin.on('error', () => {});
+    ffmpeg.on('error', (error) => console.error('[audio] ffmpeg failed to start:', error.message));
+    return {
+      stream: ffmpeg.stdout,
+      inputType: 'ogg/opus',
+      stop() {
+        ytdlp.kill();
+        ffmpeg.kill();
+      },
+    };
+  }
+
+  return { resolveVideoId, open };
+}
