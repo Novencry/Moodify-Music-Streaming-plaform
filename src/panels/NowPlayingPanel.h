@@ -78,6 +78,8 @@ private:
     QLabel *m_artist = nullptr;
     QLabel *m_bio = nullptr;
     QLabel *m_credits = nullptr;
+    QWidget *m_bioCard = nullptr;
+    QWidget *m_creditsCard = nullptr;
     TrackRowWidget *m_nextRow = nullptr;
     QLabel *m_nextHeader = nullptr;
     QLabel *m_videoTitle = nullptr;

@@ -17,6 +17,7 @@
 #include "DjNarration.h"
 #include "ListeningStats.h"
 #include "DiscordBotClient.h"
+#include "DiscordRemote.h"
 #include "DiscordRichPresence.h"
 #include "EqualizerPage.h"
 #include "FullscreenPlayer.h"
@@ -1769,6 +1770,17 @@ void MainWindow::connectSignals()
             [this](const QString &message) {
                 emit m_context.playerController.noticeShown(message);
             });
+    if (DiscordRemote *remote = m_context.backend.discordRemote()) {
+        connect(remote, &DiscordRemote::notice, this, [this](const QString &text) {
+            emit m_context.playerController.noticeShown(text);
+        });
+        // The voice channel is the speaker now: local playback pauses so the
+        // song is not heard twice.
+        connect(remote, &DiscordRemote::stateChanged, this, [this, remote] {
+            if (remote->isActive() && m_context.playerController.isPlaying())
+                m_context.playerController.togglePlay();
+        });
+    }
 
     connect(&m_context.backend, &Backend::discordJoinRequested, this,
             [this](const QString &userId, const QString &username) {

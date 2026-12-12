@@ -395,6 +395,12 @@ PlaylistPage::PlaylistPage(moodify::AppContext &context, const AlbumInfo &album,
           album.color1, album.color2, album.title, album.tracks);
 }
 
+void PlaylistPage::setEmptyText(const QString &text)
+{
+    if (m_emptyLabel)
+        m_emptyLabel->setText(text);
+}
+
 void PlaylistPage::setLocalPlaylistId(int playlistId)
 {
     m_localPlaylistId = playlistId;
@@ -417,8 +423,12 @@ void PlaylistPage::setTracks(const QVector<Track> &tracks)
     m_tracks = filteredTracks(tracks);
     for (const Track &track : m_tracks)
         m_context.artworkCache.requestArtwork(track);
-    if (m_table)
+    if (m_table) {
         m_table->setTracks(m_tracks);
+        m_table->setVisible(!m_tracks.isEmpty());
+    }
+    if (m_emptyLabel)
+        m_emptyLabel->setVisible(m_tracks.isEmpty());
     refreshDownloadButton();
     if (m_header && m_metaFormatter) {
 
@@ -656,6 +666,14 @@ void PlaylistPage::setup(const QString &badge, const QString &title, const QStri
     m_table = new TrackTableView(m_context, this);
     m_table->setTracks(m_tracks);
     root->addWidget(m_table, 1);
+    m_emptyLabel = new QLabel(tr("No songs here yet."), this);
+    m_emptyLabel->setObjectName(QStringLiteral("SmallMuted"));
+    m_emptyLabel->setAlignment(Qt::AlignHCenter | Qt::AlignTop);
+    m_emptyLabel->setWordWrap(true);
+    m_emptyLabel->setContentsMargins(24, 48, 24, 0);
+    root->addWidget(m_emptyLabel, 1);
+    m_table->setVisible(!m_tracks.isEmpty());
+    m_emptyLabel->setVisible(m_tracks.isEmpty());
 
     PlayerController *player = &m_context.playerController;
     connect(playButton, &QPushButton::clicked, this, [this] {

@@ -1,4 +1,5 @@
 #include "MediaCardWidget.h"
+#include "CardKeyboard.h"
 #include "AppContext.h"
 
 #include "ArtworkCache.h"
@@ -24,6 +25,7 @@ MediaCardWidget::MediaCardWidget(moodify::AppContext &context, QWidget *parent)
     , m_context(context)
 {
     setCursor(Qt::PointingHandCursor);
+    CardKeyboard::enable(this);
     setAttribute(Qt::WA_Hover);
     setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 
@@ -83,6 +85,7 @@ void MediaCardWidget::setData(const CardData &data)
 {
     m_data = data;
     setToolTip(data.title);
+    setAccessibleName(data.title);
     m_context.artworkCache.requestArtwork(data.representative);
     m_context.artworkCache.registerInterest(ArtworkCache::keyFor(data.representative), this);
     m_coverCache = QPixmap();
@@ -224,6 +227,7 @@ void MediaCardWidget::paintEvent(QPaintEvent *)
                                                              textWidth);
     painter.drawText(QRect(12, titleY + 20, textWidth, 18),
                      m_data.circular ? Qt::AlignHCenter : Qt::AlignLeft, subtitle);
+    CardKeyboard::paintFocusRing(this, painter, Theme::kMediaRadius);
 }
 
 void MediaCardWidget::enterEvent(QEnterEvent *event)
@@ -255,14 +259,26 @@ void MediaCardWidget::mouseReleaseEvent(QMouseEvent *event)
         // (e.g. play history changed -> Recently played rebuild), deleting
         // this card while its release handler is still on the stack.
         const QPointer<MediaCardWidget> self(this);
-        if (m_hover && playButtonRect().contains(event->position().toPoint()))
+        const QPoint pos = event->position().toPoint();
+        if (!rect().contains(pos)) {
+            // Dragged off the card before releasing: no click.
+        } else if (m_hover && playButtonRect().contains(pos)) {
             emit playRequested();
-        else
+        } else {
             emit activated();
+        }
         if (!self)
             return;
     }
     QWidget::mouseReleaseEvent(event);
+}
+
+void MediaCardWidget::keyPressEvent(QKeyEvent *event)
+{
+    if (CardKeyboard::isActivationKey(event))
+        emit activated();
+    else
+        QWidget::keyPressEvent(event);
 }
 
 // A press can end without a release reaching this widget (hidden,

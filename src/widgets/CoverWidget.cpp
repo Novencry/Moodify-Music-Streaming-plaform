@@ -264,7 +264,8 @@ void CoverWidget::mouseReleaseEvent(QMouseEvent *event)
     if (event->button() == Qt::LeftButton) {
         animatePress(false);
         const QPointer<CoverWidget> self(this);
-        emit clicked();
+        if (rect().contains(event->position().toPoint()))
+            emit clicked();
         if (!self)
             return;
     }

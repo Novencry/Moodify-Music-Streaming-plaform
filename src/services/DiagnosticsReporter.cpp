@@ -64,10 +64,12 @@ QString scrubLogText(const QString &text)
     static const QRegularExpression urlQuery(
         QStringLiteral(R"((https?://[^\s?'\"]+)\?[^\s'\"]*)"));
     scrubbed.replace(urlQuery, QStringLiteral("\\1"));
+    // To the end of the line (or a closing quote), not the first space:
+    // folder names like "John Smith" contain spaces.
     static const QRegularExpression drivePath(
-        QStringLiteral(R"((?<![A-Za-z0-9])[A-Za-z]:[\\/][^\s"']*)"));
+        QStringLiteral(R"((?<![A-Za-z0-9])[A-Za-z]:[\\/][^\r\n"']*)"));
     scrubbed.replace(drivePath, QStringLiteral("<path>"));
-    static const QRegularExpression uncPath(QStringLiteral(R"(\\\\[^\s"']+)"));
+    static const QRegularExpression uncPath(QStringLiteral(R"(\\\\[^\r\n"']+)"));
     scrubbed.replace(uncPath, QStringLiteral("<path>"));
     return scrubbed;
 }

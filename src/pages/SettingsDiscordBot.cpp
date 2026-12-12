@@ -5,11 +5,14 @@
 #include "DiscordBotClient.h"
 #include "DiscordBotSetup.h"
 #include "MnemonicText.h"
+#include "PlayerController.h"
 
 #include <QCheckBox>
+#include <memory>
 #include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDir>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
@@ -17,6 +20,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPointer>
+#include <QDebug>
 #include <QProcess>
 #include <QPushButton>
 #include <QSettings>
@@ -78,10 +82,13 @@ bool isLoopbackAddress(const QString &address)
 
 // Runs one helper process (npm, the start script) without blocking the UI.
 void runProcess(QObject *owner, const QString &program, const QStringList &arguments,
-                const QString &workingDir, std::function<void(bool ok, const QString &output)> done)
+                const QString &workingDir, std::function<void(bool ok, const QString &output)> done,
+                const QProcessEnvironment &environment = {})
 {
     auto *process = new QProcess(owner);
     process->setWorkingDirectory(workingDir);
+    if (!environment.isEmpty())
+        process->setProcessEnvironment(environment);
     process->setProcessChannelMode(QProcess::MergedChannels);
     QObject::connect(process, &QProcess::finished, owner, [process, done](int exitCode, QProcess::ExitStatus status) {
         const QString output = QString::fromLocal8Bit(process->readAll()).trimmed();
@@ -126,12 +133,20 @@ void SettingsPage::addDiscordBotSection(QWidget *columnWidget)
     }
     folderEdit->setPlaceholderText(tr("Folder that contains the bot (bot\\src\\index.js)"));
     const auto botDir = [folderEdit] { return folderEdit->text().trimmed(); };
+    // A token saved by an earlier version lives in bot/.env: move it into the
+    // encrypted store once (Start passes it to the bot from there).
+    if (DiscordBotSetup::isBotDir(botDir())) {
+        QString moveError;
+        DiscordBotSetup::moveEnvTokenToStore(botDir(), &moveError);
+        if (!moveError.isEmpty())
+            qWarning() << "Discord bot: could not remove the token from bot/.env:" << moveError;
+    }
     {
         QVBoxLayout *layout = nullptr;
         QWidget *control = column(columnWidget, &layout);
         QHBoxLayout *line = row(layout);
         folderEdit->setParent(control);
-        folderEdit->setFixedWidth(270);
+        folderEdit->setMinimumWidth(270);
         auto *browse = pillButton(tr("Browse..."), control);
         line->addWidget(folderEdit);
         line->addWidget(browse);
@@ -161,25 +176,27 @@ void SettingsPage::addDiscordBotSection(QWidget *columnWidget)
         portalRow->addWidget(portal);
         portalRow->addStretch(1);
 
-        QHBoxLayout *inviteRow = row(layout);
-        auto *appIdEdit = new QLineEdit(control);
-        appIdEdit->setFixedWidth(200);
-        appIdEdit->setPlaceholderText(tr("Application ID"));
-        appIdEdit->setText(QSettings().value(kApplicationIdKey).toString());
-        auto *invite = pillButton(tr("2. Invite to a server"), control);
-        inviteRow->addWidget(appIdEdit);
-        inviteRow->addWidget(invite);
-        inviteRow->addStretch(1);
-
         QHBoxLayout *tokenRow = row(layout);
         auto *tokenEdit = new QLineEdit(control);
-        tokenEdit->setFixedWidth(200);
+        tokenEdit->setMinimumWidth(200);
         tokenEdit->setEchoMode(QLineEdit::Password);
-        tokenEdit->setPlaceholderText(tr("Bot token"));
-        auto *saveToken = pillButton(tr("3. Save token to bot folder"), control);
+        tokenEdit->setPlaceholderText(DiscordBotSetup::hasBotToken(botDir()) ? tr("Token saved (paste to replace)")
+                                                                             : tr("Bot token"));
+        auto *saveToken = pillButton(tr("2. Save bot token"), control);
         tokenRow->addWidget(tokenEdit);
         tokenRow->addWidget(saveToken);
         tokenRow->addStretch(1);
+
+        // Filled in from the token; editable in case a token's id differs.
+        QHBoxLayout *inviteRow = row(layout);
+        auto *appIdEdit = new QLineEdit(control);
+        appIdEdit->setMinimumWidth(200);
+        appIdEdit->setPlaceholderText(tr("Application ID (filled in from the token)"));
+        appIdEdit->setText(QSettings().value(kApplicationIdKey).toString());
+        auto *invite = pillButton(tr("3. Invite to a server"), control);
+        inviteRow->addWidget(appIdEdit);
+        inviteRow->addWidget(invite);
+        inviteRow->addStretch(1);
 
         auto *status = mutedLabel(control);
         layout->addWidget(status);
@@ -197,19 +214,39 @@ void SettingsPage::addDiscordBotSection(QWidget *columnWidget)
             QDesktopServices::openUrl(QUrl(url));
             status->setText(tr("Pick your server in the browser. The bot only asks for Connect and Speak."));
         });
-        connect(saveToken, &QPushButton::clicked, this, [botDir, tokenEdit, status] {
+        connect(saveToken, &QPushButton::clicked, this, [botDir, tokenEdit, appIdEdit, status] {
             const QString token = tokenEdit->text().trimmed();
             if (token.isEmpty())
                 return;
+            if (!DiscordBotSetup::isBotDir(botDir())) {
+                status->setText(tr("Choose the bot folder first."));
+                return;
+            }
+            // An older token still in bot/.env is cleared first, so the new
+            // one stored next is the only copy.
             QString error;
-            const bool ok = DiscordBotSetup::writeEnv(botDir(), {{QStringLiteral("DISCORD_BOT_TOKEN"), token}}, &error);
+            DiscordBotSetup::moveEnvTokenToStore(botDir(), &error);
+            QString storeError;
+            if (!DiscordBotSetup::storeBotToken(botDir(), token, &storeError)) {
+                status->setText(tr("Could not save the token: %1").arg(storeError.toHtmlEscaped()));
+                return;
+            }
             tokenEdit->clear();
-            status->setText(ok ? tr("Token saved to %1 only. Restart the bot if it is running.")
-                                     .arg(DiscordBotSetup::envFilePath(botDir()).toHtmlEscaped())
-                               : tr("Could not save the token: %1").arg(error.toHtmlEscaped()));
+            tokenEdit->setPlaceholderText(tr("Token saved (paste to replace)"));
+            const QString applicationId = DiscordBotSetup::applicationIdFromToken(token);
+            if (!applicationId.isEmpty()) {
+                appIdEdit->setText(applicationId);
+                QSettings().setValue(kApplicationIdKey, applicationId);
+            }
+            QString message = applicationId.isEmpty()
+                ? tr("Token saved, encrypted. Paste the Application ID from the portal's General Information page, then invite the bot.")
+                : tr("Token saved, encrypted. Now invite the bot to your server.");
+            if (!error.isEmpty())
+                message += QStringLiteral("<br>") + tr("An old token is still in the bot folder: %1").arg(error.toHtmlEscaped());
+            status->setText(message);
         });
         addRow(tr("Set up the bot"),
-               tr("Create a bot in Discord, invite it, then hand its token to the bot folder"),
+               tr("Create a bot in Discord, save its token, then invite it to your server"),
                control, QStringLiteral("discord bot developer portal invite token setup"));
     }
 
@@ -218,7 +255,7 @@ void SettingsPage::addDiscordBotSection(QWidget *columnWidget)
     QWidget *pairControl = column(columnWidget, &pairLayout);
     QHBoxLayout *pairRow = row(pairLayout);
     auto *codeEdit = new QLineEdit(pairControl);
-    codeEdit->setFixedWidth(130);
+    codeEdit->setMinimumWidth(130);
     codeEdit->setMaxLength(6);
     codeEdit->setPlaceholderText(tr("Pairing code"));
     auto *pairButton = pillButton(tr("Pair"), pairControl);
@@ -230,13 +267,25 @@ void SettingsPage::addDiscordBotSection(QWidget *columnWidget)
     auto *pairStatus = mutedLabel(pairControl);
     pairLayout->addWidget(pairStatus);
 
-    const auto refresh = [bot, codeEdit, pairButton, unpairButton, pairStatus] {
+    // Survives the status refreshes that every reachability check triggers,
+    // so "Pairing..." and a pairing error stay until the next attempt.
+    struct PairState {
+        bool inProgress = false;
+        QString error;
+    };
+    const auto pairState = std::make_shared<PairState>();
+    const auto refresh = [bot, codeEdit, pairButton, unpairButton, pairStatus, pairState] {
         const bool paired = bot->isPaired();
         codeEdit->setVisible(!paired);
         pairButton->setVisible(!paired);
         unpairButton->setVisible(paired);
         if (!paired) {
-            pairStatus->setText(tr("Not paired. Start the bot here to pair automatically, or enter the code from its log (it lasts 5 minutes)."));
+            if (pairState->inProgress)
+                pairStatus->setText(tr("Pairing..."));
+            else if (!pairState->error.isEmpty())
+                pairStatus->setText(tr("Pairing failed: %1").arg(pairState->error.toHtmlEscaped()));
+            else
+                pairStatus->setText(tr("Not paired. Start the bot here to pair automatically, or enter the code from its log (it lasts 5 minutes)."));
             return;
         }
         switch (bot->reachability()) {
@@ -251,12 +300,14 @@ void SettingsPage::addDiscordBotSection(QWidget *columnWidget)
             break;
         }
     };
-    const auto autoPair = [bot, botDir, pairStatus] {
+    const auto autoPair = [bot, botDir, pairStatus, pairState] {
         if (bot->isPaired() || !isLoopbackAddress(bot->address()))
             return false;
         const QString code = DiscordBotSetup::readPairingCode(botDir());
         if (code.isEmpty())
             return false;
+        pairState->inProgress = true;
+        pairState->error.clear();
         pairStatus->setText(tr("Pairing with the bot on this PC..."));
         bot->pair(code);
         return true;
@@ -317,7 +368,12 @@ void SettingsPage::addDiscordBotSection(QWidget *columnWidget)
                        botDir(), [this, bot, command, status, setBusy, autoPair](bool ok, const QString &output) {
                            setBusy(false);
                            if (!ok) {
-                               status->setText(tr("The bot did not %1: %2").arg(command, lastLine(output)));
+                               const QString reason = lastLine(output);
+                               status->setText(command == QLatin1String("stop")
+                                                   ? tr("The bot did not stop: %1").arg(reason)
+                                                   : command == QLatin1String("restart")
+                                                         ? tr("The bot did not restart: %1").arg(reason)
+                                                         : tr("The bot did not start: %1").arg(reason));
                                bot->checkStatus();
                                return;
                            }
@@ -326,7 +382,9 @@ void SettingsPage::addDiscordBotSection(QWidget *columnWidget)
                            bot->checkStatus();
                            if (command != QLatin1String("stop") && !autoPair())
                                QTimer::singleShot(1000, this, [autoPair] { autoPair(); });
-                       });
+                       },
+                       // The bot reads DISCORD_BOT_TOKEN from here; it is not in bot/.env.
+                       DiscordBotSetup::botProcessEnvironment(botDir()));
         };
         connect(start, &QPushButton::clicked, this, [runScript] { runScript(QStringLiteral("start")); });
         connect(stop, &QPushButton::clicked, this, [runScript] { runScript(QStringLiteral("stop")); });
@@ -337,10 +395,42 @@ void SettingsPage::addDiscordBotSection(QWidget *columnWidget)
                control, QStringLiteral("discord bot install start stop node"));
     }
 
+    // Who the bot follows. Empty: the owner of the Discord application,
+    // which the bot looks up itself.
+    {
+        auto *ownerEdit = new QLineEdit(columnWidget);
+        ownerEdit->setMinimumWidth(200);
+        ownerEdit->setPlaceholderText(tr("Your Discord user ID (optional)"));
+        if (DiscordBotSetup::isBotDir(botDir()))
+            ownerEdit->setText(DiscordBotSetup::envValue(
+                [&] {
+                    QFile env(DiscordBotSetup::envFilePath(botDir()));
+                    return env.open(QIODevice::ReadOnly) ? QString::fromUtf8(env.readAll()) : QString();
+                }(),
+                QStringLiteral("OWNER_USER_ID")));
+        connect(ownerEdit, &QLineEdit::editingFinished, this, [this, botDir, ownerEdit] {
+            const QString id = ownerEdit->text().trimmed();
+            if (!DiscordBotSetup::isBotDir(botDir()))
+                return;
+            if (!id.isEmpty() && !DiscordBotSetup::isValidGuildId(id)) { // same snowflake shape
+                emit m_context.playerController.noticeShown(tr("A Discord user ID is a number of 17 to 20 digits."));
+                return;
+            }
+            QString error;
+            const bool ok = DiscordBotSetup::writeEnv(botDir(), {{QStringLiteral("OWNER_USER_ID"), id}}, &error);
+            if (!ok)
+                emit m_context.playerController.noticeShown(tr("Could not save: %1").arg(error));
+        });
+        addRow(tr("Who the bot follows"),
+               tr("Leave empty to follow the owner of your Discord application. Otherwise paste your user ID "
+                  "(Discord: Settings, Advanced, Developer Mode, then right-click your name, Copy User ID)."),
+               ownerEdit, QStringLiteral("discord bot owner user id follow me voice channel"));
+    }
+
     // Address and pairing.
     {
         auto *addressEdit = new QLineEdit(columnWidget);
-        addressEdit->setFixedWidth(270);
+        addressEdit->setMinimumWidth(270);
         addressEdit->setPlaceholderText(QString::fromLatin1(DiscordBotClient::kDefaultAddress));
         addressEdit->setText(bot->address());
         connect(addressEdit, &QLineEdit::editingFinished, this, [bot, addressEdit] {
@@ -354,23 +444,25 @@ void SettingsPage::addDiscordBotSection(QWidget *columnWidget)
 
     refresh();
     connect(bot, &DiscordBotClient::reachabilityChanged, pairControl, [refresh] { refresh(); });
-    connect(pairButton, &QPushButton::clicked, this, [bot, codeEdit, pairButton, pairStatus] {
+    connect(pairButton, &QPushButton::clicked, this, [bot, codeEdit, pairButton, pairStatus, pairState] {
         const QString code = codeEdit->text().trimmed();
         if (code.isEmpty())
             return;
+        pairState->inProgress = true;
+        pairState->error.clear();
         pairButton->setEnabled(false);
         pairStatus->setText(tr("Pairing..."));
         bot->pair(code);
     });
     connect(codeEdit, &QLineEdit::returnPressed, pairButton, &QPushButton::click);
     connect(bot, &DiscordBotClient::pairingFinished, pairControl,
-            [refresh, bot, codeEdit, pairButton, pairStatus](bool ok, const QString &message) {
+            [refresh, bot, codeEdit, pairButton, pairState](bool ok, const QString &message) {
                 pairButton->setEnabled(true);
                 codeEdit->clear();
+                pairState->inProgress = false;
+                pairState->error = ok ? QString() : message;
                 refresh();
-                if (!ok)
-                    pairStatus->setText(message.toHtmlEscaped());
-                else
+                if (ok)
                     bot->checkStatus();
             });
     connect(unpairButton, &QPushButton::clicked, this, [bot, refresh] {
@@ -440,7 +532,7 @@ void SettingsPage::addDiscordBotSection(QWidget *columnWidget)
             if (m_restartDiscordBot)
                 m_restartDiscordBot();
         });
-        addRow(tr("Servers"), tr("The bot refuses to play anywhere you have not ticked"),
+        addRow(tr("Servers"), tr("Optional: tick servers to limit the bot to them. With none ticked it plays in every server you invited it to"),
                control, QStringLiteral("discord bot servers guilds allowlist"));
     }
 }

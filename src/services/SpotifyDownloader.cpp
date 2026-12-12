@@ -359,11 +359,7 @@ void SpotifyDownloader::startNext()
         ++m_okInBatch;
         emitProgress(tr("Already downloaded"));
         m_running = false;
-        const quint64 serial = m_jobSerial;
-        QTimer::singleShot(0, this, [this, serial] {
-            if (serial == m_jobSerial)
-                startNext();
-        });
+        scheduleNext();
         return;
     }
 
@@ -746,7 +742,19 @@ void SpotifyDownloader::finishJob(bool ok, const QString &message, const QString
         emitProgress(message);
     }
 
-    startNext();
+    scheduleNext();
+}
+
+// The next job starts from the event loop, never from inside this one's
+// stack: a batch where every song fails at once (yt-dlp missing) would
+// otherwise recurse once per song.
+void SpotifyDownloader::scheduleNext()
+{
+    const quint64 serial = m_jobSerial;
+    QTimer::singleShot(0, this, [this, serial] {
+        if (serial == m_jobSerial)
+            startNext();
+    });
 }
 
 void SpotifyDownloader::emitProgress(const QString &status)

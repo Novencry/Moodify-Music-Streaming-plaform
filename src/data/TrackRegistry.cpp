@@ -15,6 +15,10 @@ void TrackRegistry::appendUnique(QVector<Track> &tracks, QSet<QString> &keys,
     if (keys.contains(key)) {
         // The first-seen copy is kept, but metadata it lacked (a duration
         // learned from the decoder, artwork) is filled in from later ones.
+        // Nothing to offer means no scan of the (up to 100 entry) bucket.
+        if (track.durationSec <= 0 && track.artworkUrl.isEmpty() && track.genre.isEmpty()
+            && track.year <= 0)
+            return;
         for (Track &stored : tracks) {
             if (trackKey(stored) != key)
                 continue;

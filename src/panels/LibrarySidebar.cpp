@@ -5,6 +5,8 @@
 #include "ArtworkCache.h"
 #include "LocalFileImporter.h"
 #include "LocalLibrary.h"
+#include "DiscordRemote.h"
+#include "Backend.h"
 #include "ModalDialog.h"
 #include "Navigation.h"
 #include "PlayerController.h"
@@ -560,6 +562,10 @@ void LibrarySidebar::contextMenuEvent(QContextMenuEvent *event)
         }
 
         QAction *exportAction = menu.addAction(tr("Export as .m3u"));
+        // The bot joins the voice channel you are in and plays the playlist.
+        QAction *discordAction = nullptr;
+        if (m_context.backend.discordRemote() && DiscordRemote::isAvailable())
+            discordAction = menu.addAction(tr("Play in Discord"));
 
         menu.addSeparator();
         QAction *deleteAction = menu.addAction(tr("Delete playlist"));
@@ -569,6 +575,12 @@ void LibrarySidebar::contextMenuEvent(QContextMenuEvent *event)
             emit openLocalPlaylistRequested(playlistId);
         } else if (chosen == exportAction) {
             exportM3uPlaylist(playlistId);
+        } else if (chosen && chosen == discordAction) {
+            const QVector<Track> tracks = m_context.localLibrary.tracks(playlistId);
+            if (tracks.isEmpty())
+                emit m_context.playerController.noticeShown(tr("This playlist is empty."));
+            else
+                m_context.backend.discordRemote()->play(tracks);
         } else if (chosen == deleteAction) {
             // No confirmation dialog: delete immediately.
             m_context.localLibrary.deletePlaylist(playlistId);

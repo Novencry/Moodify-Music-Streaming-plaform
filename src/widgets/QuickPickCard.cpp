@@ -1,4 +1,5 @@
 #include "QuickPickCard.h"
+#include "CardKeyboard.h"
 #include "AppContext.h"
 
 #include "ArtworkCache.h"
@@ -20,6 +21,7 @@ QuickPickCard::QuickPickCard(moodify::AppContext &context, QWidget *parent)
     , m_context(context)
 {
     setCursor(Qt::PointingHandCursor);
+    CardKeyboard::enable(this);
     setAttribute(Qt::WA_Hover);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     setFixedHeight(64);
@@ -78,6 +80,7 @@ void QuickPickCard::setData(const CardData &data)
 {
     m_data = data;
     setToolTip(data.title);
+    setAccessibleName(data.title);
     m_context.artworkCache.requestArtwork(data.representative);
     m_context.artworkCache.registerInterest(ArtworkCache::keyFor(data.representative), this);
     m_coverCache = QPixmap();
@@ -168,6 +171,7 @@ void QuickPickCard::paintEvent(QPaintEvent *)
         painter.drawPixmap(button.center() - QPoint(icon.width() / 2, icon.height() / 2), icon);
         painter.restore();
     }
+    CardKeyboard::paintFocusRing(this, painter, 10);
 }
 
 void QuickPickCard::enterEvent(QEnterEvent *event)
@@ -196,14 +200,26 @@ void QuickPickCard::mouseReleaseEvent(QMouseEvent *event)
     if (event->button() == Qt::LeftButton) {
         animatePress(false);
         const QPointer<QuickPickCard> self(this);
-        if (m_hover && playButtonRect().contains(event->position().toPoint()))
+        const QPoint pos = event->position().toPoint();
+        if (!rect().contains(pos)) {
+            // Dragged off the card before releasing: no click.
+        } else if (m_hover && playButtonRect().contains(pos)) {
             emit playRequested();
-        else
+        } else {
             emit activated();
+        }
         if (!self)
             return;
     }
     QWidget::mouseReleaseEvent(event);
+}
+
+void QuickPickCard::keyPressEvent(QKeyEvent *event)
+{
+    if (CardKeyboard::isActivationKey(event))
+        emit activated();
+    else
+        QWidget::keyPressEvent(event);
 }
 
 // A press can end without a release reaching this widget (hidden,

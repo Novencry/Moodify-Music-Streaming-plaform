@@ -80,7 +80,8 @@ QNetworkRequest DiscordBotClient::buildRequest(const QUrl &base, const QString &
     if (!token.isEmpty())
         request.setRawHeader("Authorization", "Bearer " + token.toUtf8());
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-    const bool slow = path.startsWith(QLatin1String("/join")) || path.startsWith(QLatin1String("/play"));
+    const bool slow = path.startsWith(QLatin1String("/join")) || path.startsWith(QLatin1String("/play"))
+                      || path.startsWith(QLatin1String("/me/play"));
     request.setTransferTimeout(slow ? kSlowTimeoutMs : kTimeoutMs);
     return request;
 }
@@ -298,6 +299,79 @@ void DiscordBotClient::sendGuildCommand(const QString &command, const QString &d
         return;
     post(QLatin1Char('/') + command, {{QStringLiteral("guildId"), m_lastTarget.guildId}},
          [this, doneMessage](const QJsonObject &) { emit statusMessage(doneMessage); });
+}
+
+void DiscordBotClient::checkStatus(std::function<void(bool online)> done)
+{
+    if (!isPaired()) {
+        setReachability(Reachability::Unpaired);
+        done(false);
+        return;
+    }
+    get(QStringLiteral("/status"), [done](const QJsonObject &) { done(true); },
+        [done](const QString &) { done(false); });
+}
+
+QJsonObject DiscordBotClient::mePlayPayload(const QVector<Track> &tracks, int startIndex)
+{
+    constexpr int kMaxTracks = 200; // the bot's limit
+    QJsonArray list;
+    for (const Track &track : tracks) {
+        if (list.size() >= kMaxTracks)
+            break;
+        QString spotifyMatch;
+        if (track.source == TrackSource::Spotify)
+            spotifyMatch = SpotifyTrackResolver::cachedMatch(track.id, track.durationSec).videoId;
+        list.append(trackPayload(track, spotifyMatch));
+    }
+    return {{QStringLiteral("tracks"), list},
+            {QStringLiteral("startIndex"), qBound(0, startIndex, qMax(0, int(list.size()) - 1))}};
+}
+
+DiscordBotClient::MeState DiscordBotClient::parseMeState(const QJsonObject &reply)
+{
+    MeState state;
+    state.active = reply.value(QStringLiteral("active")).toBool();
+    state.paused = reply.value(QStringLiteral("paused")).toBool();
+    state.guildName = reply.value(QStringLiteral("guildName")).toString();
+    state.channelName = reply.value(QStringLiteral("channelName")).toString();
+    state.index = reply.value(QStringLiteral("index")).toInt(-1);
+    state.total = reply.value(QStringLiteral("total")).toInt();
+    const QJsonObject track = reply.value(QStringLiteral("track")).toObject();
+    state.trackTitle = track.value(QStringLiteral("title")).toString();
+    state.trackArtist = track.value(QStringLiteral("artist")).toString();
+    return state;
+}
+
+void DiscordBotClient::playForMe(const QVector<Track> &tracks, int startIndex)
+{
+    if (tracks.isEmpty() || !isPaired())
+        return;
+    post(QStringLiteral("/me/play"), mePlayPayload(tracks, startIndex),
+         [this](const QJsonObject &body) { emit meStateChanged(parseMeState(body)); },
+         [this](const QString &message) { emit mePlayFailed(message); });
+}
+
+void DiscordBotClient::sendMeCommand(const QString &command)
+{
+    static const QStringList allowed = {QStringLiteral("pause"), QStringLiteral("resume"),
+                                        QStringLiteral("skip"), QStringLiteral("previous"),
+                                        QStringLiteral("stop")};
+    if (!allowed.contains(command) || !isPaired())
+        return;
+    post(QStringLiteral("/me/") + command, {},
+         [this](const QJsonObject &body) { emit meStateChanged(parseMeState(body)); },
+         [this](const QString &message) { emit statusMessage(message); });
+}
+
+void DiscordBotClient::fetchMeState()
+{
+    if (!isPaired())
+        return;
+    get(QStringLiteral("/me/state"),
+        [this](const QJsonObject &body) { emit meStateChanged(parseMeState(body)); },
+        // An unreachable bot has ended its play (it exits when done).
+        [this](const QString &) { emit meStateChanged(MeState{}); });
 }
 
 void DiscordBotClient::pause() { sendGuildCommand(QStringLiteral("pause"), tr("Discord bot paused")); }

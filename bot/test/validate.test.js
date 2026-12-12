@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
-import { parseTrack, requireSnowflake, ValidationError } from '../src/validate.js';
+import { parseStartIndex, parseTrack, parseTracks, requireSnowflake, ValidationError } from '../src/validate.js';
 import { pickSearchMatch } from '../src/match.js';
 import { parseSearchOutput, searchQuery } from '../src/audio.js';
 
@@ -172,4 +172,20 @@ test('a download that never writes times out and stops its processes', async () 
   await assert.rejects(audio.open('dQw4w9WgXcQ'), BotError);
   assert.equal(spawned.length, 3);
   assert.ok(spawned.every((child) => child.killed), 'every stalled process is killed');
+});
+
+test('tracks must be a list of 1 to 200 valid tracks', () => {
+  const track = { youtubeId: 'dQw4w9WgXcQ', title: 'Song' };
+  assert.equal(parseTracks([track]).length, 1);
+  assert.equal(parseTracks(Array.from({ length: 200 }, () => track)).length, 200);
+  for (const bad of [undefined, 'x', {}, [], Array.from({ length: 201 }, () => track)]) {
+    assert.throws(() => parseTracks(bad), ValidationError);
+  }
+  assert.throws(() => parseTracks([track, { youtubeId: '-o /tmp/x' }]), ValidationError);
+});
+
+test('startIndex defaults to 0 and must be an integer inside the list', () => {
+  assert.equal(parseStartIndex(undefined, 3), 0);
+  assert.equal(parseStartIndex(2, 3), 2);
+  for (const bad of [3, -1, 1.5, '1', NaN]) assert.throws(() => parseStartIndex(bad, 3), ValidationError);
 });

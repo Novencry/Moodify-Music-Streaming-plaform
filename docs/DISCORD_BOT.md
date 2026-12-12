@@ -78,7 +78,7 @@ Commands (all JSON, all require the pairing token):
 
 | Command | Request | Notes |
 |---|---|---|
-| status | `GET /status` | Cheap reachability check (also says if in setup mode) |
+| status | `GET /status` | Cheap reachability check (also says whether the owner account is known) |
 | list targets | `GET /guilds` | Servers the bot is in, flagged allowed or not, with voice channels of allowed ones |
 | channels | `GET /channels?guildId=` | Voice channels of one allowed server |
 | join | `POST /join {guildId, channelId}` | Bot connects to that voice channel |
@@ -105,7 +105,8 @@ The bot validates every field at the boundary: guild and channel must be ones
 the bot is in, `youtubeId` must match `^[A-Za-z0-9_-]{11}$`, strings are
 length-capped. It never passes raw input to a shell. Requests carrying an
 `Origin` header (browsers) are refused, so a web page cannot drive a
-localhost bot, and a pairing code is withdrawn after 5 wrong attempts.
+localhost bot. After 5 wrong pairing codes in a minute, further attempts get
+HTTP 429 until the minute has passed; the code itself stays valid.
 
 ## 3. Audio source
 
@@ -220,11 +221,17 @@ In Moodify, Settings > Discord voice bot walks through it:
 4. "Install bot" runs `npm ci` when Node.js 22+ is installed, otherwise it
    links to nodejs.org. "Start bot" runs `scripts\bot.ps1 start`; Moodify then
    pairs automatically by reading the single-use code from `bot/data`.
-5. "Load servers" lists the servers the bot is in; tick the ones it may play
-   in and "Save and restart bot" writes `ALLOWED_GUILD_IDS`. With none ticked
-   the bot runs in setup mode and plays nowhere.
+5. Optional: "Load servers" lists the servers the bot is in; ticking some
+   and "Save and restart bot" writes `ALLOWED_GUILD_IDS` to limit the bot to
+   them. With none ticked the bot may play in every server it was invited to.
 
-Then right-click a song > Play in Discord and pick a voice channel. When the
+Then join a voice channel and right-click a song or a Your Library playlist >
+Play in Discord: the bot starts, joins your channel, follows you between
+channels, takes pause/skip/previous from Moodify's player bar, and exits when
+the play ends or Moodify closes ("me" routes `/me/play`, `/me/pause`,
+`/me/resume`, `/me/skip`, `/me/previous`, `/me/stop`, `GET /me/state`; see
+[DISCORD_BOT_INSTALL_PLAN.md](DISCORD_BOT_INSTALL_PLAN.md)). "Play in a Discord
+channel" still picks a specific channel. When the
 bot does not answer, the item reads "Bot offline" and is disabled.
 
 From a terminal instead: `scripts\bot.ps1 start|stop|restart|status`, or

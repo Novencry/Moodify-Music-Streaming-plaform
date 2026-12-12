@@ -116,6 +116,11 @@ PodcastsPage::PodcastsPage(moodify::AppContext &context, QWidget *parent)
     m_subscriptionsList->setIconSize(QSize(40, 40));
     m_subscriptionsList->setAlternatingRowColors(true);
     subsLayout->addWidget(m_subscriptionsList);
+    m_subscriptionsEmpty = new QLabel(
+        tr("No podcasts yet. Paste a podcast's RSS feed address above and press Subscribe."), subsCard);
+    m_subscriptionsEmpty->setObjectName(QStringLiteral("SmallMuted"));
+    m_subscriptionsEmpty->setWordWrap(true);
+    subsLayout->addWidget(m_subscriptionsEmpty);
     auto *subscriptionActions = new QHBoxLayout;
     m_autoDownloadBox = new QCheckBox(tr("Automatically download new episodes"), subsCard);
     subscriptionActions->addWidget(m_autoDownloadBox);
@@ -124,10 +129,12 @@ PodcastsPage::PodcastsPage(moodify::AppContext &context, QWidget *parent)
     removeButton->setObjectName(QStringLiteral("OutlinePill"));
     removeButton->setCursor(Qt::PointingHandCursor);
     subscriptionActions->addWidget(removeButton);
+    m_removeButton = removeButton;
     subsLayout->addLayout(subscriptionActions);
     column->addWidget(subsCard);
 
     auto *episodesCard = new QFrame(content);
+    m_episodesCard = episodesCard;
     episodesCard->setObjectName(QStringLiteral("Card"));
     auto *episodesLayout = new QVBoxLayout(episodesCard);
     episodesLayout->setContentsMargins(16, 14, 16, 14);
@@ -152,11 +159,15 @@ PodcastsPage::PodcastsPage(moodify::AppContext &context, QWidget *parent)
     m_statusLabel->setWordWrap(true);
     episodesLayout->addWidget(m_statusLabel);
     column->addWidget(episodesCard, 1);
+    m_emptyFiller = new QSpacerItem(0, 0, QSizePolicy::Minimum, QSizePolicy::Fixed);
+    column->addSpacerItem(m_emptyFiller);
 
     connect(subscribeButton, &QPushButton::clicked, this, [this] {
         const QString url = m_urlEdit->text().trimmed();
         if (url.isEmpty())
             return;
+        m_episodesCard->show(); // the status line lives in this card
+        m_emptyFiller->changeSize(0, 0, QSizePolicy::Minimum, QSizePolicy::Fixed);
         m_statusLabel->setText(tr("Loading feed…"));
         m_context.backend.podcasts()->subscribe(url);
     });
@@ -298,6 +309,15 @@ void PodcastsPage::reloadSubscriptions()
     // mostly empty space under a single feed.
     m_subscriptionsList->setFixedHeight(
         qBound(56, m_subscriptionsList->count() * 54 + 4, 240));
+    const bool none = m_subscriptionsList->count() == 0;
+    m_subscriptionsList->setVisible(!none);
+    m_subscriptionsEmpty->setVisible(none);
+    m_autoDownloadBox->setVisible(!none);
+    m_removeButton->setVisible(!none);
+    m_episodesCard->setVisible(!none);
+    m_emptyFiller->changeSize(0, 0, QSizePolicy::Minimum,
+                              none ? QSizePolicy::Expanding : QSizePolicy::Fixed);
+    m_emptyFiller->invalidate();
     reloadEpisodes();
 }
 

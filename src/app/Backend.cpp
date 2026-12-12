@@ -22,6 +22,7 @@
 #include "RecommendationClient.h"
 #include "Player.h"
 #include "DiscordBotClient.h"
+#include "DiscordRemote.h"
 #include "ScrobbleClient.h"
 #include "SecureTokenStore.h"
 #include "TogetherSession.h"
@@ -103,6 +104,7 @@ Backend::Backend(QObject *parent)
     m_scrobbler = new ScrobbleClient(m_network, this);
     m_discordBot = new DiscordBotClient(m_network, this);
     m_discordBot->checkStatus();
+    m_discordRemote = new DiscordRemote(m_discordBot, this);
     m_ai = new AiClient(m_network, this);
     markBackend("remaining clients");
 #ifdef MOODIFY_ARCH_MODULES

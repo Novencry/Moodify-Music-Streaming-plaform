@@ -140,7 +140,7 @@ TrackTableView::TrackTableView(moodify::AppContext &context, QWidget *parent)
     setColumnWidth(TrackTableModel::IndexColumn, 44);
     setColumnWidth(TrackTableModel::AlbumColumn, 180);
     setColumnWidth(TrackTableModel::DateColumn, 130);
-    setColumnWidth(TrackTableModel::DurationColumn, 130);
+    setColumnWidth(TrackTableModel::DurationColumn, 150); // 70px icon gutter + room for "Duration"
 }
 
 void TrackTableView::setTracks(const QVector<Track> &tracks)

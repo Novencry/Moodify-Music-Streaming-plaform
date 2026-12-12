@@ -8,6 +8,7 @@
 
 #include <functional>
 
+class QLabel;
 class QPushButton;
 class TrackTableView;
 namespace moodify {
@@ -38,6 +39,8 @@ public:
     // Virtual pages (Downloaded, smart mixes) have no library entry to
     // save; hide the Save button for them.
     void hideSaveButton();
+    // Shown in place of the song list while it is empty.
+    void setEmptyText(const QString &text);
 
 private:
     void setup(const QString &badge, const QString &title, const QString &description,
@@ -58,6 +61,7 @@ private:
 
     moodify::AppContext &m_context;
     TrackTableView *m_table = nullptr;
+    QLabel *m_emptyLabel = nullptr;
     QWidget *m_header = nullptr;
     QPushButton *m_saveButton = nullptr;
     QPushButton *m_downloadButton = nullptr;

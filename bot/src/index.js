@@ -7,8 +7,12 @@ import { createApiHandler } from './api.js';
 import { createAudioSource } from './audio.js';
 import { ConfigError, loadConfig } from './config.js';
 import { DiscordController } from './controller.js';
+import { installLastResort } from './lastresort.js';
+import { MePlay } from './me.js';
+import { resolveOwnerId } from './owner.js';
 import { PairingStore } from './pairing.js';
-import { exitOnRevokedToken, loginOnce } from './startup.js';
+import { exitOnRevokedToken, exitOnServerError, loginOnce, warnIfExposed } from './startup.js';
+import { watchProcess } from './watch.js';
 
 const botRoot = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const envFile = join(botRoot, '.env');
@@ -73,32 +77,73 @@ const controller = new DiscordController({
   audio: createAudioSource(config),
 });
 
-const server = createServer(createApiHandler({ pairing, controller, allowedGuildIds: config.allowedGuildIds }));
+const me = new MePlay({
+  client,
+  controller,
+  allowedGuildIds: config.allowedGuildIds,
+  resolveOwner: () => resolveOwnerId({
+    fetchApplication: () => client.application.fetch(),
+    override: config.ownerUserId,
+  }),
+  exitWhenDone: config.exitWhenDone,
+  // Scheduled, not awaited: the request that ended the play must get its
+  // reply before the process exits.
+  shutdown: async (code) => {
+    setTimeout(() => shutdown(code), 300);
+  },
+});
 
-client.once(Events.ClientReady, (ready) => {
-  const allowedHere = ready.guilds.cache.filter((guild) => config.allowedGuildIds.has(guild.id)).size;
-  console.log(`[bot] Logged in as ${ready.user.tag}; in ${allowedHere} allowed server(s).`);
-  if (config.allowedGuildIds.size === 0) {
-    console.log('[bot] Setup mode: ALLOWED_GUILD_IDS is empty, so the bot acts in no server. Pick servers in Moodify Settings.');
-  }
+const server = createServer(createApiHandler({ pairing, controller, me, allowedGuildIds: config.allowedGuildIds }));
+exitOnServerError({ server, client, port: config.port, exit: (code) => process.exit(code) });
+
+client.once(Events.ClientReady, async (ready) => {
+  const scope = config.allowedGuildIds.size === 0
+    ? 'any server it is in'
+    : `${ready.guilds.cache.filter((guild) => config.allowedGuildIds.has(guild.id)).size} allowed server(s)`;
+  console.log(`[bot] Logged in as ${ready.user.tag}; acting in ${scope}.`);
+  await me.refreshOwner();
+  console.log(me.ownerStatus().ownerKnown
+    ? '[bot] Owner account known; Play in Discord follows it.'
+    : '[bot] Owner account unknown: set OWNER_USER_ID so Play in Discord can find you.');
   server.listen(config.port, config.host, () => {
     console.log(`[bot] API on http://${config.host}:${config.port} (${pairing.pairedCount} paired app(s)).`);
+    warnIfExposed({ host: config.host, port: config.port });
     pairing.issueCode();
   });
 });
 
 let stopping = false;
-async function shutdown(signal) {
+async function shutdown(code, label = 'shutting down') {
   if (stopping) return;
   stopping = true;
-  console.log(`[bot] ${signal}: leaving voice and shutting down.`);
+  console.log(`[bot] ${label}: leaving voice and exiting with ${code}.`);
   controller.leaveAll();
   server.close();
   await client.destroy();
-  process.exit(0);
+  process.exit(code);
 }
-process.on('SIGINT', () => shutdown('SIGINT'));
-process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown(0, 'SIGINT'));
+process.on('SIGTERM', () => shutdown(0, 'SIGTERM'));
+
+installLastResort({
+  leaveAll: () => {
+    stopping = true;
+    controller.leaveAll();
+    server.close();
+  },
+  destroyClient: () => client.destroy(),
+  exit: (code) => process.exit(code),
+});
+
+if (config.moodifyPid) {
+  watchProcess({
+    pid: config.moodifyPid,
+    onGone: () => {
+      me.abort('Moodify closed');
+      shutdown(0, 'Moodify closed');
+    },
+  });
+}
 
 client.on(Events.Error, (error) => console.error('[bot] Discord client error:', error.message));
 exitOnRevokedToken({ client, exit: (code) => process.exit(code) });

@@ -154,6 +154,7 @@ add_library(moodify_core STATIC
     src/widgets/BrowseTile.h
     src/widgets/CardActions.h
     src/widgets/CardFactory.h
+    src/widgets/CardKeyboard.h
     src/widgets/MnemonicText.h
     src/widgets/CoverWidget.cpp
     src/widgets/CoverWidget.h
@@ -330,6 +331,8 @@ add_library(moodify_core STATIC
     src/services/DiscordBotClient.h
     src/services/DiscordBotSetup.cpp
     src/services/DiscordBotSetup.h
+    src/services/DiscordRemote.cpp
+    src/services/DiscordRemote.h
     src/services/ScrobbleClient.cpp
     src/services/ScrobbleClient.h
     src/services/ShortcutSettings.cpp

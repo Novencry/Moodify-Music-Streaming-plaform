@@ -44,6 +44,19 @@ public:
 
     enum class Reachability { Unknown, Online, Offline, Unpaired };
 
+    // GET /me/state: the "play for me" session, where the bot finds its
+    // owner's voice channel itself (docs/DISCORD_BOT_INSTALL_PLAN.md).
+    struct MeState {
+        bool active = false;
+        bool paused = false;
+        QString guildName;
+        QString channelName;
+        QString trackTitle;
+        QString trackArtist;
+        int index = -1;
+        int total = 0;
+    };
+
     static constexpr const char *kDefaultAddress = "http://127.0.0.1:7837";
 
     explicit DiscordBotClient(QNetworkAccessManager *network, QObject *parent = nullptr);
@@ -57,6 +70,9 @@ public:
     Reachability reachability() const { return m_reachability; }
     // Lightweight authenticated GET /status -> reachabilityChanged.
     void checkStatus();
+    // GET /status with the answer: true when the bot answered and accepts
+    // this app's pairing.
+    void checkStatus(std::function<void(bool online)> done);
 
     // The voice channel last chosen from the menu, remembered across runs.
     Target lastTarget() const { return m_lastTarget; }
@@ -72,6 +88,13 @@ public:
     void skip();
     void leave();
 
+    // The bot joins whatever voice channel its owner is in and plays
+    // `tracks` from `startIndex`. Errors arrive as mePlayFailed.
+    void playForMe(const QVector<Track> &tracks, int startIndex);
+    // pause, resume, skip, previous or stop for the current "me" play.
+    void sendMeCommand(const QString &command);
+    void fetchMeState();
+
     // Pure helpers, unit tested.
     static bool isValidAddress(const QString &address);
     static QNetworkRequest buildRequest(const QUrl &base, const QString &path, const QString &token);
@@ -83,6 +106,8 @@ public:
     // How a reply (HTTP status, 0 when the bot could not be reached)
     // changes what we know about the bot.
     static Reachability reachabilityFor(int httpStatus);
+    static QJsonObject mePlayPayload(const QVector<Track> &tracks, int startIndex);
+    static MeState parseMeState(const QJsonObject &reply);
 
 signals:
     void pairingFinished(bool ok, const QString &message);
@@ -91,6 +116,8 @@ signals:
     void reachabilityChanged(moodify::DiscordBotClient::Reachability reachability);
     // One-line outcome of a command, for the status bar.
     void statusMessage(const QString &message);
+    void meStateChanged(const moodify::DiscordBotClient::MeState &state);
+    void mePlayFailed(const QString &message);
 
 private:
     using Handler = std::function<void(const QJsonObject &body)>;

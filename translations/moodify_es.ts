@@ -1627,4 +1627,44 @@ Restarting closes Moodify (playback stops) and launches the installer. Your libr
         <translation>Radio en vivo: radio-browser.info</translation>
     </message>
 </context>
+<context>
+    <name>HomePage</name>
+    <message numerus="yes">
+        <source>%n track(s)</source>
+        <translation>
+            <numerusform>%n canción</numerusform>
+            <numerusform>%n canciones</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>LibrarySidebar</name>
+    <message numerus="yes">
+        <source>%n downloaded track(s)</source>
+        <translation>
+            <numerusform>%n canción descargada</numerusform>
+            <numerusform>%n canciones descargadas</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>WrappedPage</name>
+    <message numerus="yes">
+        <source>%n qualified play(s)</source>
+        <translation>
+            <numerusform>%n reproducción válida</numerusform>
+            <numerusform>%n reproducciones válidas</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>moodify::LocalLibrary</name>
+    <message numerus="yes">
+        <source>Your library database was damaged, so Moodify rebuilt it and recovered %n item(s) from it. Some playlists or songs may be missing. The damaged file was kept as %1.</source>
+        <translation>
+            <numerusform>La base de datos de tu biblioteca estaba dañada, así que Moodify la reconstruyó y recuperó %n elemento de ella. Puede que falten algunas listas o canciones. El archivo dañado se guardó como %1.</numerusform>
+            <numerusform>La base de datos de tu biblioteca estaba dañada, así que Moodify la reconstruyó y recuperó %n elementos de ella. Puede que falten algunas listas o canciones. El archivo dañado se guardó como %1.</numerusform>
+        </translation>
+    </message>
+</context>
 </TS>

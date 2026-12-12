@@ -315,6 +315,7 @@ void MainWindow::openLocalPlaylist(int playlistId)
 
     auto *page = new PlaylistPage(m_context, info, this);
     page->setLocalPlaylistId(playlistId);
+    page->setEmptyText(tr("This playlist is empty. Right-click any song and choose Add to playlist."));
     connect(&m_context.localLibrary, &LocalLibrary::libraryChanged, page,
             [page, playlistId, &library = m_context.localLibrary] {
                 page->setTracks(library.tracks(playlistId));
@@ -332,9 +333,9 @@ void MainWindow::openLikedSongs()
     // (openSpotifyLikedSongs); routing this entry to Spotify whenever
     // authenticated is what made local likes appear to disappear.
     PlaylistInfo liked;
-    liked.title = QStringLiteral("Liked Songs");
-    liked.description = QStringLiteral("Songs you've liked on this device.");
-    liked.creator = QStringLiteral("You");
+    liked.title = tr("Liked Songs");
+    liked.description = tr("Songs you've liked on this device.");
+    liked.creator = tr("You");
     liked.isPublic = false;
     liked.tracks = m_context.localLibrary.likedTracks();
     liked.color1 = !liked.tracks.isEmpty() && liked.tracks.first().color1.isValid()
@@ -343,15 +344,17 @@ void MainWindow::openLikedSongs()
     liked.color2 = !liked.tracks.isEmpty() && liked.tracks.first().color2.isValid()
                        ? liked.tracks.first().color2
                        : Theme::accent().darker(150);
-    navigateTo(new PlaylistPage(m_context, liked, this));
+    auto *likedPage = new PlaylistPage(m_context, liked, this);
+    likedPage->setEmptyText(tr("Songs you like show up here. Click the heart next to any song to add it."));
+    navigateTo(likedPage);
 }
 
 void MainWindow::openDownloaded()
 {
     PlaylistInfo downloaded;
-    downloaded.title = QStringLiteral("Downloaded");
-    downloaded.description = QStringLiteral("Tracks downloaded for offline listening on this device.");
-    downloaded.creator = QStringLiteral("You");
+    downloaded.title = tr("Downloaded");
+    downloaded.description = tr("Tracks downloaded for offline listening on this device.");
+    downloaded.creator = tr("You");
     downloaded.isPublic = false;
     for (const moodify::DownloadRecord &record : m_context.localLibrary.downloads()) {
         Track track = record.track;
@@ -369,6 +372,7 @@ void MainWindow::openDownloaded()
                             : Theme::accent().darker(150);
     auto *page = new PlaylistPage(m_context, downloaded, this);
     page->hideSaveButton();
+    page->setEmptyText(tr("Downloaded songs show up here. Use Download on a playlist or album to keep it for offline listening."));
     navigateTo(page);
 }
 

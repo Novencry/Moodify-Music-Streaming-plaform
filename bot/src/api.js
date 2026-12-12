@@ -1,6 +1,10 @@
-import { parseTrack, requireSnowflake, ValidationError } from './validate.js';
+import { isGuildAllowed } from './config.js';
+import { RateLimitError } from './errors.js';
+import { parseStartIndex, parseTrack, parseTracks, requireSnowflake, ValidationError } from './validate.js';
 
 const MAX_BODY_BYTES = 16 * 1024;
+// A play of up to 200 tracks carries far more than one track.
+const BODY_LIMITS = { 'POST /me/play': 256 * 1024 };
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -19,7 +23,7 @@ function send(res, status, body) {
   res.end(payload);
 }
 
-async function readJson(req) {
+async function readJson(req, maxBytes) {
   const type = req.headers['content-type'] ?? '';
   if (!type.toLowerCase().startsWith('application/json')) {
     throw new HttpError(415, 'Content-Type must be application/json.');
@@ -28,7 +32,7 @@ async function readJson(req) {
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > MAX_BODY_BYTES) throw new HttpError(413, 'Request body is too large.');
+    if (size > maxBytes) throw new HttpError(413, 'Request body is too large.');
     chunks.push(chunk);
   }
   try {
@@ -46,16 +50,17 @@ function bearer(req) {
 }
 
 // Builds the request handler. `controller` owns the Discord side; this layer
-// only authenticates, validates and enforces the guild allowlist.
-export function createApiHandler({ pairing, controller, allowedGuildIds }) {
+// only authenticates, validates and enforces the guild allowlist (empty
+// means every server the bot is in). `me` runs the owner's play.
+export function createApiHandler({ pairing, controller, me, allowedGuildIds }) {
   const allowedGuild = (value) => {
     const guildId = requireSnowflake(value, 'guildId');
-    if (!allowedGuildIds.has(guildId)) throw new HttpError(403, 'This server is not in ALLOWED_GUILD_IDS.');
+    if (!isGuildAllowed(allowedGuildIds, guildId)) throw new HttpError(403, 'This server is not in ALLOWED_GUILD_IDS.');
     return guildId;
   };
 
   const routes = {
-    'GET /status': async () => ({ ok: true, setupMode: allowedGuildIds.size === 0 }),
+    'GET /status': async () => ({ ok: true, ...me.ownerStatus() }),
     'GET /guilds': async () => ({ guilds: controller.listGuilds() }),
     'GET /channels': async (_body, url) => ({
       channels: controller.listChannels(allowedGuild(url.searchParams.get('guildId'))),
@@ -97,6 +102,16 @@ export function createApiHandler({ pairing, controller, allowedGuildIds }) {
       controller.leave(guildId);
       return controller.state(guildId);
     },
+    'GET /me/state': async () => me.state(),
+    'POST /me/play': async (body) => {
+      const tracks = parseTracks(body.tracks);
+      return me.play(tracks, parseStartIndex(body.startIndex, tracks.length));
+    },
+    'POST /me/pause': async () => me.pause(),
+    'POST /me/resume': async () => me.resume(),
+    'POST /me/skip': async () => me.skip(),
+    'POST /me/previous': async () => me.previous(),
+    'POST /me/stop': async () => me.stop(),
     'POST /unpair': async (_body, _url, token) => ({ revoked: pairing.revoke(token) }),
   };
 
@@ -112,7 +127,7 @@ export function createApiHandler({ pairing, controller, allowedGuildIds }) {
       if (key === 'GET /health') return send(res, 200, { ok: true });
 
       if (key === 'POST /pair') {
-        const body = await readJson(req);
+        const body = await readJson(req, MAX_BODY_BYTES);
         const token = pairing.pair(body.code);
         if (!token) throw new HttpError(401, 'Pairing code is wrong or expired. Check the bot log for the current code.');
         return send(res, 200, { token });
@@ -124,12 +139,15 @@ export function createApiHandler({ pairing, controller, allowedGuildIds }) {
       const token = bearer(req);
       if (!pairing.verify(token)) throw new HttpError(401, 'Not paired.');
 
-      const body = req.method === 'POST' ? await readJson(req) : {};
+      const body = req.method === 'POST' ? await readJson(req, BODY_LIMITS[key] ?? MAX_BODY_BYTES) : {};
       return send(res, 200, await route(body, url, token));
     } catch (error) {
       if (error instanceof HttpError) return send(res, error.status, { error: error.message });
+      if (error instanceof RateLimitError) return send(res, 429, { error: error.message, retryAfterSec: error.retryAfterSec });
       if (error instanceof ValidationError) return send(res, 400, { error: error.message });
-      if (error?.userFacing) return send(res, 409, { error: error.message });
+      if (error?.userFacing) {
+        return send(res, 409, { ...error.details, error: error.message, ...(error.code ? { code: error.code } : {}) });
+      }
       console.error('[api] unexpected error:', error?.message ?? error);
       return send(res, 500, { error: 'Internal error.' });
     }

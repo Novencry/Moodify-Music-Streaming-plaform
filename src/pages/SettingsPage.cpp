@@ -565,15 +565,15 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
                 [this, refreshCacheSize] {
                     if (!ModalDialog::confirm(
                             this, tr("Clear download cache"),
-                            tr("Delete every downloaded song and video from the "
-                               "local cache? They will be re-downloaded if played "
-                               "again."),
+                            tr("Delete the songs and videos Moodify saved while you listened? "
+                               "Your downloads are kept. Cleared songs are fetched again "
+                               "the next time they play."),
                             tr("Clear cache")))
                         return;
                     const int removed = YtDlp::clearCache();
                     refreshCacheSize();
-                    ModalDialog::inform(this, tr("Cache cleared"),
-                                        tr("%1 files deleted.").arg(removed));
+                    emit PlayerController::instance()->noticeShown(
+                        tr("Cache cleared. Files deleted: %1.").arg(removed));
                 });
         connect(removeDownloadsButton, &QPushButton::clicked, this,
                 [this, refreshCacheSize] {

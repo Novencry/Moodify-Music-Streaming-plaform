@@ -1,8 +1,10 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { RateLimitError } from './errors.js';
 
-const MAX_ATTEMPTS = 5;
+export const MAX_WRONG_ATTEMPTS = 5;
+export const ATTEMPT_WINDOW_MS = 60 * 1000;
 export const CODE_TTL_MS = 5 * 60 * 1000;
 const REISSUE_GAP_MS = 60 * 1000;
 
@@ -14,7 +16,7 @@ export class PairingStore {
   #file;
   #hashes;
   #code = null;
-  #attemptsLeft = 0;
+  #wrongAt = [];
   #codeExpiresAt = 0;
   #lastIssuedAt = -Infinity;
   #onCode;
@@ -37,7 +39,6 @@ export class PairingStore {
 
   issueCode() {
     this.#code = String(randomInt(0, 1_000_000)).padStart(6, '0');
-    this.#attemptsLeft = MAX_ATTEMPTS;
     this.#lastIssuedAt = this.#now();
     this.#codeExpiresAt = this.#lastIssuedAt + CODE_TTL_MS;
     this.#writeCodeFile(this.#code);
@@ -45,7 +46,19 @@ export class PairingStore {
     return this.#code;
   }
 
+  // Wrong codes are rate limited, not a reason to withdraw the code: the API
+  // is unauthenticated, so withdrawing would let any local process block
+  // pairing for good. Refused attempts are not recorded, so the window passes.
+  #retryAfterMs() {
+    const now = this.#now();
+    this.#wrongAt = this.#wrongAt.filter((at) => now - at < ATTEMPT_WINDOW_MS);
+    if (this.#wrongAt.length < MAX_WRONG_ATTEMPTS) return 0;
+    return this.#wrongAt[0] + ATTEMPT_WINDOW_MS - now;
+  }
+
   pair(code) {
+    const retryAfterMs = this.#retryAfterMs();
+    if (retryAfterMs > 0) throw new RateLimitError(Math.ceil(retryAfterMs / 1000));
     if (this.#code !== null && this.#now() >= this.#codeExpiresAt) this.#withdrawCode();
     if (this.#code === null) {
       // A pairing try with no live code prints a fresh one on the bot's own
@@ -58,8 +71,7 @@ export class PairingStore {
     const given = Buffer.from(code.trim());
     const ok = given.length === expected.length && timingSafeEqual(given, expected);
     if (!ok) {
-      this.#attemptsLeft -= 1;
-      if (this.#attemptsLeft <= 0) this.#withdrawCode();
+      this.#wrongAt.push(this.#now());
       return null;
     }
     this.#withdrawCode();

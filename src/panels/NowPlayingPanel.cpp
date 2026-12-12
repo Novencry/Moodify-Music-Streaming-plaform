@@ -253,10 +253,10 @@ NowPlayingPanel::NowPlayingPanel(moodify::AppContext &context, QWidget *parent)
     auto *segLayout = new QHBoxLayout(segmented);
     segLayout->setContentsMargins(3, 3, 3, 3);
     segLayout->setSpacing(3);
-    m_nowPlayingButton = new SegmentButton(QStringLiteral("Now playing"), segmented);
+    m_nowPlayingButton = new SegmentButton(tr("Now playing"), segmented);
     m_nowPlayingButton->setObjectName(QStringLiteral("Segment"));
     m_nowPlayingButton->setCheckable(true);
-    m_queueButton = new SegmentButton(QStringLiteral("Queue"), segmented);
+    m_queueButton = new SegmentButton(tr("Queue"), segmented);
     m_queueButton->setObjectName(QStringLiteral("Segment"));
     m_queueButton->setCheckable(true);
     auto *group = new QButtonGroup(this);
@@ -322,6 +322,9 @@ NowPlayingPanel::NowPlayingPanel(moodify::AppContext &context, QWidget *parent)
     } else {
         m_title->setText(tr("Nothing playing"));
         m_artist->setText(tr("Pick a song to start listening"));
+        m_bioCard->hide();
+        m_creditsCard->hide();
+        updateNextUp();
     }
     updateQueue();
 }
@@ -377,11 +380,12 @@ void NowPlayingPanel::buildNowPlayingView()
     m_videoContainer->setVisible(false);
 
     auto *bioCard = new QFrame(content);
+    m_bioCard = bioCard;
     bioCard->setObjectName(QStringLiteral("Card"));
     auto *bioLayout = new QVBoxLayout(bioCard);
     bioLayout->setContentsMargins(14, 12, 14, 12);
     bioLayout->setSpacing(6);
-    auto *bioTitle = new QLabel(QStringLiteral("About the artist"), bioCard);
+    auto *bioTitle = new QLabel(tr("About the artist"), bioCard);
     bioTitle->setFont(Theme::font(14, QFont::Bold));
     m_bio = new WrapLabel(bioCard);
     m_bio->setWordWrap(true);
@@ -392,21 +396,23 @@ void NowPlayingPanel::buildNowPlayingView()
     layout->addWidget(bioCard);
 
     auto *creditsCard = new QFrame(content);
+    m_creditsCard = creditsCard;
     creditsCard->setObjectName(QStringLiteral("Card"));
     auto *creditsLayout = new QVBoxLayout(creditsCard);
     creditsLayout->setContentsMargins(14, 12, 14, 12);
     creditsLayout->setSpacing(6);
-    auto *creditsTitle = new QLabel(QStringLiteral("Credits"), creditsCard);
+    auto *creditsTitle = new QLabel(tr("Credits"), creditsCard);
     creditsTitle->setFont(Theme::font(14, QFont::Bold));
     m_credits = new WrapLabel(creditsCard);
     m_credits->setWordWrap(true);
     m_credits->setTextFormat(Qt::RichText);
+    m_credits->setObjectName(QStringLiteral("MutedLabel"));
     m_credits->setFont(Theme::font(12));
     creditsLayout->addWidget(creditsTitle);
     creditsLayout->addWidget(m_credits);
     layout->addWidget(creditsCard);
 
-    m_nextHeader = new QLabel(QStringLiteral("Next in queue"), content);
+    m_nextHeader = new QLabel(tr("Next in queue"), content);
     m_nextHeader->setFont(Theme::font(14, QFont::Bold));
     m_nextRow = new TrackRowWidget(m_context, content);
     m_nextRow->setMinimumHeight(56);
@@ -429,7 +435,7 @@ void NowPlayingPanel::buildQueueView()
     layout->setSpacing(8);
 
     auto *header = new QHBoxLayout;
-    auto *title = new QLabel(QStringLiteral("Queue"), page);
+    auto *title = new QLabel(tr("Queue"), page);
     title->setFont(Theme::font(18, QFont::Bold));
     auto *clear = new QPushButton(QStringLiteral("Clear"), page);
     clear->setCursor(Qt::PointingHandCursor);
@@ -586,18 +592,23 @@ void NowPlayingPanel::updateTrack(const Track &track)
         : QPixmap();
 
     const ArtistInfo *artist = m_context.sampleData.artistByName(track.artist);
-    m_bio->setText(artist ? artist->bio
-                          : QStringLiteral("Artist biography is not available for this track."));
+    m_bioCard->setVisible(artist && !artist->bio.isEmpty());
+    if (artist)
+        m_bio->setText(artist->bio);
 
-    m_credits->setText(QStringLiteral(
-        "<div style='color:#B3B3B3; line-height:150%'>"
-        "<span style='color:#FFFFFF'>Written by</span> %1<br>"
-        "<span style='color:#FFFFFF'>Produced by</span> %1<br>"
-        "<span style='color:#FFFFFF'>Album</span> %2<br>"
-        "<span style='color:#FFFFFF'>Duration</span> %3"
-        "</div>")
-        .arg(track.artist.toHtmlEscaped(), track.album.toHtmlEscaped(),
-             formatDuration(track.durationSec)));
+    // Only facts the track carries: writer/producer credits are not known.
+    QStringList credits;
+    const auto addCredit = [&credits](const QString &label, const QString &value) {
+        if (!value.isEmpty())
+            credits << QStringLiteral("<b>%1</b> %2").arg(label.toHtmlEscaped(), value.toHtmlEscaped());
+    };
+    addCredit(tr("Artist"), track.artist);
+    addCredit(tr("Album"), track.album);
+    if (track.durationSec > 0)
+        addCredit(tr("Length"), formatDuration(track.durationSec));
+    m_credits->setText(QStringLiteral("<div style='line-height:150%'>%1</div>")
+                           .arg(credits.join(QStringLiteral("<br>"))));
+    m_creditsCard->setVisible(!credits.isEmpty());
 
     updateNextUp();
     updateQueue();
@@ -666,7 +677,7 @@ void NowPlayingPanel::updateQueue()
     }
 
     if (player->hasTrack()) {
-        addHeader(QStringLiteral("Now playing"));
+        addHeader(tr("Now playing"));
         addTrack(player->currentTrack(), true, currentIndex);
     }
 
@@ -676,14 +687,14 @@ void NowPlayingPanel::updateQueue()
         upcomingIndexes.append(i);
 
     if (!upcomingIndexes.isEmpty()) {
-        addHeader(QStringLiteral("Next in queue"));
+        addHeader(tr("Next in queue"));
         const int immediate = qMin(5, upcomingIndexes.size());
         for (int i = 0; i < immediate; ++i) {
             const int queueIndex = upcomingIndexes.at(i);
             addTrack(queue.at(queueIndex), false, queueIndex);
         }
         if (upcomingIndexes.size() > immediate) {
-            addHeader(QStringLiteral("Next from: Your Library"));
+            addHeader(tr("Next from: Your Library"));
             for (int i = immediate; i < upcomingIndexes.size(); ++i) {
                 const int queueIndex = upcomingIndexes.at(i);
                 addTrack(queue.at(queueIndex), false, queueIndex);

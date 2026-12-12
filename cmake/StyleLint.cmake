@@ -472,7 +472,7 @@ foreach(file IN LISTS lint_files)
 
     # Rule m: a dialog the user must dismiss only to learn that something
     # worked. Successes go to the player bar; dialogs are for errors and choices.
-    string(REGEX MATCHALL "ModalDialog::inform\\([^;]*tr\\(\"[^\"]*([Ss]aved|[Ii]mported|[Ee]xported|[Cc]opied|[Dd]one)\"" success_hits "${content}")
+    string(REGEX MATCHALL "ModalDialog::inform\\([^;]*tr\\(\"[^\"]*([Ss]aved|[Ii]mported|[Ee]xported|[Cc]opied|[Dd]one|[Cc]leared|[Rr]emoved|[Dd]eleted)\"" success_hits "${content}")
     foreach(hit IN LISTS success_hits)
         lint_line_of("${content}" "${hit}" line)
         string(APPEND violations

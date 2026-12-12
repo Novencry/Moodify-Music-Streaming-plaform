@@ -95,6 +95,7 @@ private:
     };
 
     void startNext();
+    void scheduleNext();
     void resolveSpotifyMeta(const Job &job);
     void findOfficialTrack(const Job &job, const SpotifyTrackMeta &meta, int expectedSec);
     void verifyOfficialTrack(const Job &job, const SpotifyTrackMeta &meta, int expectedSec,

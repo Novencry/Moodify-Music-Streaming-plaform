@@ -34,3 +34,35 @@ export function exitOnRevokedToken({ client, exit, log = console.error }) {
     exit(1);
   });
 }
+
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', '::1', '[::1]', 'localhost']);
+
+export function isLoopbackHost(host) {
+  return LOOPBACK_HOSTS.has(String(host).trim().toLowerCase());
+}
+
+// The API is plain HTTP with a bearer token, so a non-loopback bind must be
+// a conscious choice. Returns whether a warning was logged.
+export function warnIfExposed({ host, port, log = console.warn }) {
+  if (isLoopbackHost(host)) return false;
+  log(`[api] WARNING: bound to ${host}, so the API is reachable from the network over plain HTTP. `
+    + `Publish it only as 127.0.0.1:${port}:${port} (Docker: -p 127.0.0.1:${port}:${port}) or behind a TLS reverse proxy.`);
+  return true;
+}
+
+// A listen failure (most often the port is taken because the bot is already
+// running) ends the process with a clear line instead of an uncaught stack
+// trace. The Discord client is destroyed first so the gateway session closes.
+export function exitOnServerError({ server, client, port, exit, log = console.error }) {
+  server.on('error', async (error) => {
+    log(error?.code === 'EADDRINUSE'
+      ? `[api] port ${port} is already in use: is the bot already running?`
+      : `[api] could not start the HTTP server: ${error?.message ?? error}`);
+    try {
+      await client.destroy();
+    } catch {
+      // exiting anyway
+    }
+    exit(1);
+  });
+}

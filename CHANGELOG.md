@@ -142,6 +142,47 @@ fix a problem that came in with that upstream release.
   status back to Online.
 - **Settings**: server, channel and playlist names with "&" show
   correctly.
+- **Discord bot setup**: saving bot settings can no longer replace an
+  unreadable `bot\.env` with the template (which erased the token), and
+  the file is owner-only; a failed pairing keeps its reason on screen; the
+  track menu offers Play in Discord whenever paired instead of a stale
+  "Bot offline"; start/stop errors are whole translatable sentences.
+- **Play in Discord, follow me**: right-click a song or a Your Library
+  playlist and choose Play in Discord. Moodify starts the bot, the bot joins
+  the voice channel you are in (it knows you as the owner of the Discord
+  application, or by the user ID in Settings), follows you when you change
+  channels while the song continues, and exits when the play ends, after
+  15 s without you in voice, after 1 minute paused, or when Moodify closes.
+  While it plays, the player bar's play/pause, previous and next control the
+  bot, it shows the bot's song and a Discord icon with Stop, local playback
+  pauses, and the PC stays awake. The server list in Settings is now
+  optional. Not yet tried with real Discord.
+- **Discord bot token**: Settings asks for the bot token first and fills
+  in the Application ID from it. The token is stored encrypted (Windows
+  DPAPI) in `bot\data\bot-token.protected` instead of plain text in
+  `bot\.env`, and is passed to the bot when Moodify starts it; a token
+  already in `.env` moves over the first time Settings opens. Bots started
+  by hand need `DISCORD_BOT_TOKEN` set.
+- **Discord bot**: a second start on a taken port exits with one clear
+  line instead of a stack trace; overlapping song starts no longer play
+  over each other or leave processes behind; wrong pairing codes are rate
+  limited (HTTP 429 for a minute) instead of withdrawing the code; a
+  warning is logged when the API listens beyond this PC.
+- **Now playing panel**: no empty "Next in queue" row, About and Credits
+  cards while nothing plays; Credits no longer claims the artist wrote and
+  produced every song, and follows the light theme.
+- **Song lists**: the Duration header is no longer cut to "Durati…".
+- **Empty pages**: Liked Songs, Downloaded, your playlists and Podcasts
+  say what to do instead of showing an empty box.
+- **Cards**: releasing the mouse outside a card no longer opens it; cards
+  and tiles are reachable with Tab, open with Enter or Space, and have
+  screen-reader names.
+- **Downloads**: a batch where every song fails no longer recurses once
+  per song; "Clear cache" says it keeps your downloads.
+- **Together**: a guest who just joined can use controls when the room
+  needs no approval.
+- **Crash reports**: path redaction no longer stops at the first space.
+- **Spanish**: plural forms for the five counted messages.
 - **Translations**: about 60 menu items, tooltips, buttons and dialogs
   (playlist menus, library sidebar, imports, lyrics, tray) were never
   translatable; plurals read "1 track(s)" in English (now "1 track",

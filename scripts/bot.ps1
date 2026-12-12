@@ -4,8 +4,9 @@
 .DESCRIPTION
   The bot never starts on its own: there is no service, autostart or
   scheduled task. It runs only between "start" and "stop" (or until the PC
-  restarts). It needs bot\.env with DISCORD_BOT_TOKEN; ALLOWED_GUILD_IDS
-  picks the servers it may play in (empty means setup mode).
+  restarts). It needs DISCORD_BOT_TOKEN, which Moodify passes when it starts
+  the bot (or set it in bot\.env). ALLOWED_GUILD_IDS optionally limits the
+  servers it may play in (empty means every server it was invited to).
 .EXAMPLE
   scripts\bot.ps1 start
 #>
@@ -65,7 +66,7 @@ function Start-Bot {
         Start-Sleep -Milliseconds 300
     }
     Write-Host "Bot started (PID $($proc.Id)). Log: $logFile"
-    Get-Content $logFile -ErrorAction SilentlyContinue | Select-String 'Pairing code|API on|Logged in|Setup mode'
+    Get-Content $logFile -ErrorAction SilentlyContinue | Select-String 'Pairing code|API on|Logged in|Owner'
 }
 
 switch ($Command) {

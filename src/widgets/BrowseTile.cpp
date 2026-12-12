@@ -1,4 +1,5 @@
 #include "BrowseTile.h"
+#include "CardKeyboard.h"
 #include "AppContext.h"
 
 #include "ArtworkCache.h"
@@ -15,6 +16,7 @@ BrowseTile::BrowseTile(moodify::AppContext &context, QWidget *parent)
     , m_context(context)
 {
     setCursor(Qt::PointingHandCursor);
+    CardKeyboard::enable(this);
     setAttribute(Qt::WA_Hover);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
 
@@ -70,6 +72,7 @@ void BrowseTile::animatePress(bool pressed)
 void BrowseTile::setCategory(const QString &title, const QColor &color, const QString &coverKey)
 {
     m_title = title;
+    setAccessibleName(title);
     m_color = color;
     m_coverKey = coverKey;
     m_context.artworkCache.registerInterest(coverKey, this);
@@ -146,6 +149,7 @@ void BrowseTile::paintEvent(QPaintEvent *)
                      m_title);
     painter.setPen(Qt::white);
     painter.drawText(QRect(16, 12, width() - 24, 34), Qt::AlignLeft | Qt::AlignVCenter, m_title);
+    CardKeyboard::paintFocusRing(this, painter, Theme::kMediaRadius);
 }
 
 void BrowseTile::enterEvent(QEnterEvent *event)
@@ -173,9 +177,18 @@ void BrowseTile::mouseReleaseEvent(QMouseEvent *event)
 {
     if (event->button() == Qt::LeftButton) {
         animatePress(false);
-        emit clicked(m_title);
+        if (rect().contains(event->position().toPoint()))
+            emit clicked(m_title);
     }
     QWidget::mouseReleaseEvent(event);
+}
+
+void BrowseTile::keyPressEvent(QKeyEvent *event)
+{
+    if (CardKeyboard::isActivationKey(event))
+        emit clicked(m_title);
+    else
+        QWidget::keyPressEvent(event);
 }
 
 // A press can end without a release reaching this widget (hidden,

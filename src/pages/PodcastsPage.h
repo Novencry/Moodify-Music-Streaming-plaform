@@ -8,6 +8,7 @@ class QCheckBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
+class QSpacerItem;
 class QTimer;
 class TrackTableView;
 
@@ -45,6 +46,10 @@ private:
     TrackTableView *m_episodesView = nullptr;
     QCheckBox *m_autoDownloadBox = nullptr;
     QLabel *m_episodesTitle = nullptr;
+    QLabel *m_subscriptionsEmpty = nullptr;
+    QWidget *m_removeButton = nullptr;
+    QWidget *m_episodesCard = nullptr;
+    QSpacerItem *m_emptyFiller = nullptr; // takes the episodes card's height while it is hidden
     QLabel *m_statusLabel = nullptr;
     QTimer *m_resumeTimer = nullptr;
     QVector<moodify::PodcastEpisode> m_currentEpisodes;

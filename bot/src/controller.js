@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import {
   AudioPlayerStatus,
   VoiceConnectionStatus,
@@ -6,22 +7,32 @@ import {
   entersState,
   joinVoiceChannel,
 } from '@discordjs/voice';
+import { isGuildAllowed } from './config.js';
 import { BotError } from './errors.js';
 import { IdleWatch } from './idle.js';
+import { startLatest, stopCurrent } from './start.js';
 
 const READY_TIMEOUT_MS = 20_000;
 const MAX_QUEUE = 100;
 
-export class DiscordController {
+const realVoice = { createAudioPlayer, createAudioResource, entersState, joinVoiceChannel };
+
+// Emits 'left' with the guild id whenever a voice session ends for any
+// reason (leave, idle, kicked, disconnected). A session moved to another
+// server by moveToGuild is not a 'left'.
+export class DiscordController extends EventEmitter {
   #client;
   #allowedGuildIds;
   #audio;
+  #voice;
   #sessions = new Map();
 
-  constructor({ client, allowedGuildIds, audio }) {
+  constructor({ client, allowedGuildIds, audio, voice = realVoice }) {
+    super();
     this.#client = client;
     this.#allowedGuildIds = allowedGuildIds;
     this.#audio = audio;
+    this.#voice = voice;
     client.on('voiceStateUpdate', (oldState, newState) => this.#onVoiceStateUpdate(oldState, newState));
   }
 
@@ -29,7 +40,7 @@ export class DiscordController {
   // it act there, so the Moodify setup can offer the list as checkboxes.
   listGuilds() {
     return [...this.#client.guilds.cache.values()].map((guild) => {
-      const allowed = this.#allowedGuildIds.has(guild.id);
+      const allowed = isGuildAllowed(this.#allowedGuildIds, guild.id);
       return {
         id: guild.id,
         name: guild.name,
@@ -59,22 +70,11 @@ export class DiscordController {
       && existing.connection.state.status === VoiceConnectionStatus.Ready) return;
     if (existing) this.leave(guildId);
 
-    const connection = joinVoiceChannel({
-      guildId,
-      channelId,
-      adapterCreator: guild.voiceAdapterCreator,
-      selfDeaf: true,
-    });
-    try {
-      await entersState(connection, VoiceConnectionStatus.Ready, READY_TIMEOUT_MS);
-    } catch {
-      connection.destroy();
-      throw new BotError('Could not connect to the voice channel. Check the bot has Connect and Speak.');
-    }
-
-    const player = createAudioPlayer();
+    const connection = await this.#connect(guild, channelId);
+    const player = this.#voice.createAudioPlayer();
     connection.subscribe(player);
     const session = {
+      guildId,
       channelId,
       channelName: channel.name,
       connection,
@@ -82,10 +82,13 @@ export class DiscordController {
       queue: [],
       current: null,
       loading: false,
+      pendingStarts: 0,
+      startGeneration: 0,
+      onTrackEnd: null,
       idle: new IdleWatch({
         onIdle: () => {
           console.log(`[voice] Nothing to do for 5 minutes in ${session.channelName}; leaving voice.`);
-          this.leave(guildId);
+          this.leave(session.guildId);
         },
       }),
     };
@@ -93,31 +96,92 @@ export class DiscordController {
 
     player.on('stateChange', (oldState, newState) => {
       if (oldState.status !== AudioPlayerStatus.Idle && newState.status === AudioPlayerStatus.Idle) {
-        this.#stopCurrent(session);
-        this.#playNext(guildId).catch((error) => console.error('[voice] next track failed:', error.message));
+        const finishedTrack = session.current !== null && !session.loading;
+        stopCurrent(session);
+        if (session.onTrackEnd) {
+          if (finishedTrack) session.onTrackEnd();
+        } else {
+          this.#playNext(session.guildId).catch((error) => console.error('[voice] next track failed:', error.message));
+        }
       }
-      this.#refreshIdle(guildId);
+      this.#refreshIdle(session.guildId);
     });
     player.on('error', (error) => console.error('[voice] player error:', error.message));
-
-    connection.on(VoiceConnectionStatus.Disconnected, async () => {
-      try {
-        await Promise.race([
-          entersState(connection, VoiceConnectionStatus.Signalling, 5_000),
-          entersState(connection, VoiceConnectionStatus.Connecting, 5_000),
-        ]);
-      } catch {
-        this.leave(guildId);
-      }
-    });
+    this.#watchConnection(session, connection);
 
     this.#refreshIdle(guildId);
+  }
+
+  // Calls onEnd each time a track finishes or is skipped on this server's
+  // player, instead of the built-in queue advancing. A track replaced by a
+  // newer start is not an end.
+  watchTracks(guildId, onEnd) {
+    this.#requireSession(guildId).onTrackEnd = onEnd;
+  }
+
+  // Follows a listener to another channel of the same server: the voice
+  // connection rejoins, the audio player is untouched so the song continues.
+  async moveChannel(guildId, channelId) {
+    const session = this.#requireSession(guildId);
+    const channel = this.#client.guilds.cache.get(guildId)?.channels.cache.get(channelId);
+    if (!channel?.isVoiceBased()) throw new BotError('That channel is not a voice channel in this server.');
+    if (session.channelId === channelId) return;
+    if (!session.connection.rejoin({ channelId })) throw new BotError('Could not move to the voice channel.');
+    try {
+      await this.#voice.entersState(session.connection, VoiceConnectionStatus.Ready, READY_TIMEOUT_MS);
+    } catch {
+      throw new BotError('Could not connect to the voice channel. Check the bot has Connect and Speak.');
+    }
+    session.channelId = channelId;
+    session.channelName = channel.name;
+    this.#refreshIdle(guildId);
+  }
+
+  // Follows a listener to a channel in another server the bot is in: the new
+  // connection is made first, the SAME audio player is subscribed to it, then
+  // the old connection is dropped, so playback continues. On failure the
+  // session stays where it was.
+  async moveToGuild(fromGuildId, toGuildId, channelId) {
+    const session = this.#requireSession(fromGuildId);
+    const guild = this.#client.guilds.cache.get(toGuildId);
+    if (!guild) throw new BotError('The bot is not in that server. Invite it first.');
+    const channel = guild.channels.cache.get(channelId);
+    if (!channel?.isVoiceBased()) throw new BotError('That channel is not a voice channel in this server.');
+    if (this.#sessions.has(toGuildId)) this.leave(toGuildId);
+
+    const connection = await this.#connect(guild, channelId);
+    if (this.#sessions.get(fromGuildId) !== session) {
+      connection.destroy();
+      throw new BotError('The bot left the voice channel before it could move.');
+    }
+    connection.subscribe(session.player);
+    const previous = session.connection;
+    this.#sessions.delete(fromGuildId);
+    session.guildId = toGuildId;
+    session.channelId = channelId;
+    session.channelName = channel.name;
+    session.connection = connection;
+    this.#sessions.set(toGuildId, session);
+    this.#watchConnection(session, connection);
+    previous.destroy();
+    this.#refreshIdle(toGuildId);
+  }
+
+  sessionChannel(guildId) {
+    const session = this.#sessions.get(guildId);
+    return session ? { channelId: session.channelId, channelName: session.channelName } : null;
+  }
+
+  // People (not bots) in the channel the bot is in on this server.
+  listeners(guildId) {
+    const session = this.#sessions.get(guildId);
+    return session ? this.#humansIn(guildId, session.channelId) : 0;
   }
 
   async play(guildId, track) {
     const session = this.#requireSession(guildId);
     session.queue = [];
-    await this.#start(guildId, session, track);
+    await this.#start(session, track);
   }
 
   enqueue(guildId, track) {
@@ -129,12 +193,13 @@ export class DiscordController {
     }
   }
 
+  // True when a playing track was actually paused (or a paused one resumed).
   pause(guildId) {
-    this.#requireSession(guildId).player.pause();
+    return this.#requireSession(guildId).player.pause();
   }
 
   resume(guildId) {
-    this.#requireSession(guildId).player.unpause();
+    return this.#requireSession(guildId).player.unpause();
   }
 
   async skip(guildId) {
@@ -149,10 +214,11 @@ export class DiscordController {
     this.#sessions.delete(guildId);
     session.idle.stop();
     session.queue = [];
-    this.#stopCurrent(session);
+    stopCurrent(session);
     session.player.removeAllListeners('stateChange');
     session.player.stop(true);
     if (session.connection.state.status !== VoiceConnectionStatus.Destroyed) session.connection.destroy();
+    this.emit('left', guildId);
   }
 
   leaveAll() {
@@ -185,6 +251,35 @@ export class DiscordController {
       nowPlaying: track ? { title: track.title, artist: track.artist, youtubeId: session.current.videoId } : null,
       queueLength: session.queue.length,
     };
+  }
+
+  async #connect(guild, channelId) {
+    const connection = this.#voice.joinVoiceChannel({
+      guildId: guild.id,
+      channelId,
+      adapterCreator: guild.voiceAdapterCreator,
+      selfDeaf: true,
+    });
+    try {
+      await this.#voice.entersState(connection, VoiceConnectionStatus.Ready, READY_TIMEOUT_MS);
+    } catch {
+      connection.destroy();
+      throw new BotError('Could not connect to the voice channel. Check the bot has Connect and Speak.');
+    }
+    return connection;
+  }
+
+  #watchConnection(session, connection) {
+    connection.on(VoiceConnectionStatus.Disconnected, async () => {
+      try {
+        await Promise.race([
+          this.#voice.entersState(connection, VoiceConnectionStatus.Signalling, 5_000),
+          this.#voice.entersState(connection, VoiceConnectionStatus.Connecting, 5_000),
+        ]);
+      } catch {
+        if (session.connection === connection) this.leave(session.guildId);
+      }
+    });
   }
 
   // Members are cached only while in voice, so a voice state without a
@@ -238,30 +333,19 @@ export class DiscordController {
   async #playNext(guildId) {
     const session = this.#sessions.get(guildId);
     if (!session || session.queue.length === 0) return;
-    await this.#start(guildId, session, session.queue.shift());
+    await this.#start(session, session.queue.shift());
   }
 
-  async #start(guildId, session, track) {
-    session.loading = true;
-    this.#refreshIdle(guildId);
-    try {
-      const videoId = await this.#audio.resolveVideoId(track);
-      this.#stopCurrent(session);
-      const source = await this.#audio.open(videoId);
-      if (this.#sessions.get(guildId) !== session) {
-        source.stop();
-        return;
-      }
-      session.current = { track, videoId, source };
-      session.player.play(createAudioResource(source.stream, { inputType: source.inputType, inlineVolume: false }));
-    } finally {
-      session.loading = false;
-      this.#refreshIdle(guildId);
-    }
-  }
-
-  #stopCurrent(session) {
-    session.current?.source.stop();
-    session.current = null;
+  #start(session, track) {
+    return startLatest({
+      session,
+      track,
+      audio: this.#audio,
+      isAttached: () => this.#sessions.get(session.guildId) === session,
+      play: (source) => {
+        session.player.play(this.#voice.createAudioResource(source.stream, { inputType: source.inputType, inlineVolume: false }));
+      },
+      onChange: () => this.#refreshIdle(session.guildId),
+    });
   }
 }

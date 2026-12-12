@@ -1,6 +1,7 @@
 #include "PlayerBar.h"
 
 #include "AppContext.h"
+#include "DiscordRemote.h"
 #include "Backend.h"
 #include "BarsLoader.h"
 #include "CoverWidget.h"
@@ -21,6 +22,7 @@
 #include <QSlider>
 #include <QStyle>
 #include <QStyleOptionSlider>
+#include <QMenu>
 #include <QTimer>
 #include <QToolButton>
 #include <QToolTip>
@@ -223,6 +225,10 @@ PlayerBar::PlayerBar(moodify::AppContext &context, QWidget *parent)
     m_lyricsButton = lyrics;
     QToolButton *queue = makeButton(QStringLiteral("queue"), QStringLiteral("Queue"), 17);
 
+    // Shown only while the Discord bot plays a song or playlist for you.
+    m_discordButton = makeButton(QStringLiteral("share"), tr("Playing in Discord"), 17);
+    m_discordButton->setVisible(false);
+
     QToolButton *together = makeButton(QStringLiteral("friends"), QStringLiteral("Together session"), 17);
     together->setCheckable(true);
     m_togetherButton = together;
@@ -256,6 +262,7 @@ PlayerBar::PlayerBar(moodify::AppContext &context, QWidget *parent)
     rightLayout->addWidget(lyrics);
     rightLayout->addWidget(queue);
     rightLayout->addWidget(together);
+    rightLayout->addWidget(m_discordButton);
     rightLayout->addSpacing(6);
     rightLayout->addWidget(m_mute);
     rightLayout->addWidget(m_volume);
@@ -284,8 +291,19 @@ PlayerBar::PlayerBar(moodify::AppContext &context, QWidget *parent)
 
 
     PlayerController *player = &m_context.playerController;
-    connect(player, &PlayerController::trackChanged, this, &PlayerBar::updateTrack);
-    connect(player, &PlayerController::playbackStateChanged, this, &PlayerBar::updatePlayback);
+    // During a Discord play the bar shows the bot, not the (paused) local player.
+    const auto discordActive = [this] {
+        const DiscordRemote *remote = m_context.backend.discordRemote();
+        return remote && remote->isActive();
+    };
+    connect(player, &PlayerController::trackChanged, this, [this, discordActive](const Track &track) {
+        if (!discordActive())
+            updateTrack(track);
+    });
+    connect(player, &PlayerController::playbackStateChanged, this, [this, discordActive](bool playing) {
+        if (!discordActive())
+            updatePlayback(playing);
+    });
     connect(player, &PlayerController::positionChanged, this, &PlayerBar::updatePosition);
     connect(player, &PlayerController::positionMillisecondsChanged, this,
             &PlayerBar::updatePositionMs);
@@ -311,9 +329,40 @@ PlayerBar::PlayerBar(moodify::AppContext &context, QWidget *parent)
         m_noticeTimer->start(qBound(5000, int(text.size()) * 60, 12000));
     });
 
-    connect(m_playPause, &QPushButton::clicked, player, &PlayerController::togglePlay);
-    connect(previous, &QToolButton::clicked, player, &PlayerController::previous);
-    connect(next, &QToolButton::clicked, player, &PlayerController::next);
+    // While the Discord bot plays for you, these buttons are its remote.
+    DiscordRemote *remote = m_context.backend.discordRemote();
+    connect(m_playPause, &QPushButton::clicked, this, [player, remote] {
+        if (remote && remote->isActive())
+            remote->togglePause();
+        else
+            player->togglePlay();
+    });
+    connect(previous, &QToolButton::clicked, this, [player, remote] {
+        if (remote && remote->isActive())
+            remote->previous();
+        else
+            player->previous();
+    });
+    connect(next, &QToolButton::clicked, this, [player, remote] {
+        if (remote && remote->isActive())
+            remote->next();
+        else
+            player->next();
+    });
+    if (remote) {
+        connect(remote, &DiscordRemote::stateChanged, this, &PlayerBar::updateDiscordRemote);
+        connect(m_discordButton, &QToolButton::clicked, this, [this, remote] {
+            QMenu menu(this);
+            const auto state = remote->state();
+            QAction *where = menu.addAction(
+                state.guildName.isEmpty() ? tr("Playing in #%1").arg(state.channelName)
+                                          : tr("Playing in #%1 (%2)").arg(state.channelName, state.guildName));
+            where->setEnabled(false);
+            QAction *stopAction = menu.addAction(tr("Stop playing in Discord"));
+            if (menu.exec(m_discordButton->mapToGlobal(QPoint(0, 0))) == stopAction)
+                remote->stop();
+        });
+    }
     connect(m_shuffle, &QToolButton::clicked, player, &PlayerController::toggleShuffle);
     connect(m_repeat, &QToolButton::clicked, player, &PlayerController::cycleRepeat);
     connect(m_like, &QToolButton::clicked, player, &PlayerController::toggleLikeCurrent);
@@ -517,6 +566,30 @@ void PlayerBar::refreshBarIcons()
         setLyricsActive(m_lyricsButton->isChecked());
     if (m_eqButton)
         setEqualizerActive(m_eqButton->isChecked());
+}
+
+void PlayerBar::updateDiscordRemote()
+{
+    DiscordRemote *remote = m_context.backend.discordRemote();
+    const bool active = remote && remote->isActive();
+    m_discordButton->setVisible(active);
+    PlayerController *player = &m_context.playerController;
+    if (!active) {
+        // Back to local playback.
+        if (player->hasTrack())
+            updateTrack(player->currentTrack());
+        updatePlayback(player->isPlaying());
+        return;
+    }
+    const auto state = remote->state();
+    m_discordButton->setToolTip(state.guildName.isEmpty()
+                                    ? tr("Playing in #%1").arg(state.channelName)
+                                    : tr("Playing in #%1 (%2)").arg(state.channelName, state.guildName));
+    if (!state.trackTitle.isEmpty()) {
+        m_title->setText(state.trackTitle);
+        m_artist->setText(state.trackArtist);
+    }
+    updatePlayback(!state.paused);
 }
 
 void PlayerBar::showStatusLine()

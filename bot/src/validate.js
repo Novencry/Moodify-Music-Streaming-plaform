@@ -49,3 +49,20 @@ export function parseTrack(value) {
   }
   return { youtubeId, title, artist, durationSec };
 }
+
+export const MAX_PLAY_TRACKS = 200;
+
+export function parseTracks(value) {
+  if (!Array.isArray(value) || value.length < 1 || value.length > MAX_PLAY_TRACKS) {
+    throw new ValidationError(`tracks must be a list of 1 to ${MAX_PLAY_TRACKS} tracks.`);
+  }
+  return value.map(parseTrack);
+}
+
+export function parseStartIndex(value, total) {
+  if (value === undefined || value === null) return 0;
+  if (!Number.isInteger(value) || value < 0 || value >= total) {
+    throw new ValidationError('startIndex must be a position inside tracks.');
+  }
+  return value;
+}

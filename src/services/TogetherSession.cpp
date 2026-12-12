@@ -464,7 +464,9 @@ bool TogetherSession::isKnownApprovedSender(const QJsonObject &message) const
         return !(m_requireHostApprovalToJoin
                  && participant.value(QStringLiteral("isPending")).toBool());
     }
-    return false;
+    // A guest who joined after the last participant list: trusted only when
+    // the room lets anyone in without approval.
+    return !m_requireHostApprovalToJoin;
 }
 
 void TogetherSession::onControlRequest(const QJsonObject &message)

@@ -31,6 +31,7 @@ class UpdateChecker;
 class NotificationService;
 class ScrobbleClient;
 class DiscordBotClient;
+class DiscordRemote;
 class AiClient;
 class TogetherSession;
 
@@ -90,6 +91,8 @@ public:
     ScrobbleClient *scrobbler() const { return m_scrobbler; }
     // Self-hosted voice bot (bot/); only commands, never audio.
     DiscordBotClient *discordBot() const { return m_discordBot; }
+    // Moodify as the bot's remote for one play (starts it on demand).
+    DiscordRemote *discordRemote() const { return m_discordRemote; }
     // Groq cloud AI (DJ lines, mix reranking; lazy
     // configuration from QSettings/SecureTokenStore in its ctor).
     AiClient *ai() const { return m_ai; }
@@ -129,6 +132,7 @@ private:
     NotificationService *m_notifications = nullptr;
     ScrobbleClient *m_scrobbler = nullptr;
     DiscordBotClient *m_discordBot = nullptr;
+    DiscordRemote *m_discordRemote = nullptr;
     AiClient *m_ai = nullptr;
     TogetherSession *m_together = nullptr;
 };

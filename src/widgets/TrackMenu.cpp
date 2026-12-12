@@ -3,6 +3,7 @@
 
 #include "Backend.h"
 #include "DiscordBotClient.h"
+#include "DiscordRemote.h"
 #include "LocalLibrary.h"
 #include "LocalTagDialog.h"
 #include "MnemonicText.h"
@@ -71,17 +72,11 @@ void rematchSpotifyTrack(moodify::AppContext &context, const Track &track)
 // for whatever the bot is playing.
 void addDiscordBotMenu(QMenu *menu, DiscordBotClient *bot, const Track &track)
 {
-    // One status call per menu: the answer applies the next time it opens.
-    bot->checkStatus();
-    if (bot->reachability() != DiscordBotClient::Reachability::Online) {
-        QAction *offline = menu->addAction(Theme::icon(QStringLiteral("share"), Theme::muted(), 16),
-                                           QCoreApplication::translate("TrackMenu", "Play in Discord: Bot offline"));
-        offline->setEnabled(false);
-        return;
-    }
-
+    // Always offered while paired: the last known status can be stale (the
+    // bot may have started since), and opening the submenu asks the bot for
+    // its channels, which shows "Bot offline" there if nothing answers.
     QMenu *discord = menu->addMenu(Theme::icon(QStringLiteral("share"), Theme::muted(), 16),
-                                   QCoreApplication::translate("TrackMenu", "Play in Discord"));
+                                   QCoreApplication::translate("TrackMenu", "Play in a Discord channel"));
     QPointer<DiscordBotClient> client(bot);
 
     const DiscordBotClient::Target last = bot->lastTarget();
@@ -181,6 +176,15 @@ void show(moodify::AppContext &context, QWidget *parent, const Track &track,
         context.playerController.startRadio(track);
     });
 
+    // Joins the voice channel you are in (the bot starts if needed).
+    if (DiscordRemote *remote = context.backend.discordRemote(); remote && DiscordRemote::isAvailable()) {
+        QAction *playInDiscord = menu->addAction(Theme::icon(QStringLiteral("share"), Theme::muted(), 16),
+                                                 QCoreApplication::translate("TrackMenu", "Play in Discord"));
+        QObject::connect(playInDiscord, &QAction::triggered, menu, [remote, track] {
+            remote->play({track});
+        });
+    }
+    // Picking a specific channel stays available once paired.
     if (DiscordBotClient *bot = context.backend.discordBot(); bot && bot->isPaired())
         addDiscordBotMenu(menu, bot, track);
 

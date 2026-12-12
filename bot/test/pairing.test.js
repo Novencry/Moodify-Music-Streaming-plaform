@@ -3,7 +3,8 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { PairingStore } from '../src/pairing.js';
+import { RateLimitError } from '../src/errors.js';
+import { ATTEMPT_WINDOW_MS, MAX_WRONG_ATTEMPTS, PairingStore } from '../src/pairing.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'moodify-bot-pairing-'));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -26,12 +27,31 @@ test('a pairing code works once and the token persists as a hash', () => {
   assert.ok(new PairingStore({ file }).verify(token), 'reloads from disk');
 });
 
-test('the code is withdrawn after five wrong attempts', () => {
-  const store = new PairingStore({ file: join(dir, 'b.json') });
+test('wrong codes are rate limited per minute, the code survives and pairing recovers', () => {
+  let now = 0;
+  const store = new PairingStore({ file: join(dir, 'b.json'), now: () => now });
   const code = store.issueCode();
   const wrong = code === '111111' ? '222222' : '111111';
-  for (let i = 0; i < 5; i += 1) assert.equal(store.pair(wrong), null);
-  assert.equal(store.pair(code), null);
+  for (let i = 0; i < MAX_WRONG_ATTEMPTS; i += 1) {
+    assert.equal(store.pair(wrong), null);
+    now += 1000;
+  }
+  assert.throws(() => store.pair(code), RateLimitError, 'even the right code is refused while limited');
+  assert.throws(() => store.pair(wrong), RateLimitError);
+  now += ATTEMPT_WINDOW_MS;
+  assert.ok(store.pair(code), 'the code was not withdrawn: the real user pairs once the window passes');
+});
+
+test('refused attempts do not extend the lockout', () => {
+  let now = 0;
+  const store = new PairingStore({ file: join(dir, 'b2.json'), now: () => now });
+  const code = store.issueCode();
+  const wrong = code === '111111' ? '222222' : '111111';
+  for (let i = 0; i < MAX_WRONG_ATTEMPTS; i += 1) store.pair(wrong);
+  now += ATTEMPT_WINDOW_MS - 1;
+  assert.throws(() => store.pair(wrong), RateLimitError);
+  now += 1;
+  assert.ok(store.pair(code));
 });
 
 test('revoke removes a token', () => {

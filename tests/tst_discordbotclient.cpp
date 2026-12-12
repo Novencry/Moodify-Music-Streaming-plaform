@@ -45,6 +45,7 @@ private slots:
         QCOMPARE(DiscordBotClient::buildRequest(base, QStringLiteral("/status"), QString()).transferTimeout(), 20000);
         QVERIFY(DiscordBotClient::buildRequest(base, QStringLiteral("/play"), QString()).transferTimeout() > 80000);
         QVERIFY(DiscordBotClient::buildRequest(base, QStringLiteral("/join"), QString()).transferTimeout() > 80000);
+        QVERIFY(DiscordBotClient::buildRequest(base, QStringLiteral("/me/play"), QString()).transferTimeout() > 80000);
     }
 
     void requestKeepsBasePathAndQuery()
@@ -174,6 +175,82 @@ private slots:
         code.close();
         QCOMPARE(DiscordBotSetup::readPairingCode(botDir), QStringLiteral("042137"));
         QVERIFY(!DiscordBotSetup::writeEnv(repo.path(), {}, &error));
+    }
+
+    void mePlayPayloadIsBounded()
+    {
+        QVector<Track> tracks(250);
+        for (int i = 0; i < tracks.size(); ++i) {
+            tracks[i].source = TrackSource::YouTube;
+            tracks[i].title = QStringLiteral("Song %1").arg(i);
+        }
+        const QJsonObject payload = DiscordBotClient::mePlayPayload(tracks, 999);
+        QCOMPARE(payload.value(QStringLiteral("tracks")).toArray().size(), 200); // the bot's limit
+        QCOMPARE(payload.value(QStringLiteral("startIndex")).toInt(), 199);
+        QCOMPARE(DiscordBotClient::mePlayPayload(tracks.mid(0, 3), -4).value(QStringLiteral("startIndex")).toInt(), 0);
+    }
+
+    void meStateParses()
+    {
+        const QJsonObject reply{{QStringLiteral("active"), true},
+                                {QStringLiteral("paused"), false},
+                                {QStringLiteral("guildName"), QStringLiteral("Home")},
+                                {QStringLiteral("channelName"), QStringLiteral("Lounge")},
+                                {QStringLiteral("index"), 2},
+                                {QStringLiteral("total"), 10},
+                                {QStringLiteral("track"), QJsonObject{{QStringLiteral("title"), QStringLiteral("Song")},
+                                                                      {QStringLiteral("artist"), QStringLiteral("Band")}}}};
+        const DiscordBotClient::MeState state = DiscordBotClient::parseMeState(reply);
+        QVERIFY(state.active);
+        QVERIFY(!state.paused);
+        QCOMPARE(state.channelName, QStringLiteral("Lounge"));
+        QCOMPARE(state.guildName, QStringLiteral("Home"));
+        QCOMPARE(state.index, 2);
+        QCOMPARE(state.total, 10);
+        QCOMPARE(state.trackTitle, QStringLiteral("Song"));
+        QCOMPARE(state.trackArtist, QStringLiteral("Band"));
+        QVERIFY(!DiscordBotClient::parseMeState({}).active);
+    }
+
+    void applicationIdComesFromTheToken()
+    {
+        // First segment: base64 of the bot's id (here 123456789012345678).
+        QCOMPARE(DiscordBotSetup::applicationIdFromToken(
+                     QStringLiteral("MTIzNDU2Nzg5MDEyMzQ1Njc4") + QStringLiteral(".GhXyZa.abcdefghijklmnopqrstuvwxyz0123456789AB")),
+                 QStringLiteral("123456789012345678"));
+        QVERIFY(DiscordBotSetup::applicationIdFromToken(QStringLiteral("not-a-token")).isEmpty());
+        QVERIFY(DiscordBotSetup::applicationIdFromToken(QString()).isEmpty());
+    }
+
+    void tokenMovesOutOfEnvIntoProtectedFile()
+    {
+        QTemporaryDir bot;
+        QVERIFY(bot.isValid());
+        QVERIFY(QDir(bot.path()).mkpath(QStringLiteral("src")));
+        for (const QString &file : {QStringLiteral("src/index.js"), QStringLiteral("package.json")}) {
+            QFile f(bot.filePath(file));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+        }
+        QFile env(bot.filePath(QStringLiteral(".env")));
+        QVERIFY(env.open(QIODevice::WriteOnly));
+        env.write("DISCORD_BOT_TOKEN=secret-token\nALLOWED_GUILD_IDS=123456789012345678\n");
+        env.close();
+
+        QString error;
+        QVERIFY(DiscordBotSetup::moveEnvTokenToStore(bot.path(), &error));
+        QCOMPARE(DiscordBotSetup::storedBotToken(bot.path()), QStringLiteral("secret-token"));
+        QVERIFY(env.open(QIODevice::ReadOnly));
+        const QByteArray envText = env.readAll();
+        env.close();
+        QVERIFY(!envText.contains("DISCORD_BOT_TOKEN"));
+        QVERIFY(envText.contains("ALLOWED_GUILD_IDS=123456789012345678"));
+        QFile stored(bot.filePath(QStringLiteral("data/bot-token.protected")));
+        QVERIFY(stored.open(QIODevice::ReadOnly));
+        QVERIFY2(!stored.readAll().contains("secret-token"), "the token must not be stored in clear");
+
+        QCOMPARE(DiscordBotSetup::botProcessEnvironment(bot.path()).value(QStringLiteral("DISCORD_BOT_TOKEN")),
+                 QStringLiteral("secret-token"));
+        QVERIFY(!DiscordBotSetup::moveEnvTokenToStore(bot.path(), &error)); // nothing left to move
     }
 
     void guildsParse()
