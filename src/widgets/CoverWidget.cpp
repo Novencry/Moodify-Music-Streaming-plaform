@@ -270,3 +270,28 @@ void CoverWidget::mouseReleaseEvent(QMouseEvent *event)
     }
     QWidget::mouseReleaseEvent(event);
 }
+
+// A press can end without a release reaching this widget (hidden,
+// window deactivated mid-press): drop the pressed scale then.
+void CoverWidget::resetPress()
+{
+    if (m_pressAnimation)
+        m_pressAnimation->stop();
+    if (m_pressProgress != 0.0) {
+        m_pressProgress = 0.0;
+        update();
+    }
+}
+
+void CoverWidget::hideEvent(QHideEvent *event)
+{
+    resetPress();
+    QWidget::hideEvent(event);
+}
+
+void CoverWidget::changeEvent(QEvent *event)
+{
+    if (event->type() == QEvent::ActivationChange && !isActiveWindow())
+        resetPress();
+    QWidget::changeEvent(event);
+}

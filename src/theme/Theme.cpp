@@ -24,6 +24,8 @@
 #include <QTranslator>
 #include <QVariantAnimation>
 #include <QWheelEvent>
+#include <QDebug>
+#include <QFile>
 #include <QFontDatabase>
 #include <QFontMetrics>
 #include <QHash>
@@ -540,8 +542,13 @@ QFont font(int pixelSize, QFont::Weight weight)
     // Android synthesizes them). Loaded from the bundled resource;
     // builds without the exe's resources (unit tests) fall back to
     // the platform UI font.
-    static const bool bundledFontLoaded =
-        QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/poppins.ttf")) >= 0;
+    static const bool bundledFontLoaded = [] {
+        const QString path = QStringLiteral(":/fonts/poppins.ttf");
+        const bool loaded = QFontDatabase::addApplicationFont(path) >= 0;
+        if (!loaded && QFile::exists(path))
+            qWarning() << "Theme: bundled Poppins font failed to load; using Segoe UI";
+        return loaded;
+    }();
     QFont f(bundledFontLoaded ? QStringLiteral("Poppins") : QStringLiteral("Segoe UI"));
     f.setStyleHint(QFont::SansSerif);
     f.setPixelSize(scaledPixelSize);

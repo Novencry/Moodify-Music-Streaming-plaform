@@ -81,6 +81,14 @@ required for most features.
 # Changelog
 Newest first. Entries after the 3.1.0 merge are this fork's own rounds of work; older entries record the `azu` branch history it grew from.
 
+## 2026-12-12: upstream 3.5.1 to 3.7.0 merged, reviewed and fixed
+- **Merged:** upstream 3.5.1, 3.6.0 and 3.7.0 into `azu`; every fork fix was checked again after each merge (window crash fix, offline downloads, Spotify downloader, Musixmatch, compact layout, window snap, crash-report opt-out).
+- **Crash and security fixes on upstream code:** changing the language deleted a stack window (crash); `.arch` unpack spliced paths into a PowerShell command; backup restore let `..\` zip entries escape and could delete the live database; share links could ask for a multi-GB allocation; FLAC covers over 16 MiB corrupted files; Together hosts ignored their own guest settings; Discord "Ask to join" was auto-accepted; 3.6.0's Discord sign-in let crafted `discord-` links pass Qt options and showed callback error text as HTML.
+- **Privacy:** diagnostics were filed as public GitHub issues on every launch with the log tail (song titles, searches, room codes). Reports now go only after a crash, can be turned off in Settings, redact drive and network paths, and the disclosure says what they contain.
+- **Things that did not work:** radio search (3.6.0) queried a host that answers 404 to every API call and never returned a station; it now uses the API mirrors with failover. Offline downloads lived in the cache that the 800 MiB cycle wipes; they now have their own folder. A skipped song kept downloading; artist radio restarted the current song; songs added from the artist page showed 0:00.
+- **Tests:** the intermittent `ai` hang came from the DJ clock looking up the time zone online during tests with no timeout; fixed, and the whole suite now also passes in parallel. 35 suites, none of them use the network.
+- **Checked:** build (StyleLint included) and all tests after each step; language switch both ways, second-launch restore, Settings layout and a live radio search in the running app.
+
 ## 2026-12-11: Android design parity (PC skin)
 - **Same visual language as the Android app, at PC sizes:** Poppins everywhere in the stylesheet (the font was already bundled); expressive shapes (menus 24, dialogs 28, cards/thumbs 16, list thumbs ~10-ratio, list pills stadium-rounded); accent-tinted section titles in Settings with grouped-card rows.
 - **Glass that reads as glass:** the floating player bar is now a translucent tint over the blurred-artwork backdrop in both modes (bright specular top stop, stronger rim, shadow kept while playing), panel specular edges are stronger, and the backdrop wash is lighter so artwork color shows through the frost. The mini-player paints the blurred cover under its tint with a specular rim; the player/lyrics backdrops use Android's BLUR_GRADIENT stop ramp (`.55/.48/.42/.38/.35` + black `.05`).
@@ -435,29 +443,28 @@ build\Moodify.exe
 
 # What's left to do
 
-## Next up
-- **Local-network remote control** is scaffolded (design only) in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): a pairing-token HTTP API on the LAN delegating to `PlayerController`, if a backend-free remote is wanted.
-- Point `MOODIFY_DIAGNOSTICS_URL` at a real endpoint at build time so queued diagnostics reports actually leave the device (see Settings → Backup & restore disclosure).
+## Needs you
+- **Discord voice bot:** built on branch `claude/magical-boyd-6d51e0`, not merged. Real playback needs your own bot token; follow `docs/TESTING_AND_STATUS.md` on that branch, then decide whether to merge.
+- **Push `azu`:** nothing from 2026-12-11 onward is pushed.
+- **Report upstream:** upstream 3.7.0 still has the language-switch crash, the `.arch` command injection, the backup-restore path bug, the public diagnostics issues and the broken radio host. The fixes here are only on `azu`.
 
 ## Your decisions
+- **Shared Groq key.** Release builds still compile the shared Groq key in as plain text, so anyone with the installer can use it. Fixing it needs a small proxy server, or bring-your-own-key only.
 - **Leading silence.** Many YouTube audio files start with 0.4 to 0.9 s of silence, which is the gap after Next. Trimming it makes songs start instantly, but it shifts seek positions and song lengths. Yes or no?
-- **Musixmatch lyrics.** The official developer API with your own key, as an extra lyrics source. Want it?
+
+## Open, not started
+- **Progress bar keyboard and wheel seek:** the player-bar slider is a plain `QSlider` (1 s steps); there is no wheel or arrow-key seek yet.
+- **Translations:** Filipino, Cebuano, Indonesian, Japanese and Korean have no translations for the track menu and the newer Settings rows; they fall back to English.
+- **Local-network remote control:** design only, in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Not checked in the running app yet (code-reviewed, build and tests green)
-- **"Wrong song? Find another match":** it only appears on songs imported from Spotify, and the test profile has no Spotify sign-in. Check it on one of your imported songs.
-- **Playback** (not tested by playing media):
-  - prefetch keys;
-  - ffmpeg failure, now with skip-on-failure;
-  - Jamendo;
-  - mute at startup;
-  - pause, Previous and seek;
-  - a raised streaming quality re-downloading a cached song.
-- **Discord:** reconnect, the watchdog, and the new paused and start-time behaviour.
-- **Screens and controls:**
-  - lyrics states;
-  - fullscreen arrow keys;
-  - progress bar keyboard and wheel seek.
-- **Windows and installer:** the mini-player window, and the new uninstaller (it needs an NSIS build).
+- **Playback** (not tested by playing media): stream failure resuming at the same spot, a corrupt cached file being re-fetched, a skipped song not downloading, offline downloads moving into their own folder on first start, prefetch, pause/Previous/seek, mute at startup.
+- **3.7.0 player bar:** its drop shadow now renders while playing; CPU cost while playing is not measured.
+- **Discord:** real sign-in, the "Ask to join" prompt (needs a second account), reconnect and the watchdog.
+- **Together:** guest-control checks against the real relay (its protocol lives in the Android repo).
+- **Screens and controls:** lyrics states, fullscreen arrow keys, the mini-player, the uninstaller (needs an NSIS build).
+- **"Wrong song? Find another match":** only on songs imported from Spotify.
 
 ## Housekeeping (on the dev machine)
 - **Start-menu shortcuts:** "Moodify" and "Moodify Dev" both open `build\Moodify.exe`.
+- **Moved-aside executables:** `build\Moodify.azu-running.exe` is the build your open Moodify runs from; delete it once that Moodify is closed.

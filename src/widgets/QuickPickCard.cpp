@@ -206,6 +206,31 @@ void QuickPickCard::mouseReleaseEvent(QMouseEvent *event)
     QWidget::mouseReleaseEvent(event);
 }
 
+// A press can end without a release reaching this widget (hidden,
+// window deactivated mid-press): drop the pressed scale then.
+void QuickPickCard::resetPress()
+{
+    if (m_pressAnimation)
+        m_pressAnimation->stop();
+    if (m_pressProgress != 0.0) {
+        m_pressProgress = 0.0;
+        update();
+    }
+}
+
+void QuickPickCard::hideEvent(QHideEvent *event)
+{
+    resetPress();
+    QWidget::hideEvent(event);
+}
+
+void QuickPickCard::changeEvent(QEvent *event)
+{
+    if (event->type() == QEvent::ActivationChange && !isActiveWindow())
+        resetPress();
+    QWidget::changeEvent(event);
+}
+
 void QuickPickCard::contextMenuEvent(QContextMenuEvent *event)
 {
     if (!m_data.representative.title.isEmpty())

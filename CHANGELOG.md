@@ -90,6 +90,11 @@ numbers in `setup/Moodify.nsi`.
 - **DJ tests**: the DJ clock no longer looks up the time zone online
   during tests (the source of the hanging `ai` test), and the lookup
   now gives up after 5 s.
+- **Press feedback (3.7.0)**: cards, tiles and covers no longer stay
+  shrunk when a press is interrupted (widget hidden, window deactivated
+  mid-press).
+- **Font (3.7.0)**: a bundled Poppins font that fails to load is logged
+  instead of silently falling back to Segoe UI.
 
 ## [3.7.0] - 2026-12-12
 

@@ -36,11 +36,14 @@ protected:
     void leaveEvent(QEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
+    void changeEvent(QEvent *event) override;
 
 private:
     QRect playButtonRect() const;
     void animateHover(bool hovered);
     void animatePress(bool pressed);
+    void resetPress();
 
     moodify::AppContext &m_context;
     QPixmap m_cover;
