@@ -436,6 +436,7 @@ private slots:
     {
         QVERIFY(LyricsClient::allProviders().contains(QStringLiteral("youlyplus")));
         QVERIFY(LyricsClient::allProviders().contains(QStringLiteral("youtube")));
+        QVERIFY(LyricsClient::allProviders().contains(QStringLiteral("lyricsovh")));
     }
 };
 

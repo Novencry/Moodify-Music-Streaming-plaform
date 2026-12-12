@@ -1,18 +1,23 @@
 #pragma once
 
+#include "Track.h"
+
+#include <QByteArray>
 #include <QList>
 #include <QObject>
 #include <QPointer>
 #include <QString>
 #include <QStringList>
+#include <QVector>
 #include <QWidget>
 
+class QAbstractItemModel;
 class QEvent;
 class QListView;
 class QLineEdit;
 class QNetworkAccessManager;
 class QNetworkReply;
-class QStringListModel;
+class QTimer;
 
 namespace moodify {
 
@@ -23,6 +28,23 @@ struct ChartTrack
     QString title;
     QString artist;
     QString artworkUrl; // largest iTunes entry image, when available
+};
+
+// One row of the search-bar dropdown: a history entry, a remote text
+// suggestion, or a recommended item (song/artist/album) returned by
+// YouTube Music's get_search_suggestions endpoint — the PC port of
+// Android's OnlineSearchSuggestionViewModel rows. `text` is the main
+// line, `subtext` the muted second line (songs/artists/albums),
+// `queryText` the bar text an activation installs for the non-song
+// kinds, and `track` the playable payload for songs.
+struct SuggestionEntry
+{
+    enum class Kind { History, Query, Song, Artist, Album };
+    Kind kind = Kind::Query;
+    QString text;
+    QString subtext;
+    QString queryText;
+    Track track;
 };
 
 // Asynchronously fetches a country's Top 50 tracks. The chart itself is
@@ -40,9 +62,15 @@ struct ChartTrack
 //   * its popup could not be painted as real translucent frosted glass
 //     (and the permanent opacity effect used for its fade-in worked
 //     only on the very first show).
-// The popup here shows only on focus/click into the empty bar, hides
-// when text is typed or the bar moves/resizes, and starts with no
-// selection so Enter always submits what was typed.
+// The popup shows on focus/click into the empty bar (full history),
+// and — Android parity (OnlineSearchSuggestionViewModel) — stays up
+// while typing: matching history (at most three), then remote text
+// suggestions and recommended songs/artists/albums from YouTube
+// Music's get_search_suggestions endpoint, fetched debounced and
+// generation-guarded so a slow stale response can never overwrite a
+// fresher query's rows. It hides when the bar moves/resizes or loses
+// focus, starts with no selection so Enter always submits what was
+// typed, and Escape dismisses it for the exact current text.
 //
 // Data source: the free iTunes Top Songs RSS JSON feed
 // (https://itunes.apple.com/{storefront}/rss/topsongs/limit=50/json).
@@ -75,7 +103,19 @@ public:
     QList<ChartTrack> tracks() const { return m_tracks; }
     QWidget *popup() const { return m_popup.data(); }
     QListView *popupList() const { return m_popupList; }
-    QStringListModel *model() const { return m_model; }
+    QAbstractItemModel *model() const { return m_model; }
+
+    // Pure parser for a get_search_suggestions response payload:
+    // section rows of searchSuggestionRenderer become text queries,
+    // musicResponsiveListItemRenderer rows become song/artist/album
+    // entries (same classification as Android's SearchSuggestionPage:
+    // watch-endpoint rows are songs, MUSIC_PAGE_TYPE_ARTIST/ALBUM
+    // browse rows are artists/albums, everything else is dropped).
+    // Returns false when the payload is not a JSON object. Exposed
+    // for tests; the fetch path below is the only production caller.
+    static bool parseSearchSuggestions(const QByteArray &payload,
+                                       QStringList *queries,
+                                       QList<SuggestionEntry> *items);
 
     // Search history shown in the dropdown (most recent first).
     // History itself is owned/persisted by SearchPage; this manager only
@@ -83,9 +123,10 @@ public:
     void setSearchHistory(const QStringList &history);
     QStringList searchHistory() const { return m_history; }
 
-    // (Re)binds the history popup to a search bar: shows history when
-    // the empty bar gains focus or is clicked. Starts a chart fetch if
-    // no chart is loaded yet.
+    // (Re)binds the suggestions popup to a search bar: shows history
+    // when the empty bar gains focus or is clicked, and remote
+    // suggestions while typing. Starts a chart fetch if no chart is
+    // loaded yet.
     void attachToSearchBar(QLineEdit *searchBar);
 
 public slots:
@@ -99,6 +140,10 @@ signals:
     // the search dropdown (they live on the home page), so this is not
     // currently emitted.
     void trackSelected(const QString &title, const QString &artist);
+    // A recommended song row was activated: play `track` with `queue`
+    // (all recommended songs for the query, in order) as its context,
+    // mirroring Android tapping a suggestion item.
+    void suggestionTrackSelected(const Track &track, const QVector<Track> &queue);
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -111,12 +156,36 @@ private:
     void movePopupSelection(int delta);
     void showPopup();
     void hidePopup();
-    void activateEntry(const QString &text);
+    void activateRow(int row);
+    // Generation-guarded remote fetch (debounced by the caller):
+    // bumps m_suggestionGeneration, aborts the previous reply, and
+    // drops the response on arrival when a newer query superseded it.
+    void fetchSuggestions(const QString &query);
+    void scheduleSuggestionFetch(const QString &query);
+    // True when the popup may show/update for the current bar text:
+    // the bar has focus and the text is not the exact text the popup
+    // was last dismissed with (Escape / picking an entry).
+    bool suggestionsAllowed() const;
+    bool dismissedForCurrentText() const;
+    int popupHeight() const;
+    void applyPopupMask();
+    void updatePopupGeometry();
     static QString formatTrack(const ChartTrack &track);
     static QString storefrontCodeForCountry(const QString &country);
 
     QNetworkAccessManager *m_network = nullptr;
-    QStringListModel *m_model = nullptr;
+    QAbstractItemModel *m_model = nullptr;
+    QList<SuggestionEntry> m_entries;
+    // Remote typing suggestions (YouTube Music get_search_suggestions).
+    // Results are stored for exactly one query (m_remoteQuery); rows
+    // are only merged while the bar still shows that query, mirroring
+    // Android dropping superseded flatMapLatest emissions.
+    QNetworkReply *m_suggestionReply = nullptr;
+    QTimer *m_suggestionDebounce = nullptr;
+    quint64 m_suggestionGeneration = 0;
+    QString m_remoteQuery;
+    QStringList m_remoteQueries;
+    QList<SuggestionEntry> m_remoteItems;
     // QPointer: the popup is parented to the search bar's window
     // (an overlay panel, not a separate top-level window), so the
     // window may destroy it before this manager during teardown.

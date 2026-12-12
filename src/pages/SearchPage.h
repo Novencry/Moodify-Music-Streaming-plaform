@@ -69,6 +69,9 @@ private:
     void prepareResultsAsync();
     void applyResults(const PreparedResults &prepared);
     void scheduleRebuild();
+    // Plays a section-card track; radio stations also register their
+    // listen with radio-browser.info (its click-count etiquette).
+    void playSectionTrack(const Track &track, const QVector<Track> &context);
     // Per-provider search-result cache (successes only), keyed by
     // provider + limit + query: retyping a recent query reuses the last
     // results instead of respawning yt-dlp and re-querying every provider.
@@ -122,10 +125,12 @@ private:
     QVector<Track> m_remoteTracks;
     QVector<Track> m_spotifyTracks;
     QVector<Track> m_jamendoTracks;
+    QVector<Track> m_radioTracks;
     QVector<Track> m_deezerTracks;
     QVector<Track> m_variantTracks;
     QVector<Track> m_podcastTracks;
     QString m_jamendoQuery;
+    QString m_radioQuery;
     QString m_deezerQuery;
     QString m_remoteQuery;
     QString m_spotifyQuery;

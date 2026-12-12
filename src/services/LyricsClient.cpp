@@ -135,6 +135,7 @@ QStringList LyricsClient::allProviders() {
         QStringLiteral("youlyplus"),
         QStringLiteral("youtube"),
         QStringLiteral("musixmatch"),
+        QStringLiteral("lyricsovh"),
     };
 }
 
@@ -314,6 +315,8 @@ void LyricsClient::startParallel(const Query &q)
             tryYouTubeSubtitles(q, i);
         } else if (p == QStringLiteral("musixmatch")) {
             tryMusixmatch(q, i);
+        } else if (p == QStringLiteral("lyricsovh")) {
+            tryLyricsOvh(q, i);
         }
     }
 }
@@ -414,6 +417,10 @@ void LyricsClient::runStep(const Query &q, int stepIndex) {
         }
         if (p == QStringLiteral("musixmatch")) {
             tryMusixmatch(q, i + 1);
+            return;
+        }
+        if (p == QStringLiteral("lyricsovh")) {
+            tryLyricsOvh(q, i + 1);
             return;
         }
     }
