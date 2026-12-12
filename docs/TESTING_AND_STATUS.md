@@ -4,11 +4,10 @@ Last updated: 2026-12-12.
 
 This covers two pieces of work:
 
-- **Review fixes** on upstream 3.5.1: commits `f972dbb` (merge) and
-  `1ae7afc` (fixes), both on `azu`.
-- **Discord voice bot**: commits `4e79714` (design), `1af4a93` (bot and
-  Moodify setup) and `06cc375` (Settings layout fix), on branch
-  `claude/magical-boyd-6d51e0`. It is not merged into `azu` yet.
+- **Upstream merges and fixes on `azu`**: upstream 3.5.1, 3.6.0 and 3.7.0
+  are merged, and the problems found in each are fixed.
+- **Discord voice bot** on branch `claude/magical-boyd-6d51e0`, rebased on
+  top of `azu`. It is not merged into `azu` yet.
 
 Nothing is pushed.
 
@@ -39,6 +38,11 @@ Delete that folder when you are done if you want it gone.
 | Discord "Ask to join" | While hosting a Together room, have a friend click Ask to join | Moodify asks you to Accept or Decline; no answer within 25 s means decline |
 | Together guest control | Host a room with "guests can control" off; a guest presses pause | Your playback does not pause |
 | Artist-page duration | Add a song from an artist page to a local playlist, play it once | The playlist shows its real length, not 0:00 |
+| Radio search (3.6.0) | Search for `lofi`, scroll to the radio section | Live stations appear; tapping one plays it |
+| Discord sign-in (3.6.0) | Settings, Discord account, Connect | The browser opens Discord; after approving, Settings shows "Connected as ..." |
+| Search suggestions (3.6.0) | Type in the search bar, then clear it | Suggestions appear while typing and do not pop back after clearing |
+| Redesign (3.7.0) | Click and hold a card, then alt-tab away | The card returns to full size |
+| Spanish | Settings, Language, Español | Settings rows and the track menu are in Spanish, including the Discord bot section |
 
 Checked in the running app already: language switch (both ways), the
 second-launch restore, and the Settings layout below. The rest is covered
@@ -121,55 +125,50 @@ you can add bots.
 
 ### Done and checked
 
-- Upstream 3.5.1 merged into `azu`; only `CHANGELOG.md` conflicted (both
-  sides kept).
-- Review fixes: build green, 33/33 tests on `azu`; earlier `azu` work
-  (Spotify downloader, Musixmatch, compact layout, 3.0.9-era fixes)
-  intact.
-- Bot branch: build green, 34/34 Moodify tests, 38/38 bot tests,
-  `npm audit` clean.
+- Upstream 3.5.1, 3.6.0 and 3.7.0 merged into `azu`; all earlier fork
+  work (Spotify downloader, Musixmatch, compact layout, window snap,
+  3.0.9-era fixes) still in place after each merge.
+- Fixes for the review findings in each release: language-switch crash,
+  `.arch` injection, backup-restore path bug, diagnostics privacy,
+  Together guest checks, Discord "Ask to join", Discord sign-in link and
+  callback handling, radio URL checks, suggestion popups, lyrics.ovh
+  order, 3.7.0 press-scale reset and font warning.
+- Radio search, broken in upstream 3.6.0 (its host answers 404), now
+  loads live stations in the running app.
+- The intermittent `ai` test hang is fixed; 35 test suites pass in
+  parallel and none use the network.
 - In the running app: language switch both ways, second-launch restore,
-  the bot setup screen, and the Settings layout fix.
-- The bot token is written only to `bot\.env` (git-ignored); the bot's API
-  listens on 127.0.0.1 by default and refuses browser requests.
-
-### Done since the first version of this doc
-
-- The whole track menu is translatable (it had no `tr()` at all, upstream
-  items included), with Spanish translations; read back from the compiled
-  catalog.
-- `bot-ci.yml` runs the bot's tests and audit when `bot/` changes.
-- `bot-deploy.yml` no longer uses `actions/checkout`, which cannot fetch
-  this SHA-256 repository; it would have failed on its first run.
+  the bot setup screen, the Settings layout, live radio search.
+- Bot: 38 bot tests pass, `npm audit` clean, the token stays in
+  `bot\.env` (git-ignored), the API listens on 127.0.0.1 only.
+- Translations: every Settings, track-menu and search string is in all
+  six catalogs; Spanish is fully translated.
 
 ### Not verified yet (needs you or a missing tool)
 
-- **Real Discord**: joining voice, playback, CPU while playing, kick and
-  move detection, the "Bot offline" menu state. All need your bot token,
-  which only you should enter.
+- **Real Discord**: bot voice playback and its CPU while playing, kick
+  and move detection, the "Bot offline" menu state, Discord sign-in, and
+  the "Ask to join" prompt (needs a second account).
 - **Docker image build**: Docker is not installed on this PC.
-- **The two bot workflows on GitHub**: checked as valid YAML only; they run
-  for real on the first push that touches `bot/` and the first `bot-v*`
-  tag.
+- **The two bot workflows on GitHub**: valid YAML only; they run for real
+  on the first push that touches `bot/` and the first `bot-v*` tag.
 - **Media playback paths**: stream failure resume, corrupt cache re-fetch,
-  skip not downloading the old song. By rule, tests never play media.
-- **Downloads move**: existing downloads moving into the offline folder on
-  first start, on your real library.
-- **Together guest checks against the relay**: the relay protocol lives in
-  the Android repo, so whether it sends the guest's id is unconfirmed.
-- **Discord "Ask to join" prompt**: needs a second Discord account.
+  skip not downloading the old song, offline downloads moving into their
+  own folder. By rule, tests never play media.
+- **3.7.0 player bar**: its shadow now renders while playing; CPU cost
+  while playing is not measured.
+- **Together guest checks against the relay**: its protocol lives in the
+  Android repo.
 
 ### Left to do
 
-| Item | Why | Size |
+| Item | Why | Who |
 |---|---|---|
 | Run section 4 with your bot | The only way to prove real playback | You, about 15 min |
-| Merge `claude/magical-boyd-6d51e0` into `azu` | After section 4 passes | Small |
-| Push `azu` | Your call; nothing is pushed yet | Small |
-| Translate the bot's Settings section | Its strings use `tr()` but are not in the catalogs yet, so it shows English even in Spanish | Small |
-| Filipino, Cebuano, Indonesian, Japanese, Korean for the track menu | The menu is now translatable; those catalogs have its entries but no translations yet, so they fall back to English | Needs a translator |
-| Decide on the shared Groq key | Release builds still contain it in plain text; fixing it needs a proxy server or BYOK only | Your decision |
-| Leading silence on YouTube audio | Open decision from earlier: trim 0.4 to 0.9 s at the start of songs or not | Your decision |
-| Upstream `ai` test hangs in parallel runs | Upstream problem; passes when run alone | Report upstream |
-| Report the security findings upstream | The fixes here are only on `azu`; upstream 3.5.1 still has the language crash, `.arch` injection, zip-slip and diagnostics issues | Your call |
-| Housekeeping in `build\` | `Moodify.running-old.exe`, `Moodify.running-locked.exe` and `MusicPlayer.exe` are leftovers | Delete when no Moodify runs from them |
+| Merge this branch into `azu` | After section 4 passes | Small |
+| Push `azu` | Nothing from 2026-12-11 onward is pushed | Your call |
+| Report the security findings upstream | Upstream 3.7.0 still has the language crash, `.arch` injection, zip-slip, public diagnostics and the broken radio host | Your call |
+| Shared Groq key | Release builds contain it in plain text; needs a proxy or bring-your-own-key | Your decision |
+| Leading silence on YouTube audio | Trim 0.4 to 0.9 s at the start of songs or not | Your decision |
+| Other languages | Filipino, Cebuano, Indonesian, Japanese, Korean fall back to English for these strings | Needs a translator |
+| Progress bar keyboard and wheel seek | Not implemented yet | Small |

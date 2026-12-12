@@ -9,6 +9,23 @@ numbers in `setup/Moodify.nsi`.
 ## [Unreleased]
 
 ### Added
+- **Discord voice bot**: a private, self-hosted bot (`bot/`, Node 22,
+  discord.js + @discordjs/voice) that joins a voice channel in your own
+  server and plays the song you pick with "Play in Discord" in the track
+  menu. It runs only when started (Settings, `scripts\bot.ps1 start` or
+  `npm start`); nothing starts it on its own. Opus audio passes straight
+  through from yt-dlp with no re-encoding, the heap is capped at 64 MB,
+  and it leaves voice after 5 idle minutes. Its control API listens on
+  127.0.0.1, needs a pairing token and refuses browser requests; the
+  Discord bot token stays in `bot\.env` and never enters Moodify.
+- **Bot setup in Settings**: open the Developer Portal, build the invite
+  link (Connect and Speak only), save the token to the bot folder,
+  install, start, pair automatically, and pick the allowed servers.
+- **Bot image**: `bot-deploy.yml` builds a Docker image to GHCR on a
+  `bot-v*` tag or a manual run and deploys nothing; `bot-ci.yml` runs
+  the bot tests when `bot/` changes.
+- **Translations**: the track menu, the newer Settings rows and the
+  radio search title are translatable, with Spanish done.
 - **Download as mp3**: Spotify and YouTube songs can be saved as tagged
   mp3 files (title, artist, cover art) named `Artist - Title.mp3`, one
   at a time from the track menu ("Download as mp3", then "Show
