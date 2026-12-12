@@ -303,7 +303,12 @@ std::wstring quote(const std::wstring &s)
     return L"\"" + s + L"\"";
 }
 
-DWORD runAndWait(const std::wstring &cmdline, DWORD timeoutMs)
+// Returns the child exit code, (DWORD)-1 when it could not be started
+// or was killed on timeout, or (DWORD)-2 when detachOnTimeout let a
+// still-running child keep going in the background (used for the VC++
+// redistributable: killing its bootstrapper orphans the real installer
+// mid-transaction, letting it finish is safer).
+DWORD runAndWait(const std::wstring &cmdline, DWORD timeoutMs, bool detachOnTimeout = false)
 {
     STARTUPINFOW si{};
     si.cb = sizeof(si);
@@ -314,10 +319,13 @@ DWORD runAndWait(const std::wstring &cmdline, DWORD timeoutMs)
         return static_cast<DWORD>(-1);
     const DWORD wait = WaitForSingleObject(pi.hProcess, timeoutMs);
     DWORD code = static_cast<DWORD>(-1);
-    if (wait == WAIT_OBJECT_0)
+    if (wait == WAIT_OBJECT_0) {
         GetExitCodeProcess(pi.hProcess, &code);
-    else
+    } else if (detachOnTimeout) {
+        code = static_cast<DWORD>(-2);
+    } else {
         TerminateProcess(pi.hProcess, 1);
+    }
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
     return code;
@@ -404,6 +412,25 @@ bool registryWriteString(HKEY root, const wchar_t *subKey, const wchar_t *value,
                                       static_cast<DWORD>((data.size() + 1) * sizeof(wchar_t)));
     RegCloseKey(key);
     return st == ERROR_SUCCESS;
+}
+
+// True when the VC++ 2015-2022 x64 runtime is already registered, so
+// the bundled redistributable (a ~24 MB run-then-discard payload entry)
+// can be skipped entirely instead of installing over itself.
+bool vcRuntimeInstalled()
+{
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE,
+                      L"SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x64", 0,
+                      KEY_QUERY_VALUE, &key) != ERROR_SUCCESS)
+        return false;
+    DWORD value = 0;
+    DWORD size = sizeof(value);
+    DWORD type = 0;
+    const LSTATUS st = RegQueryValueExW(key, L"Installed", nullptr, &type,
+                                        reinterpret_cast<BYTE *>(&value), &size);
+    RegCloseKey(key);
+    return st == ERROR_SUCCESS && type == REG_DWORD && value != 0;
 }
 
 // --- manifest ----------------------------------------------------------------
@@ -1097,14 +1124,24 @@ bool extractAndSwap(const Manifest &manifest, const std::wstring &srcExe,
     }
     CloseHandle(source);
 
-    // Run-then-discard entries (VC++ redistributable).
+    // Run-then-discard entries (VC++ redistributable). Skipped when the
+    // runtime is already registered; otherwise given a generous window
+    // and NEVER killed on timeout (detached instead — see runAndWait).
     for (const FileEntry &entry : manifest.files) {
         if (entry.flags != 1)
             continue;
+        if (vcRuntimeInstalled()) {
+            logMsg(L"apply: VC++ runtime already installed, skipping redistributable");
+            continue;
+        }
         setStatus(L"Installing the VC++ runtime…", 70);
-        const DWORD code = runAndWait(quote(staging + L"\\" + entry.relPath) + L" /quiet /norestart",
-                                      240000);
-        logMsg(L"apply: redistributable exit code " + std::to_wstring(code));
+        const DWORD code = runAndWait(quote(staging + L"\\" + entry.relPath)
+                                          + L" /quiet /norestart",
+                                      600000, true);
+        if (code == static_cast<DWORD>(-2))
+            logMsg(L"apply: redistributable still installing in the background");
+        else
+            logMsg(L"apply: redistributable exit code " + std::to_wstring(code));
     }
 
     // Swap installs in, Moodify.exe last so a failed swap leaves a

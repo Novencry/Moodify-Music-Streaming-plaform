@@ -1,8 +1,9 @@
 name: release
 
 # Tag a version (e.g. `git tag v2.5.0 && git push origin v2.5.0`) to
-# build, test, package the NSIS installer, and publish it as a GitHub
-# Release asset. Binaries are no longer committed to git.
+# build, test, package the NSIS installer AND the single-file native
+# updater, and publish both as GitHub Release assets. Binaries are no
+# longer committed to git.
 
 on:
   push:
@@ -114,6 +115,15 @@ jobs:
           $makensis = (Get-ChildItem "C:\ProgramData\chocolatey\lib\nsis" -Recurse -Filter makensis.exe | Select-Object -First 1).FullName
           .\make-setup.ps1 -Makensis $makensis -SkipBuild
 
+      # Single-file updater: same staging/verification as the installer,
+      # but the payload excludes ffmpeg.exe/yt-dlp.exe (the updater
+      # downloads pinned, hash-verified copies on demand instead) and
+      # MoodifyPayloadPacker appends it to MoodifyUpdater.exe. The
+      # updater template/packer were built by the Build step above.
+      - name: Package updater (dist\MoodifyUpdater.exe)
+        shell: pwsh
+        run: ./make-setup.ps1 -Updater -SkipBuild
+
       # Curated notes: extract this tag's section from CHANGELOG.md
       # ("## [x.y.z] - â€¦" up to the next "## [") instead of GitHub's
       # auto-generated notes, so every release body matches the
@@ -130,7 +140,7 @@ jobs:
           } else {
             $body = "Moodify $tag"
           }
-          $notes = "# Moodify $tag`n`n$body`n`nDownload and run ``Moodify-Setup.exe`` below (bundles the Qt runtime, FFmpeg, yt-dlp and the VC++ runtime).`n"
+          $notes = "# Moodify $tag`n`n$body`n`nRun ``MoodifyUpdater.exe`` below to install or update (single-file updater: closes Moodify, updates, reopens; downloads pinned FFmpeg/yt-dlp only if missing). ``Moodify-Setup.exe`` (legacy installer, bundles everything) is attached as a fallback for older installs.`n"
           Set-Content -Path release-notes.md -Value $notes -Encoding UTF8
 
       - name: Publish GitHub Release
@@ -138,4 +148,6 @@ jobs:
         with:
           name: Moodify ${{ github.ref_name }}
           body_path: release-notes.md
-          files: dist/Moodify-Setup.exe
+          files: |
+            dist/MoodifyUpdater.exe
+            dist/Moodify-Setup.exe
