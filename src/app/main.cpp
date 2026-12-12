@@ -280,8 +280,9 @@ namespace {
 // -platformpluginpath, ...), so a hostile id could inject Qt options. When a
 // launch carries a notification id, hand Qt only those arguments. Discord
 // OAuth callbacks arrive the same way (the discord-<applicationId>
-// protocol handler relaunches the exe with the callback URL), so they
-// get the same treatment.
+// protocol handler relaunches the exe with the callback URL), so any
+// argument with the discord- scheme prefix gets the same treatment,
+// whether or not it is a well-formed callback.
 std::vector<std::string> sanitizedLaunchArguments(int argc, char *argv[])
 {
     const auto isNotificationArg = [](const char *arg) {
@@ -289,8 +290,7 @@ std::vector<std::string> sanitizedLaunchArguments(int argc, char *argv[])
             == 0;
     };
     const auto isDiscordAuthArg = [](const char *arg) {
-        return qstrncmp(arg, "discord-", 8) == 0
-               && std::strstr(arg, ":/authorize/callback") != nullptr;
+        return qstrnicmp(arg, "discord-", 8) == 0;
     };
     const auto isRestrictedArg = [&](const char *arg) {
         return isNotificationArg(arg) || isDiscordAuthArg(arg);
@@ -313,10 +313,9 @@ std::vector<std::string> sanitizedLaunchArguments(int argc, char *argv[])
 // service (see DiscordRichPresence::beginAuth).
 void handleDiscordAuthLaunchArgument(const QString &arg, DiscordRichPresence *discord)
 {
-    if (!arg.startsWith(QStringLiteral("discord-"))
-        || !arg.contains(QStringLiteral(":/authorize/callback")))
+    if (!arg.startsWith(QStringLiteral("discord-"), Qt::CaseInsensitive))
         return;
-    discord->completeAuthRedirect(QUrl(arg));
+    discord->completeAuthRedirect(QUrl(arg, QUrl::StrictMode));
 }
 
 }

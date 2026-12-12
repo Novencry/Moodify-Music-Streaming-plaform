@@ -2,6 +2,7 @@
 #include "DjNarration.h"
 #include "DjSession.h"
 
+#include <QStandardPaths>
 #include <QtTest>
 
 #include <cmath>
@@ -53,6 +54,9 @@ class TestAiFeatures : public QObject
     Q_OBJECT
 
 private slots:
+    // Keeps the DJ clock from looking up the IP time zone over the network.
+    void initTestCase() { QStandardPaths::setTestModeEnabled(true); }
+
     void djSetsAreThematicAndDeduped()
     {
         PersonalizationInputs inputs;

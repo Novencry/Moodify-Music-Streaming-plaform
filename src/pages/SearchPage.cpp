@@ -1157,7 +1157,7 @@ void SearchPage::applyResults(const PreparedResults &prepared)
             if (!m_jamendoTracks.isEmpty())
                 addTrackSection(QStringLiteral("Jamendo — free catalog"), m_jamendoTracks);
             if (!m_radioTracks.isEmpty())
-                addTrackSection(QStringLiteral("Live radio — radio-browser.info"), m_radioTracks);
+                addTrackSection(tr("Live radio: radio-browser.info"), m_radioTracks);
             if (!m_deezerTracks.isEmpty())
                 addTrackSection(QStringLiteral("Deezer"), m_deezerTracks);
         }

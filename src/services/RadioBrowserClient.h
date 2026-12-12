@@ -42,9 +42,12 @@ signals:
     void searchFailed(const QString &query, const QString &error);
 
 private:
+    void sendSearch(const QString &query, int limit, quint64 generation, int attempt);
+
     QNetworkAccessManager *m_network = nullptr;
     QNetworkReply *m_currentReply = nullptr;
     quint64 m_generation = 0;
+    int m_mirror = 0;
 };
 
 } // namespace moodify

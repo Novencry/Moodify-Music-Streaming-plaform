@@ -1,5 +1,7 @@
 #include "CountryChartsManager.h"
 
+#include <QNetworkAccessManager>
+#include <QNetworkProxy>
 #include <QLineEdit>
 #include <QStringListModel>
 #include <QTest>
@@ -124,6 +126,32 @@ private slots:
         QVERIFY(!m_manager->popup()->isVisible());
     }
 
+    void clearingQueryRetiresSuggestionFetch()
+    {
+        keepSuggestionFetchOffline();
+        m_bar->setFocus();
+        QTRY_VERIFY_WITH_TIMEOUT(m_bar->hasFocus(), 1000);
+        QTest::keyClicks(m_bar, QStringLiteral("a"));
+        QTRY_VERIFY_WITH_TIMEOUT(m_manager->suggestionGeneration() > 0, 2000);
+        const quint64 inFlight = m_manager->suggestionGeneration();
+
+        m_bar->clear();
+        QVERIFY(m_manager->suggestionGeneration() > inFlight);
+    }
+
+    void submitRetiresSuggestionFetch()
+    {
+        keepSuggestionFetchOffline();
+        m_bar->setFocus();
+        QTRY_VERIFY_WITH_TIMEOUT(m_bar->hasFocus(), 1000);
+        QTest::keyClicks(m_bar, QStringLiteral("a"));
+        QTRY_VERIFY_WITH_TIMEOUT(m_manager->suggestionGeneration() > 0, 2000);
+        const quint64 inFlight = m_manager->suggestionGeneration();
+
+        emit m_bar->returnPressed();
+        QVERIFY(m_manager->suggestionGeneration() > inFlight);
+    }
+
     void remoteSuggestionsParse()
     {
         // Canned get_search_suggestions payload mirroring the live
@@ -233,6 +261,15 @@ private slots:
     }
 
 private:
+    // The suggestions fetch goes through the manager's own network
+    // object; a dead local proxy makes it fail on this machine.
+    void keepSuggestionFetchOffline()
+    {
+        auto *network = m_manager->findChild<QNetworkAccessManager *>();
+        QVERIFY(network);
+        network->setProxy(QNetworkProxy(QNetworkProxy::HttpProxy, QStringLiteral("127.0.0.1"), 9));
+    }
+
     QWidget *m_window = nullptr;
     QLineEdit *m_bar = nullptr;
     CountryChartsManager *m_manager = nullptr;

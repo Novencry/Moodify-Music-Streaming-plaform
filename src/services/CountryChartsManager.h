@@ -101,6 +101,7 @@ public:
     QString country() const { return m_country; }
 
     QList<ChartTrack> tracks() const { return m_tracks; }
+    quint64 suggestionGeneration() const { return m_suggestionGeneration; }
     QWidget *popup() const { return m_popup.data(); }
     QListView *popupList() const { return m_popupList; }
     QAbstractItemModel *model() const { return m_model; }
@@ -161,6 +162,12 @@ private:
     // bumps m_suggestionGeneration, aborts the previous reply, and
     // drops the response on arrival when a newer query superseded it.
     void fetchSuggestions(const QString &query);
+    // Bumps the generation and aborts the in-flight reply so a late
+    // payload can no longer reopen the popup.
+    void retireSuggestionReply();
+    // Clearing the bar or submitting: stops the debounce and retires
+    // the in-flight reply.
+    void cancelSuggestionFetch();
     void scheduleSuggestionFetch(const QString &query);
     // True when the popup may show/update for the current bar text:
     // the bar has focus and the text is not the exact text the popup

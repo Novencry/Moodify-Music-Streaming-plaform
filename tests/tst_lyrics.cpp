@@ -318,6 +318,52 @@ private slots:
         enableAllProviders();
     }
 
+    // lyrics.ovh is the plain-text last resort: a fast hit from it must
+    // not lock out a better plain provider that answers later.
+    void lyricsOvhFallbackIsReplacedByLaterPlain()
+    {
+        enableOnlyProviders({"lrclib", "lyricsovh"});
+        FakeNam nam;
+        nam.routes.append({QStringLiteral("lyrics.ovh"),
+                           R"({"lyrics":"ovh words"})", 5});
+        nam.lrclibBody = R"({"plainLyrics":"lrclib words"})";
+        nam.lrclibDelayMs = 60;
+
+        LyricsClient client(&nam);
+        QSignalSpy ready(&client, &LyricsClient::lyricsReady);
+        QSignalSpy failed(&client, &LyricsClient::lyricsFailed);
+        client.fetch(QStringLiteral("OvhFallbackArtist1"),
+                     QStringLiteral("OvhFallbackSong1"), QString(), 200, QString());
+        QVERIFY(ready.wait(3000));
+        QCOMPARE(ready.count(), 1);
+        QCOMPARE(failed.count(), 0);
+        QCOMPARE(ready.at(0).at(2).toString(), QStringLiteral("lrclib words"));
+        QCOMPARE(ready.at(0).at(4).toString(), QStringLiteral("LRCLIB"));
+        enableAllProviders();
+    }
+
+    void lyricsOvhDoesNotReplaceEarlierPlain()
+    {
+        enableOnlyProviders({"lrclib", "lyricsovh"});
+        FakeNam nam;
+        nam.routes.append({QStringLiteral("lyrics.ovh"),
+                           R"({"lyrics":"ovh words"})", 60});
+        nam.lrclibBody = R"({"plainLyrics":"lrclib words"})";
+        nam.lrclibDelayMs = 5;
+
+        LyricsClient client(&nam);
+        QSignalSpy ready(&client, &LyricsClient::lyricsReady);
+        QSignalSpy failed(&client, &LyricsClient::lyricsFailed);
+        client.fetch(QStringLiteral("OvhFallbackArtist2"),
+                     QStringLiteral("OvhFallbackSong2"), QString(), 200, QString());
+        QVERIFY(ready.wait(3000));
+        QCOMPARE(ready.count(), 1);
+        QCOMPARE(failed.count(), 0);
+        QCOMPARE(ready.at(0).at(2).toString(), QStringLiteral("lrclib words"));
+        QCOMPARE(ready.at(0).at(4).toString(), QStringLiteral("LRCLIB"));
+        enableAllProviders();
+    }
+
     // Musixmatch's setup still running when another provider wins gets
     // aborted; that abort must not switch Musixmatch off for the next song.
     void musixmatchAbortedByWinnerStaysAvailable()

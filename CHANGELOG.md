@@ -72,6 +72,24 @@ numbers in `setup/Moodify.nsi`.
   artist page get their real duration.
 - **Library**: podcast, smart-playlist and delete writes check their
   database commit.
+- **Radio search works**: 3.6.0 queried `api.radio-browser.info`, which
+  answers 404 to every API call, so the radio section never filled. It
+  now uses the API mirrors (`all.`, `de1.`, `fi1.`, `de2.`) and moves to
+  the next one when a mirror fails.
+- **Radio stations**: stream and icon addresses must be real http(s)
+  URLs; station ids are checked before the listen click is reported.
+- **Discord sign-in**: any `discord-` launch argument is treated as a
+  callback, so a crafted link cannot pass extra options to Qt; callbacks
+  with the wrong state, scheme or path are ignored instead of cancelling
+  a sign-in in progress; error text from Discord is shown as plain text
+  and length-capped; the link handler is removed on disconnect; saved
+  tokens refresh at startup.
+- **Search suggestions**: clearing or submitting the search cancels the
+  pending suggestions request, so the old list cannot pop back up.
+- **Lyrics**: lyrics.ovh is only used when no other source has lyrics.
+- **DJ tests**: the DJ clock no longer looks up the time zone online
+  during tests (the source of the hanging `ai` test), and the lookup
+  now gives up after 5 s.
 
 ## [3.6.0] - 2026-12-11
 

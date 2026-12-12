@@ -581,6 +581,8 @@ void CountryChartsManager::attachToSearchBar(QLineEdit *searchBar)
         m_popup->setWindowFlags(Qt::Widget);
     }
     m_searchBar->installEventFilter(this);
+    connect(m_searchBar, &QLineEdit::returnPressed, this,
+            [this] { cancelSuggestionFetch(); });
     // Typing keeps the popup up with Android-style suggestions:
     // matching history rebuilds instantly, remote results merge in
     // when the debounced, generation-guarded fetch lands. Clearing
@@ -591,8 +593,7 @@ void CountryChartsManager::attachToSearchBar(QLineEdit *searchBar)
                 rebuildPopupEntries();
                 const QString query = text.trimmed();
                 if (query.isEmpty()) {
-                    if (m_suggestionDebounce)
-                        m_suggestionDebounce->stop();
+                    cancelSuggestionFetch();
                     return;
                 }
                 scheduleSuggestionFetch(query);
@@ -1121,11 +1122,9 @@ void CountryChartsManager::scheduleSuggestionFetch(const QString &query)
     m_suggestionDebounce->start();
 }
 
-void CountryChartsManager::fetchSuggestions(const QString &query)
+void CountryChartsManager::retireSuggestionReply()
 {
-    if (query.trimmed().isEmpty() || !m_network)
-        return;
-    const quint64 generation = ++m_suggestionGeneration;
+    ++m_suggestionGeneration;
     if (m_suggestionReply) {
         // Disconnect-first supersede (same pattern as refresh()): the
         // aborted reply's finished() must not run our lambda against
@@ -1135,6 +1134,21 @@ void CountryChartsManager::fetchSuggestions(const QString &query)
         m_suggestionReply->deleteLater();
         m_suggestionReply = nullptr;
     }
+}
+
+void CountryChartsManager::cancelSuggestionFetch()
+{
+    if (m_suggestionDebounce)
+        m_suggestionDebounce->stop();
+    retireSuggestionReply();
+}
+
+void CountryChartsManager::fetchSuggestions(const QString &query)
+{
+    if (query.trimmed().isEmpty() || !m_network)
+        return;
+    retireSuggestionReply();
+    const quint64 generation = m_suggestionGeneration;
 
     // Minimal YouTube Music InnerTube request — the same endpoint and
     // WEB_REMIX client Android's YouTube.searchSuggestions() uses

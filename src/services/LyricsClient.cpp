@@ -258,7 +258,10 @@ void LyricsClient::acceptLyrics(const Query &q, const QString &artist, const QSt
         emit lyricsReady(artist, title, text, format, provider);
         return;
     }
-    if (m_fallbackPlain.text.isEmpty() || m_fallbackPlain.gen != q.gen)
+    const QString lyricsOvh = QStringLiteral("Lyrics.ovh");
+    const bool fallbackEmpty = m_fallbackPlain.text.isEmpty() || m_fallbackPlain.gen != q.gen;
+    const bool replacesLyricsOvh = provider != lyricsOvh && m_fallbackPlain.provider == lyricsOvh;
+    if (fallbackEmpty || replacesLyricsOvh)
         m_fallbackPlain = {artist, title, text, format, provider, q.gen};
     runStep(q, nextStep);
 }

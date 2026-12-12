@@ -27,7 +27,10 @@ public:
 
     void setEnabled(bool enabled);
     bool isEnabled() const { return m_enabled; }
-    void setApplicationId(const QString &applicationId);
+    static bool isValidApplicationId(const QString &applicationId);
+    // Empty selects the default. Returns false (and emits authFailed)
+    // for anything that is not 17 to 20 digits, leaving the current ID.
+    bool setApplicationId(const QString &applicationId);
     QString applicationId() const { return m_applicationId; }
 
     // Discord OAuth sign-in, same authorization flow and same

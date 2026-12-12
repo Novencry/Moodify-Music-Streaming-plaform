@@ -43,7 +43,7 @@ IpClockState &ipClockState()
 void refreshIpClock()
 {
     IpClockState &state = ipClockState();
-    if (state.inFlight || !QCoreApplication::instance())
+    if (state.inFlight || !QCoreApplication::instance() || QStandardPaths::isTestModeEnabled())
         return;
     const qint64 now = QDateTime::currentSecsSinceEpoch();
     if (state.resolved && now - state.fetchedAtSecs < 6 * 3600)
@@ -51,8 +51,9 @@ void refreshIpClock()
     if (!state.network)
         state.network = new QNetworkAccessManager(QCoreApplication::instance());
     state.inFlight = true;
-    QNetworkReply *reply = state.network->get(
-        QNetworkRequest{QUrl(QStringLiteral("https://ipapi.co/json/"))});
+    QNetworkRequest request{QUrl(QStringLiteral("https://ipapi.co/json/"))};
+    request.setTransferTimeout(5000);
+    QNetworkReply *reply = state.network->get(request);
     QObject::connect(reply, &QNetworkReply::finished, QCoreApplication::instance(),
                      [reply] {
                          IpClockState &s = ipClockState();

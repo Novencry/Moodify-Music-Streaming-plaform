@@ -877,14 +877,18 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
     {
         QString discordId =
             QSettings().value(QStringLiteral("discord/applicationId"), QString()).toString();
-        if (discordId.trimmed().isEmpty())
+        if (!DiscordRichPresence::isValidApplicationId(discordId.trimmed()))
             discordId = QString::fromLatin1(DiscordRichPresence::kDefaultApplicationId);
         discordIdEdit->setText(discordId);
     }
     connect(discordIdEdit, &QLineEdit::editingFinished, this, [this, discordIdEdit] {
         const QString id = discordIdEdit->text().trimmed();
+        DiscordRichPresence *discord = m_context.backend.discord();
+        if (!discord->setApplicationId(id)) {
+            discordIdEdit->setText(discord->applicationId());
+            return;
+        }
         QSettings().setValue(QStringLiteral("discord/applicationId"), id);
-        m_context.backend.discord()->setApplicationId(id);
     });
     addRow(tr("Discord Application ID"),
            tr("Create an app at discord.com/developers and paste its ID here"),
@@ -901,6 +905,7 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
     discordLayout->setSpacing(10);
     auto *discordStatus = new QLabel(discordControl);
     discordStatus->setObjectName(QStringLiteral("SmallMuted"));
+    discordStatus->setTextFormat(Qt::PlainText);
     auto *discordButton = new QPushButton(discordControl);
     discordButton->setObjectName(QStringLiteral("OutlinePill"));
     discordButton->setCursor(Qt::PointingHandCursor);

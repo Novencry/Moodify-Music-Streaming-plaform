@@ -175,3 +175,7 @@ moodify_add_test(archmodules SOURCES tst_archmodules.cpp)
 
 # Radio Browser stations: pure payload -> Track mapping (no network).
 moodify_add_test(radiobrowser SOURCES tst_radiobrowser.cpp)
+
+# Discord OAuth callback handling: strict scheme/path/state checks, error
+# text capping and Application ID validation (no network, no registry).
+moodify_add_test(discordauth SOURCES tst_discordauth.cpp)
