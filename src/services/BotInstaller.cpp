@@ -232,15 +232,18 @@ void BotInstaller::remove()
 
 void BotInstaller::writeToolPaths()
 {
-    // The copies installed next to Moodify.exe first: Moodify keeps those
-    // current, while one on PATH may be stale.
-    const QString appDir = QCoreApplication::applicationDirPath();
-    QString ytDlp = appDir + QStringLiteral("/yt-dlp.exe");
-    if (!QFileInfo::exists(ytDlp))
-        ytDlp = YtDlp::findExecutable();
-    QString ffmpeg = appDir + QStringLiteral("/ffmpeg.exe");
-    if (!QFileInfo::exists(ffmpeg))
-        ffmpeg = Player::ffmpegExecutable();
+    // The updater-managed pinned copies (%LOCALAPPDATA%\Moodify\tools, 3.7.1)
+    // first, then the ones installed next to Moodify.exe, then Moodify's own
+    // lookup: a copy on PATH may be stale.
+    const auto pick = [](const QString &name, const std::function<QString()> &fallback) {
+        const QString managed = qEnvironmentVariable("LOCALAPPDATA") + QStringLiteral("/Moodify/tools/") + name;
+        if (QFileInfo::exists(managed))
+            return managed;
+        const QString beside = QCoreApplication::applicationDirPath() + QLatin1Char('/') + name;
+        return QFileInfo::exists(beside) ? beside : fallback();
+    };
+    const QString ytDlp = pick(QStringLiteral("yt-dlp.exe"), [] { return YtDlp::findExecutable(); });
+    const QString ffmpeg = pick(QStringLiteral("ffmpeg.exe"), [] { return Player::ffmpegExecutable(); });
 
     QList<QPair<QString, QString>> values;
     if (!ytDlp.isEmpty())
