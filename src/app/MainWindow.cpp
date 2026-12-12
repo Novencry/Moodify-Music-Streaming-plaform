@@ -180,9 +180,11 @@ MainWindow::MainWindow(moodify::AppContext &context, QWidget *parent)
     connectSignals();
     markPhase("connectSignals");
 
-    // Country Top 50 (free iTunes chart feed, no API key) in the global
-    // search bar dropdown, topped by the persistent search history.
-    // SearchPage owns/persists the history; keep the completer in sync.
+    // Country Top 50 (free iTunes chart feed, no API key) on the home
+    // page; the global search bar dropdown shows the persistent search
+    // history plus, while typing, remote suggestions and recommended
+    // songs (Android OnlineSearchSuggestionViewModel parity).
+    // SearchPage owns/persists the history; keep the dropdown in sync.
     m_countryCharts = new moodify::CountryChartsManager(this);
     m_countryCharts->setCountry(
         QSettings().value(QStringLiteral("moodify/lastfm/country"),
@@ -204,6 +206,20 @@ MainWindow::MainWindow(moodify::AppContext &context, QWidget *parent)
                 m_searchPage->recordSearch(query);
                 m_titleBar->searchEdit()->setText(query);
                 m_titleBar->searchEdit()->setFocus();
+            });
+    // Recommended song picked from the search-bar suggestions dropdown:
+    // play it like a search-result row, with the other recommended
+    // songs for the query as its queue context.
+    connect(m_countryCharts, &moodify::CountryChartsManager::suggestionTrackSelected, this,
+            [this](const Track &track, const QVector<Track> &queue) {
+                Track selected = track;
+                ensureDisplayData(selected);
+                QVector<Track> context = queue;
+                for (Track &queued : context)
+                    ensureDisplayData(queued);
+                if (context.isEmpty())
+                    context.append(selected);
+                m_context.playerController.playTrack(selected, context);
             });
     connect(m_countryCharts, &moodify::CountryChartsManager::chartsUpdated, this,
             [this](const QList<moodify::ChartTrack> &tracks) {

@@ -6,6 +6,35 @@ All notable changes to Moodify are documented here. The format is based on
 `CMakeLists.txt` (`MOODIFY_VERSION`) must stay in sync with the NSIS version
 numbers in `setup/Moodify.nsi`.
 
+## [3.6.0] - 2026-12-11
+
+### Added
+- **Live radio in search (Radio Browser)**: search results gain a
+  radio section from radio-browser.info (keyless) — station name
+  search returning directly playable stream URLs, with listen clicks
+  registered back so station rankings stay honest (API roadmap
+  Phase 1, see `docs/API_ROADMAP.md`).
+- **Search suggestions while typing**: the global search bar dropdown
+  now stays up as you type (Android parity) — matching history first,
+  then remote YouTube Music suggestions and recommended
+  songs/artists/albums, fetched debounced and generation-guarded so
+  a slow response can never overwrite a fresher query's rows. Picking
+  a recommended song plays it with the other recommendations as its
+  queue; the Country Top 50 chart itself now lives on the home page.
+- **Discord sign-in**: Settings → Discord Rich Presence gains a
+  Discord account Connect/Disconnect using the same authorization
+  URL and `discord-<applicationId>:/authorize/callback` redirect as
+  the Android app (Windows protocol-handler callback, PKCE). Tokens
+  are DPAPI-stored and auto-refreshed, and the account shows in
+  Settings; presence itself still goes over the desktop Discord IPC
+  pipe and works without signing in.
+- **Lyrics.ovh fallback provider**: plain-text last-resort lyrics
+  from lyrics.ovh for tracks every synced provider missed — fallback
+  only, never a race winner.
+- **Copy universal link**: track menus gain “Copy universal link
+  (song.link)”, a link that fans out to the recipient's own streaming
+  service (link-out only; the Odesli API is not called).
+
 ## [3.5.1] - 2026-12-10
 
 ### Fixed

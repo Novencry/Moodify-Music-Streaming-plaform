@@ -83,9 +83,11 @@ moodify_add_test(lyrics SOURCES tst_lyrics.cpp)
 # Local file import: filename parsing, folder scan, .m3u round-trip.
 moodify_add_test(localimport SOURCES tst_localimport.cpp)
 
-# Search-bar history dropdown: focus/click shows it, typing lands in
-# the bar and closes it, click toggles, Escape closes. Widget-level
-# (QTest synthetic events, offscreen platform — no OS cursor needed).
+# Search-bar dropdown: focus/click shows history, typing lands in
+# the bar and keeps the popup up with matching history (remote
+# suggestion rows are covered by the pure payload-parser test), click
+# toggles, Escape dismisses for the exact text. Widget-level (QTest
+# synthetic events, offscreen platform — no OS cursor needed).
 moodify_add_test(dropdown SOURCES tst_dropdown.cpp OFFSCREEN)
 
 # Download-cache cycle: pure helpers behind the 800 MiB cap and the
@@ -166,3 +168,6 @@ moodify_add_test(streamfirst SOURCES tst_streamfirst.cpp)
 # the modules dir loads and answers getLyrics end to end. Vacuous pass
 # when the build disabled arch modules (Qt Qml unavailable).
 moodify_add_test(archmodules SOURCES tst_archmodules.cpp)
+
+# Radio Browser stations: pure payload -> Track mapping (no network).
+moodify_add_test(radiobrowser SOURCES tst_radiobrowser.cpp)

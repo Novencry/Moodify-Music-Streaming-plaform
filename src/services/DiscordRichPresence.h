@@ -8,8 +8,11 @@
 
 
 class QLocalSocket;
+class QNetworkAccessManager;
 class QTimer;
+class QUrl;
 namespace moodify {
+
 
 
 class DiscordRichPresence : public QObject {
@@ -27,6 +30,24 @@ public:
     void setApplicationId(const QString &applicationId);
     QString applicationId() const { return m_applicationId; }
 
+    // Discord OAuth sign-in, same authorization flow and same
+    // redirect URI as the Android app
+    // (discord-<applicationId>:/authorize/callback, PKCE against
+    // discord.com/oauth2/authorize with the configured Application
+    // ID as client_id). beginAuth() registers that scheme as a
+    // Windows URL protocol handler so Discord's redirect relaunches
+    // this exe with the callback as a launch argument, which main()
+    // routes back here via completeAuthRedirect() (fresh launch and
+    // single-instance forwarded launch alike). Presence itself
+    // still goes over the desktop Discord IPC pipe; signing in
+    // stores the session and account shown in Settings, the same
+    // way Android does.
+    void beginAuth();
+    void completeAuthRedirect(const QUrl &url);
+    void disconnectDiscord();
+    bool isSignedIn() const;
+    QString accountName() const { return m_accountName; }
+
     void updateTrack(const QString &title, const QString &artist, const QString &album,
                      qint64 startedEpochSec, const QString &artworkUrl = {},
                      int durationSec = 0);
@@ -40,6 +61,10 @@ public:
 
 signals:
     void joinSecretReceived(const QString &secret);
+    void authStatus(const QString &message);
+    void authenticated();
+    void signedOut();
+    void authFailed(const QString &error);
 
 private slots:
     void onConnected();
@@ -62,6 +87,14 @@ private:
     void sendActivityNow(bool active, const QString &title, const QString &artist,
                          const QString &album, qint64 startedEpochSec,
                          const QString &artworkUrl);
+    void exchangeCode(const QString &code);
+    void refreshAccessToken();
+    void maybeRefreshToken();
+    void fetchAccount();
+    void saveTokens(const QByteArray &json);
+    void loadTokens();
+    void clearTokens();
+    void clearPendingAuth();
     QLocalSocket *m_socket = nullptr;
     QString m_applicationId = QString::fromLatin1(kDefaultApplicationId);
     bool m_enabled = false;
@@ -88,7 +121,17 @@ private:
     QString m_joinSecret;
     QString m_partyId;
     int m_partySize = 0;
+    QNetworkAccessManager *m_net = nullptr;
+    QString m_verifier;
+    QString m_authState;
+    QString m_accessToken;
+    QString m_refreshToken;
+    QString m_tokenApplicationId;
+    qint64 m_expiresAt = 0;
+    bool m_refreshInFlight = false;
+    QString m_accountName;
+    QString m_accountUsername;
+    QString m_accountAvatarUrl;
 };
 
 } // namespace moodify
-

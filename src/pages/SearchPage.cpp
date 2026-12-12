@@ -7,6 +7,7 @@
 #include "BrowseTile.h"
 #include "DeezerAlbumClient.h"
 #include "JamendoClient.h"
+#include "RadioBrowserClient.h"
 #include "CardActions.h"
 #include "LocalLibrary.h"
 #include "CardFactory.h"
@@ -161,6 +162,16 @@ SearchPage::SearchPage(moodify::AppContext &context, QWidget *parent)
                 m_context.backend.jamendo()->searchTracks(m_query, m_jamendoLimit);
             }
         }
+        // Live radio (radio-browser.info) is keyless too: station
+        // name search, shown as its own section.
+        m_radioQuery = m_query;
+        if (const QVector<Track> *cached =
+                cachedProviderResult(providerKey("radiobrowser", 15, m_query))) {
+            m_radioTracks = *cached;
+            servedFromCache = true;
+        } else {
+            m_context.backend.radioBrowser()->searchStations(m_query, 15);
+        }
         // Deezer needs no key/account, so it always runs — it is the
         // fallback catalog when Spotify is not connected.
         m_deezerQuery = m_query;
@@ -248,6 +259,30 @@ SearchPage::SearchPage(moodify::AppContext &context, QWidget *parent)
                     return;
                 qWarning() << "Jamendo search failed:" << error;
                 m_jamendoTracks.clear();
+                if (!m_query.isEmpty())
+                    scheduleRebuild();
+            });
+
+    RadioBrowserClient *radioBrowser = m_context.backend.radioBrowser();
+    connect(radioBrowser, &RadioBrowserClient::tracksLoaded, this,
+            [this](const QString &query, const QVector<Track> &tracks) {
+                if (m_query.isEmpty() || m_radioQuery != m_query || query != m_query)
+                    return;
+                qInfo() << "Radio Browser search results:" << tracks.size() << "for" << m_query;
+                m_radioTracks = tracks;
+                for (Track &track : m_radioTracks)
+                    ensureDisplayData(track);
+                storeProviderResult(
+                    QStringLiteral("radiobrowser:15:%1").arg(query), m_radioTracks);
+                if (!m_query.isEmpty())
+                    scheduleRebuild();
+            });
+    connect(radioBrowser, &RadioBrowserClient::searchFailed, this,
+            [this](const QString &query, const QString &error) {
+                if (m_query.isEmpty() || m_radioQuery != m_query || query != m_query)
+                    return;
+                qWarning() << "Radio Browser search failed:" << error;
+                m_radioTracks.clear();
                 if (!m_query.isEmpty())
                     scheduleRebuild();
             });
@@ -495,7 +530,7 @@ void SearchPage::setQuery(const QString &query)
     // the whole results tree on every keystroke.
     const bool showingEmptyState = changed && m_statusLabel && m_resultsView->isVisible()
         && m_remoteTracks.isEmpty() && m_spotifyTracks.isEmpty()
-        && m_jamendoTracks.isEmpty() && m_deezerTracks.isEmpty() && m_variantTracks.isEmpty()
+        && m_jamendoTracks.isEmpty() && m_radioTracks.isEmpty() && m_deezerTracks.isEmpty() && m_variantTracks.isEmpty()
         && m_podcastTracks.isEmpty();
     if (changed) {
         // Invalidate any preparation/deferred section batch built
@@ -514,6 +549,8 @@ void SearchPage::setQuery(const QString &query)
         m_spotifyTracks.clear();
         m_jamendoTracks.clear();
         m_jamendoQuery.clear();
+        m_radioTracks.clear();
+        m_radioQuery.clear();
         m_deezerTracks.clear();
         m_deezerQuery.clear();
         m_variantTracks.clear();
@@ -758,6 +795,14 @@ void SearchPage::fetchVariantResults(int filterId)
     m_pendingVariantKind = filterId;
     m_variantQuery = m_query;
     m_variantSearcher->search(m_query + QLatin1Char(' ') + suffix, 15);
+}
+
+void SearchPage::playSectionTrack(const Track &track, const QVector<Track> &context)
+{
+    if (track.id.startsWith(QStringLiteral("radiobrowser:")))
+        m_context.backend.radioBrowser()->registerClick(
+            track.id.mid(QStringLiteral("radiobrowser:").size()));
+    m_context.playerController.playTrack(track, context);
 }
 
 void SearchPage::scheduleRebuild()
@@ -1095,11 +1140,11 @@ void SearchPage::applyResults(const PreparedResults &prepared)
                     cardWidget->setData(card);
                     connect(cardWidget, &MediaCardWidget::activated, this,
                             [this, track, context] {
-                                m_context.playerController.playTrack(track, context);
+                                playSectionTrack(track, context);
                             });
                     connect(cardWidget, &MediaCardWidget::playRequested, this,
                             [this, track, context] {
-                                m_context.playerController.playTrack(track, context);
+                                playSectionTrack(track, context);
                             });
                     row->addWidget(cardWidget);
                 }
@@ -1111,6 +1156,8 @@ void SearchPage::applyResults(const PreparedResults &prepared)
             };
             if (!m_jamendoTracks.isEmpty())
                 addTrackSection(QStringLiteral("Jamendo — free catalog"), m_jamendoTracks);
+            if (!m_radioTracks.isEmpty())
+                addTrackSection(QStringLiteral("Live radio — radio-browser.info"), m_radioTracks);
             if (!m_deezerTracks.isEmpty())
                 addTrackSection(QStringLiteral("Deezer"), m_deezerTracks);
         }

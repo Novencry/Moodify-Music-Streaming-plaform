@@ -116,6 +116,67 @@ void LyricsClient::tryLrclib(const Query &q, int nextStep) {
     });
 }
 
+namespace {
+
+// Path-segment percent-encoding for lyrics.ovh's /v1/{artist}/{title}
+// route: keep only RFC 3986 unreserved bytes, encode the rest of the
+// UTF-8 form (spaces, slashes, diacritics) as %XX.
+QString encodePathSegment(const QString &segment)
+{
+    const QByteArray utf8 = segment.toUtf8();
+    QString out;
+    out.reserve(utf8.size());
+    static constexpr char kHex[] = "0123456789ABCDEF";
+    for (const unsigned char ch : utf8) {
+        const bool unreserved = (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z')
+            || (ch >= '0' && ch <= '9') || ch == '-' || ch == '.' || ch == '_' || ch == '~';
+        if (unreserved) {
+            out.append(QChar::fromLatin1(static_cast<char>(ch)));
+        } else {
+            out.append(QLatin1Char('%'));
+            out.append(QLatin1Char(kHex[ch >> 4]));
+            out.append(QLatin1Char(kHex[ch & 0xF]));
+        }
+    }
+    return out;
+}
+
+} // namespace
+
+void LyricsClient::tryLyricsOvh(const Query &q, int nextStep) {
+    if (q.artist.isEmpty() || q.title.isEmpty()) {
+        runStep(q, nextStep);
+        return;
+    }
+    // https://lyrics.ovh: GET /v1/{artist}/{title} -> {"lyrics": "..."}
+    // (404 with an error body when unknown). Plain text only, so a hit
+    // lands in the race fallback and never beats a synced provider.
+    const QUrl url(QStringLiteral("https://api.lyrics.ovh/v1/%1/%2")
+                       .arg(encodePathSegment(q.artist), encodePathSegment(q.title)));
+    QNetworkRequest req(url);
+    req.setHeader(QNetworkRequest::UserAgentHeader, kUserAgent);
+    req.setTransferTimeout(12000);
+    QNetworkReply *reply = trackReply(m_net->get(req));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, q, nextStep]() {
+        reply->deleteLater();
+        if (q.gen != m_generation)
+            return;
+        if (reply->error() == QNetworkReply::NoError) {
+            const QString text = QJsonDocument::fromJson(reply->readAll())
+                                     .object()
+                                     .value(QStringLiteral("lyrics"))
+                                     .toString()
+                                     .trimmed();
+            if (!text.isEmpty()) {
+                acceptLyrics(q, q.rawArtist, q.rawTitle, text, Format::Plain,
+                             QStringLiteral("Lyrics.ovh"), nextStep);
+                return;
+            }
+        }
+        runStep(q, nextStep);
+    });
+}
+
 void LyricsClient::trySimpMusic(const Query &q, int nextStep) {
     QUrl url;
     if (!q.videoId.isEmpty()) {

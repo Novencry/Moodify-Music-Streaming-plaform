@@ -25,6 +25,7 @@ class DiagnosticsReporter;
 class DiscordRichPresence;
 class DownloadManager;
 class JamendoClient;
+class RadioBrowserClient;
 class UpdateChecker;
 class NotificationService;
 class ScrobbleClient;
@@ -79,6 +80,8 @@ public:
     AlbumClient *albumClient() const { return m_albumClient; }
     DeezerAlbumClient *deezerAlbumClient() const { return m_deezerAlbumClient; }
     JamendoClient *jamendo() const { return m_jamendo; }
+    // Live radio stations (radio-browser.info, keyless).
+    RadioBrowserClient *radioBrowser() const { return m_radioBrowser; }
     UpdateChecker *updateChecker() const { return m_updateChecker; }
     NotificationService *notifications() const { return m_notifications; }
     ScrobbleClient *scrobbler() const { return m_scrobbler; }
@@ -110,6 +113,7 @@ private:
     AlbumClient *m_albumClient = nullptr;
     DeezerAlbumClient *m_deezerAlbumClient = nullptr;
     JamendoClient *m_jamendo = nullptr;
+    RadioBrowserClient *m_radioBrowser = nullptr;
     UpdateChecker *m_updateChecker = nullptr;
     NotificationService *m_notifications = nullptr;
     ScrobbleClient *m_scrobbler = nullptr;

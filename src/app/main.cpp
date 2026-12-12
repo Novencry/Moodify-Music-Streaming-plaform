@@ -4,6 +4,7 @@
 #include "ArtworkCache.h"
 #include "Backend.h"
 #include "BackupService.h"
+#include "DiscordRichPresence.h"
 #include "LibrarySidebar.h"
 #include "LocalLibrary.h"
 #include "ModalDialog.h"
@@ -36,6 +37,7 @@
 #include <QStandardPaths>
 #include <QSettings>
 #include <QTimer>
+#include <QUrl>
 
 #ifdef Q_OS_WIN
 #ifndef NOMINMAX
@@ -46,6 +48,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <string>
@@ -267,25 +270,45 @@ namespace {
 // embeds the notification id, and ids derive from remote chart data (title
 // and artist text). Qt parses every command-line argument (-platform,
 // -platformpluginpath, ...), so a hostile id could inject Qt options. When a
-// launch carries a notification id, hand Qt only those arguments.
+// launch carries a notification id, hand Qt only those arguments. Discord
+// OAuth callbacks arrive the same way (the discord-<applicationId>
+// protocol handler relaunches the exe with the callback URL), so they
+// get the same treatment.
 std::vector<std::string> sanitizedLaunchArguments(int argc, char *argv[])
 {
     const auto isNotificationArg = [](const char *arg) {
         return qstrncmp(arg, kNotificationLaunchPrefix, sizeof(kNotificationLaunchPrefix) - 1)
             == 0;
     };
-    bool notificationLaunch = false;
-    for (int i = 1; i < argc && !notificationLaunch; ++i)
-        notificationLaunch = isNotificationArg(argv[i]);
-    if (!notificationLaunch)
+    const auto isDiscordAuthArg = [](const char *arg) {
+        return qstrncmp(arg, "discord-", 8) == 0
+               && std::strstr(arg, ":/authorize/callback") != nullptr;
+    };
+    const auto isRestrictedArg = [&](const char *arg) {
+        return isNotificationArg(arg) || isDiscordAuthArg(arg);
+    };
+    bool restrictedLaunch = false;
+    for (int i = 1; i < argc && !restrictedLaunch; ++i)
+        restrictedLaunch = isRestrictedArg(argv[i]);
+    if (!restrictedLaunch)
         return {};
 
     std::vector<std::string> kept{argv[0]};
     for (int i = 1; i < argc; ++i) {
-        if (isNotificationArg(argv[i]))
+        if (isRestrictedArg(argv[i]))
             kept.emplace_back(argv[i]);
     }
     return kept;
+}
+
+// Route a Discord OAuth callback launch argument into the Discord
+// service (see DiscordRichPresence::beginAuth).
+void handleDiscordAuthLaunchArgument(const QString &arg, DiscordRichPresence *discord)
+{
+    if (!arg.startsWith(QStringLiteral("discord-"))
+        || !arg.contains(QStringLiteral(":/authorize/callback")))
+        return;
+    discord->completeAuthRedirect(QUrl(arg));
 }
 
 }
@@ -599,6 +622,7 @@ int main(int argc, char *argv[])
     // The referenced item may only appear with the first notification
     // fetch (~3s in), so retry once after it.
     for (const QString &arg : QCoreApplication::arguments()) {
+        handleDiscordAuthLaunchArgument(arg, backend.discord());
         const QString notificationId = notificationIdFromLaunchArgument(arg);
         if (notificationId.isEmpty())
             continue;
@@ -620,12 +644,12 @@ int main(int argc, char *argv[])
         QLocalServer::removeServer(instanceServerName);
         if (instanceServer->listen(instanceServerName)) {
             QObject::connect(instanceServer, &QLocalServer::newConnection, &app,
-                    [&instanceServer, &window] {
+                    [&instanceServer, &window, &backend] {
                         QLocalSocket *socket = instanceServer->nextPendingConnection();
                         if (!socket)
                             return;
                         QObject::connect(socket, &QLocalSocket::readyRead, &window,
-                                [socket, &window] {
+                                [socket, &window, &backend] {
                                     const QString payload =
                                         QString::fromUtf8(socket->readAll());
                                     window.restoreFromTray();
@@ -636,6 +660,8 @@ int main(int argc, char *argv[])
                                     for (const QString &arg :
                                          payload.split(QLatin1Char('\n'),
                                                        Qt::SkipEmptyParts)) {
+                                        handleDiscordAuthLaunchArgument(arg.trimmed(),
+                                                                      backend.discord());
                                         const QString id =
                                             notificationIdFromLaunchArgument(arg.trimmed());
                                         if (!id.isEmpty())

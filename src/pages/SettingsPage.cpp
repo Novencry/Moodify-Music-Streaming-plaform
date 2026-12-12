@@ -843,6 +843,48 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
            tr("Create an app at discord.com/developers and paste its ID here"),
            discordIdEdit, QStringLiteral("discord application id client"), true);
 
+    // Same Discord sign-in (authorization URL) as the Android app's
+    // Discord settings: opens discord.com/oauth2/authorize in the
+    // browser and stores the session. Presence itself still goes
+    // over the desktop Discord IPC pipe (toggle above).
+    DiscordRichPresence *discord = m_context.backend.discord();
+    auto *discordControl = new QWidget(columnWidget);
+    auto *discordLayout = new QHBoxLayout(discordControl);
+    discordLayout->setContentsMargins(0, 0, 0, 0);
+    discordLayout->setSpacing(10);
+    auto *discordStatus = new QLabel(discordControl);
+    discordStatus->setObjectName(QStringLiteral("SmallMuted"));
+    auto *discordButton = new QPushButton(discordControl);
+    discordButton->setObjectName(QStringLiteral("OutlinePill"));
+    discordButton->setCursor(Qt::PointingHandCursor);
+    discordLayout->addWidget(discordStatus);
+    discordLayout->addWidget(discordButton);
+    const auto refreshDiscord = [discord, discordStatus, discordButton] {
+        const bool connected = discord->isSignedIn();
+        discordStatus->setText(connected
+                                   ? (discord->accountName().isEmpty()
+                                          ? tr("Connected")
+                                          : tr("Connected as %1").arg(discord->accountName()))
+                                   : tr("Not connected"));
+        discordButton->setText(connected ? tr("Disconnect") : tr("Connect"));
+    };
+    refreshDiscord();
+    connect(discordButton, &QPushButton::clicked, this, [this, discord, refreshDiscord] {
+        if (discord->isSignedIn()) {
+            discord->disconnectDiscord();
+            refreshDiscord();
+            return;
+        }
+        discord->beginAuth();
+    });
+    connect(discord, &DiscordRichPresence::authenticated, this, refreshDiscord);
+    connect(discord, &DiscordRichPresence::signedOut, this, refreshDiscord);
+    connect(discord, &DiscordRichPresence::authFailed, this,
+            [discordStatus](const QString &error) { discordStatus->setText(error.left(80)); });
+    addRow(tr("Discord account"),
+           tr("Sign in with Discord (opens the Discord authorization page in your browser)"),
+           discordControl, QStringLiteral("discord connect login oauth sign in account authorization url"));
+
     addSection(tr("Scrobbling (ListenBrainz)"), true);
     auto *scrobbleToggle = addToggleRow(
         tr("Scrobble to ListenBrainz"),

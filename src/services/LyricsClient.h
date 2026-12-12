@@ -111,6 +111,10 @@ private:
     // auto-subtitles via yt-dlp (Android's InnerTube transcript path).
     void tryYouLyPlus(const Query &q, int nextStep);
     void tryYouTubeSubtitles(const Query &q, int nextStep);
+    // lyrics.ovh: plain-text last resort (no key, unsynced only) for
+    // tracks every synced provider missed. Raced like the others but
+    // plain hits only ever become the fallback, never a race winner.
+    void tryLyricsOvh(const Query &q, int nextStep);
 
     static Format detectFormat(const QString &text);
     void loadDiskCache();

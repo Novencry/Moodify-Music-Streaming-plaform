@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(MusicPlayer VERSION 3.5.1 LANGUAGES CXX)
+project(MusicPlayer VERSION 3.6.0 LANGUAGES CXX)
 
 # Default to Release so a bare `cmake -S . -B build` is never an
 # unoptimized accidental build.
@@ -296,6 +296,8 @@ add_library(moodify_core STATIC
     src/services/DjNarration.h
     src/services/JamendoClient.cpp
     src/services/JamendoClient.h
+    src/services/RadioBrowserClient.cpp
+    src/services/RadioBrowserClient.h
     src/services/LocalLibrary.cpp
     src/services/TagEditor.cpp
     src/services/TagEditor.h

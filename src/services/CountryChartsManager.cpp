@@ -2,6 +2,7 @@
 
 #include "Theme.h"
 
+#include <QAbstractListModel>
 #include <QApplication>
 #include <QDateTime>
 #include <QEvent>
@@ -13,6 +14,7 @@
 #include <QJsonParseError>
 #include <QKeyEvent>
 #include <QLineEdit>
+#include <QLocale>
 #include <QListView>
 #include <QMouseEvent>
 #include <QNetworkAccessManager>
@@ -96,6 +98,66 @@ QString focusWidgetName()
         : focus->objectName();
 }
 
+// Custom roles carrying the row kind/subtitle the delegate paints;
+// DisplayRole remains the single-line text for accessibility/tests.
+enum SearchPopupRole {
+    SubtitleRole = Qt::UserRole + 1,
+    KindRole,
+};
+
+// QListModel over SuggestionEntry rows (history / remote query /
+// recommended song, artist, album). Replaces the old QStringListModel
+// now that rows carry a kind, a subtitle, and (for songs) a Track.
+class SearchPopupModel final : public QAbstractListModel
+{
+public:
+    explicit SearchPopupModel(QObject *parent = nullptr)
+        : QAbstractListModel(parent)
+    {
+    }
+
+    int rowCount(const QModelIndex &parent = QModelIndex()) const override
+    {
+        return parent.isValid() ? 0 : m_entries.size();
+    }
+
+    QVariant data(const QModelIndex &index, int role) const override
+    {
+        if (!index.isValid() || index.row() < 0 || index.row() >= m_entries.size())
+            return {};
+        const SuggestionEntry &entry = m_entries.at(index.row());
+        if (role == Qt::DisplayRole || role == Qt::EditRole)
+            return entry.text;
+        if (role == SubtitleRole)
+            return entry.subtext;
+        if (role == KindRole)
+            return static_cast<int>(entry.kind);
+        return {};
+    }
+
+    void setEntries(const QList<SuggestionEntry> &entries)
+    {
+        if (entries.size() == m_entries.size()) {
+            bool same = true;
+            for (int i = 0; i < entries.size() && same; ++i) {
+                const SuggestionEntry &a = entries.at(i);
+                const SuggestionEntry &b = m_entries.at(i);
+                same = a.kind == b.kind && a.text == b.text
+                    && a.subtext == b.subtext && a.queryText == b.queryText
+                    && a.track.id == b.track.id;
+            }
+            if (same)
+                return;
+        }
+        beginResetModel();
+        m_entries = entries;
+        endResetModel();
+    }
+
+private:
+    QList<SuggestionEntry> m_entries;
+};
+
 // App-like suggestion rows: search icon tile, semibold title, soft hover
 // and accent-tint selection. Ink colors follow the popup surface (dark
 // text on the light sanded glass, light text on dark glass).
@@ -139,20 +201,42 @@ public:
             }
         }
 
+        const auto kind = static_cast<SuggestionEntry::Kind>(index.data(KindRole).toInt());
+        const QString iconName =
+            kind == SuggestionEntry::Kind::Song || kind == SuggestionEntry::Kind::Album
+                ? QStringLiteral("music")
+                : kind == SuggestionEntry::Kind::Artist
+                    ? QStringLiteral("mic")
+                    : QStringLiteral("search");
         const QRect tile(option.rect.x() + 16, option.rect.center().y() - 14, 28, 28);
-        const QPixmap icon = Theme::iconPixmap(QStringLiteral("search"), mutedInk, 16);
+        const QPixmap icon = Theme::iconPixmap(iconName, mutedInk, 16);
         painter->drawPixmap(tile.center() - QPoint(icon.width() / 2, icon.height() / 2),
                             icon);
 
         const int tx = tile.right() + 12;
         const int avail = qMax(10, option.rect.right() - tx - 14);
+        const QString subtitle = index.data(SubtitleRole).toString();
         const QFont titleFont = Theme::font(13, QFont::DemiBold);
         const QString shownTitle =
             QFontMetrics(titleFont).elidedText(text, Qt::ElideRight, avail);
         painter->setFont(titleFont);
         painter->setPen(ink);
-        painter->drawText(QRect(tx, option.rect.y(), avail, option.rect.height()),
-                          Qt::AlignVCenter | Qt::AlignLeft, shownTitle);
+        if (subtitle.isEmpty()) {
+            painter->drawText(QRect(tx, option.rect.y(), avail, option.rect.height()),
+                              Qt::AlignVCenter | Qt::AlignLeft, shownTitle);
+        } else {
+            // Two-line row (recommended song/artist/album): title on
+            // top, muted "Artist • Album" style subtitle below.
+            painter->drawText(QRect(tx, option.rect.y() + 7, avail, 22),
+                              Qt::AlignVCenter | Qt::AlignLeft, shownTitle);
+            const QFont subFont = Theme::font(11, QFont::Normal);
+            const QString shownSub =
+                QFontMetrics(subFont).elidedText(subtitle, Qt::ElideRight, avail);
+            painter->setFont(subFont);
+            painter->setPen(mutedInk);
+            painter->drawText(QRect(tx, option.rect.y() + 30, avail, 18),
+                              Qt::AlignVCenter | Qt::AlignLeft, shownSub);
+        }
 
         painter->restore();
     }
@@ -161,8 +245,9 @@ public:
                    const QModelIndex &index) const override
     {
         Q_UNUSED(option);
-        Q_UNUSED(index);
-        return QSize(420, 44);
+        // Single-line text rows are 44px; rows with a subtitle
+        // (recommended songs/artists/albums) carry two text lines.
+        return QSize(420, index.data(SubtitleRole).toString().isEmpty() ? 44 : 58);
     }
 };
 
@@ -221,7 +306,9 @@ public:
         m_list->setFocusPolicy(Qt::NoFocus);
         m_list->viewport()->setFocusPolicy(Qt::NoFocus);
         m_list->setFrameShape(QFrame::NoFrame);
-        m_list->setUniformItemSizes(true);
+        // Rows are 44px (text) or 58px (with subtitle); uniform sizes
+        // would force one height on both.
+        m_list->setUniformItemSizes(false);
         m_list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
         m_list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         m_list->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -346,7 +433,7 @@ private:
 CountryChartsManager::CountryChartsManager(QObject *parent)
     : QObject(parent)
     , m_network(new QNetworkAccessManager(this))
-    , m_model(new QStringListModel(this))
+    , m_model(new SearchPopupModel(this))
     , m_popup(new SearchHistoryPopup)
 {
     m_popupList = static_cast<SearchHistoryPopup *>(m_popup.data())->list();
@@ -358,7 +445,21 @@ CountryChartsManager::CountryChartsManager(QObject *parent)
     m_popupList->installEventFilter(this);
     m_popupList->viewport()->installEventFilter(this);
     connect(m_popupList, &QListView::clicked, this, [this](const QModelIndex &index) {
-        activateEntry(index.data(Qt::DisplayRole).toString());
+        activateRow(index.row());
+    });
+    // Debounce remote suggestion fetches while typing (Android fetches
+    // per keystroke via flatMapLatest cancellation; the PC equivalent
+    // is a short settle timer plus generation-guarded replies, which
+    // avoids a network request per character).
+    m_suggestionDebounce = new QTimer(this);
+    m_suggestionDebounce->setSingleShot(true);
+    m_suggestionDebounce->setInterval(250);
+    connect(m_suggestionDebounce, &QTimer::timeout, this, [this] {
+        if (!m_searchBar || !suggestionsAllowed())
+            return;
+        const QString query = m_searchBar->text().trimmed();
+        if (!query.isEmpty() && query != m_remoteQuery)
+            fetchSuggestions(query);
     });
     // The panel is a child overlay (no OS-level auto-hide like a
     // Qt::Popup window had): watch presses application-wide and
@@ -376,13 +477,19 @@ CountryChartsManager::~CountryChartsManager()
         // as part of the parent's child teardown, which destroys
         // m_network (the reply's parent) right after us — a queued
         // DeferredDelete for the reply would then fire against
-        // freed memory. Disconnect first so the aborted reply's
+        // freed objects. Disconnect first so the aborted reply's
         // finished() cannot run the parse lambda against this
         // half-destroyed object (same pattern as refresh()).
         m_reply->disconnect(this);
         m_reply->abort();
         delete m_reply;
         m_reply = nullptr;
+    }
+    if (m_suggestionReply) {
+        m_suggestionReply->disconnect(this);
+        m_suggestionReply->abort();
+        delete m_suggestionReply;
+        m_suggestionReply = nullptr;
     }
     if (m_popup) {
         // Destroy any fade/slide groups synchronously for the same
@@ -474,13 +581,27 @@ void CountryChartsManager::attachToSearchBar(QLineEdit *searchBar)
         m_popup->setWindowFlags(Qt::Widget);
     }
     m_searchBar->installEventFilter(this);
-    // Typing closes the popup (results take over); clearing the text
-    // does not reopen it on its own — a click or fresh focus does.
+    // Typing keeps the popup up with Android-style suggestions:
+    // matching history rebuilds instantly, remote results merge in
+    // when the debounced, generation-guarded fetch lands. Clearing
+    // the text does not reopen a closed popup on its own — a click
+    // or fresh focus does; an open popup just falls back to history.
     connect(m_searchBar, &QLineEdit::textChanged, this,
             [this](const QString &text) {
                 rebuildPopupEntries();
-                if (!text.trimmed().isEmpty())
-                    hidePopup();
+                const QString query = text.trimmed();
+                if (query.isEmpty()) {
+                    if (m_suggestionDebounce)
+                        m_suggestionDebounce->stop();
+                    return;
+                }
+                scheduleSuggestionFetch(query);
+                if (!suggestionsAllowed())
+                    return;
+                if (m_popup && m_popup->isVisible())
+                    updatePopupGeometry();
+                else if (m_model->rowCount() > 0)
+                    showPopup();
             });
     rebuildModel();
     if (m_tracks.isEmpty() && !m_reply)
@@ -599,7 +720,7 @@ bool CountryChartsManager::eventFilter(QObject *watched, QEvent *event)
             const QModelIndex current =
                 m_popupList ? m_popupList->currentIndex() : QModelIndex();
             if (current.isValid())
-                activateEntry(current.data(Qt::DisplayRole).toString());
+                activateRow(current.row());
             else
                 hidePopup();
             if (m_searchBar)
@@ -638,12 +759,15 @@ bool CountryChartsManager::eventFilter(QObject *watched, QEvent *event)
                         << "toggleConsumed" << m_togglePressConsumed
                         << "dismissCount" << m_dismissCount;
             m_hasDismissedText = false;
-            if (m_searchBar->text().isEmpty()) {
+            {
                 // Defer so focus handling finishes first. If this
                 // FocusIn came from the very press that toggled the
                 // popup closed, that press handler set
                 // m_togglePressConsumed: skip (and clear) instead of
-                // reopening. Any later focus opens immediately.
+                // reopening. Any later focus opens immediately —
+                // for a non-empty bar showPopup() shows the matching
+                // history/remote rows (or schedules the remote fetch
+                // when there are no local rows yet).
                 const quint64 dismissCount = m_dismissCount;
                 QTimer::singleShot(0, this, [this, dismissCount] {
                     if (dropdownDebugEnabled())
@@ -660,8 +784,7 @@ bool CountryChartsManager::eventFilter(QObject *watched, QEvent *event)
                     if (m_dismissCount != dismissCount)
                         return;
                     if (m_searchBar && m_searchBar->hasFocus()
-                        && m_searchBar->text().isEmpty() && m_popup
-                        && !m_popup->isVisible())
+                        && m_popup && !m_popup->isVisible())
                         showPopup();
                 });
             }
@@ -708,8 +831,7 @@ bool CountryChartsManager::eventFilter(QObject *watched, QEvent *event)
                     if (m_dismissCount != dismissCount)
                         return;
                     if (m_searchBar && m_searchBar->hasFocus()
-                        && m_searchBar->text().isEmpty() && m_popup
-                        && !m_popup->isVisible())
+                        && m_popup && !m_popup->isVisible())
                         showPopup();
                 });
             }
@@ -766,7 +888,7 @@ bool CountryChartsManager::eventFilter(QObject *watched, QEvent *event)
                 const QModelIndex current =
                     m_popupList ? m_popupList->currentIndex() : QModelIndex();
                 if (current.isValid()) {
-                    activateEntry(current.data(Qt::DisplayRole).toString());
+                    activateRow(current.row());
                     return true;
                 }
                 // Nothing highlighted: close and let Enter submit the
@@ -796,6 +918,62 @@ void CountryChartsManager::movePopupSelection(int delta)
     m_popupList->scrollTo(index);
 }
 
+int CountryChartsManager::popupHeight() const
+{
+    int total = 12;
+    for (const SuggestionEntry &entry : m_entries)
+        total += entry.subtext.isEmpty() ? 44 : 58;
+    // At most roughly six rows visible; the list scrolls beyond that.
+    int height = qMin(total, 6 * 58 + 12);
+
+    if (m_searchBar) {
+        const QRect barGlobal(m_searchBar->mapToGlobal(QPoint(0, 0)), m_searchBar->size());
+        QRect available;
+        if (QScreen *screen = QGuiApplication::screenAt(barGlobal.center()))
+            available = screen->availableGeometry();
+        else if (!QGuiApplication::screens().isEmpty())
+            available = QGuiApplication::screens().first()->availableGeometry();
+        if (!available.isNull())
+            height = qMin(height, qMax(56, available.bottom() - barGlobal.bottom() - 8));
+    }
+    return qMax(56, height);
+}
+
+void CountryChartsManager::applyPopupMask()
+{
+    if (!m_popup)
+        return;
+    // Clip to the painted shape (square top, rounded bottom): as a
+    // child overlay, the list/scrollbar children paint square
+    // corners over the parent's DestinationOut-erased corners,
+    // which showed as small black triangles. The mask cuts the
+    // whole widget subtree to the rounded outline instead.
+    const qreal w = m_popup->width();
+    const qreal h = m_popup->height();
+    const qreal radius = 16;
+    const qreal k = radius * 0.5523;
+    QPainterPath maskPath;
+    maskPath.moveTo(0, 0);
+    maskPath.lineTo(w, 0);
+    maskPath.lineTo(w, h - radius);
+    maskPath.cubicTo(w, h - radius + k, w - radius + k, h, w - radius, h);
+    maskPath.lineTo(radius, h);
+    maskPath.cubicTo(radius - k, h, 0, h - radius + k, 0, h - radius);
+    maskPath.closeSubpath();
+    m_popup->setMask(QRegion(maskPath.toFillPolygon().toPolygon()));
+}
+
+void CountryChartsManager::updatePopupGeometry()
+{
+    if (!m_popup || !m_popup->isVisible() || !m_searchBar)
+        return;
+    const int height = popupHeight();
+    if (height == m_popup->height())
+        return;
+    m_popup->setFixedSize(m_popup->width(), height);
+    applyPopupMask();
+}
+
 void CountryChartsManager::showPopup()
 {
     if (!m_searchBar || !m_popup || m_popup->isVisible())
@@ -805,42 +983,22 @@ void CountryChartsManager::showPopup()
     if (dropdownDebugEnabled())
         qInfo() << "DD showPopup rows" << rows << "history" << m_history.size()
                 << "barHasFocus" << m_searchBar->hasFocus();
-    if (rows == 0)
+    if (rows == 0) {
+        // No local rows (typing with no matching history): kick the
+        // remote fetch; its reply re-invokes showPopup() when the
+        // suggestions land.
+        const QString query = m_searchBar->text().trimmed();
+        if (!query.isEmpty())
+            scheduleSuggestionFetch(query);
         return;
+    }
+    // Typing with local rows: fetch remote rows in the background too
+    // (no-op when they are already cached for this exact query).
+    scheduleSuggestionFetch(m_searchBar->text().trimmed());
 
     const QRect barGlobal(m_searchBar->mapToGlobal(QPoint(0, 0)), m_searchBar->size());
-
-    QRect available;
-    if (QScreen *screen = QGuiApplication::screenAt(barGlobal.center()))
-        available = screen->availableGeometry();
-    else if (!QGuiApplication::screens().isEmpty())
-        available = QGuiApplication::screens().first()->availableGeometry();
-    int maxHeight = qMin(rows, 6) * 44 + 16;
-    if (!available.isNull())
-        maxHeight = qMin(maxHeight, qMax(56, available.bottom() - barGlobal.bottom() - 8));
-    const int height = qMax(56, maxHeight);
-
-    m_popup->setFixedSize(barGlobal.width(), height);
-    // Clip to the painted shape (square top, rounded bottom): as a
-    // child overlay, the list/scrollbar children paint square
-    // corners over the parent's DestinationOut-erased corners,
-    // which showed as small black triangles. The mask cuts the
-    // whole widget subtree to the rounded outline instead.
-    {
-        const qreal w = m_popup->width();
-        const qreal h = m_popup->height();
-        const qreal radius = 16;
-        const qreal k = radius * 0.5523;
-        QPainterPath maskPath;
-        maskPath.moveTo(0, 0);
-        maskPath.lineTo(w, 0);
-        maskPath.lineTo(w, h - radius);
-        maskPath.cubicTo(w, h - radius + k, w - radius + k, h, w - radius, h);
-        maskPath.lineTo(radius, h);
-        maskPath.cubicTo(radius - k, h, 0, h - radius + k, 0, h - radius);
-        maskPath.closeSubpath();
-        m_popup->setMask(QRegion(maskPath.toFillPolygon().toPolygon()));
-    }
+    m_popup->setFixedSize(barGlobal.width(), popupHeight());
+    applyPopupMask();
     // The panel is a child overlay of the bar's window: position it
     // in WINDOW coordinates, flush under the bar.
     QWidget *window = m_searchBar->window();
@@ -909,11 +1067,32 @@ void CountryChartsManager::hidePopup()
     setDropdownOpen(false);
 }
 
-void CountryChartsManager::activateEntry(const QString &text)
+void CountryChartsManager::activateRow(int row)
 {
-    if (text.isEmpty() || !m_searchBar)
+    if (!m_searchBar || row < 0 || row >= m_entries.size())
         return;
+    const SuggestionEntry entry = m_entries.at(row);
     hidePopup();
+    if (entry.kind == SuggestionEntry::Kind::Song) {
+        // The Hide handler recorded the still-typed query as
+        // dismissed, which keeps the popup closed for that text
+        // after playback starts. Play the song with every other
+        // recommended song as its queue context (Android plays the
+        // tapped item's radio from the suggestion list).
+        QVector<Track> queue;
+        for (const SuggestionEntry &candidate : m_entries) {
+            if (candidate.kind == SuggestionEntry::Kind::Song)
+                queue.append(candidate.track);
+        }
+        if (queue.isEmpty())
+            queue.append(entry.track);
+        emit suggestionTrackSelected(entry.track, queue);
+        m_searchBar->setFocus();
+        return;
+    }
+    const QString text = entry.queryText.isEmpty() ? entry.text : entry.queryText;
+    if (text.isEmpty())
+        return;
     // The Hide handler recorded the old bar text as dismissed;
     // overwrite with the picked text so the resulting textChanged
     // cannot reopen the popup showing the entry just picked.
@@ -922,6 +1101,360 @@ void CountryChartsManager::activateEntry(const QString &text)
     m_searchBar->setText(text);
     m_searchBar->setFocus();
     m_searchBar->setCursorPosition(text.size());
+}
+
+bool CountryChartsManager::dismissedForCurrentText() const
+{
+    return m_hasDismissedText && m_searchBar
+        && m_searchBar->text() == m_dismissedText;
+}
+
+bool CountryChartsManager::suggestionsAllowed() const
+{
+    return m_searchBar && m_searchBar->hasFocus() && !dismissedForCurrentText();
+}
+
+void CountryChartsManager::scheduleSuggestionFetch(const QString &query)
+{
+    if (!m_suggestionDebounce || query.isEmpty() || query == m_remoteQuery)
+        return;
+    m_suggestionDebounce->start();
+}
+
+void CountryChartsManager::fetchSuggestions(const QString &query)
+{
+    if (query.trimmed().isEmpty() || !m_network)
+        return;
+    const quint64 generation = ++m_suggestionGeneration;
+    if (m_suggestionReply) {
+        // Disconnect-first supersede (same pattern as refresh()): the
+        // aborted reply's finished() must not run our lambda against
+        // a reply that has already been deleted.
+        m_suggestionReply->disconnect(this);
+        m_suggestionReply->abort();
+        m_suggestionReply->deleteLater();
+        m_suggestionReply = nullptr;
+    }
+
+    // Minimal YouTube Music InnerTube request — the same endpoint and
+    // WEB_REMIX client Android's YouTube.searchSuggestions() uses
+    // (POST music/get_search_suggestions). Anonymous: no key, cookie,
+    // or visitor data is sent or required.
+    static const QString kClientVersion = QStringLiteral("1.20260707.12.00");
+    const QLocale locale;
+    const QStringList localeParts = locale.name().split(QLatin1Char('_'));
+    const QString language = localeParts.first();
+    const QString country = localeParts.size() > 1 ? localeParts.at(1) : QString();
+    QJsonObject client;
+    client.insert(QStringLiteral("clientName"), QStringLiteral("WEB_REMIX"));
+    client.insert(QStringLiteral("clientVersion"), kClientVersion);
+    client.insert(QStringLiteral("gl"), country.isEmpty() ? QStringLiteral("US") : country);
+    client.insert(QStringLiteral("hl"), language.isEmpty() ? QStringLiteral("en") : language);
+    QJsonObject context;
+    context.insert(QStringLiteral("client"), client);
+    QJsonObject body;
+    body.insert(QStringLiteral("context"), context);
+    body.insert(QStringLiteral("input"), query);
+
+    const QUrl url(QStringLiteral(
+        "https://music.youtube.com/youtubei/v1/music/get_search_suggestions"
+        "?prettyPrint=false"));
+    QNetworkRequest request(url);
+    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    request.setRawHeader("X-Goog-Api-Format-Version", "1");
+    request.setRawHeader("X-YouTube-Client-Name", "67");
+    request.setRawHeader("X-YouTube-Client-Version", kClientVersion.toUtf8());
+    request.setRawHeader("X-Origin", "https://music.youtube.com");
+    request.setRawHeader("Referer", "https://music.youtube.com/");
+    request.setHeader(
+        QNetworkRequest::UserAgentHeader,
+        QStringLiteral("Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) "
+                       "Gecko/20100101 Firefox/140.0"));
+    request.setTransferTimeout(10000);
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::NoLessSafeRedirectPolicy);
+
+    QNetworkReply *reply =
+        m_network->post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
+    m_suggestionReply = reply;
+    connect(reply, &QNetworkReply::finished, this, [this, reply, generation, query] {
+        if (m_suggestionReply == reply)
+            m_suggestionReply = nullptr;
+        // Snapshot before scheduling deletion (never read a reply
+        // after deleteLater()).
+        const QNetworkReply::NetworkError networkError = reply->error();
+        const QByteArray payload = reply->readAll();
+        reply->deleteLater();
+
+        if (generation != m_suggestionGeneration)
+            return; // superseded by a newer query while in flight
+
+        QStringList queries;
+        QList<SuggestionEntry> items;
+        const bool ok = networkError == QNetworkReply::NoError
+            && parseSearchSuggestions(payload, &queries, &items);
+        // Cache for exactly this query (empty on failure, so the
+        // popup degrades to history-only instead of refetch-looping;
+        // typing a different query retries).
+        m_remoteQuery = query;
+        m_remoteQueries = ok ? queries : QStringList{};
+        m_remoteItems = ok ? items : QList<SuggestionEntry>{};
+        rebuildPopupEntries();
+        if (!suggestionsAllowed())
+            return;
+        if (m_popup && m_popup->isVisible())
+            updatePopupGeometry();
+        else if (m_model->rowCount() > 0)
+            showPopup();
+    });
+}
+
+namespace {
+
+// Joined text of a {runs:[{text},...]} object ("" when absent).
+QString runsText(const QJsonObject &textObject)
+{
+    const QJsonArray runs = textObject.value(QStringLiteral("runs")).toArray();
+    QString text;
+    for (const QJsonValue &runValue : runs)
+        text += runValue.toObject().value(QStringLiteral("text")).toString();
+    return text;
+}
+
+// Text of flexColumns[column] ("" when the column/run is absent).
+QString flexColumnText(const QJsonObject &renderer, int column)
+{
+    const QJsonArray columns = renderer.value(QStringLiteral("flexColumns")).toArray();
+    if (column < 0 || column >= columns.size())
+        return {};
+    const QJsonObject flex = columns.at(column).toObject()
+        .value(QStringLiteral("musicResponsiveListItemFlexColumnRenderer")).toObject();
+    return runsText(flex.value(QStringLiteral("text")).toObject());
+}
+
+// First run of flexColumns[column] plus its browse id ("" when absent).
+QString flexColumnFirstRun(const QJsonObject &renderer, int column, QString *browseId)
+{
+    if (browseId)
+        browseId->clear();
+    const QJsonArray columns = renderer.value(QStringLiteral("flexColumns")).toArray();
+    if (column < 0 || column >= columns.size())
+        return {};
+    const QJsonObject flex = columns.at(column).toObject()
+        .value(QStringLiteral("musicResponsiveListItemFlexColumnRenderer")).toObject();
+    const QJsonArray runs = flex.value(QStringLiteral("text")).toObject()
+        .value(QStringLiteral("runs")).toArray();
+    if (runs.isEmpty())
+        return {};
+    const QJsonObject run = runs.first().toObject();
+    if (browseId) {
+        *browseId = run.value(QStringLiteral("navigationEndpoint")).toObject()
+            .value(QStringLiteral("browseEndpoint")).toObject()
+            .value(QStringLiteral("browseId")).toString();
+    }
+    return run.value(QStringLiteral("text")).toString();
+}
+
+// Largest thumbnail URL of thumbnail.musicThumbnailRenderer.thumbnail
+// ("" when absent).
+QString bestThumbnailUrl(const QJsonObject &renderer)
+{
+    const QJsonArray thumbnails =
+        renderer.value(QStringLiteral("thumbnail")).toObject()
+            .value(QStringLiteral("musicThumbnailRenderer")).toObject()
+            .value(QStringLiteral("thumbnail")).toObject()
+            .value(QStringLiteral("thumbnails")).toArray();
+    QString best;
+    int bestWidth = -1;
+    for (const QJsonValue &value : thumbnails) {
+        const QJsonObject thumb = value.toObject();
+        const int width = thumb.value(QStringLiteral("width")).toInt();
+        if (width >= bestWidth) {
+            bestWidth = width;
+            best = thumb.value(QStringLiteral("url")).toString();
+        }
+    }
+    return best;
+}
+
+// Splits a "Song • Artist • 208M plays" style secondary line into
+// cleaned segments (whitespace trimmed, empties dropped).
+QStringList bulletSegments(const QString &text)
+{
+    QStringList segments;
+    for (const QString &part : text.split(QChar(0x2022))) {
+        const QString segment = part.trimmed();
+        if (!segment.isEmpty())
+            segments.append(segment);
+    }
+    return segments;
+}
+
+// Drops a leading type segment ("Song", "Album", ...) and trailing
+// stats segments ("208M plays", a bare year) from a secondary line,
+// returning the remaining middle segments (the artists).
+QStringList middleSegments(QStringList segments)
+{
+    static const QStringList kTypes = {
+        QStringLiteral("Song"), QStringLiteral("Video"), QStringLiteral("Episode"),
+        QStringLiteral("Album"), QStringLiteral("Artist"), QStringLiteral("Playlist"),
+        QStringLiteral("Podcast"),
+    };
+    if (!segments.isEmpty() && kTypes.contains(segments.first(), Qt::CaseInsensitive))
+        segments.removeFirst();
+    while (!segments.isEmpty()) {
+        const QString last = segments.last();
+        bool isYear = false;
+        last.toInt(&isYear);
+        if (isYear || last.endsWith(QStringLiteral("plays"), Qt::CaseInsensitive)
+            || last.endsWith(QStringLiteral("views"), Qt::CaseInsensitive)
+            || last.endsWith(QStringLiteral("monthly audience"), Qt::CaseInsensitive))
+            segments.removeLast();
+        else
+            break;
+    }
+    return segments;
+}
+
+} // namespace
+
+bool CountryChartsManager::parseSearchSuggestions(const QByteArray &payload,
+                                                   QStringList *queries,
+                                                   QList<SuggestionEntry> *items)
+{
+    if (queries)
+        queries->clear();
+    if (items)
+        items->clear();
+
+    QJsonParseError parseError;
+    const QJsonDocument document = QJsonDocument::fromJson(payload, &parseError);
+    if (parseError.error != QJsonParseError::NoError || !document.isObject())
+        return false;
+
+    const QJsonArray sections = document.object()
+        .value(QStringLiteral("contents")).toArray();
+    for (const QJsonValue &sectionValue : sections) {
+        const QJsonArray rows = sectionValue.toObject()
+            .value(QStringLiteral("searchSuggestionsSectionRenderer")).toObject()
+            .value(QStringLiteral("contents")).toArray();
+        for (const QJsonValue &rowValue : rows) {
+            const QJsonObject row = rowValue.toObject();
+            if (const QJsonObject suggestion =
+                    row.value(QStringLiteral("searchSuggestionRenderer")).toObject();
+                !suggestion.isEmpty()) {
+                if (queries) {
+                    const QString query = runsText(
+                        suggestion.value(QStringLiteral("suggestion")).toObject());
+                    if (!query.isEmpty())
+                        queries->append(query);
+                }
+                continue;
+            }
+            const QJsonObject renderer =
+                row.value(QStringLiteral("musicResponsiveListItemRenderer")).toObject();
+            if (renderer.isEmpty() || !items)
+                continue;
+
+            const QJsonObject navigation =
+                renderer.value(QStringLiteral("navigationEndpoint")).toObject();
+            const QString pageType = navigation
+                .value(QStringLiteral("browseEndpoint")).toObject()
+                .value(QStringLiteral("browseEndpointContextSupportedConfigs")).toObject()
+                .value(QStringLiteral("browseEndpointContextMusicConfig")).toObject()
+                .value(QStringLiteral("pageType")).toString();
+            const QString browseId = navigation
+                .value(QStringLiteral("browseEndpoint")).toObject()
+                .value(QStringLiteral("browseId")).toString();
+            const bool isWatch = navigation.contains(QStringLiteral("watchEndpoint"))
+                || navigation.contains(QStringLiteral("watchPlaylistEndpoint"));
+            const QString title = flexColumnText(renderer, 0);
+            const QString thumbnail = bestThumbnailUrl(renderer);
+            if (title.isEmpty() || thumbnail.isEmpty() || browseId.isEmpty() && !isWatch)
+                continue;
+
+            if (pageType == QLatin1String("MUSIC_PAGE_TYPE_ARTIST")
+                || pageType == QLatin1String("MUSIC_PAGE_TYPE_LIBRARY_ARTIST")) {
+                SuggestionEntry entry;
+                entry.kind = SuggestionEntry::Kind::Artist;
+                entry.text = title;
+                entry.subtext = flexColumnText(renderer, 1);
+                entry.queryText = title;
+                items->append(entry);
+                continue;
+            }
+            if (pageType == QLatin1String("MUSIC_PAGE_TYPE_ALBUM")
+                || pageType == QLatin1String("MUSIC_PAGE_TYPE_AUDIOBOOK")) {
+                QStringList segments = bulletSegments(flexColumnText(renderer, 1));
+                QString year;
+                if (!segments.isEmpty()) {
+                    bool isYear = false;
+                    segments.last().toInt(&isYear);
+                    if (isYear)
+                        year = segments.takeLast();
+                }
+                const QStringList artists = middleSegments(segments);
+                SuggestionEntry entry;
+                entry.kind = SuggestionEntry::Kind::Album;
+                entry.text = title;
+                entry.subtext = artists.join(QStringLiteral(" • "));
+                if (!year.isEmpty())
+                    entry.subtext = entry.subtext.isEmpty()
+                        ? year
+                        : entry.subtext + QStringLiteral(" • ") + year;
+                if (entry.subtext.isEmpty())
+                    entry.subtext = QStringLiteral("Album");
+                entry.queryText = artists.isEmpty()
+                    ? title
+                    : artists.join(QStringLiteral(" ")) + QStringLiteral(" ") + title;
+                items->append(entry);
+                continue;
+            }
+            if (!isWatch && !navigation.isEmpty())
+                continue; // playlist/podcast/other browse row: dropped, as on Android
+
+            // Song (Android SearchSuggestionPage.isSong): a video id is
+            // mandatory, mirroring its SongItem construction guards.
+            const QString videoId = renderer.value(QStringLiteral("playlistItemData"))
+                .toObject().value(QStringLiteral("videoId")).toString();
+            if (videoId.isEmpty())
+                continue;
+            QString albumId;
+            const QString album = flexColumnFirstRun(renderer, 2, &albumId);
+            const QStringList artists =
+                middleSegments(bulletSegments(flexColumnText(renderer, 1)));
+            bool explicitFlag = false;
+            for (const QJsonValue &badgeValue :
+                 renderer.value(QStringLiteral("badges")).toArray()) {
+                if (badgeValue.toObject()
+                        .value(QStringLiteral("musicInlineBadgeRenderer")).toObject()
+                        .value(QStringLiteral("icon")).toObject()
+                        .value(QStringLiteral("iconType")).toString()
+                    == QLatin1String("MUSIC_EXPLICIT_BADGE"))
+                    explicitFlag = true;
+            }
+            Track track;
+            track.id = videoId;
+            track.title = title;
+            track.artist = artists.join(QStringLiteral(", "));
+            track.album = album;
+            track.albumId = albumId;
+            track.artworkUrl = thumbnail;
+            track.explicitFlag = explicitFlag;
+
+            SuggestionEntry entry;
+            entry.kind = SuggestionEntry::Kind::Song;
+            entry.text = title;
+            entry.subtext = track.artist;
+            if (!album.isEmpty())
+                entry.subtext = entry.subtext.isEmpty()
+                    ? album
+                    : entry.subtext + QStringLiteral(" • ") + album;
+            entry.track = track;
+            items->append(entry);
+        }
+    }
+    return true;
 }
 
 void CountryChartsManager::refresh()
@@ -1056,18 +1589,79 @@ void CountryChartsManager::rebuildModel()
 
 void CountryChartsManager::rebuildPopupEntries()
 {
-    // History entries containing the current bar text (all of them when
-    // the bar is empty, the only state the popup opens in). Order is
-    // most-recent-first, as stored.
+    // Row order mirrors Android's OnlineSearchScreen sections:
+    // matching history first (all history when the bar is empty — the
+    // state the popup originally opened in — otherwise at most three
+    // matches, Android's MaxMatchingHistory), then the remote text
+    // suggestions for the exact current query (deduped, excluding the
+    // query itself and anything already in history), then the
+    // recommended songs/artists/albums for that query (songs deduped
+    // by video id). Remote rows only merge while m_remoteQuery still
+    // matches the bar text; a newer query's pending fetch simply has
+    // no remote rows until it lands.
     const QString prefix = m_searchBar ? m_searchBar->text().trimmed() : QString();
-    QStringList entries;
-    entries.reserve(m_history.size());
-    for (const QString &entry : m_history) {
-        if (prefix.isEmpty() || entry.contains(prefix, Qt::CaseInsensitive))
-            entries.append(entry);
+    QList<SuggestionEntry> entries;
+    const auto historyEntry = [](const QString &history) {
+        SuggestionEntry entry;
+        entry.kind = SuggestionEntry::Kind::History;
+        entry.text = history;
+        entry.queryText = history;
+        return entry;
+    };
+    if (prefix.isEmpty()) {
+        entries.reserve(m_history.size());
+        for (const QString &history : m_history)
+            entries.append(historyEntry(history));
+    } else {
+        int matching = 0;
+        for (const QString &history : m_history) {
+            if (matching >= 3)
+                break;
+            if (history.contains(prefix, Qt::CaseInsensitive)) {
+                entries.append(historyEntry(history));
+                ++matching;
+            }
+        }
+        if (m_remoteQuery == prefix) {
+            const auto inHistory = [this](const QString &query) {
+                for (const QString &history : m_history) {
+                    if (history.compare(query, Qt::CaseInsensitive) == 0)
+                        return true;
+                }
+                return false;
+            };
+            QStringList seenQueries;
+            for (const QString &query : m_remoteQueries) {
+                const QString key = query.toLower();
+                if (query.compare(prefix, Qt::CaseInsensitive) == 0
+                    || inHistory(query) || seenQueries.contains(key))
+                    continue;
+                seenQueries.append(key);
+                SuggestionEntry entry;
+                entry.kind = SuggestionEntry::Kind::Query;
+                entry.text = query;
+                entry.queryText = query;
+                entries.append(entry);
+            }
+            QStringList seenSongIds;
+            for (const SuggestionEntry &item : m_remoteItems) {
+                if (item.kind == SuggestionEntry::Kind::Song) {
+                    if (seenSongIds.contains(item.track.id))
+                        continue;
+                    seenSongIds.append(item.track.id);
+                }
+                entries.append(item);
+            }
+        }
     }
-    if (m_model->stringList() != entries)
-        m_model->setStringList(entries);
+
+    m_entries = entries;
+    // m_model is always a SearchPopupModel (see the constructor); it
+    // has no Q_OBJECT of its own, so no qobject_cast is available.
+    static_cast<SearchPopupModel *>(m_model)->setEntries(m_entries);
+    // Rows may have changed under an already-open popup (typing,
+    // remote reply, history update): keep its height in sync.
+    updatePopupGeometry();
 }
 
 QString CountryChartsManager::formatTrack(const ChartTrack &track)

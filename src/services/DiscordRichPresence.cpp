@@ -1,15 +1,33 @@
 #include "DiscordRichPresence.h"
 
+#include "SecureTokenStore.h"
+
 #include <QByteArray>
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDateTime>
+#include <QDesktopServices>
+#include <QDir>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocalSocket>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QPointer>
 #include <QRandomGenerator>
+#include <QSettings>
 #include <QStringList>
 #include <QTimer>
+#include <QUrl>
+#include <QUrlQuery>
+
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace moodify {
 namespace {
@@ -52,9 +70,86 @@ QString fitField(const QString &raw, const QString &fallback = QString()) {
     return text;
 }
 
+// Discord OAuth sign-in endpoints. The authorize URL, PKCE flow,
+// scopes and redirect URI mirror the Android app
+// (DiscordOAuthRepository): Discord only accepts redirect URIs
+// registered in the Developer Portal, and the registered one for
+// this app is the custom-scheme discord-<applicationId> callback
+// Android uses — a loopback redirect is rejected as invalid.
+inline const QString kDiscordAuthorizeUrl = QStringLiteral("https://discord.com/oauth2/authorize");
+inline const QString kDiscordTokenUrl = QStringLiteral("https://discord.com/api/oauth2/token");
+inline const QString kDiscordUserUrl = QStringLiteral("https://discord.com/api/v10/users/@me");
+inline const QString kDiscordAuthScope = QStringLiteral("openid identify sdk.social_layer_presence");
+
+QString discordRedirectUriFor(const QString &applicationId) {
+    return QStringLiteral("discord-%1:/authorize/callback").arg(applicationId);
+}
+
+#ifdef Q_OS_WIN
+// Register the discord-<applicationId> URL protocol for the current
+// user so Discord's redirect relaunches this exe with the callback
+// in its arguments (main() forwards it to the running instance when
+// one exists). Default values are written with the Win32 API
+// because QSettings cannot address a key's unnamed (Default) value
+// reliably.
+void registerDiscordProtocolHandler(const QString &applicationId) {
+    const QString scheme = QStringLiteral("discord-%1").arg(applicationId);
+    const QString command = QStringLiteral("\"%1\" \"%2\"")
+                                .arg(QDir::toNativeSeparators(QCoreApplication::applicationFilePath()),
+                                     QStringLiteral("%1"));
+    const QString classesKey = QStringLiteral("Software\\Classes\\") + scheme;
+    HKEY key = nullptr;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER,
+                        reinterpret_cast<const wchar_t *>(classesKey.utf16()), 0, nullptr, 0,
+                        KEY_SET_VALUE, nullptr, &key, nullptr)
+        != ERROR_SUCCESS)
+        return;
+    const wchar_t empty[] = L"";
+    RegSetValueExW(key, L"URL Protocol", 0, REG_SZ,
+                   reinterpret_cast<const BYTE *>(empty), sizeof(empty));
+    const QString description = QStringLiteral("URL:Moodify Discord authorization callback");
+    RegSetValueExW(key, nullptr, 0, REG_SZ,
+                   reinterpret_cast<const BYTE *>(description.utf16()),
+                   int((description.size() + 1) * sizeof(wchar_t)));
+    RegCloseKey(key);
+
+    const QString commandKey = classesKey + QStringLiteral("\\shell\\open\\command");
+    if (RegCreateKeyExW(HKEY_CURRENT_USER,
+                        reinterpret_cast<const wchar_t *>(commandKey.utf16()), 0, nullptr, 0,
+                        KEY_SET_VALUE, nullptr, &key, nullptr)
+        != ERROR_SUCCESS)
+        return;
+    RegSetValueExW(key, nullptr, 0, REG_SZ,
+                   reinterpret_cast<const BYTE *>(command.utf16()),
+                   int((command.size() + 1) * sizeof(wchar_t)));
+    RegCloseKey(key);
+}
+#else
+void registerDiscordProtocolHandler(const QString &) {}
+#endif
+
+QString randomAuthString(int length) {
+    static constexpr char alphabet[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
+    QString result;
+    result.reserve(length);
+    for (int i = 0; i < length; ++i) {
+        const int index = QRandomGenerator::system()->bounded(int(sizeof(alphabet) - 1));
+        result.append(QLatin1Char(alphabet[index]));
+    }
+    return result;
+}
+
+inline QString base64Url(const QByteArray &data) {
+    return QString::fromLatin1(
+        data.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
+}
+
 }
 
 DiscordRichPresence::DiscordRichPresence(QObject *parent) : QObject(parent) {
+    m_net = new QNetworkAccessManager(this);
+    loadTokens();
     m_activityRateTimer = new QTimer(this);
     m_activityRateTimer->setSingleShot(true);
     connect(m_activityRateTimer, &QTimer::timeout, this, [this] {
@@ -138,6 +233,14 @@ void DiscordRichPresence::setApplicationId(const QString &applicationId) {
     if (m_applicationId == effective)
         return;
     m_applicationId = effective;
+    // A stored token was issued for the previous Application ID (the
+    // OAuth client_id), so it no longer applies under the new one;
+    // tell listeners so Settings drops back to "Not connected".
+    if ((!m_accessToken.isEmpty() || !m_refreshToken.isEmpty())
+        && !m_tokenApplicationId.isEmpty()
+        && m_tokenApplicationId != m_applicationId)
+        emit signedOut();
+    maybeRefreshToken();
     dropSocket();
     m_failures = 0;
     if (m_enabled)
@@ -384,6 +487,270 @@ void DiscordRichPresence::replyJoinRequest(const QString &userId, bool accept)
     frame["args"] = args;
     frame["nonce"] = QString::number(QRandomGenerator::global()->generate64(), 16);
     sendFrame(1, frame);
+}
+
+bool DiscordRichPresence::isSignedIn() const {
+    if (m_accessToken.isEmpty() && m_refreshToken.isEmpty())
+        return false;
+    // Tokens are bound to the Application ID they were issued for
+    // (the OAuth client_id); a different ID in Settings means the
+    // stored session no longer applies.
+    return m_tokenApplicationId.isEmpty() || m_tokenApplicationId == m_applicationId;
+}
+
+void DiscordRichPresence::loadTokens() {
+    QSettings settings;
+    // Tokens are DPAPI-protected at rest via SecureTokenStore, like
+    // the Spotify/YouTube tokens.
+    m_accessToken = SecureTokenStore::readSecret(QStringLiteral("discord/accessToken"));
+    m_refreshToken = SecureTokenStore::readSecret(QStringLiteral("discord/refreshToken"));
+    m_tokenApplicationId = settings.value(QStringLiteral("discord/tokenApplicationId")).toString();
+    m_expiresAt = settings.value(QStringLiteral("discord/expiresAt")).toLongLong();
+    m_accountName = settings.value(QStringLiteral("discord/accountName")).toString();
+    m_accountUsername = settings.value(QStringLiteral("discord/accountUsername")).toString();
+    m_accountAvatarUrl = settings.value(QStringLiteral("discord/accountAvatarUrl")).toString();
+    // A sign-in started by a previous process (closed before the
+    // browser redirected back) carries its PKCE verifier/state
+    // here so the relaunched instance can still complete it.
+    m_verifier = SecureTokenStore::readSecret(QStringLiteral("discord/authVerifier"));
+    m_authState = SecureTokenStore::readSecret(QStringLiteral("discord/authState"));
+}
+
+void DiscordRichPresence::clearPendingAuth() {
+    m_verifier.clear();
+    m_authState.clear();
+    SecureTokenStore::removeSecret(QStringLiteral("discord/authVerifier"));
+    SecureTokenStore::removeSecret(QStringLiteral("discord/authState"));
+}
+
+void DiscordRichPresence::clearTokens() {
+    clearPendingAuth();
+    m_accessToken.clear();
+    m_refreshToken.clear();
+    m_tokenApplicationId.clear();
+    m_expiresAt = 0;
+    m_accountName.clear();
+    m_accountUsername.clear();
+    m_accountAvatarUrl.clear();
+
+    QSettings settings;
+    SecureTokenStore::removeSecret(QStringLiteral("discord/accessToken"));
+    SecureTokenStore::removeSecret(QStringLiteral("discord/refreshToken"));
+    settings.remove(QStringLiteral("discord/tokenApplicationId"));
+    settings.remove(QStringLiteral("discord/expiresAt"));
+    settings.remove(QStringLiteral("discord/accountName"));
+    settings.remove(QStringLiteral("discord/accountUsername"));
+    settings.remove(QStringLiteral("discord/accountAvatarUrl"));
+}
+
+void DiscordRichPresence::disconnectDiscord() {
+    clearTokens();
+    emit signedOut();
+    emit authStatus(tr("Disconnected from Discord."));
+}
+
+void DiscordRichPresence::saveTokens(const QByteArray &json) {
+    const QJsonObject object = QJsonDocument::fromJson(json).object();
+
+    const QString access = object.value(QStringLiteral("access_token")).toString();
+    if (!access.isEmpty())
+        m_accessToken = access;
+
+    const QString refresh = object.value(QStringLiteral("refresh_token")).toString();
+    if (!refresh.isEmpty())
+        m_refreshToken = refresh;
+
+    const int expiresIn = object.value(QStringLiteral("expires_in")).toInt(3600);
+    m_expiresAt = QDateTime::currentSecsSinceEpoch() + expiresIn - 60;
+    m_tokenApplicationId = m_applicationId;
+
+    SecureTokenStore::writeSecret(QStringLiteral("discord/accessToken"), m_accessToken);
+    SecureTokenStore::writeSecret(QStringLiteral("discord/refreshToken"), m_refreshToken);
+    QSettings settings;
+    settings.setValue(QStringLiteral("discord/tokenApplicationId"), m_tokenApplicationId);
+    settings.setValue(QStringLiteral("discord/expiresAt"), m_expiresAt);
+}
+
+void DiscordRichPresence::beginAuth() {
+    if (m_applicationId.isEmpty()) {
+        emit authFailed(tr("Set a Discord Application ID first (Discord Application ID…)."));
+        return;
+    }
+
+    m_verifier = randomAuthString(64);
+    m_authState = randomAuthString(32);
+    // Persisted so a callback that relaunches the app (it was
+    // closed while the browser was open) can still be completed;
+    // cleared when the exchange finishes either way.
+    SecureTokenStore::writeSecret(QStringLiteral("discord/authVerifier"), m_verifier);
+    SecureTokenStore::writeSecret(QStringLiteral("discord/authState"), m_authState);
+    const QString challenge = base64Url(
+        QCryptographicHash::hash(m_verifier.toUtf8(), QCryptographicHash::Sha256));
+
+    // Same redirect registration as Android: the
+    // discord-<applicationId> scheme must be handled by this exe
+    // before Discord redirects the browser back to it.
+    registerDiscordProtocolHandler(m_applicationId);
+
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("client_id"), m_applicationId);
+    query.addQueryItem(QStringLiteral("response_type"), QStringLiteral("code"));
+    query.addQueryItem(QStringLiteral("redirect_uri"), discordRedirectUriFor(m_applicationId));
+    query.addQueryItem(QStringLiteral("scope"), kDiscordAuthScope);
+    query.addQueryItem(QStringLiteral("state"), m_authState);
+    query.addQueryItem(QStringLiteral("code_challenge"), challenge);
+    query.addQueryItem(QStringLiteral("code_challenge_method"), QStringLiteral("S256"));
+
+    QUrl url(kDiscordAuthorizeUrl);
+    url.setQuery(query);
+
+    emit authStatus(tr("Opening your browser so you can authorize Discord…"));
+    QDesktopServices::openUrl(url);
+}
+
+void DiscordRichPresence::completeAuthRedirect(const QUrl &url) {
+    const QUrlQuery query(url);
+    const QString code = query.queryItemValue(QStringLiteral("code"));
+    const QString error = query.queryItemValue(QStringLiteral("error"));
+    const QString description = query.queryItemValue(QStringLiteral("error_description"));
+
+    if (!code.isEmpty() && !m_authState.isEmpty()
+        && query.queryItemValue(QStringLiteral("state")) == m_authState) {
+        exchangeCode(code);
+        return;
+    }
+
+    clearPendingAuth();
+    if (!error.isEmpty() || !description.isEmpty()) {
+        emit authFailed(tr("Discord authorization failed: %1")
+                            .arg(!description.isEmpty() ? description : error));
+        return;
+    }
+    emit authFailed(tr("Discord authorization failed: authorization state mismatch. "
+                      "Start the sign-in again from Settings."));
+}
+
+void DiscordRichPresence::exchangeCode(const QString &code) {
+    emit authStatus(tr("Exchanging the Discord authorization code…"));
+
+    QUrlQuery body;
+    body.addQueryItem(QStringLiteral("grant_type"), QStringLiteral("authorization_code"));
+    body.addQueryItem(QStringLiteral("code"), code);
+    body.addQueryItem(QStringLiteral("redirect_uri"), discordRedirectUriFor(m_applicationId));
+    body.addQueryItem(QStringLiteral("client_id"), m_applicationId);
+    body.addQueryItem(QStringLiteral("code_verifier"), m_verifier);
+
+    QNetworkRequest request{QUrl(kDiscordTokenUrl)};
+    request.setTransferTimeout(12000);
+    request.setHeader(QNetworkRequest::ContentTypeHeader,
+                      QStringLiteral("application/x-www-form-urlencoded"));
+
+    QNetworkReply *reply = m_net->post(request, body.toString(QUrl::FullyEncoded).toUtf8());
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        reply->deleteLater();
+        const QByteArray data = reply->readAll();
+        clearPendingAuth();
+        if (reply->error() != QNetworkReply::NoError) {
+            emit authFailed(tr("Discord token exchange failed: %1").arg(QString::fromUtf8(data)));
+            return;
+        }
+        saveTokens(data);
+        emit authStatus(tr("Connected to Discord."));
+        emit authenticated();
+        fetchAccount();
+    });
+}
+
+void DiscordRichPresence::maybeRefreshToken() {
+    if (!isSignedIn() || m_refreshInFlight)
+        return;
+    const bool expired = m_expiresAt > 0 && QDateTime::currentSecsSinceEpoch() >= m_expiresAt;
+    if ((expired || m_accessToken.isEmpty()) && !m_refreshToken.isEmpty())
+        refreshAccessToken();
+    else if (m_accountName.isEmpty() && !m_accessToken.isEmpty())
+        fetchAccount();
+}
+
+void DiscordRichPresence::refreshAccessToken() {
+    if (m_refreshToken.isEmpty() || m_refreshInFlight)
+        return;
+    m_refreshInFlight = true;
+
+    QUrlQuery body;
+    body.addQueryItem(QStringLiteral("grant_type"), QStringLiteral("refresh_token"));
+    body.addQueryItem(QStringLiteral("refresh_token"), m_refreshToken);
+    body.addQueryItem(QStringLiteral("client_id"), m_applicationId);
+
+    QNetworkRequest request{QUrl(kDiscordTokenUrl)};
+    request.setTransferTimeout(12000);
+    request.setHeader(QNetworkRequest::ContentTypeHeader,
+                      QStringLiteral("application/x-www-form-urlencoded"));
+
+    QNetworkReply *reply = m_net->post(request, body.toString(QUrl::FullyEncoded).toUtf8());
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        reply->deleteLater();
+        const QByteArray data = reply->readAll();
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        m_refreshInFlight = false;
+        if (reply->error() == QNetworkReply::NoError) {
+            saveTokens(data);
+            fetchAccount();
+        } else if (status == 400 || status == 401) {
+            // Only a refusal from Discord (revoked or invalid grant)
+            // ends the login. A timeout or offline error keeps the
+            // tokens for later.
+            clearTokens();
+            emit signedOut();
+        }
+    });
+}
+
+void DiscordRichPresence::fetchAccount() {
+    if (m_accessToken.isEmpty() || !m_net)
+        return;
+
+    QNetworkRequest request{QUrl(kDiscordUserUrl)};
+    request.setTransferTimeout(12000);
+    request.setRawHeader("Authorization", ("Bearer " + m_accessToken).toUtf8());
+
+    QNetworkReply *reply = m_net->get(request);
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        reply->deleteLater();
+        if (reply->error() != QNetworkReply::NoError)
+            return; // best-effort account label only
+        const QJsonObject user = QJsonDocument::fromJson(reply->readAll()).object();
+
+        const QString id = user.value(QStringLiteral("id")).toString();
+        m_accountUsername = user.value(QStringLiteral("username")).toString();
+        const QString display = user.value(QStringLiteral("global_name")).toString();
+        m_accountName = !display.isEmpty() ? display : m_accountUsername;
+
+        const QString avatarHash = user.value(QStringLiteral("avatar")).toString();
+        if (!id.isEmpty()) {
+            if (!avatarHash.isEmpty()) {
+                const QString extension = avatarHash.startsWith(QStringLiteral("a_"))
+                                              ? QStringLiteral("gif")
+                                              : QStringLiteral("png");
+                m_accountAvatarUrl = QStringLiteral(
+                                         "https://cdn.discordapp.com/avatars/%1/%2.%3?size=256")
+                                         .arg(id, avatarHash, extension);
+            } else {
+                const int discriminator = user.value(QStringLiteral("discriminator")).toInt();
+                const int index = discriminator > 0
+                                      ? discriminator % 6
+                                      : int((id.toLongLong() >> 22) % 6);
+                m_accountAvatarUrl = QStringLiteral(
+                                         "https://cdn.discordapp.com/embed/avatars/%1.png")
+                                         .arg(index);
+            }
+        }
+
+        QSettings settings;
+        settings.setValue(QStringLiteral("discord/accountName"), m_accountName);
+        settings.setValue(QStringLiteral("discord/accountUsername"), m_accountUsername);
+        settings.setValue(QStringLiteral("discord/accountAvatarUrl"), m_accountAvatarUrl);
+        emit authenticated();
+    });
 }
 
 void DiscordRichPresence::sendActivity(bool active, const QString &title, const QString &artist,
