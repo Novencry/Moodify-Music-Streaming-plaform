@@ -554,6 +554,27 @@ qt_add_executable(MusicPlayerSelfTest
 target_link_libraries(MusicPlayerSelfTest PRIVATE moodify_core)
 moodify_apply_warning_options(MusicPlayerSelfTest)
 
+# Standalone updater (no Qt): shipped as ONE self-contained EXE with the
+# compressed app payload appended by MoodifyPayloadPacker at packaging
+# time (make-setup.ps1 -Updater). It installs, updates (closing Moodify
+# natively, no PowerShell) and uninstalls; see tools/updater/.
+if(WIN32)
+    add_executable(MoodifyUpdater WIN32
+        assets/icons/appicon.rc
+        tools/updater/MoodifyUpdater.cpp
+        tools/updater/update_archive.h
+    )
+    moodify_apply_warning_options(MoodifyUpdater)
+    target_link_libraries(MoodifyUpdater PRIVATE Bcrypt Cabinet WinHttp Shell32 Ole32 Comctl32)
+
+    add_executable(MoodifyPayloadPacker
+        tools/updater/pack_payload.cpp
+        tools/updater/update_archive.h
+    )
+    moodify_apply_warning_options(MoodifyPayloadPacker)
+    target_link_libraries(MoodifyPayloadPacker PRIVATE Bcrypt Cabinet)
+endif()
+
 if(MOODIFY_BUILD_TESTS)
     add_subdirectory(tests)
 endif()

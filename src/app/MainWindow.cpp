@@ -1031,13 +1031,14 @@ void MainWindow::connectSignals()
     });
 
     // Auto-update: check GitHub Releases shortly after startup (opt-out
-    // in Settings), confirm via UpdateDialog, download the installer,
-    // then — only after playback and the bundled ffmpeg/yt-dlp helpers
-    // are stopped — launch it and quit. Launching setup while those
-    // helpers still run was the source of NSIS's "Error opening file
-    // for writing: …\ffmpeg.exe" on update installs; the installer
-    // itself now also closes a running Moodify (see Moodify.nsi) as a
-    // safety net for manual setup runs.
+    // in Settings), confirm via UpdateDialog, download the update,
+    // then — only after playback and any yt-dlp helpers are stopped —
+    // launch it and quit. The preferred asset is the single-file
+    // MoodifyUpdater.exe: it closes Moodify natively (no PowerShell),
+    // swaps the app files WITHOUT touching/shipping loose ffmpeg.exe/
+    // yt-dlp.exe copies, and reopens Moodify when done (Spotify-style).
+    // The legacy NSIS setup remains as a fallback asset; it closes a
+    // running Moodify itself (see Moodify.nsi) as a safety net.
     UpdateChecker *updater = m_context.backend.updateChecker();
     connect(updater, &UpdateChecker::updateAvailable, this,
             [this, updater](const QString &version, const QUrl &downloadUrl,
@@ -1089,7 +1090,18 @@ void MainWindow::connectSignals()
                                     return;
                                 const QString filePath =
                                     guard->property("updateFilePath").toString();
-                                if (QProcess::startDetached(filePath)) {
+                                // The native updater needs to know the
+                                // install folder (it may be running from
+                                // %TEMP%). Only pass the flags to it, not
+                                // to the NSIS fallback (unknown switches).
+                                const QStringList launchArgs =
+                                    filePath.endsWith(QStringLiteral("MoodifyUpdater.exe"),
+                                                      Qt::CaseInsensitive)
+                                        ? QStringList{QStringLiteral("--install-dir"),
+                                                      QCoreApplication::applicationDirPath(),
+                                                      QStringLiteral("--from-app")}
+                                        : QStringList{};
+                                if (QProcess::startDetached(filePath, launchArgs)) {
                                     guard->close();
                                     qApp->quit();
                                 } else {

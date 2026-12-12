@@ -11,11 +11,13 @@ class QFile;
 namespace moodify {
 
 // Checks GitHub Releases for a newer Moodify build and downloads the
-// installer asset. The release workflow (.github/workflows/release.yml)
-// publishes Moodify-Setup.exe on every v* tag; this service polls the
+// update asset. The release workflow (.github/workflows/release.yml)
+// publishes MoodifyUpdater.exe (single-file native updater, preferred)
+// and Moodify-Setup.exe (legacy NSIS installer, fallback for installs
+// predating the updater) on every v* tag; this service polls the
 // "latest release" API endpoint, compares versions (the compile-time
 // MOODIFY_VERSION from the CMake project version), and downloads the
-// installer to the temp folder for the shell to execute.
+// asset to the temp folder for the shell to execute.
 class UpdateChecker : public QObject
 {
     Q_OBJECT
@@ -32,8 +34,8 @@ public:
 
 signals:
     void checkStarted();
-    // installerBytes is the Moodify-Setup.exe asset size from the
-    // release, or -1 when the API response carried none.
+    // installerBytes is the chosen asset's size from the release,
+    // or -1 when the API response carried none.
     void updateAvailable(const QString &version, const QUrl &downloadUrl,
                          qint64 installerBytes);
     void upToDate(const QString &currentVersion);

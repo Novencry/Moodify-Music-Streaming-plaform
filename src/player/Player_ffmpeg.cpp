@@ -18,6 +18,14 @@ QString Player::ffmpegExecutable() {
     if (!fromEnv.isEmpty() && QFileInfo::exists(fromEnv))
         return cached = fromEnv;
 
+    // Updater-managed pinned copy (MoodifyUpdater downloads it there
+    // only when no usable copy exists anywhere). Wins over PATH so the
+    // shipped FFmpeg version is the one the DSP pipeline is tested with.
+    const QString managedTools =
+        qEnvironmentVariable("LOCALAPPDATA") + "/Moodify/tools/ffmpeg.exe";
+    if (QFileInfo::exists(managedTools))
+        return cached = managedTools;
+
     const QString onPath = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
     if (!onPath.isEmpty())
         return cached = onPath;

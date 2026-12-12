@@ -171,3 +171,7 @@ moodify_add_test(archmodules SOURCES tst_archmodules.cpp)
 
 # Radio Browser stations: pure payload -> Track mapping (no network).
 moodify_add_test(radiobrowser SOURCES tst_radiobrowser.cpp)
+
+# Updater-managed tool copies: %LOCALAPPDATA%\Moodify\tools wins in both
+# the yt-dlp and FFmpeg resolvers (env/PATH/legacy copies stay behind it).
+moodify_add_test(bundledtools SOURCES tst_bundledtools.cpp)
