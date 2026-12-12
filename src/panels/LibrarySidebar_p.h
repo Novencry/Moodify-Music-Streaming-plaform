@@ -315,7 +315,7 @@ public:
         expandBtn->setIcon(Theme::icon(QStringLiteral("maximize"), inkMuted, 14));
         expandBtn->setFixedSize(28, 28);
         expandBtn->setCursor(Qt::PointingHandCursor);
-        expandBtn->setToolTip(QStringLiteral("Create playlist"));
+        expandBtn->setToolTip(tr("Create playlist"));
         connect(expandBtn, &QToolButton::clicked, this, [this] {
             if (onExpand)
                 onExpand();

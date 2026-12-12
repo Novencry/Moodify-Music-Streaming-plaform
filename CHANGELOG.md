@@ -85,6 +85,14 @@ fix a problem that came in with that upstream release.
 - **Settings layout**: wide controls and long paragraphs sit under their
   row text at full width instead of squeezing it.
 - **Modules**: module network calls are http(s) only.
+- **Fewer pop-ups for successes**: Spotify and playlist-file imports,
+  backups, diagnostics and the Wrapped summary card report success in the
+  player bar instead of a dialog. A Spotify import that may be cut off at
+  100 songs shows a short dialog with a Connect Spotify button.
+- **Style checks** (build fails on new cases): user-visible text must use
+  `tr()`; dialogs may not only report a success; `%n ...(s)` plurals need
+  English forms in `translations/moodify_en.ts`; translated sentence
+  fragments may not be glued together.
 
 ### Fixed
 - **Language switch crash** (upstream): changing the language deleted a
@@ -134,6 +142,13 @@ fix a problem that came in with that upstream release.
   status back to Online.
 - **Settings**: server, channel and playlist names with "&" show
   correctly.
+- **Translations**: about 60 menu items, tooltips, buttons and dialogs
+  (playlist menus, library sidebar, imports, lyrics, tray) were never
+  translatable; plurals read "1 track(s)" in English (now "1 track",
+  "27 tracks"); the podcast episode count, Together participant labels and
+  update size note were built from fragments.
+- **Playlist file import**: failing to create the playlist now says so
+  instead of doing nothing.
 - **Downloader**: a cancelled download can no longer restart alongside a
   new one when the same song is queued again; cancelling no longer
   replaces the batch summary with "Downloaded 0 songs".

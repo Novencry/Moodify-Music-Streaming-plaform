@@ -239,7 +239,7 @@ PlayerBar::PlayerBar(moodify::AppContext &context, QWidget *parent)
     m_volume->setPageStep(5);
     m_volume->setCursor(Qt::PointingHandCursor);
     m_volume->installEventFilter(this);
-    m_volume->setToolTip(QStringLiteral("Volume (scroll for fine steps, double-click for 40%)"));
+    m_volume->setToolTip(tr("Volume (scroll for fine steps, double-click for 40%)"));
 
     QToolButton *equalizer = makeButton(QStringLiteral("sliders"), QStringLiteral("Equalizer"), 17);
     equalizer->setCheckable(true);

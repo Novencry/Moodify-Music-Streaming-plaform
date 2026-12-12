@@ -383,7 +383,7 @@ void SearchPage::buildDefaultView()
     auto *dismiss = new QToolButton(m_recentRow);
     dismiss->setObjectName(QStringLiteral("IconButton"));
     dismiss->setIcon(Theme::icon(QStringLiteral("close"), Theme::muted(), 14));
-    dismiss->setToolTip(QStringLiteral("Clear recent searches"));
+    dismiss->setToolTip(tr("Clear recent searches"));
     dismiss->setCursor(Qt::PointingHandCursor);
     recentHeader->addWidget(recentTitle);
     recentHeader->addStretch(1);
@@ -572,7 +572,7 @@ void SearchPage::setQuery(const QString &query)
     if (hasQuery) {
         m_searching = true;
         if (showingEmptyState && m_statusLabel) {
-            m_statusLabel->setText(QStringLiteral("Searching for \"%1\"…").arg(m_query));
+            m_statusLabel->setText(tr("Searching for \"%1\"…").arg(m_query));
             // Bars loader next to the retargeted status label (the
             // typing path deliberately avoids a full rebuild).
             if (!m_searchLoader && m_resultsLayout) {

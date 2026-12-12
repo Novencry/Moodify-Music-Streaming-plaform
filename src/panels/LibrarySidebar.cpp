@@ -6,6 +6,7 @@
 #include "LocalFileImporter.h"
 #include "LocalLibrary.h"
 #include "ModalDialog.h"
+#include "Navigation.h"
 #include "PlayerController.h"
 #include "SpotifyClient.h"
 #include "YtDlp.h"
@@ -77,18 +78,18 @@ LibrarySidebar::LibrarySidebar(moodify::AppContext &context, QWidget *parent)
     auto *libraryButton = new QToolButton(headerChip);
     libraryButton->setObjectName(QStringLiteral("IconButton"));
     libraryButton->setIcon(Theme::icon(QStringLiteral("library"), Theme::panelText(libraryButton), 20));
-    libraryButton->setToolTip(QStringLiteral("Your Library"));
+    libraryButton->setToolTip(tr("Your Library"));
     auto *libraryLabel = new QLabel(QStringLiteral("Your Library"), headerChip);
     libraryLabel->setFont(Theme::font(15, QFont::Bold));
     auto *addButton = new QToolButton(headerChip);
     addButton->setObjectName(QStringLiteral("IconButton"));
     addButton->setIcon(Theme::icon(QStringLiteral("plus"), Theme::panelMuted(addButton), 18));
-    addButton->setToolTip(QStringLiteral("Create playlist or folder"));
+    addButton->setToolTip(tr("Create playlist or folder"));
     addButton->setCheckable(true);
     auto *collapseButton = new QToolButton(headerChip);
     collapseButton->setObjectName(QStringLiteral("IconButton"));
     collapseButton->setIcon(Theme::icon(QStringLiteral("chevron-left"), Theme::panelMuted(collapseButton), 16));
-    collapseButton->setToolTip(QStringLiteral("Collapse Your Library"));
+    collapseButton->setToolTip(tr("Collapse Your Library"));
     header->addWidget(libraryButton);
     header->addWidget(libraryLabel);
     header->addStretch(1);
@@ -128,7 +129,7 @@ LibrarySidebar::LibrarySidebar(moodify::AppContext &context, QWidget *parent)
     searchRow->setSpacing(6);
     m_search = new QLineEdit(m_content);
     m_search->setObjectName(QStringLiteral("SidebarSearch"));
-    m_search->setPlaceholderText(QStringLiteral("Search library"));
+    m_search->setPlaceholderText(tr("Search library"));
     m_search->setMinimumWidth(0);
     m_search->addAction(Theme::icon(QStringLiteral("search"), Theme::panelMuted(m_search), 14),
                         QLineEdit::LeadingPosition);
@@ -178,7 +179,7 @@ LibrarySidebar::LibrarySidebar(moodify::AppContext &context, QWidget *parent)
     auto *railLibrary = new QToolButton(m_rail);
     railLibrary->setObjectName(QStringLiteral("IconButton"));
     railLibrary->setIcon(Theme::icon(QStringLiteral("library"), Theme::panelText(railLibrary), 22));
-    railLibrary->setToolTip(QStringLiteral("Your Library"));
+    railLibrary->setToolTip(tr("Your Library"));
     auto *railAdd = new QToolButton(m_rail);
     railAdd->setObjectName(QStringLiteral("IconButton"));
     railAdd->setIcon(Theme::icon(QStringLiteral("plus"), Theme::panelMuted(railAdd), 18));
@@ -186,7 +187,7 @@ LibrarySidebar::LibrarySidebar(moodify::AppContext &context, QWidget *parent)
     auto *railExpand = new QToolButton(m_rail);
     railExpand->setObjectName(QStringLiteral("IconButton"));
     railExpand->setIcon(Theme::icon(QStringLiteral("chevron-right"), Theme::panelMuted(railExpand), 16));
-    railExpand->setToolTip(QStringLiteral("Expand Your Library"));
+    railExpand->setToolTip(tr("Expand Your Library"));
     railLayout->addWidget(railLibrary, 0, Qt::AlignHCenter);
     railLayout->addWidget(railAdd, 0, Qt::AlignHCenter);
     railLayout->addStretch(1);
@@ -272,8 +273,8 @@ LibrarySidebar::LibrarySidebar(moodify::AppContext &context, QWidget *parent)
                     name = QStringLiteral("Spotify playlist");
                 const int playlistId = m_context.localLibrary.createPlaylist(name, coverUrl);
                 if (playlistId <= 0) {
-                    ModalDialog::inform(this, QStringLiteral("Import from Spotify"),
-                                        QStringLiteral("Could not create the playlist "
+                    ModalDialog::inform(this, tr("Import from Spotify"),
+                                        tr("Could not create the playlist "
                                                        "(local database unavailable)."));
                     return;
                 }
@@ -281,8 +282,8 @@ LibrarySidebar::LibrarySidebar(moodify::AppContext &context, QWidget *parent)
                 const int added = m_context.localLibrary.addTracks(playlistId, tracks);
                 if (added == 0) {
                     m_context.localLibrary.deletePlaylist(playlistId);
-                    ModalDialog::inform(this, QStringLiteral("Import from Spotify"),
-                                        QStringLiteral("No songs could be added to the playlist."));
+                    ModalDialog::inform(this, tr("Import from Spotify"),
+                                        tr("No songs could be added to the playlist."));
                     return;
                 }
                 emit openLocalPlaylistRequested(playlistId);
@@ -299,23 +300,33 @@ LibrarySidebar::LibrarySidebar(moodify::AppContext &context, QWidget *parent)
                         library.setTrackArtwork(playlistId, found);
                     });
 
-                QString message = QStringLiteral("Imported %1 tracks into \"%2\".")
-                                      .arg(added)
-                                      .arg(name);
-                if (capped)
-                    message += QStringLiteral(
-                        "\n\nSpotify's public page shows at most %1 songs, so a longer "
-                        "playlist may be incomplete. Connect Spotify in Settings to import "
-                        "every song.")
-                                   .arg(SpotifyClient::kEmbedTrackCap);
-                ModalDialog::inform(this, QStringLiteral("Import from Spotify"), message);
+                const int skipped = int(tracks.size()) - added;
+                const QString summary =
+                    skipped > 0 ? tr("Songs imported: %1. Repeats skipped: %2.").arg(added).arg(skipped)
+                                : tr("Songs imported: %1.").arg(added);
+                if (!capped) {
+                    emit m_context.playerController.noticeShown(summary);
+                    return;
+                }
+                const bool openSettings = ModalDialog::confirm(
+                    this, tr("Only the first %1 songs").arg(SpotifyClient::kEmbedTrackCap),
+                    tr("Without a Spotify sign-in, Moodify can read only the first %1 songs "
+                       "of a playlist, so this one may be missing some.")
+                            .arg(SpotifyClient::kEmbedTrackCap)
+                        + QStringLiteral("\n\n") + summary,
+                    tr("Connect Spotify"));
+                if (openSettings) {
+                    emit Navigation::instance()->openSettingsRequested();
+                    if (auto *search = window()->findChild<QLineEdit *>(QStringLiteral("SettingsSearch")))
+                        search->setText(QStringLiteral("spotify"));
+                }
             });
     connect(spotify, &SpotifyClient::playlistImportFailed, this,
             [this](const QString &error) {
                 if (!m_importingSpotify)
                     return;
                 finishSpotifyImport();
-                ModalDialog::inform(this, QStringLiteral("Import from Spotify"), error);
+                ModalDialog::inform(this, tr("Import from Spotify"), error);
             });
 }
 
@@ -507,7 +518,7 @@ void LibrarySidebar::contextMenuEvent(QContextMenuEvent *event)
         QAction *toggleAction = menu.addAction(expanded ? QStringLiteral("Collapse folder")
                                                          : QStringLiteral("Expand folder"));
         menu.addSeparator();
-        QAction *deleteAction = menu.addAction(QStringLiteral("Delete folder"));
+        QAction *deleteAction = menu.addAction(tr("Delete folder"));
 
         QAction *chosen = menu.exec(event->globalPos());
         if (chosen == toggleAction) {
@@ -532,10 +543,10 @@ void LibrarySidebar::contextMenuEvent(QContextMenuEvent *event)
         // Renaming lives only in the playlist header (inline editor);
         // there is intentionally no rename action here.
         QMenu menu(this);
-        QAction *openAction = menu.addAction(QStringLiteral("Open"));
+        QAction *openAction = menu.addAction(tr("Open"));
 
-        QMenu *moveMenu = menu.addMenu(QStringLiteral("Move to folder"));
-        QAction *noneAction = moveMenu->addAction(QStringLiteral("None"));
+        QMenu *moveMenu = menu.addMenu(tr("Move to folder"));
+        QAction *noneAction = moveMenu->addAction(tr("None"));
         connect(noneAction, &QAction::triggered, this, [this, playlistId] {
             m_context.localLibrary.setPlaylistFolder(playlistId, 0);
         });
@@ -548,10 +559,10 @@ void LibrarySidebar::contextMenuEvent(QContextMenuEvent *event)
                     });
         }
 
-        QAction *exportAction = menu.addAction(QStringLiteral("Export as .m3u"));
+        QAction *exportAction = menu.addAction(tr("Export as .m3u"));
 
         menu.addSeparator();
-        QAction *deleteAction = menu.addAction(QStringLiteral("Delete playlist"));
+        QAction *deleteAction = menu.addAction(tr("Delete playlist"));
 
         QAction *chosen = menu.exec(event->globalPos());
         if (chosen == openAction) {

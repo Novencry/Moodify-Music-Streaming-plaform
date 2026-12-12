@@ -299,7 +299,7 @@ void MediaCardWidget::contextMenuEvent(QContextMenuEvent *event)
                                           : m_data.kind == CardData::Playlist
                                               ? QStringLiteral("Go to playlist")
                                               : QStringLiteral("Go to album"));
-        QAction *copy = menu.addAction(QStringLiteral("Copy link"));
+        QAction *copy = menu.addAction(tr("Copy link"));
         const QString link = m_data.kind == CardData::Playlist
                 && m_data.externalKind == QLatin1String("spotify")
             ? TrackMenus::spotifyUrl(QStringLiteral("playlist"), m_data.externalId)

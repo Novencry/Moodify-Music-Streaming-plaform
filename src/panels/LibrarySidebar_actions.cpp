@@ -37,8 +37,8 @@ void LibrarySidebar::createLocalPlaylist()
     if (id > 0) {
         emit openLocalPlaylistRequested(id);
     } else {
-        ModalDialog::inform(this, QStringLiteral("Create playlist"),
-                            QStringLiteral("Could not create the playlist "
+        ModalDialog::inform(this, tr("Create playlist"),
+                            tr("Could not create the playlist "
                                            "(local database unavailable)."));
     }
 }
@@ -79,16 +79,16 @@ void LibrarySidebar::createBlendPlaylist()
 
     if (pool.isEmpty()) {
         ModalDialog::inform(
-            this, QStringLiteral("Blend"),
-            QStringLiteral("Play some songs first — your blend needs listening "
+            this, tr("Blend"),
+            tr("Play some songs first — your blend needs listening "
                            "history or chart data."));
         return;
     }
 
     const int id = m_context.localLibrary.createPlaylist(QStringLiteral("Blend"));
     if (id < 0) {
-        ModalDialog::inform(this, QStringLiteral("Blend"),
-                            QStringLiteral("Could not create the playlist "
+        ModalDialog::inform(this, tr("Blend"),
+                            tr("Could not create the playlist "
                                            "(local database unavailable)."));
         return;
     }
@@ -100,37 +100,37 @@ void LibrarySidebar::createBlendPlaylist()
 void LibrarySidebar::importM3uPlaylist()
 {
     const QString path = QFileDialog::getOpenFileName(
-        this, QStringLiteral("Import playlist"), QString(),
+        this, tr("Import playlist"), QString(),
         QStringLiteral("M3U playlists (*.m3u *.m3u8)"));
     if (path.isEmpty())
         return;
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        ModalDialog::inform(this, QStringLiteral("Import playlist"),
-                            QStringLiteral("Could not read that file."));
+        ModalDialog::inform(this, tr("Import playlist"),
+                            tr("Could not read that file."));
         return;
     }
     const QVector<Track> tracks = LocalFileImporter::parsePlaylist(
         QString::fromUtf8(file.readAll()), QFileInfo(path).absolutePath());
     if (tracks.isEmpty()) {
-        ModalDialog::inform(this, QStringLiteral("Import playlist"),
-                            QStringLiteral("No tracks found in that file."));
+        ModalDialog::inform(this, tr("Import playlist"),
+                            tr("No tracks found in that file."));
         return;
     }
     const QString name = QFileInfo(path).completeBaseName();
     LocalLibrary *library = &m_context.localLibrary;
-    const int playlistId = library->createPlaylist(name.isEmpty() ? QStringLiteral("Imported") : name);
-    if (playlistId < 0)
+    const int playlistId = library->createPlaylist(name.isEmpty() ? tr("Imported") : name);
+    if (playlistId < 0) {
+        ModalDialog::inform(this, tr("Import playlist"),
+                            tr("Could not create the playlist (local database unavailable)."));
         return;
+    }
     int added = 0;
     for (const Track &track : tracks) {
         if (library->addTrack(playlistId, track))
             ++added;
     }
-    ModalDialog::inform(this, QStringLiteral("Playlist imported"),
-                        QStringLiteral("%1 songs imported into “%2”.")
-                            .arg(added)
-                            .arg(name.isEmpty() ? QStringLiteral("Imported") : name));
+    emit PlayerController::instance()->noticeShown(tr("Songs imported: %1.").arg(added));
     emit openLocalPlaylistRequested(playlistId);
 }
 
@@ -146,15 +146,15 @@ void LibrarySidebar::exportM3uPlaylist(int playlistId)
     }
     const QVector<Track> tracks = library->tracks(playlistId);
     const QString path = QFileDialog::getSaveFileName(
-        this, QStringLiteral("Export playlist as .m3u"),
+        this, tr("Export playlist as .m3u"),
         name.isEmpty() ? QStringLiteral("playlist.m3u") : name + QStringLiteral(".m3u"),
         QStringLiteral("M3U playlists (*.m3u)"));
     if (path.isEmpty())
         return;
     QFile file(path);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        ModalDialog::inform(this, QStringLiteral("Export playlist"),
-                            QStringLiteral("Could not write that file."));
+        ModalDialog::inform(this, tr("Export playlist"),
+                            tr("Could not write that file."));
         return;
     }
     file.write(LocalFileImporter::exportPlaylist(tracks, name).toUtf8());
@@ -246,16 +246,16 @@ void LibrarySidebar::finishSpotifyImport()
 void LibrarySidebar::importSpotifyPlaylist()
 {
     if (m_importingSpotify) {
-        ModalDialog::inform(this, QStringLiteral("Import from Spotify"),
-                            QStringLiteral("A playlist is already being imported."));
+        ModalDialog::inform(this, tr("Import from Spotify"),
+                            tr("A playlist is already being imported."));
         return;
     }
 
     bool ok = false;
     const QString link = ModalDialog::getText(
-                             this, QStringLiteral("Import from Spotify"),
-                             QStringLiteral("Paste a Spotify playlist link"), QString(),
-                             QStringLiteral("Import"), &ok)
+                             this, tr("Import from Spotify"),
+                             tr("Paste a Spotify playlist link"), QString(),
+                             tr("Import"), &ok)
                              .trimmed();
     if (!ok || link.isEmpty())
         return;
@@ -265,12 +265,12 @@ void LibrarySidebar::importSpotifyPlaylist()
     case SpotifyLinkKind::Playlist:
         break;
     case SpotifyLinkKind::Album:
-        ModalDialog::inform(this, QStringLiteral("Import from Spotify"),
-                            QStringLiteral("Albums can't be imported yet. Paste a playlist link."));
+        ModalDialog::inform(this, tr("Import from Spotify"),
+                            tr("Albums can't be imported yet. Paste a playlist link."));
         return;
     case SpotifyLinkKind::Invalid:
-        ModalDialog::inform(this, QStringLiteral("Import from Spotify"),
-                            QStringLiteral("That doesn't look like a Spotify playlist link. Use a "
+        ModalDialog::inform(this, tr("Import from Spotify"),
+                            tr("That doesn't look like a Spotify playlist link. Use a "
                                            "link like https://open.spotify.com/playlist/... or "
                                            "spotify:playlist:..."));
         return;

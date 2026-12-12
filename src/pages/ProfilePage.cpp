@@ -393,16 +393,16 @@ void ProfilePage::editProfile()
 {
     UserProfile *profile = &m_context.userProfile;
     bool ok = false;
-    const QString name = ModalDialog::getText(this, QStringLiteral("Edit profile"),
-                                              QStringLiteral("Display name"),
+    const QString name = ModalDialog::getText(this, tr("Edit profile"),
+                                              tr("Display name"),
                                               profile->localName(), QStringLiteral("OK"), &ok);
     if (!ok)
         return;
     profile->setDisplayName(name);
 
-    const QString bio = ModalDialog::getMultiLineText(this, QStringLiteral("Edit profile"),
-                                                      QStringLiteral("Bio"), profile->bio(),
-                                                      QStringLiteral("OK"), &ok);
+    const QString bio = ModalDialog::getMultiLineText(this, tr("Edit profile"),
+                                                      tr("Bio"), profile->bio(),
+                                                      tr("OK"), &ok);
     if (!ok)
         return;
     profile->setBio(bio);

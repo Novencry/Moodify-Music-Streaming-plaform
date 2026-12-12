@@ -89,7 +89,7 @@ LyricsPage::LyricsPage(moodify::AppContext &context, QWidget *parent, bool embed
     // Settings → Developer → Lyrics. Refetches Lyrica only — the
     // fallback providers' result stays as the safety net.
     m_translateButton = new QToolButton(m_header);
-    m_translateButton->setText(QStringLiteral("Translate"));
+    m_translateButton->setText(tr("Translate"));
     m_translateButton->setCheckable(true);
     m_translateButton->setCursor(Qt::PointingHandCursor);
     m_translateButton->setFixedHeight(36);
@@ -129,7 +129,7 @@ LyricsPage::LyricsPage(moodify::AppContext &context, QWidget *parent, bool embed
     auto *closeButton = new QToolButton(m_header);
     closeButton->setIcon(Theme::icon(QStringLiteral("close"), Qt::white, 16));
     closeButton->setIconSize(QSize(16, 16));
-    closeButton->setToolTip(QStringLiteral("Close lyrics"));
+    closeButton->setToolTip(tr("Close lyrics"));
     closeButton->setCursor(Qt::PointingHandCursor);
     closeButton->setFixedSize(36, 36);
     closeButton->setAutoRaise(true);

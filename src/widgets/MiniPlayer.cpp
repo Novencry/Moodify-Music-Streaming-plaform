@@ -69,9 +69,9 @@ MiniPlayer::MiniPlayer(AppContext &context, QWidget *parent)
     m_title = new ElideLabel(this);
     m_title->setFont(Theme::font(13, QFont::DemiBold));
     m_title->setStyleSheet(QStringLiteral("color:#FFFFFF;"));
-    m_title->setText(QStringLiteral("Nothing playing"));
+    m_title->setText(tr("Nothing playing"));
     m_artist = new ElideLabel(this);
-    m_artist->setText(QStringLiteral("Play a song in Moodify"));
+    m_artist->setText(tr("Play a song in Moodify"));
     m_artist->setStyleSheet(QStringLiteral("color:rgba(255,255,255,170); font-size:11px;"));
     m_title->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     m_artist->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);

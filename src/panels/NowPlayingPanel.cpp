@@ -320,8 +320,8 @@ NowPlayingPanel::NowPlayingPanel(moodify::AppContext &context, QWidget *parent)
     if (player->hasTrack()) {
         updateTrack(player->currentTrack());
     } else {
-        m_title->setText(QStringLiteral("Nothing playing"));
-        m_artist->setText(QStringLiteral("Pick a song to start listening"));
+        m_title->setText(tr("Nothing playing"));
+        m_artist->setText(tr("Pick a song to start listening"));
     }
     updateQueue();
 }

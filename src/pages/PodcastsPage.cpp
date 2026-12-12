@@ -327,11 +327,10 @@ void PodcastsPage::reloadEpisodes()
     constexpr int kMaxShownEpisodes = 200;
     const int shown = qMin(kMaxShownEpisodes, m_currentEpisodes.size());
     if (m_episodesTitle) {
-        QString text = m_currentEpisodes.isEmpty()
-            ? tr("Episodes")
-            : tr("Episodes (%1)").arg(m_currentEpisodes.size());
-        if (m_currentEpisodes.size() > shown)
-            text += tr(" · showing latest %1").arg(shown);
+        const int total = int(m_currentEpisodes.size());
+        const QString text = total == 0 ? tr("Episodes")
+            : total > shown ? tr("Episodes (%1, showing the latest %2)").arg(total).arg(shown)
+                            : tr("Episodes (%1)").arg(total);
         m_episodesTitle->setText(text);
     }
     QVector<Track> tracks;

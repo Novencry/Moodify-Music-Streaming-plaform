@@ -145,14 +145,15 @@ void UpdateDialog::showAvailable(const QString &version, const QString &currentV
     m_state = State::Available;
     m_canRetry = true;
     m_title->setText(tr("Update available"));
-    QString sizeNote;
-    if (installerBytes > 0)
-        sizeNote = tr(" The installer is about %1.").arg(formatBytes(installerBytes));
+    const QString available =
+        installerBytes > 0
+            ? tr("Moodify %1 is available (you have %2). The installer is about %3.")
+                  .arg(version, currentVersion, formatBytes(installerBytes))
+            : tr("Moodify %1 is available (you have %2).").arg(version, currentVersion);
     m_message->setText(
-        tr("Moodify %1 is available (you have %2).%3\n\n"
-           "Download the installer now. When you restart to install, Moodify "
-           "will close and playback will stop, then the installer opens.")
-            .arg(version, currentVersion, sizeNote));
+        available + QStringLiteral("\n\n")
+        + tr("Download the installer now. When you restart to install, Moodify "
+             "will close and playback will stop, then the installer opens."));
     m_progressWidget->setVisible(false);
     refreshButtons();
     present();

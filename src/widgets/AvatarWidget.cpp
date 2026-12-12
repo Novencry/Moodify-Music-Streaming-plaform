@@ -98,8 +98,8 @@ void AvatarWidget::mouseReleaseEvent(QMouseEvent *event)
 {
     if (event->button() == Qt::LeftButton) {
         const QString path = QFileDialog::getOpenFileName(
-            this, QStringLiteral("Choose profile photo"), QString(),
-            QStringLiteral("Images (*.png *.jpg *.jpeg *.bmp *.webp)"));
+            this, tr("Choose profile photo"), QString(),
+            tr("Images (*.png *.jpg *.jpeg *.bmp *.webp)"));
         if (!path.isEmpty()) {
             QPixmap pixmap(path);
             if (!pixmap.isNull()) {

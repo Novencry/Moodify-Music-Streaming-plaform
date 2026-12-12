@@ -400,11 +400,13 @@ void loadUiLanguage(const QString &code)
     QString lang = code;
     if (lang.isEmpty())
         lang = QLocale::system().name().section(QLatin1Char('_'), 0, 0);
-    if (!lang.isEmpty() && lang != QStringLiteral("en")
-        && translator->load(QStringLiteral("moodify_%1").arg(lang), QStringLiteral(":/i18n"))
-        && qApp) {
+    // English (and any language without a catalog) still loads moodify_en,
+    // which holds the singular/plural forms of the "%n ...(s)" strings.
+    const bool loaded =
+        (!lang.isEmpty() && translator->load(QStringLiteral("moodify_%1").arg(lang), QStringLiteral(":/i18n")))
+        || translator->load(QStringLiteral("moodify_en"), QStringLiteral(":/i18n"));
+    if (loaded && qApp)
         qApp->installTranslator(translator);
-    }
 }
 
 void setFontScale(qreal scale)

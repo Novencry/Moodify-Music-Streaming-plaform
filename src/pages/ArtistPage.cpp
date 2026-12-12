@@ -512,9 +512,9 @@ ArtistPage::ArtistPage(moodify::AppContext &context, const ArtistInfo &artist,
 
     QMenu *menu = new QMenu(moreButton);
     // Artists carry no Spotify id here, so there is no real link to copy.
-    QAction *copy = menu->addAction(QStringLiteral("Copy artist link"));
+    QAction *copy = menu->addAction(tr("Copy artist link"));
     copy->setEnabled(false);
-    QAction *radio = menu->addAction(QStringLiteral("Start artist radio"));
+    QAction *radio = menu->addAction(tr("Start artist radio"));
     connect(radio, &QAction::triggered, this, [this] {
         m_context.playerController.startRadioForArtist(m_artist.name);
     });

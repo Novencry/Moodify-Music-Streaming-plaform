@@ -507,6 +507,7 @@ qt_add_translations(MusicPlayer
         translations/moodify_id.ts
         translations/moodify_ja.ts
         translations/moodify_ko.ts
+        translations/moodify_en.ts
     RESOURCE_PREFIX "/i18n")
 
 # Ship the executable as Moodify.exe. The target/internal app name stays

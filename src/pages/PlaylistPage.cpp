@@ -133,7 +133,7 @@ public:
         m_editButton->setIconSize(QSize(18, 18));
         m_editButton->setFixedSize(34, 34);
         m_editButton->setCursor(Qt::PointingHandCursor);
-        m_editButton->setToolTip(QStringLiteral("Rename playlist"));
+        m_editButton->setToolTip(tr("Rename playlist"));
         m_editButton->setAccessibleName(QStringLiteral("Rename playlist"));
         m_editButton->hide();
         connect(m_editButton, &QToolButton::clicked, this, [this] { startEdit(); });
@@ -591,7 +591,7 @@ void PlaylistPage::setup(const QString &badge, const QString &title, const QStri
     auto *shuffleButton = new QToolButton(toolbar);
     shuffleButton->setObjectName(QStringLiteral("IconButton"));
     shuffleButton->setIcon(Theme::icon(QStringLiteral("shuffle"), Theme::muted(), 20));
-    shuffleButton->setToolTip(QStringLiteral("Shuffle play"));
+    shuffleButton->setToolTip(tr("Shuffle play"));
     shuffleButton->setCursor(Qt::PointingHandCursor);
     shuffleButton->setFixedSize(40, 40);
 
@@ -604,7 +604,7 @@ void PlaylistPage::setup(const QString &badge, const QString &title, const QStri
     radioButton->setObjectName(QStringLiteral("OutlinePill"));
     radioButton->setIcon(Theme::icon(QStringLiteral("radio"), Theme::green(), 14));
     radioButton->setCursor(Qt::PointingHandCursor);
-    radioButton->setToolTip(QStringLiteral("Play a radio station seeded from this page")); // i18n
+    radioButton->setToolTip(tr("Play a radio station seeded from this page")); // i18n
 
     auto *downloadButton = new QPushButton(QStringLiteral("Download"), toolbar);
     downloadButton->setObjectName(QStringLiteral("OutlinePill"));
@@ -616,7 +616,7 @@ void PlaylistPage::setup(const QString &badge, const QString &title, const QStri
     auto *moreButton = new QToolButton(toolbar);
     moreButton->setObjectName(QStringLiteral("IconButton"));
     moreButton->setIcon(Theme::icon(QStringLiteral("more"), Theme::muted(), 20));
-    moreButton->setToolTip(QStringLiteral("More options"));
+    moreButton->setToolTip(tr("More options"));
 
     auto *viewFrame = new SegmentedTrack(toolbar);
     // Not "Segmented": matching the QSS track rules would make the
@@ -708,12 +708,12 @@ void PlaylistPage::setup(const QString &badge, const QString &title, const QStri
     });
 
     QMenu *menu = new QMenu(moreButton);
-    QAction *queueAction = menu->addAction(QStringLiteral("Add to queue"));
+    QAction *queueAction = menu->addAction(tr("Add to queue"));
     connect(queueAction, &QAction::triggered, this, [this] {
         for (const Track &track : m_tracks)
             m_context.playerController.addToQueue(track);
     });
-    QAction *likeAction = menu->addAction(QStringLiteral("Save to Liked Songs"));
+    QAction *likeAction = menu->addAction(tr("Save to Liked Songs"));
     connect(likeAction, &QAction::triggered, this, [this] {
         PlayerController *controller = &m_context.playerController;
         for (const Track &track : std::as_const(m_tracks)) {
@@ -721,7 +721,7 @@ void PlaylistPage::setup(const QString &badge, const QString &title, const QStri
                 controller->toggleLike(track);
         }
     });
-    QAction *downloadAction = menu->addAction(QStringLiteral("Download playlist as mp3"));
+    QAction *downloadAction = menu->addAction(tr("Download playlist as mp3"));
     connect(menu, &QMenu::aboutToShow, downloadAction, [this, downloadAction] {
         bool anyDownloadable = false;
         for (const Track &track : m_tracks) {
@@ -744,35 +744,35 @@ void PlaylistPage::setup(const QString &badge, const QString &title, const QStri
                 .arg(downloadable)
                 .arg(moodify::SpotifyDownloader::targetDir()));
     });
-    QAction *openFolderAction = menu->addAction(QStringLiteral("Open download folder"));
+    QAction *openFolderAction = menu->addAction(tr("Open download folder"));
     connect(openFolderAction, &QAction::triggered, this, [] {
         const QString dir = moodify::SpotifyDownloader::targetDir();
         QDir().mkpath(dir);
         QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
     });
     menu->addSeparator();
-    QAction *artistAction = menu->addAction(QStringLiteral("Go to artist"));
+    QAction *artistAction = menu->addAction(tr("Go to artist"));
     connect(artistAction, &QAction::triggered, this, [this] {
         if (!m_tracks.isEmpty())
             m_context.navigation.openArtistRequested(m_tracks.first().artist);
     });
-    QAction *albumAction = menu->addAction(QStringLiteral("Go to album"));
+    QAction *albumAction = menu->addAction(tr("Go to album"));
     connect(albumAction, &QAction::triggered, this, [this] {
         if (!m_tracks.isEmpty())
             m_context.navigation.openAlbumRequested(m_tracks.first().album);
     });
-    QAction *copyAction = menu->addAction(QStringLiteral("Copy link"));
+    QAction *copyAction = menu->addAction(tr("Copy link"));
     connect(menu, &QMenu::aboutToShow, copyAction,
             [this, copyAction] { copyAction->setEnabled(!shareLink().isEmpty()); });
     connect(copyAction, &QAction::triggered, this,
             [this] { QApplication::clipboard()->setText(shareLink()); });
-    QAction *copyMoodifyAction = menu->addAction(QStringLiteral("Copy Moodify share link"));
+    QAction *copyMoodifyAction = menu->addAction(tr("Copy Moodify share link"));
     connect(copyMoodifyAction, &QAction::triggered, this, [this] {
         const QString title = m_libraryTitle.isEmpty() ? QStringLiteral("Playlist") : m_libraryTitle;
         QApplication::clipboard()->setText(
             moodify::encodeShareLink(moodify::sharedPlaylistFromTracks(title, m_tracks)));
     });
-    QAction *exportAction = menu->addAction(QStringLiteral("Export playlist file…"));
+    QAction *exportAction = menu->addAction(tr("Export playlist file…"));
     connect(exportAction, &QAction::triggered, this, [this] {
         const QString title = m_libraryTitle.isEmpty() ? QStringLiteral("Playlist") : m_libraryTitle;
         const QString path = QFileDialog::getSaveFileName(

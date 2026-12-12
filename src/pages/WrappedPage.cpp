@@ -8,6 +8,7 @@
 
 #include <QDate>
 #include <QDateTime>
+#include <QDir>
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -215,7 +216,8 @@ void WrappedPage::exportSummaryCard()
     painter.end();
 
     if (card.save(path))
-        ModalDialog::inform(this, tr("Summary card saved"), tr("Saved to %1").arg(path));
+        emit PlayerController::instance()->noticeShown(
+            tr("Summary card saved to %1").arg(QDir::toNativeSeparators(path)));
     else
         ModalDialog::inform(this, tr("Could not save"), tr("Writing %1 failed.").arg(path));
 }

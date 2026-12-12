@@ -32,6 +32,7 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QDir>
 #include <QDateTime>
 #include <QFile>
 #include <QKeySequenceEdit>
@@ -988,7 +989,7 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
             const QString path = QFileDialog::getSaveFileName(
                 this, tr("Export diagnostics"),
                 QStringLiteral("Moodify-diagnostics.txt"),
-                QStringLiteral("Text files (*.txt)"));
+                tr("Text files (*.txt)"));
             if (path.isEmpty())
                 return;
             QFile out(path);
@@ -1017,8 +1018,8 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
                 stream << "(log file not readable at " << logPath << ")\n";
             }
             out.close();
-            ModalDialog::inform(this, tr("Diagnostics exported"),
-                                tr("Saved to %1").arg(path));
+            emit PlayerController::instance()->noticeShown(
+                tr("Diagnostics saved to %1").arg(QDir::toNativeSeparators(path)));
         });
         addRow(tr("Diagnostics"),
                tr("Save version info and the recent log tail to a text file for bug reports"),
@@ -1194,9 +1195,11 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
                 return;
             const BackupResult result =
                 BackupService::exportTo(path, m_context.localLibrary, m_context.userProfile);
-            ModalDialog::inform(this,
-                                result.ok ? tr("Backup saved") : tr("Backup failed"),
-                                result.ok ? tr("Saved to %1").arg(path) : result.error);
+            if (result.ok)
+                emit PlayerController::instance()->noticeShown(
+                    tr("Backup saved to %1").arg(QDir::toNativeSeparators(path)));
+            else
+                ModalDialog::inform(this, tr("Backup failed"), result.error);
         });
         connect(restoreButton, &QPushButton::clicked, this, [this] {
             const QString path = QFileDialog::getOpenFileName(

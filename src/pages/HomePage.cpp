@@ -497,7 +497,7 @@ void HomePage::setChartTracks(const QList<moodify::ChartTrack> &tracks,
         const QString label = country.trimmed().isEmpty()
             ? QStringLiteral("your country")
             : country.trimmed().left(1).toUpper() + country.trimmed().mid(1);
-        m_countryTitle->setText(QStringLiteral("Top 50 in %1").arg(label));
+        m_countryTitle->setText(tr("Top 50 in %1").arg(label));
     }
 
     // Convertible playback context: clicking a card plays that track with

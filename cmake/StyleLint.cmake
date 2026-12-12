@@ -14,6 +14,10 @@
 #   i  QSS [property=...] selector that no C++ ever sets
 #   j  border-radius larger than half of the widget's setFixedSize/Height
 #   k  accent green hardcoded in C++ or in per-widget QSS
+#   l  user-visible text in QStringLiteral instead of tr() (never translated)
+#   m  a dialog that only reports a success (use PlayerController::noticeShown)
+#   n  tr("%n ...(s)") plural with no English forms in translations/moodify_en.ts
+#   o  translated sentence fragment glued onto other text (translate whole sentences)
 
 cmake_policy(SET CMP0057 NEW)
 
@@ -33,6 +37,12 @@ endif()
 file(GLOB_RECURSE lint_files "${SRC_DIR}/*.cpp" "${SRC_DIR}/*.h")
 
 set(violations "")
+
+# English plural forms; rule n checks every "%n ...(s)" string has one.
+set(lint_en_ts "")
+if(EXISTS "${SRC_DIR}/../translations/moodify_en.ts")
+    file(READ "${SRC_DIR}/../translations/moodify_en.ts" lint_en_ts)
+endif()
 
 # Properties Qt Style Sheets implement. Anything else is dropped without a warning.
 set(qss_known_properties
@@ -447,6 +457,48 @@ foreach(file IN LISTS lint_files)
                 "  ${rel}:${line}: #1ED760 hardcoded in C++ does not follow the theme accent. Use Theme::accentBright() (or Theme::accent()).\n")
         endif()
     endif()
+
+    # Rule l: user-visible text must go through tr() (or
+    # QCoreApplication::translate outside a QObject) or it never translates.
+    string(REGEX MATCHALL "(ModalDialog::[a-zA-Z]+\\([^;]*|QFileDialog::get[a-zA-Z]+\\([^;]*|(setText|setToolTip|setPlaceholderText|setWindowTitle|addAction|addMenu|noticeShown|statusChanged)\\()QStringLiteral\\(\"[A-Z][a-z']+[\" ,.!?]" untranslated_hits "${content}")
+    foreach(hit IN LISTS untranslated_hits)
+        if(hit MATCHES "QStringLiteral\\(\"Moodify\"$")
+            continue()
+        endif()
+        lint_line_of("${content}" "${hit}" line)
+        string(APPEND violations
+            "  ${rel}:${line}: user-visible text in QStringLiteral(...) is not translatable. Use tr(\"...\") (QCoreApplication::translate(\"Context\", \"...\") outside a QObject).\n")
+    endforeach()
+
+    # Rule m: a dialog the user must dismiss only to learn that something
+    # worked. Successes go to the player bar; dialogs are for errors and choices.
+    string(REGEX MATCHALL "ModalDialog::inform\\([^;]*tr\\(\"[^\"]*([Ss]aved|[Ii]mported|[Ee]xported|[Cc]opied|[Dd]one)\"" success_hits "${content}")
+    foreach(hit IN LISTS success_hits)
+        lint_line_of("${content}" "${hit}" line)
+        string(APPEND violations
+            "  ${rel}:${line}: a dialog that only reports a success. Show it with emit PlayerController::instance()->noticeShown(text) and keep ModalDialog for errors and decisions.\n")
+    endforeach()
+
+    # Rule n: "%n ...(s)" reads "1 track(s)" unless English plural forms exist.
+    string(REGEX MATCHALL "tr\\(\"[^\"]*%n[^\"]*\\(s\\)[^\"]*\"" plural_hits "${content}")
+    foreach(hit IN LISTS plural_hits)
+        string(REGEX REPLACE "^tr\\(\"(.*)\"$" "\\1" plural_text "${hit}")
+        string(FIND "${lint_en_ts}" "<source>${plural_text}</source>" plural_pos)
+        if(plural_pos EQUAL -1)
+            lint_line_of("${content}" "${hit}" line)
+            string(APPEND violations
+                "  ${rel}:${line}: \"${plural_text}\" has no English plural forms, so it shows \"(s)\". Add it to translations/moodify_en.ts (lupdate -pluralonly src -ts <temp>.ts, then copy the entry).\n")
+        endif()
+    endforeach()
+
+    # Rule o: a translated piece glued to other text, like tr(" (host)"), cannot
+    # be reordered or conjugated by a translator.
+    string(REGEX MATCHALL "tr\\(\"[ .,;:][^\"]*\"" fragment_hits "${content}")
+    foreach(hit IN LISTS fragment_hits)
+        lint_line_of("${content}" "${hit}" line)
+        string(APPEND violations
+            "  ${rel}:${line}: ${hit}) is a sentence fragment. Translate the whole sentence with %1 placeholders instead of appending pieces.\n")
+    endforeach()
 endforeach()
 
 if(violations)

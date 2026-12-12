@@ -1167,11 +1167,11 @@ void MainWindow::connectSignals()
                 m_profilePage->setSpotifyPlaylists({});
             m_context.userProfile.clearSpotifyName();
             ModalDialog::inform(
-                this, QStringLiteral("Log out"),
+                this, tr("Log out"),
                 wasConnected
-                    ? QStringLiteral("Signed out of your connected accounts. "
+                    ? tr("Signed out of your connected accounts. "
                                      "Your local profile, playlists and listening history stay on this device.")
-                    : QStringLiteral("You are using a local profile — there is no account to sign out of."));
+                    : tr("You are using a local profile — there is no account to sign out of."));
         }
     });
 
@@ -1936,8 +1936,8 @@ void MainWindow::setupTray()
     // showing the main window and closing the app. Single- or
     // double-clicking the tray icon also shows the main window.
     auto *menu = new QMenu(this);
-    QAction *show = menu->addAction(QStringLiteral("Show Moodify"));
-    QAction *close = menu->addAction(QStringLiteral("Close"));
+    QAction *show = menu->addAction(tr("Show Moodify"));
+    QAction *close = menu->addAction(tr("Close"));
     m_tray->setContextMenu(menu);
     connect(show, &QAction::triggered, this, [this] { restoreFromTray(); });
     connect(close, &QAction::triggered, qApp, &QApplication::quit);

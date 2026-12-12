@@ -177,11 +177,9 @@ void TogetherDialog::refresh()
         const QString name = participant.value(QStringLiteral("name")).toString();
         const bool pending = participant.value(QStringLiteral("isPending")).toBool();
         const bool host = participant.value(QStringLiteral("isHost")).toBool();
-        QString label = name;
-        if (host)
-            label += tr(" (host)");
-        else if (pending)
-            label += tr(" (waiting for approval)");
+        const QString label = host      ? tr("%1 (host)").arg(name)
+                              : pending ? tr("%1 (waiting for approval)").arg(name)
+                                        : name;
         auto *item = new QListWidgetItem(label, m_participantsList);
         item->setData(Qt::UserRole, id);
         item->setData(Qt::UserRole + 1, pending);
