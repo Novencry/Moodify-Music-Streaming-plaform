@@ -1294,10 +1294,14 @@ void SettingsPage::addRow(const QString &title, const QString &subtitle, QWidget
 {
     auto *row = new QFrame(m_column->parentWidget());
     row->setObjectName(QStringLiteral("SettingRow"));
-    // A control this wide would squeeze the text beside it into a few
-    // words per line, so it goes under the text instead.
+    // A control this wide, or a wrapping paragraph (whose size hint is
+    // only a few words wide), would squeeze the text beside it, so it
+    // goes under the text instead.
     constexpr int kSideBySideMaxControlWidth = 300;
-    const bool stacked = control && control->sizeHint().width() > kSideBySideMaxControlWidth;
+    const auto *paragraph = qobject_cast<const QLabel *>(control);
+    const bool stacked = control
+                         && (control->sizeHint().width() > kSideBySideMaxControlWidth
+                             || (paragraph && paragraph->wordWrap()));
     QBoxLayout *layout = stacked ? static_cast<QBoxLayout *>(new QVBoxLayout(row))
                                  : static_cast<QBoxLayout *>(new QHBoxLayout(row));
     // Android preference rows pad their group content at h20/v16 (at
@@ -1322,7 +1326,10 @@ void SettingsPage::addRow(const QString &title, const QString &subtitle, QWidget
         control->setParent(row);
         if (control->accessibleName().isEmpty())
             control->setAccessibleName(title);
-        layout->addWidget(control, 0, stacked ? Qt::AlignLeft : Qt::AlignVCenter);
+        if (paragraph && stacked)
+            layout->addWidget(control); // full width, so its wrapped height is right
+        else
+            layout->addWidget(control, 0, stacked ? Qt::AlignLeft : Qt::AlignVCenter);
     }
 
     m_column->addWidget(row);

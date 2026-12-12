@@ -294,10 +294,21 @@ PlayerBar::PlayerBar(moodify::AppContext &context, QWidget *parent)
     connect(player, &PlayerController::repeatChanged, this, &PlayerBar::updateRepeat);
     connect(player, &PlayerController::volumeChanged, this, &PlayerBar::updateVolume);
 
+    m_noticeTimer = new QTimer(this);
+    m_noticeTimer->setSingleShot(true);
+    connect(m_noticeTimer, &QTimer::timeout, this, &PlayerBar::showStatusLine);
     connect(player, &PlayerController::statusChanged, this, [this](const QString &status) {
-        m_artist->setText(status.isEmpty() ? m_track.artist : status);
+        m_status = status;
+        m_noticeTimer->stop();
+        showStatusLine();
+    });
+    connect(player, &PlayerController::noticeShown, this, [this](const QString &text) {
+        if (text.isEmpty())
+            return;
+        m_artist->setText(text);
         if (m_loader)
-            m_loader->setVisible(!status.isEmpty());
+            m_loader->hide();
+        m_noticeTimer->start(qBound(5000, int(text.size()) * 60, 12000));
     });
 
     connect(m_playPause, &QPushButton::clicked, player, &PlayerController::togglePlay);
@@ -370,8 +381,8 @@ PlayerBar::PlayerBar(moodify::AppContext &context, QWidget *parent)
         updatePosition(player->positionSeconds(), player->durationSeconds());
         updatePositionMs(player->positionMilliseconds(), player->durationSeconds() * 1000);
     } else {
-        m_title->setText(QStringLiteral("Nothing playing"));
-        m_artist->setText(QStringLiteral("Pick something from Home or Search"));
+        m_title->setText(tr("Nothing playing"));
+        m_artist->setText(tr("Pick something from Home or Search"));
     }
     updatePlayback(player->isPlaying());
     updateLiked();
@@ -506,6 +517,18 @@ void PlayerBar::refreshBarIcons()
         setLyricsActive(m_lyricsButton->isChecked());
     if (m_eqButton)
         setEqualizerActive(m_eqButton->isChecked());
+}
+
+void PlayerBar::showStatusLine()
+{
+    if (!m_status.isEmpty())
+        m_artist->setText(m_status);
+    else if (m_track.title.isEmpty())
+        m_artist->setText(tr("Pick something from Home or Search"));
+    else
+        m_artist->setText(m_track.artist);
+    if (m_loader)
+        m_loader->setVisible(!m_status.isEmpty());
 }
 
 void PlayerBar::updateTrack(const Track &track)

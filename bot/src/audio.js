@@ -42,11 +42,16 @@ export function searchQuery(track) {
 
 export const OPUS_FORMAT = 'bestaudio[acodec=opus]';
 
+const FIRST_OUTPUT_TIMEOUT_MS = 25_000;
+
 // Resolves true once the process has written its first bytes (left unread
-// in the stream), false if it exits or fails to start before that.
-export function firstOutput(child) {
+// in the stream), false if it exits, fails to start or stays silent past
+// timeoutMs.
+export function firstOutput(child, timeoutMs = FIRST_OUTPUT_TIMEOUT_MS) {
   return new Promise((resolve) => {
+    let timer;
     const done = (value) => {
+      clearTimeout(timer);
       child.stdout.off('readable', onReadable);
       child.off('close', onEnd);
       child.off('error', onEnd);
@@ -54,13 +59,24 @@ export function firstOutput(child) {
     };
     const onReadable = () => done(child.stdout.readableLength > 0);
     const onEnd = () => done(false);
+    timer = setTimeout(onEnd, timeoutMs);
     child.stdout.once('readable', onReadable);
     child.once('close', onEnd);
     child.once('error', onEnd);
   });
 }
 
-export function createAudioSource({ ytDlpPath, ffmpegPath, run = runCapture, spawnProcess = spawn }) {
+function logSpawnError(name) {
+  return (error) => console.error(`[audio] ${name} failed:`, error.message);
+}
+
+export function createAudioSource({
+  ytDlpPath,
+  ffmpegPath,
+  run = runCapture,
+  spawnProcess = spawn,
+  firstOutputTimeoutMs = FIRST_OUTPUT_TIMEOUT_MS,
+}) {
   async function resolveVideoId(track) {
     if (track.youtubeId) return track.youtubeId;
     let stdout;
@@ -87,7 +103,8 @@ export function createAudioSource({ ytDlpPath, ffmpegPath, run = runCapture, spa
       ['-f', OPUS_FORMAT, '--no-playlist', '--quiet', '--no-warnings', '--no-part', '-o', '-', '--', url],
       { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true },
     );
-    if (await firstOutput(direct)) {
+    direct.on('error', logSpawnError('yt-dlp'));
+    if (await firstOutput(direct, firstOutputTimeoutMs)) {
       return { stream: direct.stdout, inputType: 'webm/opus', stop: () => direct.kill() };
     }
     direct.kill();
@@ -97,22 +114,24 @@ export function createAudioSource({ ytDlpPath, ffmpegPath, run = runCapture, spa
       ['-f', 'bestaudio/best', '--no-playlist', '--quiet', '--no-warnings', '--no-part', '-o', '-', '--', url],
       { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true },
     );
+    ytdlp.on('error', logSpawnError('yt-dlp'));
     const ffmpeg = spawnProcess(
       ffmpegPath,
       ['-loglevel', 'error', '-i', 'pipe:0', '-vn', '-c:a', 'libopus', '-b:a', '128k', '-f', 'ogg', 'pipe:1'],
       { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true },
     );
-    ytdlp.stdout.pipe(ffmpeg.stdin);
+    ffmpeg.on('error', logSpawnError('ffmpeg'));
     ffmpeg.stdin.on('error', () => {});
-    ffmpeg.on('error', (error) => console.error('[audio] ffmpeg failed to start:', error.message));
-    return {
-      stream: ffmpeg.stdout,
-      inputType: 'ogg/opus',
-      stop() {
-        ytdlp.kill();
-        ffmpeg.kill();
-      },
+    ytdlp.stdout.pipe(ffmpeg.stdin);
+    const stop = () => {
+      ytdlp.kill();
+      ffmpeg.kill();
     };
+    if (!(await firstOutput(ffmpeg, firstOutputTimeoutMs))) {
+      stop();
+      throw new BotError('The bot could not get audio for this song (is yt-dlp installed and up to date?).');
+    }
+    return { stream: ffmpeg.stdout, inputType: 'ogg/opus', stop };
   }
 
   return { resolveVideoId, open };

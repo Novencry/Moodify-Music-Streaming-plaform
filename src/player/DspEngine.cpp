@@ -152,6 +152,7 @@ void DspEngine::startOnThread(const Start &start)
     m_frames = 0;
     m_eof = false;
     m_error.clear();
+    m_sourceUnreadable = false;
     m_stderrTail.clear();
     m_remainder.clear();
     m_mixDirty.store(true);
@@ -207,6 +208,7 @@ void DspEngine::startOnThread(const Start &start)
             (m_stderrTail + QString::fromUtf8(m_ffmpeg->readAllStandardError())).trimmed().right(300);
         m_error = detail.isEmpty() ? tr("Playback failed: ffmpeg exited with code %1").arg(code)
                                    : tr("Playback failed: %1").arg(detail);
+        m_sourceUnreadable = status == QProcess::NormalExit;
     });
     connect(m_ffmpeg, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error != QProcess::FailedToStart)
@@ -346,8 +348,9 @@ void DspEngine::pump()
         && m_sink->bytesFree() >= m_sink->bufferSize() - kBytesPerFrame * 8) {
         const quint16 generation = m_generation;
         const QString error = m_error;
+        const bool sourceUnreadable = m_sourceUnreadable;
         stopOnThread();
-        emit finished(generation, error);
+        emit finished(generation, error, sourceUnreadable);
     }
 }
 

@@ -219,6 +219,11 @@ private slots:
         QVERIFY(BackupService::isSensitiveSettingsKey(QStringLiteral("x/api_key")));
         QVERIFY(BackupService::isSensitiveSettingsKey(QStringLiteral("x/Password")));
         QVERIFY(!BackupService::isSensitiveSettingsKey(QStringLiteral("moodify/theme")));
+        QVERIFY(BackupService::isDestinationSettingsKey(QStringLiteral("moodify/diagnostics/endpoint")));
+        QVERIFY(BackupService::isDestinationSettingsKey(QStringLiteral("moodify/together/serverUrl")));
+        QVERIFY(BackupService::isDestinationSettingsKey(QStringLiteral("moodify/download/targetDir")));
+        QVERIFY(BackupService::isDestinationSettingsKey(QStringLiteral("moodify/discordBot/address")));
+        QVERIFY(!BackupService::isDestinationSettingsKey(QStringLiteral("moodify/theme")));
 
         QTemporaryDir dir;
         QVERIFY(dir.isValid());

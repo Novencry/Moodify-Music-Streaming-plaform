@@ -39,6 +39,14 @@ private slots:
                  int(QNetworkRequest::ManualRedirectPolicy));
     }
 
+    void slowRoutesWaitLongerThanTheBot()
+    {
+        const QUrl base(QStringLiteral("http://127.0.0.1:7837"));
+        QCOMPARE(DiscordBotClient::buildRequest(base, QStringLiteral("/status"), QString()).transferTimeout(), 20000);
+        QVERIFY(DiscordBotClient::buildRequest(base, QStringLiteral("/play"), QString()).transferTimeout() > 80000);
+        QVERIFY(DiscordBotClient::buildRequest(base, QStringLiteral("/join"), QString()).transferTimeout() > 80000);
+    }
+
     void requestKeepsBasePathAndQuery()
     {
         const QNetworkRequest request = DiscordBotClient::buildRequest(

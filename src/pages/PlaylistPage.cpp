@@ -739,7 +739,7 @@ void PlaylistPage::setup(const QString &badge, const QString &title, const QStri
                 ++downloadable;
         }
         moodify::Backend::instance()->downloader()->enqueue(m_tracks);
-        emit PlayerController::instance()->statusChanged(
+        emit PlayerController::instance()->noticeShown(
             QStringLiteral("Downloading %1 songs to %2…")
                 .arg(downloadable)
                 .arg(moodify::SpotifyDownloader::targetDir()));

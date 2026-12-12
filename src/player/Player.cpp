@@ -125,9 +125,10 @@ Player::Player(QObject *parent) : QObject(parent), m_smoothBands(kBandCount, 0.0
                     emit mediaStatusChanged(st);
             });
     connect(m_player, &QMediaPlayer::errorOccurred, this,
-            [this](QMediaPlayer::Error, const QString &err) {
+            [this](QMediaPlayer::Error code, const QString &err) {
                 if (!m_usingDsp && !err.isEmpty())
-                    emit errorOccurred(err);
+                    emit errorOccurred(err, code == QMediaPlayer::FormatError
+                                                || code == QMediaPlayer::ResourceError);
             });
 
     m_engine = DspEngine::create();
@@ -149,7 +150,7 @@ Player::Player(QObject *parent) : QObject(parent), m_smoothBands(kBandCount, 0.0
                                       kDspSampleRate);
             });
     connect(m_engine, &DspEngine::finished, this,
-            [this](quint16 generation, const QString &error) {
+            [this](quint16 generation, const QString &error, bool sourceUnreadable) {
                 if (!isCurrentDsp(generation))
                     return;
                 stopDspPipeline();
@@ -157,7 +158,7 @@ Player::Player(QObject *parent) : QObject(parent), m_smoothBands(kBandCount, 0.0
                 if (error.isEmpty())
                     emit mediaStatusChanged(QMediaPlayer::EndOfMedia);
                 else
-                    emit errorOccurred(error);
+                    emit errorOccurred(error, sourceUnreadable);
             });
     connect(m_engine, &DspEngine::sinkFailed, this, [this](quint16 generation) {
         if (!isCurrentDsp(generation) || m_currentPath.isEmpty())

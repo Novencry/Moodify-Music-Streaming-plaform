@@ -101,7 +101,9 @@ signals:
     void positionChanged(qint64 ms);
     void durationChanged(qint64 ms);
     void mediaStatusChanged(QMediaPlayer::MediaStatus status);
-    void errorOccurred(const QString &error);
+    // sourceUnreadable: the file or stream itself could not be decoded,
+    // as opposed to a device, network or missing-tool failure.
+    void errorOccurred(const QString &error, bool sourceUnreadable);
     void audioMetrics(qreal energy, qreal bassPulse, const QVector<qreal> &bands);
 
 private:

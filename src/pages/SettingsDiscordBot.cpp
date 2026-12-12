@@ -4,6 +4,7 @@
 #include "Backend.h"
 #include "DiscordBotClient.h"
 #include "DiscordBotSetup.h"
+#include "MnemonicText.h"
 
 #include <QCheckBox>
 #include <QCoreApplication>
@@ -413,7 +414,7 @@ void SettingsPage::addDiscordBotSection(QWidget *columnWidget)
                 [list, listLayout, save, status](const QVector<DiscordBotClient::Guild> &guilds) {
                     qDeleteAll(list->findChildren<QCheckBox *>(Qt::FindDirectChildrenOnly));
                     for (const DiscordBotClient::Guild &guild : guilds) {
-                        auto *box = new QCheckBox(guild.name, list);
+                        auto *box = new QCheckBox(mnemonicSafe(guild.name), list);
                         box->setProperty("guildId", guild.id);
                         box->setChecked(guild.allowed);
                         listLayout->addWidget(box);

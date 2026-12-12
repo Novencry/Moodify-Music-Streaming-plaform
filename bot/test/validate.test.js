@@ -130,3 +130,46 @@ test('without an opus format the bot falls back to ffmpeg', async () => {
   source.stop();
   assert.ok(spawned[1].child.killed && spawned[2].child.killed);
 });
+
+function failingProcess() {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough();
+  child.stdin = new PassThrough();
+  child.kill = () => {};
+  setImmediate(() => child.emit('error', Object.assign(new Error('spawn yt-dlp ENOENT'), { code: 'ENOENT' })));
+  return child;
+}
+
+test('a missing yt-dlp rejects open with a BotError instead of crashing', async () => {
+  const { createAudioSource } = await import('../src/audio.js');
+  const { BotError } = await import('../src/errors.js');
+  const audio = createAudioSource({
+    ytDlpPath: 'missing-yt-dlp',
+    ffmpegPath: 'ffmpeg',
+    spawnProcess: (command) => (command === 'ffmpeg' ? fakeProcess({ output: null, exitCode: 1 }) : failingProcess()),
+  });
+  await assert.rejects(audio.open('dQw4w9WgXcQ'), BotError);
+});
+
+test('a download that never writes times out and stops its processes', async () => {
+  const { createAudioSource } = await import('../src/audio.js');
+  const { BotError } = await import('../src/errors.js');
+  const spawned = [];
+  const audio = createAudioSource({
+    ytDlpPath: 'yt-dlp',
+    ffmpegPath: 'ffmpeg',
+    firstOutputTimeoutMs: 20,
+    spawnProcess: () => {
+      const child = new EventEmitter();
+      child.stdout = new PassThrough();
+      child.stdin = new PassThrough();
+      child.killed = false;
+      child.kill = () => { child.killed = true; };
+      spawned.push(child);
+      return child;
+    },
+  });
+  await assert.rejects(audio.open('dQw4w9WgXcQ'), BotError);
+  assert.equal(spawned.length, 3);
+  assert.ok(spawned.every((child) => child.killed), 'every stalled process is killed');
+});

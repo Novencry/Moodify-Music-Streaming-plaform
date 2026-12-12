@@ -444,7 +444,7 @@ build\Moodify.exe
 # What's left to do
 
 ## Needs you
-- **Discord voice bot:** built on branch `claude/magical-boyd-6d51e0`, not merged. Real playback needs your own bot token; follow `docs/TESTING_AND_STATUS.md` on that branch, then decide whether to merge.
+- **Discord voice bot:** merged into `azu`. Real playback needs your own bot token; follow `docs/TESTING_AND_STATUS.md`.
 - **Push `azu`:** nothing from 2026-12-11 onward is pushed.
 - **Report upstream:** upstream 3.7.0 still has the language-switch crash, the `.arch` command injection, the backup-restore path bug, the public diagnostics issues and the broken radio host. The fixes here are only on `azu`.
 
@@ -466,5 +466,5 @@ build\Moodify.exe
 - **"Wrong song? Find another match":** only on songs imported from Spotify.
 
 ## Housekeeping (on the dev machine)
-- **Start-menu shortcuts:** "Moodify" and "Moodify Dev" both open `build\Moodify.exe`.
-- **Build folder:** only the current `build\Moodify.exe`; the moved-aside copies and the old `MusicPlayer.exe` test copy were removed on 2026-12-12.
+- **Start-menu shortcuts:** both open the latest `build\Moodify.exe`. "Moodify" uses your real profile; "Moodify Dev" uses the `test` profile (`%APPDATA%\MusicPlayer\MusicPlayer-test`).
+- **Build folder:** only the current `build\Moodify.exe`; the moved-aside copies and the old `MusicPlayer.exe` test copy, and the pre-rename `MusicPlayer.ilk`/`.pdb` were removed on 2026-12-12. The bot worktree is gone; `local-versions/` is hidden through `.git/info/exclude`.

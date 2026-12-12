@@ -497,7 +497,7 @@ void MainWindow::startDjSession()
     }
     m_djSets = moodify::buildDjSets(sessionInputs);
     if (m_djSets.isEmpty()) {
-        emit m_context.playerController.statusChanged(
+        emit m_context.playerController.noticeShown(
             tr("DJ: play some songs first so I can learn your taste"));
         if (m_homePage)
             m_homePage->setDjActive(false); // the checkable button toggled itself on click
@@ -591,7 +591,7 @@ void MainWindow::advanceDjSet()
         buildMoreDjSets();
         if (nextIndex >= m_djSets.size()) {
             stopDjSession();
-            emit m_context.playerController.statusChanged(tr("DJ: that's the last set for now"));
+            emit m_context.playerController.noticeShown(tr("DJ: that's the last set for now"));
             return;
         }
     }
@@ -629,7 +629,7 @@ void MainWindow::speakDjIntro(const moodify::DjSet &set)
         line = moodify::djSetIntro(set, m_djInputs, moodify::djLocalNow());
     }
     m_djGreeted = true;
-    emit m_context.playerController.statusChanged(line);
+    emit m_context.playerController.noticeShown(line);
     // Warm the cache for the sets after this one (one batched free-tier
     // call); the template above remains the instant fallback.
     prefetchDjSetLines();
@@ -1181,10 +1181,10 @@ void MainWindow::connectSignals()
         connect(downloader, &SpotifyDownloader::progress, this,
                 [](int done, int total, const QString &status) {
                     if (total <= 0) {
-                        emit PlayerController::instance()->statusChanged(status);
+                        emit PlayerController::instance()->noticeShown(status);
                         return;
                     }
-                    emit PlayerController::instance()->statusChanged(
+                    emit PlayerController::instance()->noticeShown(
                         QStringLiteral("%1 (%2/%3)").arg(status).arg(done).arg(total));
                 });
         connect(downloader, &SpotifyDownloader::batchFinished, this,
@@ -1192,7 +1192,7 @@ void MainWindow::connectSignals()
                     const QString message = failed == 0
                         ? QStringLiteral("Downloaded %1 songs").arg(ok)
                         : QStringLiteral("Downloaded %1 songs (%2 failed)").arg(ok).arg(failed);
-                    emit PlayerController::instance()->statusChanged(message);
+                    emit PlayerController::instance()->noticeShown(message);
                 });
     }
 
@@ -1355,7 +1355,7 @@ void MainWindow::connectSignals()
                                    .value(QStringLiteral("moodify/settings/djAnnouncements"),
                                           false)
                                    .toBool())
-                            emit m_context.playerController.statusChanged(it.value());
+                            emit m_context.playerController.noticeShown(it.value());
                     }
                 });
         connect(ai, &moodify::AiClient::aiRequestFailed, this,
@@ -1384,7 +1384,7 @@ void MainWindow::connectSignals()
                         profileName == QLatin1String("You") ? QString() : profileName);
                 }
                 m_djGreeted = true;
-                emit m_context.playerController.statusChanged(line);
+                emit m_context.playerController.noticeShown(line);
                 moodify::DjSpeaker::speakLine(line);
 
                 // Prefetch cloud lines for the rest of the queue (one
@@ -1767,7 +1767,7 @@ void MainWindow::connectSignals()
 
     connect(m_context.backend.discordBot(), &DiscordBotClient::statusMessage, this,
             [this](const QString &message) {
-                emit m_context.playerController.statusChanged(message);
+                emit m_context.playerController.noticeShown(message);
             });
 
     connect(&m_context.backend, &Backend::discordJoinRequested, this,

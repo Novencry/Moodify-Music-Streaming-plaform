@@ -119,7 +119,7 @@ PlayerController::PlayerController(QObject *parent)
         emit sleepTimerChanged(0);
         if (m_playing)
             togglePlay();
-        emit statusChanged(tr("Sleep timer finished — playback paused"));
+        emit noticeShown(tr("Sleep timer finished — playback paused"));
     });
     // Restore the Settings sleep-timer choice (index-persisted). The
     // countdown arms on the next playback start (see startAudio), not
@@ -359,7 +359,7 @@ Player *PlayerController::ensurePlayer()
             next();
         }
     });
-    connect(m_player, &Player::errorOccurred, this, [this](const QString &error) {
+    connect(m_player, &Player::errorOccurred, this, [this](const QString &error, bool sourceUnreadable) {
         if (m_simulated)
             return;
         // A video that fails to load/decode (e.g. a codec the Windows
@@ -389,7 +389,8 @@ Player *PlayerController::ensurePlayer()
             return;
         }
         qWarning() << "Player error:" << error;
-        if (!m_currentTrack.localFile.isEmpty() && YtDlp::isCacheFile(m_currentTrack.localFile)) {
+        if (sourceUnreadable && !m_currentTrack.localFile.isEmpty()
+            && YtDlp::isCacheFile(m_currentTrack.localFile)) {
             QFile::remove(m_currentTrack.localFile);
             m_currentTrack.localFile.clear();
             if (m_playback.currentIndex() >= 0 && m_playback.currentIndex() < m_playback.queue().size())

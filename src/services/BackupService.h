@@ -28,6 +28,9 @@ public:
     static bool applyPendingRestoreIfAny();
     static QString pendingRestoreDirectory();
     static bool isSensitiveSettingsKey(const QString &key);
+    // Where data is sent (endpoints, servers) or machine-specific folders:
+    // never taken from a backup, which may come from someone else.
+    static bool isDestinationSettingsKey(const QString &key);
 };
 
 } // namespace moodify

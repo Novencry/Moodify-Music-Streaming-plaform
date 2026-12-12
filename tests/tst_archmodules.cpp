@@ -417,6 +417,25 @@ module.exports = {
         QVERIFY(QDir(keeper).removeRecursively());
     }
 
+    void brokenArchKeepsTheInstalledModuleOfThatName()
+    {
+        const QString installed = ArchModuleManager::modulesDir() + QStringLiteral("/replace-me");
+        QVERIFY(QDir().mkpath(installed));
+        QVERIFY(writeFile(installed + QStringLiteral("/marker.txt"), QByteArrayLiteral("keep")));
+        QTemporaryDir source;
+        QVERIFY(source.isValid());
+        const QString archPath = source.path() + QStringLiteral("/replace-me.arch");
+        QVERIFY(writeFile(archPath, QByteArrayLiteral("PK not a real zip")));
+
+        QNetworkAccessManager net;
+        ArchModuleManager manager(&net);
+        QString error;
+        QVERIFY(!manager.importModuleFile(archPath, &error));
+        QVERIFY(QFile::exists(installed + QStringLiteral("/marker.txt")));
+
+        QVERIFY(QDir(installed).removeRecursively());
+    }
+
     void missingModuleDirIsNotFatal()
     {
         // reloadModules() on an empty/nonexistent dir yields zero

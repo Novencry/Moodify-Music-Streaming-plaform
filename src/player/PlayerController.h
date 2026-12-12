@@ -115,6 +115,8 @@ signals:
     void sleepTimerChanged(int minutes);
     void volumeChanged(int volume, bool muted);
     void statusChanged(const QString &status);
+    // One-off message (confirmation, result, remark): shown briefly, no spinner.
+    void noticeShown(const QString &text);
 
 private slots:
     void tick();

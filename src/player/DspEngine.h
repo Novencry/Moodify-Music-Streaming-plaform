@@ -105,7 +105,8 @@ signals:
     // Up to 512 interleaved float frames for the visualizer, at most every 20 ms.
     void metricsSamples(quint16 generation, const QByteArray &pcm);
     // Pipeline drained (error empty) or ffmpeg failed; the engine is idle.
-    void finished(quint16 generation, const QString &error);
+    // sourceUnreadable: ffmpeg ran but could not decode the input.
+    void finished(quint16 generation, const QString &error, bool sourceUnreadable);
     // Sink write or device failure mid-track; the owner restarts.
     void sinkFailed(quint16 generation);
 
@@ -126,6 +127,7 @@ private:
     QByteArray m_chunk;
     QString m_stderrTail;
     QString m_error;
+    bool m_sourceUnreadable = false;
     bool m_eof = false;
     bool m_durationProbed = false;
     quint16 m_generation = 0;

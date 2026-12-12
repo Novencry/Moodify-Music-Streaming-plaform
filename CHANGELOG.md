@@ -8,6 +8,14 @@ numbers in `setup/Moodify.nsi`.
 
 ## [Unreleased]
 
+### Fixed (2026-12-12 review)
+- **Discord bot:** a missing or broken yt-dlp no longer crashes the bot, and a download that never starts gives up after 25 s instead of keeping the bot in the channel. Moodify waits up to 90 s for Join and Play, and a slow answer no longer shows the bot as Offline. A wrong pairing code keeps the previous pairing; unpairing no longer flips the status back to Online.
+- **Player bar:** one-off messages ("Link copied", "Downloaded N songs", bot and DJ messages) now show for a few seconds without the loading spinner, then the artist line comes back.
+- **Cache:** a cached song is deleted only when the file itself cannot be decoded, not on device or network errors.
+- **Modules:** re-importing a broken `.arch` keeps the installed module of that name.
+- **Backup restore:** a restore that rolls back keeps every staged file for the retry, and server addresses, endpoints and folders are never taken from a backup file.
+- **Settings:** long paragraphs (crash report contents) sit under their title at full width; server, channel and playlist names with "&" show correctly.
+
 ### Added
 - **Discord voice bot**: a private, self-hosted bot (`bot/`, Node 22,
   discord.js + @discordjs/voice) that joins a voice channel in your own

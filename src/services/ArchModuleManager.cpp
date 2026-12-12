@@ -639,14 +639,30 @@ bool ArchModuleManager::importModuleFile(const QString &sourcePath, QString *err
             return false;
         }
         const QString unpackDir = destDir + QLatin1Char('/') + dirName;
-        QDir(unpackDir).removeRecursively();
-        QDir().mkpath(unpackDir);
-
-        if (!extractZipToDirectory(sourcePath, unpackDir)) {
+        // Unpacked beside the modules folder (same volume, never scanned)
+        // so a bad archive leaves the installed module untouched.
+        const QString stagingDir =
+            QFileInfo(destDir).absolutePath() + QStringLiteral("/.arch-import-") + dirName;
+        QDir(stagingDir).removeRecursively();
+        QDir().mkpath(stagingDir);
+        if (!extractZipToDirectory(sourcePath, stagingDir)) {
+            QDir(stagingDir).removeRecursively();
             if (errorOut)
                 *errorOut = tr("Failed to unpack .arch archive.");
             return false;
         }
+        const QString asideDir = stagingDir + QStringLiteral(".old");
+        QDir(asideDir).removeRecursively();
+        const bool hadModule = QFileInfo::exists(unpackDir);
+        if ((hadModule && !QDir().rename(unpackDir, asideDir)) || !QDir().rename(stagingDir, unpackDir)) {
+            if (hadModule && !QFileInfo::exists(unpackDir))
+                QDir().rename(asideDir, unpackDir);
+            QDir(stagingDir).removeRecursively();
+            if (errorOut)
+                *errorOut = tr("Could not replace the installed module in %1").arg(destDir);
+            return false;
+        }
+        QDir(asideDir).removeRecursively();
         reloadModules();
         return true;
     }

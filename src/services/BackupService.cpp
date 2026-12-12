@@ -119,7 +119,9 @@ void rollbackRestore(QVector<RestoreMove> &moves)
 {
     for (int i = moves.size() - 1; i >= 0; --i) {
         RestoreMove &move = moves[i];
-        if (move.placed)
+        // Back into staging, not deleted: the restore is retried on the
+        // next launch and must still find every staged file.
+        if (move.placed && !moveFile(move.target, move.staged))
             QFile::remove(move.target);
         if (move.movedAside)
             QFile::rename(move.aside, move.target);
@@ -287,6 +289,21 @@ BackupResult BackupService::stageRestore(const QString &zipPath)
     return {true, {}};
 }
 
+bool BackupService::isDestinationSettingsKey(const QString &key)
+{
+    static const QStringList markers = {
+        QStringLiteral("endpoint"), QStringLiteral("url"),    QStringLiteral("address"),
+        QStringLiteral("server"),   QStringLiteral("host"),   QStringLiteral("dir"),
+        QStringLiteral("folder"),   QStringLiteral("path"),
+    };
+    const QString lower = key.toLower();
+    for (const QString &marker : markers) {
+        if (lower.contains(marker))
+            return true;
+    }
+    return false;
+}
+
 bool BackupService::isSensitiveSettingsKey(const QString &key)
 {
     static const QStringList markers = {
@@ -347,7 +364,7 @@ bool BackupService::applyPendingRestoreIfAny()
             QJsonDocument::fromJson(readFileBytes(settingsPath)).object();
         QSettings target;
         for (auto it = settings.constBegin(); it != settings.constEnd(); ++it) {
-            if (!isSensitiveSettingsKey(it.key()))
+            if (!isSensitiveSettingsKey(it.key()) && !isDestinationSettingsKey(it.key()))
                 target.setValue(it.key(), it.value().toVariant());
         }
         target.sync();

@@ -154,6 +154,7 @@ add_library(moodify_core STATIC
     src/widgets/BrowseTile.h
     src/widgets/CardActions.h
     src/widgets/CardFactory.h
+    src/widgets/MnemonicText.h
     src/widgets/CoverWidget.cpp
     src/widgets/CoverWidget.h
     src/widgets/MediaCardWidget.cpp

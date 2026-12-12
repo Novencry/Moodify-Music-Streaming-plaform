@@ -64,6 +64,7 @@ protected:
     bool event(QEvent *event) override;
 
 private:
+    void showStatusLine();
     QToolButton *makeButton(const QString &icon, const QString &tooltip, int size = 18);
     // Icon ink for the bar surface: dark on the light sanded bar,
     // light on the dark-glass bar (adaptive dark mode).
@@ -100,6 +101,8 @@ private:
 
 
     QTimer *m_smoothTimer = nullptr;
+    QTimer *m_noticeTimer = nullptr;
+    QString m_status;
     QGraphicsDropShadowEffect *m_shadowEffect = nullptr;
     QElapsedTimer m_positionClock;
     qint64 m_targetPositionMs = 0;

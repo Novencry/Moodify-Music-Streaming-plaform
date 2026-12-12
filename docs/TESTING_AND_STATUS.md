@@ -6,8 +6,7 @@ This covers two pieces of work:
 
 - **Upstream merges and fixes on `azu`**: upstream 3.5.1, 3.6.0 and 3.7.0
   are merged, and the problems found in each are fixed.
-- **Discord voice bot** on branch `claude/magical-boyd-6d51e0`, rebased on
-  top of `azu`. It is not merged into `azu` yet.
+- **Discord voice bot**: merged into `azu` on top of 3.7.0.
 
 Nothing is pushed.
 
@@ -15,11 +14,14 @@ Nothing is pushed.
 
 ## 1. Open a test copy of Moodify
 
-Run the bot branch's build with its own profile, so your real library and
+Open **Moodify Dev** from the Start menu. It runs the latest build
+(`build\Moodify.exe`) on the test profile, so your real library and
 settings are not touched. Your normal Moodify can stay open.
 
+The same thing from a terminal:
+
 ```powershell
-$env:MOODIFY_PROFILE = 'test'; & 'C:\Azu\Codebase\Website\Moodify\.claude\worktrees\magical-boyd-6d51e0\build\Moodify.exe'
+$env:MOODIFY_PROFILE = 'test'; & 'C:\Azu\Codebase\Website\Moodify\build\Moodify.exe'
 ```
 
 The test profile's data lives in `%APPDATA%\MusicPlayer\MusicPlayer-test`.
@@ -57,7 +59,7 @@ by automated tests or code review only.
      the bot** rows read across the full width, with their fields and
      buttons underneath.
    - **Pass:** Bot folder already shows a path ending in
-     `magical-boyd-6d51e0\bot`.
+     `Moodify\bot`.
 2. Search `crash`.
    - **Pass:** "Crash report contents" is a normal paragraph.
 3. Clear the search and scroll through all of Settings.
@@ -67,7 +69,7 @@ To capture a filtered Settings screen without clicking (for checks like
 this one):
 
 ```powershell
-$env:MOODIFY_PROFILE = 'test'; $env:SPOTIFYCLONE_START = 'settings:discord'; $env:SPOTIFYCLONE_SCREENSHOT = "$env:TEMP\settings.png"; & 'C:\Azu\Codebase\Website\Moodify\.claude\worktrees\magical-boyd-6d51e0\build\Moodify.exe'
+$env:MOODIFY_PROFILE = 'test'; $env:SPOTIFYCLONE_START = 'settings:discord'; $env:SPOTIFYCLONE_SCREENSHOT = "$env:TEMP\settings.png"; & 'C:\Azu\Codebase\Website\Moodify\build\Moodify.exe'
 ```
 
 ---

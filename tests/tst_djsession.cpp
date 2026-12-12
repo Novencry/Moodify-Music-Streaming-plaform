@@ -138,7 +138,7 @@ private slots:
         QVERIFY2(button != nullptr, "DJ button not found on Home");
 
         PlayerController &controller = m_context->playerController;
-        QSignalSpy statusSpy(&controller, &PlayerController::statusChanged);
+        QSignalSpy statusSpy(&controller, &PlayerController::noticeShown);
 
         // First click: session starts, intro line announced, first
         // track of the on-repeat set is current.

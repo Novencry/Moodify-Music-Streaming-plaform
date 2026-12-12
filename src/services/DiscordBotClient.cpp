@@ -20,6 +20,9 @@ const QString kGuildKey = QStringLiteral("moodify/discordBot/guildId");
 const QString kChannelKey = QStringLiteral("moodify/discordBot/channelId");
 const QString kChannelNameKey = QStringLiteral("moodify/discordBot/channelName");
 constexpr int kTimeoutMs = 20000;
+// /join waits for the voice connection and /play may search YouTube and
+// wait for the first audio bytes (bot worst case: 30 s search + 2 x 25 s).
+constexpr int kSlowTimeoutMs = 90000;
 
 bool isYouTubeId(const QString &id)
 {
@@ -77,7 +80,8 @@ QNetworkRequest DiscordBotClient::buildRequest(const QUrl &base, const QString &
     if (!token.isEmpty())
         request.setRawHeader("Authorization", "Bearer " + token.toUtf8());
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-    request.setTransferTimeout(kTimeoutMs);
+    const bool slow = path.startsWith(QLatin1String("/join")) || path.startsWith(QLatin1String("/play"));
+    request.setTransferTimeout(slow ? kSlowTimeoutMs : kTimeoutMs);
     return request;
 }
 
@@ -155,8 +159,13 @@ void DiscordBotClient::finish(QNetworkReply *reply, const Handler &onOk, const E
     reply->deleteLater();
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     const QJsonObject body = QJsonDocument::fromJson(reply->readAll()).object();
-    const bool isPairRequest = reply->url().path().endsWith(QLatin1String("/pair"));
-    if (!isPairRequest || status != 401)
+    const QString path = reply->url().path();
+    const bool isPairRequest = path.endsWith(QLatin1String("/pair"));
+    const bool isUnpairRequest = path.endsWith(QLatin1String("/unpair"));
+    const bool timedOut = status == 0
+                          && (reply->error() == QNetworkReply::OperationCanceledError
+                              || reply->error() == QNetworkReply::TimeoutError);
+    if (!isUnpairRequest && !timedOut && !(isPairRequest && status == 401))
         setReachability(reachabilityFor(status));
 
     if (reply->error() == QNetworkReply::NoError && status >= 200 && status < 300) {
@@ -168,6 +177,8 @@ void DiscordBotClient::finish(QNetworkReply *reply, const Handler &onOk, const E
     if (status == 401 && !isPairRequest) {
         clearToken();
         message = tr("The Discord bot no longer accepts this app. Pair again in Settings.");
+    } else if (message.isEmpty() && timedOut) {
+        message = tr("The Discord bot did not answer in time. It may still be working on it.");
     } else if (message.isEmpty()) {
         message = status == 0 ? tr("Discord bot offline: nothing answered at %1.").arg(m_address)
                               : tr("The Discord bot answered with HTTP %1.").arg(status);
@@ -203,6 +214,7 @@ void DiscordBotClient::get(const QString &path, Handler onOk, ErrorHandler onErr
 
 void DiscordBotClient::pair(const QString &code)
 {
+    const QString previousToken = m_token;
     m_token.clear();
     post(
         QStringLiteral("/pair"), {{QStringLiteral("code"), code.trimmed()}},
@@ -216,7 +228,11 @@ void DiscordBotClient::pair(const QString &code)
             SecureTokenStore::writeSecret(kTokenKey, m_token);
             emit pairingFinished(true, tr("Paired with the Discord bot."));
         },
-        [this](const QString &message) { emit pairingFinished(false, message); });
+        [this, previousToken](const QString &message) {
+            if (m_token.isEmpty())
+                m_token = previousToken;
+            emit pairingFinished(false, message);
+        });
 }
 
 void DiscordBotClient::unpair()
