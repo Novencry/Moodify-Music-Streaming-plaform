@@ -16,8 +16,9 @@ This file has two parts:
 
 ## [Unreleased]
 
-Nothing here is pushed or released yet. Items marked "(upstream x.y.z)"
-fix a problem that came in with that upstream release.
+Pushed to `azu` on 2026-12-13, on top of upstream 3.7.1; not released.
+Items marked "(upstream x.y.z)" fix a problem that came in with that
+upstream release.
 
 ### Added
 - **Discord voice bot**: a private, self-hosted bot (`bot/`, Node 22,
@@ -60,6 +61,15 @@ fix a problem that came in with that upstream release.
   show English for these until translated.
 
 ### Changed
+- **On upstream 3.7.1** (2026-12-13): merged with no behavior conflicts.
+  The Discord bot now points at the yt-dlp and FFmpeg that 3.7.1's
+  MoodifyUpdater keeps in `%LOCALAPPDATA%\Moodify\tools` first, then the
+  copies beside `Moodify.exe`, then Moodify's own lookup. The bot's own
+  files (`%LOCALAPPDATA%\Moodify\bot`, `node`, `scripts`) sit beside that
+  `tools` folder; the updater never deletes them.
+- **Reported upstream** (2026-12-13): the security and correctness
+  findings still present in 3.7.1 are listed, with their fix commits, in
+  https://github.com/Novencry/Moodify-Music-Streaming-plaform/issues/32.
 - **Crash reports** (upstream 3.2.1 sent diagnostics on every launch as
   public GitHub issues, with the log tail): reports now go only after a
   crash, can be turned off, redact drive and network paths, and Together

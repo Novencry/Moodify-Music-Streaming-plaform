@@ -165,6 +165,14 @@ Newest first, in two groups. Full detail, split into Added, Changed and Fixed, i
 
 **Our changes (`azu`, not in upstream):**
 
+## 2026-12-13: Discord bot follows you, installs from Moodify; on 3.7.1; pushed
+- **Play in Discord, follow me:** right-click a song or a Your Library playlist. Moodify starts the bot, the bot joins the voice channel you are in (it knows you as the Discord application's owner), follows you between channels while the song continues, takes play/pause/next/previous from the player bar (which shows a Discord icon with Stop), keeps the PC awake, and exits when the play ends, after 15 s without you in voice, after 1 minute paused, or when Moodify closes.
+- **Install bot:** the bot ships inside Moodify.exe; Settings installs it to `%LOCALAPPDATA%\Moodify` with a private Node.js 24 (checksum-pinned) and Moodify's own yt-dlp and FFmpeg. Update and Remove bot too. The bot token is stored encrypted, never in plain text.
+- **Skip silence at the start of songs:** YouTube downloads start at the first sound (0.15 to 3 s of near-digital silence skipped); quiet intros, own files, podcasts and radio untouched.
+- **Fixes:** the bot no longer crashes on a missing yt-dlp or hangs on a stalled download; success pop-ups became player-bar messages; about 60 strings became translatable; English plurals ("27 tracks"); empty states; Tab and Enter work on cards; the "Durati…" header; four new style checks.
+- **Merged upstream 3.7.1** and pushed `azu` (GitHub's push protection flagged a fake token in a test; the unpushed history was rewritten once to split it).
+- **Checked:** 37/37 app tests, 90/90 bot tests, GitHub's build and bot-test workflows. **Not tested by hand yet** (see `docs/TESTING_AND_STATUS.md`).
+
 ## 2026-12-12: code review and hidden UI bug pass
 - **Reviewed:** our changes since upstream (services, Discord bot, UI) by three reviewers, plus screenshots of 8 screens.
 - **Fixed:** the bot crashing on a missing yt-dlp and hanging on a stalled download; Moodify showing the bot Offline while it played; a wrong pairing code dropping a working pairing; player-bar messages that never cleared; cached songs deleted on any playback error; a broken `.arch` import deleting the installed module; partial backup restores, and backups able to change where data is sent; the squeezed crash-report paragraph in Settings; "&" in server, channel and playlist names. Details in [CHANGELOG.md](CHANGELOG.md).
@@ -538,7 +546,7 @@ build\Moodify.exe
 ## Needs you
 - **Discord voice bot:** merged into `azu`. Real playback needs your own bot token; follow `docs/TESTING_AND_STATUS.md`.
 - **Test by hand:** everything since the 3.7.0 merge is pushed (on upstream 3.7.1) but has only passed automated tests; run `docs/TESTING_AND_STATUS.md` section 4.
-- **Report upstream:** upstream 3.7.0 still has the language-switch crash, the `.arch` command injection, the backup-restore path bug, the public diagnostics issues and the broken radio host. The fixes here are only on `azu`.
+- **Upstream report:** the security and correctness findings still in 3.7.1 are reported in [issue #32](https://github.com/Novencry/Moodify-Music-Streaming-plaform/issues/32) (2026-12-13), with the fix commits on `azu`. Private vulnerability reporting is off for the repository, so it is a regular issue without exploit details.
 
 ## Your decisions
 - **Shared Groq key.** Release builds still compile the shared Groq key in as plain text, so anyone with the installer can use it. Fixing it needs a small proxy server, or bring-your-own-key only.

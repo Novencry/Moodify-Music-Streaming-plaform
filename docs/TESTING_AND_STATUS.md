@@ -213,7 +213,7 @@ the song is in the cache or downloaded.
 | Item | Why | Who |
 |---|---|---|
 | Run section 4 with your bot | The only way to prove real playback | You, about 20 min |
-| Report the security findings upstream | Upstream 3.7.0 still has the language crash, `.arch` injection, zip-slip, public diagnostics and the broken radio host | Your call |
+| Follow the upstream report | [Issue #32](https://github.com/Novencry/Moodify-Music-Streaming-plaform/issues/32): findings still in 3.7.1, with fix commits on `azu` | Upstream |
 | Shared Groq key | Release builds contain it in plain text; needs a proxy or bring-your-own-key | Your decision (not tested) |
 | Later bot ideas | S11 to S14 in DISCORD_BOT_INSTALL_PLAN.md | Later |
 | Progress bar keyboard and wheel seek | Not implemented yet | Small |
