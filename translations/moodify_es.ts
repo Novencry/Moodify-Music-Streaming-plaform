@@ -882,4 +882,227 @@ Restarting closes Moodify (playback stops) and launches the installer. Your libr
         <translation type="unfinished" />
     </message>
 </context>
+<context>
+    <name>TrackMenu</name>
+    <message>
+        <source>Finding another match...</source>
+        <translation>Buscando otra coincidencia...</translation>
+    </message>
+    <message>
+        <source>Another match will be used next time</source>
+        <translation>La próxima vez se usará otra coincidencia</translation>
+    </message>
+    <message>
+        <source>Play in Discord: Bot offline</source>
+        <translation>Reproducir en Discord: bot desconectado</translation>
+    </message>
+    <message>
+        <source>Play in Discord</source>
+        <translation>Reproducir en Discord</translation>
+    </message>
+    <message>
+        <source>Play in %1</source>
+        <translation>Reproducir en %1</translation>
+    </message>
+    <message>
+        <source>last channel</source>
+        <translation>el último canal</translation>
+    </message>
+    <message>
+        <source>Loading voice channels...</source>
+        <translation>Cargando canales de voz...</translation>
+    </message>
+    <message>
+        <source>Pause</source>
+        <translation>Pausar</translation>
+    </message>
+    <message>
+        <source>Resume</source>
+        <translation>Reanudar</translation>
+    </message>
+    <message>
+        <source>Skip</source>
+        <translation>Saltar</translation>
+    </message>
+    <message>
+        <source>Leave voice channel</source>
+        <translation>Salir del canal de voz</translation>
+    </message>
+    <message>
+        <source>No voice channels in allowed servers</source>
+        <translation>No hay canales de voz en los servidores permitidos</translation>
+    </message>
+    <message>
+        <source>Choose a voice channel:</source>
+        <translation>Elige un canal de voz:</translation>
+    </message>
+    <message>
+        <source>Bot offline</source>
+        <translation>Bot desconectado</translation>
+    </message>
+    <message>
+        <source>Remove from queue</source>
+        <translation>Quitar de la cola</translation>
+    </message>
+    <message>
+        <source>Add to queue</source>
+        <translation>Añadir a la cola</translation>
+    </message>
+    <message>
+        <source>Play next</source>
+        <translation>Reproducir a continuación</translation>
+    </message>
+    <message>
+        <source>Start radio</source>
+        <translation>Iniciar radio</translation>
+    </message>
+    <message>
+        <source>Remove from playlist</source>
+        <translation>Quitar de la playlist</translation>
+    </message>
+    <message>
+        <source>Removed from playlist</source>
+        <translation>Quitado de la playlist</translation>
+    </message>
+    <message>
+        <source>Add to playlist</source>
+        <translation>Añadir a playlist</translation>
+    </message>
+    <message>
+        <source>Added to %1</source>
+        <translation>Añadido a %1</translation>
+    </message>
+    <message>
+        <source>Already in %1</source>
+        <translation>Ya está en %1</translation>
+    </message>
+    <message>
+        <source>No playlists yet</source>
+        <translation>Aún no hay playlists</translation>
+    </message>
+    <message>
+        <source>Already in every playlist</source>
+        <translation>Ya está en todas las playlists</translation>
+    </message>
+    <message>
+        <source>New playlist…</source>
+        <translation>Nueva playlist…</translation>
+    </message>
+    <message>
+        <source>New playlist</source>
+        <translation>Nueva playlist</translation>
+    </message>
+    <message>
+        <source>Playlist name</source>
+        <translation>Nombre de la playlist</translation>
+    </message>
+    <message>
+        <source>My Playlist</source>
+        <translation>Mi playlist</translation>
+    </message>
+    <message>
+        <source>Create</source>
+        <translation>Crear</translation>
+    </message>
+    <message>
+        <source>Liked Songs</source>
+        <translation>Canciones que te gustan</translation>
+    </message>
+    <message>
+        <source>Remove from Liked Songs</source>
+        <translation>Quitar de Canciones que te gustan</translation>
+    </message>
+    <message>
+        <source>Save to Liked Songs</source>
+        <translation>Guardar en Canciones que te gustan</translation>
+    </message>
+    <message>
+        <source>Unhide this song</source>
+        <translation>Mostrar esta canción</translation>
+    </message>
+    <message>
+        <source>Hide this song</source>
+        <translation>Ocultar esta canción</translation>
+    </message>
+    <message>
+        <source>Song unhidden</source>
+        <translation>Canción visible de nuevo</translation>
+    </message>
+    <message>
+        <source>Song hidden</source>
+        <translation>Canción oculta</translation>
+    </message>
+    <message>
+        <source>Undo dislike</source>
+        <translation>Deshacer no me gusta</translation>
+    </message>
+    <message>
+        <source>Dislike</source>
+        <translation>No me gusta</translation>
+    </message>
+    <message>
+        <source>Dislike removed</source>
+        <translation>No me gusta quitado</translation>
+    </message>
+    <message>
+        <source>Got it — less like this</source>
+        <translation>Entendido: menos de esto</translation>
+    </message>
+    <message>
+        <source>Allow this artist again</source>
+        <translation>Permitir de nuevo a este artista</translation>
+    </message>
+    <message>
+        <source>Don&apos;t play this artist</source>
+        <translation>No reproducir a este artista</translation>
+    </message>
+    <message>
+        <source>Artist allowed again: %1</source>
+        <translation>Artista permitido de nuevo: %1</translation>
+    </message>
+    <message>
+        <source>Won&apos;t play %1 in radio or mixes</source>
+        <translation>No se reproducirá a %1 en radios ni mixes</translation>
+    </message>
+    <message>
+        <source>Edit tags…</source>
+        <translation>Editar etiquetas…</translation>
+    </message>
+    <message>
+        <source>Tags updated</source>
+        <translation>Etiquetas actualizadas</translation>
+    </message>
+    <message>
+        <source>Go to artist</source>
+        <translation>Ir al artista</translation>
+    </message>
+    <message>
+        <source>Go to album</source>
+        <translation>Ir al álbum</translation>
+    </message>
+    <message>
+        <source>Copy link</source>
+        <translation>Copiar enlace</translation>
+    </message>
+    <message>
+        <source>Link copied</source>
+        <translation>Enlace copiado</translation>
+    </message>
+    <message>
+        <source>Wrong song? Find another match</source>
+        <translation>¿Canción equivocada? Buscar otra coincidencia</translation>
+    </message>
+    <message>
+        <source>Show downloaded mp3</source>
+        <translation>Mostrar mp3 descargado</translation>
+    </message>
+    <message>
+        <source>Download as mp3</source>
+        <translation>Descargar como mp3</translation>
+    </message>
+    <message>
+        <source>Downloading &quot;%1&quot;…</source>
+        <translation>Descargando &quot;%1&quot;…</translation>
+    </message>
+</context>
 </TS>

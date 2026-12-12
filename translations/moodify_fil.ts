@@ -882,4 +882,227 @@ Restarting closes Moodify (playback stops) and launches the installer. Your libr
         <translation type="unfinished" />
     </message>
 </context>
+<context>
+    <name>TrackMenu</name>
+    <message>
+        <source>Finding another match...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Another match will be used next time</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Play in Discord: Bot offline</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Play in Discord</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Play in %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>last channel</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Loading voice channels...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pause</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Resume</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Skip</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Leave voice channel</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No voice channels in allowed servers</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Choose a voice channel:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Bot offline</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove from queue</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add to queue</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Play next</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Start radio</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove from playlist</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Removed from playlist</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add to playlist</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Added to %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Already in %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No playlists yet</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Already in every playlist</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New playlist…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New playlist</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Playlist name</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>My Playlist</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Create</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Liked Songs</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove from Liked Songs</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Save to Liked Songs</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Unhide this song</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Hide this song</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Song unhidden</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Song hidden</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Undo dislike</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Dislike</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Dislike removed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Got it — less like this</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Allow this artist again</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Don&apos;t play this artist</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Artist allowed again: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Won&apos;t play %1 in radio or mixes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Edit tags…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tags updated</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Go to artist</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Go to album</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copy link</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Link copied</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Wrong song? Find another match</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Show downloaded mp3</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Download as mp3</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Downloading &quot;%1&quot;…</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
 </TS>

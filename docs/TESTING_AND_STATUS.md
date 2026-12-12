@@ -133,12 +133,24 @@ you can add bots.
 - The bot token is written only to `bot\.env` (git-ignored); the bot's API
   listens on 127.0.0.1 by default and refuses browser requests.
 
+### Done since the first version of this doc
+
+- The whole track menu is translatable (it had no `tr()` at all, upstream
+  items included), with Spanish translations; read back from the compiled
+  catalog.
+- `bot-ci.yml` runs the bot's tests and audit when `bot/` changes.
+- `bot-deploy.yml` no longer uses `actions/checkout`, which cannot fetch
+  this SHA-256 repository; it would have failed on its first run.
+
 ### Not verified yet (needs you or a missing tool)
 
 - **Real Discord**: joining voice, playback, CPU while playing, kick and
   move detection, the "Bot offline" menu state. All need your bot token,
   which only you should enter.
 - **Docker image build**: Docker is not installed on this PC.
+- **The two bot workflows on GitHub**: checked as valid YAML only; they run
+  for real on the first push that touches `bot/` and the first `bot-v*`
+  tag.
 - **Media playback paths**: stream failure resume, corrupt cache re-fetch,
   skip not downloading the old song. By rule, tests never play media.
 - **Downloads move**: existing downloads moving into the offline folder on
@@ -154,8 +166,8 @@ you can add bots.
 | Run section 4 with your bot | The only way to prove real playback | You, about 15 min |
 | Merge `claude/magical-boyd-6d51e0` into `azu` | After section 4 passes | Small |
 | Push `azu` | Your call; nothing is pushed yet | Small |
-| Make the bot's menu text translatable | "Play in Discord", "Pause" and friends use `QStringLiteral`, not `tr()`, so they stay English in other languages | Small |
-| Run the bot's tests in CI | `bot-deploy.yml` only builds the image on a tag; no job runs `npm test` on pull requests | Small |
+| Translate the bot's Settings section | Its strings use `tr()` but are not in the catalogs yet, so it shows English even in Spanish | Small |
+| Filipino, Cebuano, Indonesian, Japanese, Korean for the track menu | The menu is now translatable; those catalogs have its entries but no translations yet, so they fall back to English | Needs a translator |
 | Decide on the shared Groq key | Release builds still contain it in plain text; fixing it needs a proxy server or BYOK only | Your decision |
 | Leading silence on YouTube audio | Open decision from earlier: trim 0.4 to 0.9 s at the start of songs or not | Your decision |
 | Upstream `ai` test hangs in parallel runs | Upstream problem; passes when run alone | Report upstream |
