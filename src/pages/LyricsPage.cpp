@@ -164,7 +164,8 @@ LyricsPage::LyricsPage(moodify::AppContext &context, QWidget *parent, bool embed
     m_bgFadeAnim = new QVariantAnimation(this);
     m_bgFadeAnim->setStartValue(0.0);
     m_bgFadeAnim->setEndValue(1.0);
-    m_bgFadeAnim->setDuration(480);
+    // Android's lyrics screen crossfades its artwork backdrop over 700 ms.
+    m_bgFadeAnim->setDuration(700);
     m_bgFadeAnim->setEasingCurve(Theme::easeOutQuint());
     connect(m_bgFadeAnim, &QVariantAnimation::valueChanged, this,
             [this](const QVariant &value) {

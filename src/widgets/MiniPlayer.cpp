@@ -3,6 +3,7 @@
 
 #include "Backend.h"
 #include "CoverWidget.h"
+#include "ElideLabel.h"
 #include "NowPlayingPanel.h"
 #include "Player.h"
 #include "PlayerController.h"
@@ -13,6 +14,7 @@
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QParallelAnimationGroup>
 #include <QPropertyAnimation>
 #include <QPushButton>
@@ -26,7 +28,9 @@ namespace {
 
 constexpr int kWidth = 362;
 constexpr int kHeight = 80;
-constexpr int kRadius = 24;
+// Android's floating bars use the extra-large shape (32dp standalone);
+// at this window's PC height the corners settle at 28.
+constexpr int kRadius = 28;
 
 } // namespace
 
@@ -57,15 +61,17 @@ MiniPlayer::MiniPlayer(AppContext &context, QWidget *parent)
 
     m_cover = new CoverWidget(m_context, this);
     m_cover->setFixedSize(56, 56);
-    m_cover->setCornerRadius(12);
+    m_cover->setCornerRadius(14);
     root->addWidget(m_cover);
 
     auto *text = new QVBoxLayout;
     text->setSpacing(1);
-    m_title = new QLabel(QStringLiteral("Nothing playing"), this);
+    m_title = new ElideLabel(this);
     m_title->setFont(Theme::font(13, QFont::DemiBold));
     m_title->setStyleSheet(QStringLiteral("color:#FFFFFF;"));
-    m_artist = new QLabel(QStringLiteral("Play a song in Moodify"), this);
+    m_title->setText(QStringLiteral("Nothing playing"));
+    m_artist = new ElideLabel(this);
+    m_artist->setText(QStringLiteral("Play a song in Moodify"));
     m_artist->setStyleSheet(QStringLiteral("color:rgba(255,255,255,170); font-size:11px;"));
     m_title->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     m_artist->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
@@ -144,10 +150,24 @@ QToolButton *MiniPlayer::makeButton(const QString &icon, const QString &tooltip,
 
 void MiniPlayer::updateTrack(const Track &track)
 {
+    m_track = track;
     m_title->setText(track.title.isEmpty() ? QStringLiteral("Nothing playing") : track.title);
     m_artist->setText(track.artist);
     m_cover->setCover(track.coverKey, track.color1, track.color2);
     setWindowTitle(QStringLiteral("%1 — %2").arg(track.title, track.artist));
+    refreshGlassBg();
+    update();
+}
+
+void MiniPlayer::refreshGlassBg()
+{
+    m_glassBg = QPixmap();
+    if (m_track.title.isEmpty() || size().isEmpty())
+        return;
+    // The 48px bucket upscaled smoothly over the whole pill is the
+    // blur; the glass tint gradient in paintEvent sits over it.
+    m_glassBg = Theme::coverFor(m_track, 48).scaled(size(), Qt::IgnoreAspectRatio,
+                                                    Qt::SmoothTransformation);
 }
 
 void MiniPlayer::setVideoActive(bool active)
@@ -169,6 +189,8 @@ void MiniPlayer::setVideoActive(bool active)
     // bottom-right corner so it doesn't jump on screen.
     const QPoint bottomRight = rect().bottomRight() + pos();
     setFixedSize(kWidth, active ? kHeight + 192 : kHeight);
+    refreshGlassBg();
+    update();
     if (isVisible())
         move(bottomRight - rect().bottomRight());
 }
@@ -212,14 +234,33 @@ void MiniPlayer::paintEvent(QPaintEvent *event)
 {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
-    // The window is the card: opaque, with its corners masked by roundPopup.
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    // Android glass bar: blurred artwork behind a translucent tint with
+    // a specular rim (Haze shader glass). Here the blurred artwork is
+    // the current cover (see refreshGlassBg); the tint keeps text
+    // legible over bright covers, like Android's tint over its blur.
     const QRectF card = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-    QLinearGradient fill(card.topLeft(), card.bottomRight());
-    fill.setColorAt(0.0, QColor(38, 38, 46));
-    fill.setColorAt(1.0, QColor(22, 22, 28));
-    painter.setBrush(fill);
-    painter.setPen(QPen(QColor(255, 255, 255, 38), 1.0));
+    QPainterPath clip;
+    clip.addRoundedRect(card, kRadius, kRadius);
+    painter.setClipPath(clip);
+    if (!m_glassBg.isNull()) {
+        painter.drawPixmap(card.toRect(), m_glassBg);
+    } else {
+        QLinearGradient fill(card.topLeft(), card.bottomRight());
+        fill.setColorAt(0.0, QColor(38, 38, 46));
+        fill.setColorAt(1.0, QColor(22, 22, 28));
+        painter.fillRect(card, fill);
+    }
+    QLinearGradient tint(card.topLeft(), card.bottomRight());
+    tint.setColorAt(0.0, QColor(18, 18, 26, 118));
+    tint.setColorAt(1.0, QColor(10, 10, 16, 168));
+    painter.fillRect(card, tint);
+    painter.setClipping(false);
+    painter.setPen(QPen(QColor(255, 255, 255, 96), 1.0));
     painter.drawRoundedRect(card, kRadius, kRadius);
+    painter.setPen(QPen(QColor(255, 255, 255, 150), 1.0));
+    painter.drawLine(QPointF(card.left() + kRadius, card.top() + 1),
+                     QPointF(card.right() - kRadius, card.top() + 1));
     QWidget::paintEvent(event);
 }
 

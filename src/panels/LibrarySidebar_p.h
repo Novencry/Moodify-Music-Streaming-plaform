@@ -66,7 +66,7 @@ public:
             // Light sanded sidebar: white pills with a faint dark edge.
             // Dark-mode sidebar: faint white-glass pills instead.
             QPainterPath path;
-            path.addRoundedRect(QRectF(pill), 12, 12);
+            path.addRoundedRect(QRectF(pill), 16, 16);
             if (Theme::darkMode()) {
                 painter->fillPath(path, QColor(255, 255, 255, selected ? 64 : 34));
                 painter->setPen(QColor(255, 255, 255, 30));
@@ -102,7 +102,7 @@ public:
         const QString subtitleText = index.data(SubtitleRole).toString();
         painter->setFont(Theme::font(13, QFont::DemiBold));
         painter->setPen(Theme::panelText(option.widget));
-        painter->drawText(QRect(x, row.center().y() - 15, width, 18),
+        painter->drawText(QRect(x, row.center().y() - 17, width, 19),
                           Qt::AlignLeft | Qt::AlignVCenter,
                           painter->fontMetrics().elidedText(titleText, Qt::ElideRight, width));
         painter->setFont(Theme::font(11));

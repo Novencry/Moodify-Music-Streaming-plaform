@@ -427,7 +427,7 @@ ArtistPage::ArtistPage(moodify::AppContext &context, const ArtistInfo &artist,
         button->setProperty("chip", true);
         button->setCheckable(true);
         button->setCursor(Qt::PointingHandCursor);
-        button->setFixedHeight(30);
+        button->setFixedHeight(32);
         filters->addWidget(button);
     }
     popularReleases->setChecked(true);

@@ -55,11 +55,11 @@ ModalDialog::ModalDialog(const QString &title, const QString &message, Mode mode
     QFrame *card = makeCard(this);
     m_card = card;
     auto *layout = new QVBoxLayout(card);
-    layout->setContentsMargins(22, 20, 22, 20);
-    layout->setSpacing(12);
+    layout->setContentsMargins(24, 24, 24, 24);
+    layout->setSpacing(16);
 
     auto *titleLabel = new QLabel(title, card);
-    titleLabel->setFont(Theme::font(17, QFont::DemiBold));
+    titleLabel->setFont(Theme::font(20, QFont::Bold));
     layout->addWidget(titleLabel);
 
     if (!message.isEmpty()) {

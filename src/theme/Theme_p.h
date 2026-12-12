@@ -33,7 +33,9 @@ inline constexpr const char *kClipRadiusProperty = "moodifyClipRadius";
 // top-level windows (a per-pixel translucent window repaints unreliably on
 // Windows); a rounded window mask clips the square corners instead, while
 // the QSS border-radius only rounds the painted frame.
-inline constexpr int kMenuRadius = 16;
-inline constexpr int kComboPopupRadius = 10;
+// Android (M3 expressive) radii: overflow menus use the large shape
+// (24dp) and combo popups the small shape (12dp).
+inline constexpr int kMenuRadius = 24;
+inline constexpr int kComboPopupRadius = 12;
 
 } // namespace Theme::detail

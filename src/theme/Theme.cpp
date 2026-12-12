@@ -24,6 +24,7 @@
 #include <QTranslator>
 #include <QVariantAnimation>
 #include <QWheelEvent>
+#include <QFontDatabase>
 #include <QFontMetrics>
 #include <QHash>
 #include <QSettings>
@@ -534,7 +535,14 @@ QFont font(int pixelSize, QFont::Weight weight)
     if (cached != cache.constEnd())
         return cached.value();
 
-    QFont f(QStringLiteral("Segoe UI"));
+    // Poppins matches the Android app's typeface (single weight
+    // file there too; heavier weights are synthesized by Qt like
+    // Android synthesizes them). Loaded from the bundled resource;
+    // builds without the exe's resources (unit tests) fall back to
+    // the platform UI font.
+    static const bool bundledFontLoaded =
+        QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/poppins.ttf")) >= 0;
+    QFont f(bundledFontLoaded ? QStringLiteral("Poppins") : QStringLiteral("Segoe UI"));
     f.setStyleHint(QFont::SansSerif);
     f.setPixelSize(scaledPixelSize);
     f.setWeight(weight);

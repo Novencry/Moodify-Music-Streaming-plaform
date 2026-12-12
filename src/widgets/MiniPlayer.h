@@ -2,9 +2,11 @@
 
 #include "Track.h"
 
+#include <QPixmap>
 #include <QWidget>
 
 class CoverWidget;
+class ElideLabel;
 class VideoSurfaceWidget;
 class QLabel;
 class QPushButton;
@@ -43,6 +45,7 @@ protected:
 private:
     void updateTrack(const Track &track);
     void updatePlayback(bool playing);
+    void refreshGlassBg();
     QToolButton *makeButton(const QString &icon, const QString &tooltip, int size = 18);
     void placeDefault();
     void setVideoActive(bool active);
@@ -51,11 +54,15 @@ private:
     CoverWidget *m_cover = nullptr;
     VideoSurfaceWidget *m_videoSurface = nullptr;
     bool m_sinkConnected = false;
-    QLabel *m_title = nullptr;
-    QLabel *m_artist = nullptr;
+    ElideLabel *m_title = nullptr;
+    ElideLabel *m_artist = nullptr;
     QPushButton *m_playPause = nullptr;
     QParallelAnimationGroup *m_openAnim = nullptr;
     bool m_hasPlaced = false;
+    Track m_track;
+    // Blurred artwork (48px bucket upscaled) painted under the glass
+    // tint in paintEvent, regenerated per track/window height.
+    QPixmap m_glassBg;
 };
 
 } // namespace moodify

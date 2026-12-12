@@ -35,6 +35,15 @@ MediaCardWidget::MediaCardWidget(moodify::AppContext &context, QWidget *parent)
                 m_hoverProgress = value.toReal();
                 update();
             });
+
+    m_pressAnimation = new QVariantAnimation(this);
+    m_pressAnimation->setDuration(180);
+    m_pressAnimation->setEasingCurve(Theme::easeOutQuint());
+    connect(m_pressAnimation, &QVariantAnimation::valueChanged, this,
+            [this](const QVariant &value) {
+                m_pressProgress = value.toReal();
+                update();
+            });
     connect(&m_context.artworkCache, &ArtworkCache::artworkReady, this,
             [this](const QString &key) {
                 if (key == m_data.coverKey
@@ -56,6 +65,18 @@ void MediaCardWidget::animateHover(bool hovered)
     m_hoverAnimation->setStartValue(m_hoverProgress);
     m_hoverAnimation->setEndValue(hovered ? 1.0 : 0.0);
     m_hoverAnimation->start();
+}
+
+void MediaCardWidget::animatePress(bool pressed)
+{
+    if (!m_pressAnimation)
+        return;
+    m_pressAnimation->stop();
+    m_pressAnimation->setDuration(
+        Theme::scaledDuration(180, m_pressProgress, pressed ? 1.0 : 0.0));
+    m_pressAnimation->setStartValue(m_pressProgress);
+    m_pressAnimation->setEndValue(pressed ? 1.0 : 0.0);
+    m_pressAnimation->start();
 }
 
 void MediaCardWidget::setData(const CardData &data)
@@ -87,7 +108,7 @@ QRect MediaCardWidget::coverRect() const
 QRect MediaCardWidget::playButtonRect() const
 {
     const QRect cover = coverRect();
-    const int diameter = 42;
+    const int diameter = 38;
     return QRect(cover.right() - diameter + 2, cover.bottom() - diameter + 2, diameter, diameter);
 }
 
@@ -96,6 +117,14 @@ void MediaCardWidget::paintEvent(QPaintEvent *)
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setRenderHint(QPainter::SmoothPixmapTransform);
+
+    // Android press feedback: scale the whole card toward its center.
+    const qreal pressScale = 1.0 - 0.04 * m_pressProgress;
+    if (pressScale < 0.999) {
+        painter.translate(width() / 2.0, height() / 2.0);
+        painter.scale(pressScale, pressScale);
+        painter.translate(-width() / 2.0, -height() / 2.0);
+    }
 
     const qreal hover = m_hoverProgress;
     const QColor cardColor = Theme::card();
@@ -113,7 +142,7 @@ void MediaCardWidget::paintEvent(QPaintEvent *)
     glass.setColorAt(1.0, baseColor);
     painter.setPen(Qt::NoPen);
     painter.setBrush(glass);
-    painter.drawRoundedRect(QRectF(rect()).adjusted(0, 0, -1, -1), 12, 12);
+    painter.drawRoundedRect(QRectF(rect()).adjusted(0, 0, -1, -1), 16, 16);
     painter.setPen(QColor(255, 255, 255, 26));
     painter.drawLine(rect().left() + 10, rect().top() + 1, rect().right() - 10,
                      rect().top() + 1);
@@ -127,11 +156,29 @@ void MediaCardWidget::paintEvent(QPaintEvent *)
         m_coverCacheSize = requestedSize;
     }
     const QPixmap &artwork = m_coverCache;
+    // Android grid artwork carries a tinted elevation shadow (ambient
+    // primary @0.28, spot @0.38): a soft halo of the artwork's own
+    // blurred colors peeking out from behind the cover does the same
+    // job here (the 32px bucket upscaled smoothly is the blur).
+    {
+        const QPixmap glow = Theme::cover(m_data.coverKey, m_data.color1, m_data.color2, 32);
+        const QRect glowRect = cover.adjusted(-7, -7, 7, 7);
+        QPainterPath glowClip;
+        if (m_data.circular)
+            glowClip.addEllipse(QRectF(glowRect));
+        else
+            glowClip.addRoundedRect(QRectF(glowRect), 22, 22);
+        painter.save();
+        painter.setOpacity(0.5);
+        painter.setClipPath(glowClip);
+        painter.drawPixmap(glowRect, glow);
+        painter.restore();
+    }
     QPainterPath clip;
     if (m_data.circular)
         clip.addEllipse(QRectF(cover));
     else
-        clip.addRoundedRect(QRectF(cover), 10, 10);
+        clip.addRoundedRect(QRectF(cover), 16, 16);
     painter.save();
     painter.setClipPath(clip);
     const int zoom = int(6 * hover);
@@ -147,9 +194,11 @@ void MediaCardWidget::paintEvent(QPaintEvent *)
         painter.save();
         painter.setOpacity(hover);
         painter.setPen(Qt::NoPen);
-        painter.setBrush(Theme::green());
+        // Android's overlay play button: surface-colored circle with a
+        // contrasting glyph (not the accent fill used for hero buttons).
+        painter.setBrush(QColor(255, 255, 255, 240));
         painter.drawEllipse(button);
-        const QPixmap icon = Theme::iconPixmap(QStringLiteral("play"), Qt::black, 18);
+        const QPixmap icon = Theme::iconPixmap(QStringLiteral("play"), Qt::black, 20);
         painter.drawPixmap(button.center() - QPoint(icon.width() / 2, icon.height() / 2), icon);
         painter.restore();
     }
@@ -191,9 +240,17 @@ void MediaCardWidget::leaveEvent(QEvent *event)
     QWidget::leaveEvent(event);
 }
 
+void MediaCardWidget::mousePressEvent(QMouseEvent *event)
+{
+    if (event->button() == Qt::LeftButton)
+        animatePress(true);
+    QWidget::mousePressEvent(event);
+}
+
 void MediaCardWidget::mouseReleaseEvent(QMouseEvent *event)
 {
     if (event->button() == Qt::LeftButton) {
+        animatePress(false);
         // The activation handlers may synchronously rebuild the parent row
         // (e.g. play history changed -> Recently played rebuild), deleting
         // this card while its release handler is still on the stack.

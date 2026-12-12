@@ -149,16 +149,56 @@ QImage artworkBackdrop(const QImage &art, const QSize &targetSize)
     QImage full = small.scaled(targetSize, Qt::KeepAspectRatioByExpanding,
                                Qt::SmoothTransformation);
 
+    // Android BLUR_GRADIENT ("player background" in the Android app):
+    // the heavily blurred artwork (48dp blur there, the 12px upscale
+    // here) carries a vertical gradient built from the artwork's own
+    // comfortable colors at alphas .55/.48/.42/.38/.35 (stops
+    // 0/.2/.5/.8/1) over a flat black 0.05. The average of the tiny
+    // image is the seed color; the lower stops darken toward black.
+    QColor seed(0x59, 0x59, 0x59);
+    {
+        double r = 0, g = 0, b = 0;
+        int count = 0;
+        for (int y = 0; y < small.height(); ++y) {
+            for (int x = 0; x < small.width(); ++x) {
+                const QColor c = small.pixelColor(x, y);
+                r += c.redF(); g += c.greenF(); b += c.blueF(); ++count;
+            }
+        }
+        if (count > 0)
+            seed = QColor::fromRgbF(r / count, g / count, b / count);
+        int h, s, v;
+        seed.getHsv(&h, &s, &v);
+        // ensureComfortableColor (Android): saturation >= 0.32, value
+        // clamped to 0.15..0.58 so white text stays readable.
+        s = qMax(s, int(0.32 * 255));
+        v = qBound(int(0.15 * 255), v, int(0.58 * 255));
+        seed = QColor::fromHsv(h, s, v);
+    }
+    const auto mixTo = [](const QColor &from, const QColor &to, qreal t, int alpha) {
+        QColor result(int(from.red() + (to.red() - from.red()) * t),
+                      int(from.green() + (to.green() - from.green()) * t),
+                      int(from.blue() + (to.blue() - from.blue()) * t));
+        result.setAlpha(alpha);
+        return result;
+    };
+    const QColor black(0, 0, 0);
+    const QColor c1 = mixTo(seed, black, 0.30, 107); // 0.42 * 255
+    const QColor c2 = mixTo(seed, black, 0.60, 89);  // 0.35 * 255
+
     QPainter painter(&full);
     QLinearGradient shade(0, 0, 0, full.height());
-    shade.setColorAt(0.0, QColor(0, 0, 0, 105));
-    shade.setColorAt(0.55, QColor(0, 0, 0, 80));
-    shade.setColorAt(1.0, QColor(0, 0, 0, 165));
+    shade.setColorAt(0.0, mixTo(seed, seed, 0.0, 140));              // c0 @ .55
+    shade.setColorAt(0.2, mixTo(seed, c1, 0.3, 122));                // lerp(c0,c1,.3) @ .48
+    shade.setColorAt(0.5, c1);                                       // c1 @ .42
+    shade.setColorAt(0.8, mixTo(c1, c2, 0.6, 97));                   // lerp(c1,c2,.6) @ .38
+    shade.setColorAt(1.0, c2);                                       // c2 @ .35
     painter.fillRect(full.rect(), shade);
+    painter.fillRect(full.rect(), QColor(0, 0, 0, 13)); // flat black @ .05
     QRadialGradient vignette(QPointF(full.width() / 2.0, full.height() / 2.0),
                              qMax(full.width(), full.height()) * 0.75);
     vignette.setColorAt(0.55, QColor(0, 0, 0, 0));
-    vignette.setColorAt(1.0, QColor(0, 0, 0, 140));
+    vignette.setColorAt(1.0, QColor(0, 0, 0, 100));
     painter.fillRect(full.rect(), vignette);
     painter.end();
     return full;

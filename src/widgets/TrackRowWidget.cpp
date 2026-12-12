@@ -84,11 +84,11 @@ void TrackRowWidget::paintEvent(QPaintEvent *)
         if (sanded) {
             painter.setBrush(QColor(255, 255, 255, int(125 + 45 * hover)));
             painter.setPen(QColor(0, 0, 0, 26));
-            painter.drawRoundedRect(QRectF(pill), 10, 10);
+            painter.drawRoundedRect(QRectF(pill), 20, 20);
         } else {
             painter.setPen(Qt::NoPen);
             painter.setBrush(QColor(0, 0, 0, int(20 + 14 * hover)));
-            painter.drawRoundedRect(QRectF(pill), 10, 10);
+            painter.drawRoundedRect(QRectF(pill), 20, 20);
             painter.setPen(QColor(255, 255, 255, int(18 + 22 * hover)));
             painter.drawLine(pill.left() + 10, pill.top() + 1, pill.right() - 10,
                              pill.top() + 1);
@@ -125,7 +125,7 @@ void TrackRowWidget::paintEvent(QPaintEvent *)
     if (m_showCover) {
         const QRect cover(x, centerY - 20, 40, 40);
         QPainterPath clip;
-        clip.addRoundedRect(QRectF(cover), 4, 4);
+        clip.addRoundedRect(QRectF(cover), 8, 8);
         painter.save();
         painter.setClipPath(clip);
         if (m_coverCache.isNull())

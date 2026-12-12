@@ -169,20 +169,20 @@ void WrappedPage::exportSummaryCard()
 
     const QRectF margin(72, 64, 936, 952);
     painter.setPen(Qt::white);
-    QFont titleFont(QStringLiteral("Segoe UI"));
+    QFont titleFont(QStringLiteral("Poppins"));
     titleFont.setPixelSize(44);
     titleFont.setWeight(QFont::Bold);
     painter.setFont(titleFont);
     painter.drawText(margin.topLeft(), QStringLiteral("MOODIFY WRAPPED %1").arg(m_data.year));
 
     const qint64 minutes = m_data.totalListenedSec / 60;
-    QFont bigFont(QStringLiteral("Segoe UI"));
+    QFont bigFont(QStringLiteral("Poppins"));
     bigFont.setPixelSize(120);
     bigFont.setWeight(QFont::Black);
     painter.setFont(bigFont);
     painter.drawText(QRectF(margin.left(), 220, margin.width(), 160),
                      QStringLiteral("%1").arg(QLocale::system().toString(minutes)));
-    QFont subFont(QStringLiteral("Segoe UI"));
+    QFont subFont(QStringLiteral("Poppins"));
     subFont.setPixelSize(40);
     painter.setFont(subFont);
     painter.setPen(QColor(0xC6, 0xC6, 0xD2));
@@ -192,7 +192,7 @@ void WrappedPage::exportSummaryCard()
     qreal y = 540;
     const auto drawLine = [&painter, margin, &y](const QString &text) {
         painter.setPen(Qt::white);
-        QFont font(QStringLiteral("Segoe UI"));
+        QFont font(QStringLiteral("Poppins"));
         font.setPixelSize(42);
         painter.setFont(font);
         const QRectF rect(margin.left(), y, margin.width(), 60);

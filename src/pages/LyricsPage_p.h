@@ -134,7 +134,23 @@ protected:
         const int insetY = int(m_pixelSize * 0.21);
         const QRect textRect = rect().adjusted(2 + m_xOffset, insetY, -2 + m_xOffset, -insetY);
         if (!m_karaoke) {
-            painter.setPen(m_hover ? m_hoverColor : m_color);
+            const QColor lineColor = m_hover ? m_hoverColor : m_color;
+            if (m_blurRadius > 0.5) {
+                // Soft focus for distant lines (Android blurs them):
+                // a real QGraphicsBlurEffect crashed during playback
+                // (see setBlurRadius), so overdraw the glyphs at small
+                // offsets with a quarter-alpha pen instead.
+                QColor soft = lineColor;
+                soft.setAlpha(qMax(1, lineColor.alpha() / 4));
+                painter.setPen(soft);
+                const int step = qBound(1, int(m_blurRadius + 0.5), 3);
+                for (const QPoint offset :
+                     {QPoint(-step, 0), QPoint(step, 0), QPoint(0, -step), QPoint(0, step)}) {
+                    painter.drawText(textRect.translated(offset),
+                                     Qt::TextWordWrap | m_alignment, m_text);
+                }
+            }
+            painter.setPen(lineColor);
             painter.drawText(textRect, Qt::TextWordWrap | m_alignment, m_text);
             return;
         }

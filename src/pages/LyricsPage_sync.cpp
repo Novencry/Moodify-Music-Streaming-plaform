@@ -284,22 +284,20 @@ void LyricsPage::applyLineStyle(int index)
 
 
 
-    // ivLyrics depth cue: full strength on the active line, then a
-    // gentle alpha falloff with distance (their blur ramp is expressed
-    // as alpha here — see LyricLine::setBlurRadius for why real blur
-    // effects are off the table).
+    // Android lyrics depth cue: full strength on the active line, then
+    // a distance fade toward ~0.10 alpha with a matching blur ramp
+    // (d1=2, d2=5, far=12 there; compressed here for desktop text sizes
+    // — see LyricLine::setBlurRadius for how the soft focus is faked).
     int alpha = 150;
     qreal blurRadius = 0.0;
     if (m_activeLine >= 0) {
         const int distance = qAbs(index - m_activeLine);
         alpha = distance == 0 ? 255
                 : distance == 1 ? 148
-                : distance == 2 ? 112
-                : distance == 3 ? 92
-                                : 78;
-        // (Blur removed — see LyricLine::setBlurRadius; alpha dimming
-        // above carries the distance cue.)
-        blurRadius = distance == 1 ? 1.4 : distance == 2 ? 2.6 : 0.0;
+                : distance == 2 ? 89
+                : distance == 3 ? 56
+                                : 36;
+        blurRadius = distance == 1 ? 1.4 : distance == 2 ? 2.6 : distance == 3 ? 3.8 : 0.0;
     }
     m_lines.at(index)->setKaraoke(index == m_activeLine && m_hasTiming);
     m_lines.at(index)->setBlurRadius(blurRadius);

@@ -1,0 +1,10 @@
+Poppins (poppins.ttf in this folder) is licensed under the SIL Open
+Font License, Version 1.1.
+
+Copyright 2020 The Poppins Project Authors
+(https://github.com/googlefonts/poppins), Indian Type Foundry.
+
+The full license text is available at https://openfontlicense.org -
+the font may be embedded and redistributed under that license; this
+bundled copy is unmodified upstream (the same file the Android app
+ships).
