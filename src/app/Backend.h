@@ -72,7 +72,7 @@ public:
     DownloadManager *downloads();
     // RSS podcast subscriptions (lazy, like discord()).
     PodcastClient *podcasts();
-    // Always-on anonymous diagnostics (lazy, like discord()).
+    // Crash reporting (lazy, like discord()).
     DiagnosticsReporter *diagnostics();
     // Keyless recommendation feeds (Deezer radio / iTunes search) for
     // Discover Weekly (lazy, like discord()).
@@ -90,6 +90,11 @@ public:
     // Together listening sessions (lazy, like discord()).
     TogetherSession *together();
     QNetworkAccessManager *network() const { return m_network; }
+
+signals:
+    // A Discord user asked to join the listening session; the main
+    // window asks the host and answers through discord()->replyJoinRequest().
+    void discordJoinRequested(const QString &userId, const QString &username);
 
 private:
     explicit Backend(QObject *parent = nullptr);

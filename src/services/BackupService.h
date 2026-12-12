@@ -27,6 +27,7 @@ public:
     static BackupResult stageRestore(const QString &zipPath);
     static bool applyPendingRestoreIfAny();
     static QString pendingRestoreDirectory();
+    static bool isSensitiveSettingsKey(const QString &key);
 };
 
 } // namespace moodify

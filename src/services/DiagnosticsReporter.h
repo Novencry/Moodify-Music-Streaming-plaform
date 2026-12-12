@@ -2,6 +2,7 @@
 
 #include <QJsonObject>
 #include <QObject>
+#include <QLatin1String>
 #include <QString>
 
 class QNetworkAccessManager;
@@ -10,15 +11,15 @@ namespace moodify {
 
 class LocalLibrary;
 
-// Always-on diagnostics: collects an anonymous operational snapshot
-// (versions, device/OS facts, startup + crash flags, scrubbed log
-// tail, aggregate counts — never track titles, history contents, or
-// file paths beyond scrubbed log lines) and sends it to the configured
-// diagnostics endpoint. There is deliberately no on/off setting;
-// Settings carries a read-only disclosure row instead. With no
-// endpoint configured (build-time MOODIFY_DIAGNOSTICS_URL, the
-// MOODIFY_DIAGNOSTICS_ENDPOINT env var, or the
-// moodify/diagnostics/endpoint setting), reports queue locally in
+// Crash reporting: after a session that did not exit cleanly, collects
+// an operational snapshot (versions, device/OS facts, aggregate counts,
+// install id, the scrubbed tail of the app log, the crash stack) and
+// sends it to the configured diagnostics endpoint. The log tail can
+// contain song titles and searches. Nothing is sent after a clean
+// session, and the "Send crash reports" setting (default on) turns
+// sending off entirely. With no endpoint configured (build-time
+// MOODIFY_DIAGNOSTICS_URL, the MOODIFY_DIAGNOSTICS_ENDPOINT env var, or
+// the moodify/diagnostics/endpoint setting), reports queue locally in
 // <app-data>/diagnostics-outbox and flush when an endpoint appears.
 class DiagnosticsReporter : public QObject
 {
@@ -26,6 +27,9 @@ class DiagnosticsReporter : public QObject
 public:
     explicit DiagnosticsReporter(QNetworkAccessManager *network, LocalLibrary *library,
                                  QObject *parent = nullptr);
+
+    static constexpr QLatin1String kSendCrashReportsKey{"moodify/diagnostics/sendCrashReports"};
+    static bool crashReportsEnabled();
 
     QJsonObject collectSnapshot() const;
     QString outboxDirectory() const;

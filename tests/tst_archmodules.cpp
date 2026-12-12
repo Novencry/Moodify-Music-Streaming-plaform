@@ -14,6 +14,8 @@
 #include <QJsonObject>
 #include <QStandardPaths>
 #include <QNetworkAccessManager>
+#include <QTemporaryDir>
+#include <QUrl>
 
 namespace {
 
@@ -340,6 +342,79 @@ module.exports = {
         const QString folder = ArchModuleManager::modulesDir() + QLatin1Char('/')
             + QFileInfo(packagePath).completeBaseName();
         QDir(folder).removeRecursively();
+    }
+
+    void bridgeRejectsFileScheme()
+    {
+        const QString dir = ArchModuleManager::modulesDir() + QStringLiteral("/bridge-file-scheme");
+        QVERIFY(QDir().mkpath(dir));
+        const QString secretPath = QDir::tempPath() + QStringLiteral("/moodify-bridge-secret.txt");
+        QVERIFY(writeFile(secretPath, QByteArrayLiteral("local secret")));
+        const QString fileUrl = QUrl::fromLocalFile(secretPath).toString();
+        QVERIFY(writeFile(dir + QStringLiteral("/manifest.json"),
+                          QByteArrayLiteral("{\"id\":\"bridge-file-scheme\",\"name\":\"Bridge\",\"version\":\"1.0\"}")));
+        const QString script = QStringLiteral("module.exports={getLyrics:function(t){var r=httpGet(")
+            + QString::fromUtf8(QJsonDocument(QJsonArray{fileUrl})
+                                    .toJson(QJsonDocument::Compact).mid(1).chopped(1))
+            + QStringLiteral(");return r.ok?('LEAK:'+r.body):('blocked:'+r.status+':'+r.error);}};");
+        QVERIFY(writeFile(dir + QStringLiteral("/index.js"), script.toUtf8()));
+
+        QNetworkAccessManager net;
+        ArchModuleManager manager(&net);
+        QCOMPARE(manager.modules().size(), 1);
+        QVERIFY2(manager.modules().first().loaded, qPrintable(manager.modules().first().loadError));
+
+        Track track;
+        track.title = QStringLiteral("x");
+        QString lyrics;
+        QString provider;
+        QVERIFY(manager.getLyrics(track, lyrics, provider));
+        QVERIFY2(lyrics.startsWith(QStringLiteral("blocked:0:")), qPrintable(lyrics));
+        QVERIFY(!lyrics.contains(QStringLiteral("local secret")));
+
+        QFile::remove(secretPath);
+        QVERIFY(QDir(dir).removeRecursively());
+    }
+
+    void manifestEntryTraversalIsRejected()
+    {
+        const QString dir = ArchModuleManager::modulesDir() + QStringLiteral("/traversal-entry");
+        QVERIFY(QDir().mkpath(dir));
+        const QString outside = QFileInfo(ArchModuleManager::modulesDir()).absolutePath()
+            + QStringLiteral("/moodify-escape.js");
+        QVERIFY(writeFile(outside, QByteArrayLiteral("module.exports={};")));
+        QVERIFY(writeFile(dir + QStringLiteral("/manifest.json"),
+                          QByteArrayLiteral("{\"id\":\"traversal-entry\",\"main\":\"../../moodify-escape.js\"}")));
+
+        QNetworkAccessManager net;
+        ArchModuleManager manager(&net);
+        QCOMPARE(manager.modules().size(), 1);
+        QVERIFY(!manager.modules().first().loaded);
+        QVERIFY(manager.modules().first().loadError.contains(QStringLiteral("not allowed")));
+
+        QFile::remove(outside);
+        QVERIFY(QDir(dir).removeRecursively());
+    }
+
+    void archFileWithEmptyBaseNameDoesNotWipeModulesDir()
+    {
+        const QString modulesDir = ArchModuleManager::modulesDir();
+        const QString keeper = modulesDir + QStringLiteral("/keeper-module");
+        QVERIFY(QDir().mkpath(keeper));
+        QVERIFY(writeFile(keeper + QStringLiteral("/marker.txt"), QByteArrayLiteral("keep")));
+        QTemporaryDir source;
+        QVERIFY(source.isValid());
+        const QString archPath = source.path() + QStringLiteral("/.arch");
+        QVERIFY(writeFile(archPath, QByteArrayLiteral("PK")));
+
+        QNetworkAccessManager net;
+        ArchModuleManager manager(&net);
+        QString error;
+        QVERIFY(!manager.importModuleFile(archPath, &error));
+        QVERIFY(!error.isEmpty());
+        QVERIFY(QFile::exists(keeper + QStringLiteral("/marker.txt")));
+
+        QVERIFY(QDir(keeper).removeRecursively());
     }
 
     void missingModuleDirIsNotFatal()

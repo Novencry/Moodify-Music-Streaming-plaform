@@ -1,7 +1,11 @@
 #include "DownloadManager.h"
 #include "LocalLibrary.h"
+#include "YtDlp.h"
 
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QStandardPaths>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -39,6 +43,11 @@ class TestDownloads : public QObject
     Q_OBJECT
 
 private slots:
+    void initTestCase()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+    }
+
     void localFilesRecordSynchronously()
     {
         QTemporaryDir dir;
@@ -98,6 +107,79 @@ private slots:
 
         QVERIFY(manager.removeAllDownloads());
         QVERIFY(library.downloads().isEmpty());
+    }
+
+    void removeDeletesOfflineDirFile()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        LocalLibrary library(dir.path() + QStringLiteral("/moodify.db"));
+        DownloadManager manager(&library);
+
+        QDir().mkpath(YtDlp::offlineDir());
+        const QString path = YtDlp::offlineDir() + QStringLiteral("/rm1234.q3.m4a");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("fake-audio-bytes");
+        file.close();
+
+        const Track track = makeTrack("Offline", "A", path);
+        manager.downloadTrack(track, 0);
+        QCOMPARE(library.downloads().first().track.localFile, path);
+
+        QVERIFY(manager.removeDownload(track));
+        QVERIFY(!QFile::exists(path));
+        QVERIFY(!library.isDownloaded(track));
+    }
+
+    void cacheFilesMoveIntoOfflineDirWhenRecorded()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        LocalLibrary library(dir.path() + QStringLiteral("/moodify.db"));
+
+        QDir().mkpath(YtDlp::cacheDir());
+        const QString cached = YtDlp::cacheDir() + QStringLiteral("/mv1234.q3.m4a");
+        QFile file(cached);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("fake-audio-bytes");
+        file.close();
+
+        {
+            DownloadManager manager(&library);
+            manager.downloadTrack(makeTrack("Moved", "A", cached), 0);
+        }
+        const QString stored = library.downloads().first().track.localFile;
+        QVERIFY(!QFile::exists(cached));
+        QVERIFY(QFile::exists(stored));
+        QVERIFY(!YtDlp::isCacheFile(stored));
+        QFile::remove(stored);
+    }
+
+    void constructionMigratesRecordsPointingIntoCache()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        LocalLibrary library(dir.path() + QStringLiteral("/moodify.db"));
+
+        QDir().mkpath(YtDlp::cacheDir());
+        const QString cached = YtDlp::cacheDir() + QStringLiteral("/mg1234.q3.m4a");
+        QFile file(cached);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("fake-audio-bytes");
+        file.close();
+        const Track track = makeTrack("Legacy", "A");
+        QVERIFY(library.recordDownload(track, cached, 4));
+
+        DownloadManager manager(&library);
+
+        const QVector<DownloadRecord> records = library.downloads();
+        QCOMPARE(records.size(), 1);
+        QCOMPARE(records.first().playlistId, 4);
+        QVERIFY(!YtDlp::isCacheFile(records.first().track.localFile));
+        QVERIFY(QFile::exists(records.first().track.localFile));
+        QVERIFY(!QFile::exists(cached));
+        QFile::remove(records.first().track.localFile);
     }
 
     void recordDownloadUpserts()

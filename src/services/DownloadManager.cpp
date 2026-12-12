@@ -9,17 +9,20 @@
 namespace moodify {
 namespace {
 
-// Only files inside YtDlp's cache directory are deleted on removal:
-// downloaded records may point at the user's own local files there.
-bool deleteIfInCache(const QString &localFile)
+// Only files inside YtDlp's offline and cache directories are deleted
+// on removal: downloaded records may point at the user's own local
+// files elsewhere. The cache dir stays listed for records written
+// before downloads moved to the offline dir.
+bool deleteIfManaged(const QString &localFile)
 {
     if (localFile.isEmpty() || !QFile::exists(localFile))
         return false;
-    const QString cacheDir = QDir::cleanPath(YtDlp::cacheDir());
     const QString path = QDir::cleanPath(QFileInfo(localFile).absoluteFilePath());
-    if (!path.startsWith(cacheDir + QLatin1Char('/'), Qt::CaseInsensitive))
-        return false;
-    return QFile::remove(path);
+    for (const QString &dirPath : {YtDlp::offlineDir(), YtDlp::cacheDir()}) {
+        if (path.startsWith(QDir::cleanPath(dirPath) + QLatin1Char('/'), Qt::CaseInsensitive))
+            return QFile::remove(path);
+    }
+    return false;
 }
 
 } // namespace
@@ -29,11 +32,11 @@ DownloadManager::DownloadManager(LocalLibrary *library, QObject *parent)
     , m_library(library ? library : LocalLibrary::instance())
 {
     m_fetcher = new YtDlp(this);
-    connect(m_fetcher, &YtDlp::audioReady, this, [this](const Track &track, const QString &filePath) {
-        const Track stored = track.localFile.isEmpty() && !filePath.isEmpty()
-            ? [&] { Track copy = track; copy.localFile = filePath; return copy; }()
-            : track;
-        m_library->recordDownload(stored, filePath, m_activeJob.playlistId);
+    m_fetcher->setOfflineStorage(true);
+    migrateCachedDownloads();
+    connect(m_fetcher, &YtDlp::audioReady, this, [this](const Track &track, const QString &cachedPath) {
+        const QString filePath = YtDlp::moveToOfflineDir(cachedPath);
+        m_library->recordDownload(track, filePath, m_activeJob.playlistId);
         emit downloadsChanged();
         finishOne();
     });
@@ -41,6 +44,16 @@ DownloadManager::DownloadManager(LocalLibrary *library, QObject *parent)
         emit downloadFailed(track.title, error);
         finishOne();
     });
+}
+
+void DownloadManager::migrateCachedDownloads()
+{
+    const QVector<DownloadRecord> records = m_library->downloads();
+    for (const DownloadRecord &record : records) {
+        const QString moved = YtDlp::moveToOfflineDir(record.track.localFile);
+        if (moved != record.track.localFile)
+            m_library->recordDownload(record.track, moved, record.playlistId);
+    }
 }
 
 void DownloadManager::downloadTracks(const QVector<Track> &tracks, int playlistId)
@@ -60,7 +73,7 @@ void DownloadManager::downloadTrack(const Track &track, int playlistId)
     ++m_total;
     // Already on disk locally: recording it is the whole job.
     if (!track.localFile.isEmpty() && QFile::exists(track.localFile)) {
-        m_library->recordDownload(track, track.localFile, playlistId);
+        m_library->recordDownload(track, YtDlp::moveToOfflineDir(track.localFile), playlistId);
         ++m_completed;
         emit progressChanged(m_completed, m_total);
         emit downloadsChanged();
@@ -90,7 +103,7 @@ bool DownloadManager::removeDownload(const Track &track)
     for (const DownloadRecord &record : records) {
         if (trackKey(record.track) == trackKey(track)) {
             found = true;
-            deleteIfInCache(record.track.localFile);
+            deleteIfManaged(record.track.localFile);
             break;
         }
     }
@@ -116,7 +129,7 @@ bool DownloadManager::removeAllDownloads()
 {
     const QVector<DownloadRecord> records = m_library->downloads();
     for (const DownloadRecord &record : records)
-        deleteIfInCache(record.track.localFile);
+        deleteIfManaged(record.track.localFile);
     m_library->removeAllDownloads();
     emit downloadsChanged();
     return !records.isEmpty();
@@ -128,7 +141,7 @@ void DownloadManager::startNext()
         return;
     m_activeJob = m_queue.dequeue();
     m_active = true;
-    m_fetcher->fetchAudio(m_activeJob.track, false);
+    m_fetcher->fetchAudio(m_activeJob.track);
 }
 
 void DownloadManager::finishOne()

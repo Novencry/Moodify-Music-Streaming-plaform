@@ -127,8 +127,11 @@ struct StartupTiming {
 
 
 
-void applyStartPage(MainWindow &window)
+void applyStartPage()
 {
+    MainWindow *const window = MainWindow::current();
+    if (!window)
+        return;
     const QString start = qEnvironmentVariable("SPOTIFYCLONE_START");
     if (start.isEmpty())
         return;
@@ -140,7 +143,7 @@ void applyStartPage(MainWindow &window)
     if (kind == QLatin1String("home")) {
         emit navigation->openHomeRequested();
     } else if (kind == QLatin1String("search")) {
-        if (auto *search = window.findChild<QLineEdit *>(QStringLiteral("GlobalSearch"))) {
+        if (auto *search = window->findChild<QLineEdit *>(QStringLiteral("GlobalSearch"))) {
             if (argument.isEmpty()) {
 
 
@@ -165,29 +168,29 @@ void applyStartPage(MainWindow &window)
         PlayerController::instance()->playTrack(track, SampleData::instance().tracks());
         emit navigation->openLyricsRequested();
     } else if (kind == QLatin1String("queue")) {
-        if (auto *panel = window.findChild<NowPlayingPanel *>()) {
+        if (auto *panel = window->findChild<NowPlayingPanel *>()) {
             const Track track = SampleData::instance().tracks().value(0);
             PlayerController::instance()->playTrack(track, SampleData::instance().tracks());
             panel->showQueueView();
         }
     } else if (kind == QLatin1String("podcasts")) {
-        if (auto *sidebar = window.findChild<LibrarySidebar *>())
+        if (auto *sidebar = window->findChild<LibrarySidebar *>())
             emit sidebar->openPodcastsRequested();
     } else if (kind == QLatin1String("liked")) {
-        if (auto *sidebar = window.findChild<LibrarySidebar *>())
+        if (auto *sidebar = window->findChild<LibrarySidebar *>())
             emit sidebar->openLikedSongsRequested();
     } else if (kind == QLatin1String("equalizer") || kind == QLatin1String("eq")) {
-        if (auto *bar = window.findChild<PlayerBar *>())
+        if (auto *bar = window->findChild<PlayerBar *>())
             emit bar->equalizerRequested();
     } else if (kind == QLatin1String("fullscreen")) {
         const Track track = SampleData::instance().tracks().value(0);
         PlayerController::instance()->playTrack(track, SampleData::instance().tracks());
-        if (auto *bar = window.findChild<PlayerBar *>())
+        if (auto *bar = window->findChild<PlayerBar *>())
             emit bar->fullscreenRequested();
     }
 }
 
-void scheduleDeveloperCapture(QApplication &app, MainWindow &window)
+void scheduleDeveloperCapture(QApplication &app)
 {
     const QString screenshotPath = qEnvironmentVariable("SPOTIFYCLONE_SCREENSHOT");
     const bool dump = !qEnvironmentVariableIsEmpty("SPOTIFYCLONE_DUMP");
@@ -195,11 +198,16 @@ void scheduleDeveloperCapture(QApplication &app, MainWindow &window)
         return;
 
     if (!qEnvironmentVariableIsEmpty("SPOTIFYCLONE_START"))
-        QTimer::singleShot(600, &app, [&window] { applyStartPage(window); });
+        QTimer::singleShot(600, &app, [] { applyStartPage(); });
 
     const int configuredDelay = qEnvironmentVariableIntValue("SPOTIFYCLONE_CAPTURE_DELAY");
     const int captureDelay = configuredDelay > 0 ? configuredDelay : 1800;
-    QTimer::singleShot(captureDelay, &app, [&app, &window, screenshotPath, dump] {
+    QTimer::singleShot(captureDelay, &app, [&app, screenshotPath, dump] {
+        MainWindow *const window = MainWindow::current();
+        if (!window) {
+            app.quit();
+            return;
+        }
         if (dump) {
             // SPOTIFYCLONE_DUMP_PATH overrides the output file; the default
             // is geometry.txt in the app-data directory, which works for
@@ -240,11 +248,11 @@ void scheduleDeveloperCapture(QApplication &app, MainWindow &window)
                             walk(childWidget, depth + 1);
                     }
                 };
-                walk(&window, 0);
+                walk(window, 0);
             }
         }
         if (!screenshotPath.isEmpty()) {
-            const QPixmap pixmap = window.grab();
+            const QPixmap pixmap = window->grab();
             const bool saved = pixmap.save(screenshotPath);
             QFile log(screenshotPath + QStringLiteral(".log"));
             if (log.open(QIODevice::WriteOnly))
@@ -582,14 +590,15 @@ int main(int argc, char *argv[])
     AppContext context{backend, playerController, navigation, artworkCache, trackRegistry,
                        sampleData, savedLibrary, localLibrary, userProfile};
 
-    MainWindow window(context);
+    auto *window = new MainWindow(context);
     timing.mark("MainWindow constructed");
-    window.show();
+    window->show();
     timing.mark("window shown");
     QTimer::singleShot(0, &app, [&timing] { timing.mark("first event-loop tick"); });
     if (const QString notice = context.localLibrary.recoveryNotice(); !notice.isEmpty()) {
-        QTimer::singleShot(0, &window, [&window, notice] {
-            ModalDialog::inform(&window, QObject::tr("Library repaired"), notice);
+        QTimer::singleShot(0, &app, [notice] {
+            if (MainWindow *current = MainWindow::current())
+                ModalDialog::inform(current, QObject::tr("Library repaired"), notice);
         });
     }
 
@@ -602,10 +611,12 @@ int main(int argc, char *argv[])
         const QString notificationId = notificationIdFromLaunchArgument(arg);
         if (notificationId.isEmpty())
             continue;
-        QTimer::singleShot(4000, &app, [&window, notificationId] {
-            if (!window.activateNotificationById(notificationId)) {
-                QTimer::singleShot(3000, &window, [&window, notificationId] {
-                    window.activateNotificationById(notificationId);
+        QTimer::singleShot(4000, &app, [&app, notificationId] {
+            MainWindow *const current = MainWindow::current();
+            if (current && !current->activateNotificationById(notificationId)) {
+                QTimer::singleShot(3000, &app, [notificationId] {
+                    if (MainWindow *retry = MainWindow::current())
+                        retry->activateNotificationById(notificationId);
                 });
             }
         });
@@ -620,15 +631,17 @@ int main(int argc, char *argv[])
         QLocalServer::removeServer(instanceServerName);
         if (instanceServer->listen(instanceServerName)) {
             QObject::connect(instanceServer, &QLocalServer::newConnection, &app,
-                    [&instanceServer, &window] {
+                    [&instanceServer] {
                         QLocalSocket *socket = instanceServer->nextPendingConnection();
                         if (!socket)
                             return;
-                        QObject::connect(socket, &QLocalSocket::readyRead, &window,
-                                [socket, &window] {
+                        QObject::connect(socket, &QLocalSocket::readyRead, socket,
+                                [socket] {
                                     const QString payload =
                                         QString::fromUtf8(socket->readAll());
-                                    window.restoreFromTray();
+                                    MainWindow *const window = MainWindow::current();
+                                    if (window)
+                                        window->restoreFromTray();
                                     qInfo() << "Single instance: received forwarded launch";
                                     // A Windows toast click forwards
                                     // --notification-id=<base64url id>; open it
@@ -638,8 +651,8 @@ int main(int argc, char *argv[])
                                                        Qt::SkipEmptyParts)) {
                                         const QString id =
                                             notificationIdFromLaunchArgument(arg.trimmed());
-                                        if (!id.isEmpty())
-                                            window.activateNotificationById(id);
+                                        if (window && !id.isEmpty())
+                                            window->activateNotificationById(id);
                                     }
                                     socket->disconnectFromServer();
                                 });
@@ -658,6 +671,8 @@ int main(int argc, char *argv[])
         });
     }
 
-    scheduleDeveloperCapture(app, window);
-    return app.exec();
+    scheduleDeveloperCapture(app);
+    const int exitCode = app.exec();
+    delete MainWindow::current();
+    return exitCode;
 }

@@ -40,7 +40,7 @@ public:
 
     static QString modulesDir();
 
-    void reloadModules();
+    bool reloadModules();
     bool importModuleFile(const QString &sourcePath, QString *errorOut = nullptr);
     void setModuleEnabled(const QString &moduleId, bool enabled);
     QVector<ArchModuleInfo> modules() const { return m_modules; }
@@ -65,7 +65,7 @@ private:
         QVariantMap androidSettings;
     };
 
-    void clearLoaded();
+    bool clearLoaded();
     bool loadSingleModule(const QString &dirOrFile, LoadedModule &out);
     QVariant callModuleFunction(LoadedModule &mod, const QString &fnName,
                                 const QVariantMap &arg);
@@ -79,6 +79,7 @@ private:
     QNetworkAccessManager *m_net = nullptr;
     QVector<ArchModuleInfo> m_modules;
     QVector<LoadedModule> m_loaded;
+    int m_inFlight = 0;
 };
 
 } // namespace moodify

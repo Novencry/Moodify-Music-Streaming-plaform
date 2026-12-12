@@ -495,9 +495,11 @@ void MainWindow::syncCompactPanels()
 
 void MainWindow::recreateMainWindow()
 {
-    const QRect geo = geometry();
     const bool wasMaximized = isMaximized();
     const bool wasFullScreen = isFullScreen();
+    QRect geo = wasMaximized || wasFullScreen ? normalGeometry() : geometry();
+    if (!geo.isValid())
+        geo = geometry();
     const QString pageClass =
         m_currentPage ? QString::fromLatin1(m_currentPage->metaObject()->className())
                       : QString();

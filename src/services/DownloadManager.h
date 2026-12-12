@@ -42,6 +42,7 @@ private:
 
     void startNext();
     void finishOne();
+    void migrateCachedDownloads();
 
     LocalLibrary *m_library = nullptr;
     YtDlp *m_fetcher = nullptr;

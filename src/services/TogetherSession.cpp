@@ -8,6 +8,7 @@
 #include <QJsonObject>
 #include <QSettings>
 #include <QTimer>
+#include <QUrl>
 #include <QUuid>
 
 namespace moodify {
@@ -40,6 +41,17 @@ QString settingsToken()
     return token.isEmpty() ? kDefaultToken : token;
 }
 
+QString httpArtworkUrl(const QString &candidate)
+{
+    const QUrl url(candidate.trimmed(), QUrl::StrictMode);
+    if (!url.isValid() || url.host().isEmpty())
+        return {};
+    const QString scheme = url.scheme().toLower();
+    if (scheme != QLatin1String("http") && scheme != QLatin1String("https"))
+        return {};
+    return url.toString();
+}
+
 Track trackFromTogether(const QJsonObject &object)
 {
     Track track;
@@ -52,7 +64,7 @@ Track trackFromTogether(const QJsonObject &object)
         names.append(artist.toString());
     track.artist = names.join(QStringLiteral(", "));
     track.durationSec = object.value(QStringLiteral("durationSec")).toInt();
-    track.artworkUrl = object.value(QStringLiteral("thumbnailUrl")).toString();
+    track.artworkUrl = httpArtworkUrl(object.value(QStringLiteral("thumbnailUrl")).toString());
     ensureDisplayData(track);
     return track;
 }
@@ -272,6 +284,18 @@ void TogetherSession::approveParticipant(const QString &participantId, bool appr
     message.insert(QStringLiteral("participantId"), participantId);
     message.insert(QStringLiteral("approved"), approved);
     m_client->sendMessage(message);
+
+    if (!approved)
+        return;
+    for (int i = 0; i < m_participants.size(); ++i) {
+        QJsonObject participant = m_participants[i].toObject();
+        if (participant.value(QStringLiteral("id")).toString() == participantId) {
+            participant.insert(QStringLiteral("isPending"), false);
+            m_participants.replace(i, participant);
+            emit stateChanged();
+            return;
+        }
+    }
 }
 
 void TogetherSession::kickParticipant(const QString &participantId)
@@ -426,9 +450,27 @@ void TogetherSession::applyRoomState(const QJsonObject &state)
     m_applyingRoomState = false;
 }
 
+bool TogetherSession::isKnownApprovedSender(const QJsonObject &message) const
+{
+    const QString senderId = message.value(QStringLiteral("participantId")).toString();
+    // Without a sender id the pending state cannot be checked; the relay
+    // protocol (Android repo) does not guarantee the field.
+    if (senderId.isEmpty())
+        return !m_requireHostApprovalToJoin;
+    for (const QJsonValue &value : m_participants) {
+        const QJsonObject participant = value.toObject();
+        if (participant.value(QStringLiteral("id")).toString() != senderId)
+            continue;
+        return !(m_requireHostApprovalToJoin
+                 && participant.value(QStringLiteral("isPending")).toBool());
+    }
+    return false;
+}
+
 void TogetherSession::onControlRequest(const QJsonObject &message)
 {
-    if (m_role != Role::Host)
+    if (m_role != Role::Host || !m_allowGuestsToControlPlayback
+        || !isKnownApprovedSender(message))
         return;
     const QJsonObject action = message.value(QStringLiteral("action")).toObject();
     const QString type = action.value(QStringLiteral("type")).toString();
@@ -480,7 +522,7 @@ void TogetherSession::onControlRequest(const QJsonObject &message)
 
 void TogetherSession::onAddTrackRequest(const QJsonObject &message)
 {
-    if (m_role != Role::Host || !m_allowGuestsToAddTracks)
+    if (m_role != Role::Host || !m_allowGuestsToAddTracks || !isKnownApprovedSender(message))
         return;
     const Track track = trackFromTogether(message.value(QStringLiteral("track")).toObject());
     if (track.id.isEmpty())

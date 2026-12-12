@@ -17,6 +17,7 @@
 
 const DEFAULT_REPO = "Novencry/Moodify-Music-Streaming-plaform";
 const MAX_BODY_BYTES = 65536;
+const MAX_ISSUE_BODY_CHARS = 60000;
 const WINDOW_MS = 60 * 60 * 1000;
 const MAX_PER_IP_PER_WINDOW = 6;
 
@@ -43,8 +44,12 @@ export default {
     windowHits.push(now);
     hits.set(ip, windowHits);
 
+    const declaredLength = Number(request.headers.get("Content-Length"));
+    if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
+      return new Response("Payload Too Large", { status: 413 });
+    }
     const body = await request.text();
-    if (body.length > MAX_BODY_BYTES) {
+    if (new TextEncoder().encode(body).length > MAX_BODY_BYTES) {
       return new Response("Payload Too Large", { status: 413 });
     }
 
@@ -62,12 +67,20 @@ export default {
     }
 
     const repo = env.GITHUB_REPO || DEFAULT_REPO;
-    const when = new Date((report.collectedSecs || 0) * 1000).toISOString();
-    const title = `Diagnostics ${report.appVersion || "?"} ${when}` +
-      (report.crashedLastSession ? " (crashed last session)" : "");
-    const ghBody =
-      "Automated diagnostics report from the Moodify crash reporter.\n\n" +
-      "```json\n" + JSON.stringify(report, null, 2).slice(0, 60000) + "\n```\n";
+    const collectedSecs = Number(report.collectedSecs);
+    const collected = new Date((Number.isFinite(collectedSecs) ? collectedSecs : 0) * 1000);
+    const when = Number.isNaN(collected.getTime()) ? "unknown-time" : collected.toISOString();
+    const appVersion = String(report.appVersion || "")
+      .replace(/[^0-9.]/g, "")
+      .slice(0, 20) || "?";
+    const title = `Diagnostics ${appVersion} ${when}` +
+      (report.crashedLastSession === true ? " (crashed last session)" : "");
+    const prefix = "Automated diagnostics report from the Moodify crash reporter.\n\n```json\n";
+    const suffix = "\n```\n";
+    const room = MAX_ISSUE_BODY_CHARS - prefix.length - suffix.length;
+    // Backticks are escaped so report text cannot close the code fence.
+    const json = JSON.stringify(report, null, 2).replaceAll("`", "\\u0060");
+    const ghBody = prefix + json.slice(0, room) + suffix;
 
     const ghResp = await fetch(
       `https://api.github.com/repos/${repo}/issues`,

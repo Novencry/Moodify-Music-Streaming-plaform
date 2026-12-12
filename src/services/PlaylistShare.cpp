@@ -3,11 +3,24 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QUrl>
 
 namespace moodify {
 namespace {
 
 constexpr QLatin1String kLinkPrefix("moodify://playlist/");
+constexpr int kMaxLinkChars = 256 * 1024;
+constexpr quint32 kMaxDecodedBytes = 2 * 1024 * 1024;
+constexpr int kMaxSharedTracks = 5000;
+
+QString safeArtworkUrl(const QString &raw)
+{
+    const QUrl url(raw, QUrl::StrictMode);
+    const QString scheme = url.scheme().toLower();
+    if (!url.isValid() || (scheme != QLatin1String("https") && scheme != QLatin1String("http")))
+        return {};
+    return raw;
+}
 
 QJsonObject trackToJson(const SharedPlaylistTrack &track)
 {
@@ -98,7 +111,10 @@ bool sharedPlaylistFromJson(const QByteArray &json, SharedPlaylist *out, QString
 
     SharedPlaylist playlist;
     playlist.title = root.value(QStringLiteral("title")).toString();
-    for (const QJsonValue &value : root.value(QStringLiteral("tracks")).toArray()) {
+    const QJsonArray trackArray = root.value(QStringLiteral("tracks")).toArray();
+    if (trackArray.size() > kMaxSharedTracks)
+        return fail(error, QStringLiteral("playlist has too many tracks"));
+    for (const QJsonValue &value : trackArray) {
         const QJsonObject object = value.toObject();
         SharedPlaylistTrack track;
         track.source = object.value(QStringLiteral("s")).toString();
@@ -107,7 +123,7 @@ bool sharedPlaylistFromJson(const QByteArray &json, SharedPlaylist *out, QString
         track.artist = object.value(QStringLiteral("a")).toString();
         track.album = object.value(QStringLiteral("al")).toString();
         track.durationSec = object.value(QStringLiteral("d")).toInt();
-        track.artworkUrl = object.value(QStringLiteral("art")).toString();
+        track.artworkUrl = safeArtworkUrl(object.value(QStringLiteral("art")).toString());
         if (!track.title.isEmpty())
             playlist.tracks.append(track);
     }
@@ -146,7 +162,10 @@ bool sharedPlaylistFromLinkJson(const QByteArray &json, SharedPlaylist *out, QSt
 
     SharedPlaylist playlist;
     playlist.title = root.value(QStringLiteral("t")).toString();
-    for (const QJsonValue &value : root.value(QStringLiteral("tr")).toArray()) {
+    const QJsonArray trackArray = root.value(QStringLiteral("tr")).toArray();
+    if (trackArray.size() > kMaxSharedTracks)
+        return fail(error, QStringLiteral("playlist has too many tracks"));
+    for (const QJsonValue &value : trackArray) {
         const QJsonArray fields = value.toArray();
         if (fields.size() < 4)
             continue;
@@ -179,6 +198,8 @@ QString encodeShareLink(const SharedPlaylist &playlist)
 bool decodeShareLink(const QString &link, SharedPlaylist *out, QString *error)
 {
     const QString trimmed = link.trimmed();
+    if (trimmed.size() > kMaxLinkChars)
+        return fail(error, QStringLiteral("playlist link is too large"));
     if (!trimmed.startsWith(kLinkPrefix))
         return fail(error, QStringLiteral("not a Moodify playlist link"));
     const auto decoded = QByteArray::fromBase64Encoding(
@@ -187,9 +208,22 @@ bool decodeShareLink(const QString &link, SharedPlaylist *out, QString *error)
     if (decoded.decodingStatus != QByteArray::Base64DecodingStatus::Ok)
         return fail(error, QStringLiteral("corrupt playlist link"));
 
-    QByteArray json = qUncompress(decoded.decoded);
-    if (json.isEmpty())
+    QByteArray json;
+    if (decoded.decoded.startsWith('{')) {
         json = decoded.decoded; // legacy v1: uncompressed JSON payload
+    } else {
+        if (decoded.decoded.size() < 4)
+            return fail(error, QStringLiteral("corrupt playlist link"));
+        const quint32 declaredSize = (quint32(quint8(decoded.decoded.at(0))) << 24)
+            | (quint32(quint8(decoded.decoded.at(1))) << 16)
+            | (quint32(quint8(decoded.decoded.at(2))) << 8)
+            | quint32(quint8(decoded.decoded.at(3)));
+        if (declaredSize > kMaxDecodedBytes)
+            return fail(error, QStringLiteral("playlist link is too large"));
+        json = qUncompress(decoded.decoded);
+        if (json.isEmpty())
+            return fail(error, QStringLiteral("corrupt playlist link"));
+    }
     const QJsonDocument document = QJsonDocument::fromJson(json);
     if (document.isObject() && document.object().contains(QStringLiteral("tr")))
         return sharedPlaylistFromLinkJson(json, out, error);

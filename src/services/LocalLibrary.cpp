@@ -675,7 +675,8 @@ bool LocalLibrary::deletePlaylist(int playlistId)
 {
     if (!m_available || playlistId <= 0)
         return false;
-    db().transaction();
+    if (!db().transaction())
+        return false;
     bool ok = true;
     {
         QSqlQuery tracksQuery(db());
@@ -689,11 +690,13 @@ bool LocalLibrary::deletePlaylist(int playlistId)
         query.addBindValue(playlistId);
         ok = query.exec() && query.numRowsAffected() > 0;
     }
-    if (ok)
-        db().commit();
-    else
+    if (ok && !db().commit()) {
+        qWarning() << "LocalLibrary: commit failed:" << db().lastError().text();
+        ok = false;
+    }
+    if (!ok)
         db().rollback();
-    if (ok)
+    else
         emit libraryChanged();
     return ok;
 }
@@ -776,7 +779,8 @@ bool LocalLibrary::deleteFolder(int folderId)
 {
     if (!m_available || folderId <= 0)
         return false;
-    db().transaction();
+    if (!db().transaction())
+        return false;
     bool ok = true;
     {
         QSqlQuery unfile(db());
@@ -791,11 +795,13 @@ bool LocalLibrary::deleteFolder(int folderId)
         query.addBindValue(folderId);
         ok = query.exec() && query.numRowsAffected() > 0;
     }
-    if (ok)
-        db().commit();
-    else
+    if (ok && !db().commit()) {
+        qWarning() << "LocalLibrary: commit failed:" << db().lastError().text();
+        ok = false;
+    }
+    if (!ok)
         db().rollback();
-    if (ok)
+    else
         emit libraryChanged();
     return ok;
 }
@@ -1381,7 +1387,8 @@ int LocalLibrary::upsertPodcastEpisodes(const QString &feedUrl,
     if (!m_available || episodes.isEmpty())
         return 0;
     int stored = 0;
-    db().transaction();
+    if (!db().transaction())
+        return 0;
     for (const PodcastEpisode &episode : episodes) {
         if (episode.guid.isEmpty() || episode.audioUrl.isEmpty())
             continue;
@@ -1405,7 +1412,11 @@ int LocalLibrary::upsertPodcastEpisodes(const QString &feedUrl,
         else
             qWarning() << "LocalLibrary: episode upsert failed:" << query.lastError().text();
     }
-    db().commit();
+    if (!db().commit()) {
+        qWarning() << "LocalLibrary: episode upsert commit failed:" << db().lastError().text();
+        db().rollback();
+        return 0;
+    }
     if (stored > 0)
         emit libraryChanged();
     return stored;
@@ -1478,7 +1489,8 @@ int LocalLibrary::saveSmartPlaylist(const QString &name, const QString &kind,
 {
     if (!m_available || name.isEmpty() || kind.isEmpty())
         return -1;
-    db().transaction();
+    if (!db().transaction())
+        return -1;
     QSqlQuery query(db());
     query.prepare(QStringLiteral(
         "INSERT INTO smart_playlists (name, kind, params, generated_at)"
@@ -1507,7 +1519,11 @@ int LocalLibrary::saveSmartPlaylist(const QString &name, const QString &kind,
     QSqlQuery clear(db());
     clear.prepare(QStringLiteral("DELETE FROM smart_tracks WHERE smart_id = ?"));
     clear.addBindValue(id);
-    clear.exec();
+    if (!clear.exec()) {
+        qWarning() << "LocalLibrary: smart track clear failed:" << clear.lastError().text();
+        db().rollback();
+        return -1;
+    }
     int position = 0;
     for (const Track &track : tracks) {
         QSqlQuery insert(db());
@@ -1525,7 +1541,11 @@ int LocalLibrary::saveSmartPlaylist(const QString &name, const QString &kind,
             return -1;
         }
     }
-    db().commit();
+    if (!db().commit()) {
+        qWarning() << "LocalLibrary: saveSmartPlaylist commit failed:" << db().lastError().text();
+        db().rollback();
+        return -1;
+    }
     emit libraryChanged();
     return id;
 }
@@ -1591,7 +1611,10 @@ int LocalLibrary::updateLocalTrackMetadata(const QString &localFile, const QStri
 {
     if (!m_available || localFile.isEmpty())
         return 0;
+    if (!db().transaction())
+        return 0;
     int updated = 0;
+    bool ok = true;
     const QStringList tables = {QStringLiteral("playlist_tracks"), QStringLiteral("liked_tracks"),
                                 QStringLiteral("downloads"), QStringLiteral("smart_tracks")};
     for (const QString &table : tables) {
@@ -1602,11 +1625,21 @@ int LocalLibrary::updateLocalTrackMetadata(const QString &localFile, const QStri
         query.addBindValue(artist);
         query.addBindValue(album);
         query.addBindValue(localFile);
-        if (query.exec())
-            updated += query.numRowsAffected();
-        else
+        if (!query.exec()) {
             qWarning() << "LocalLibrary: metadata update failed on" << table << ":"
                        << query.lastError().text();
+            ok = false;
+            break;
+        }
+        updated += query.numRowsAffected();
+    }
+    if (ok && !db().commit()) {
+        qWarning() << "LocalLibrary: metadata update commit failed:" << db().lastError().text();
+        ok = false;
+    }
+    if (!ok) {
+        db().rollback();
+        return 0;
     }
     if (updated > 0)
         emit libraryChanged();

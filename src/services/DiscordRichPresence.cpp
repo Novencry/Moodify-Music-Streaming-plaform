@@ -296,17 +296,15 @@ void DiscordRichPresence::onReadyRead() {
                 emit joinSecretReceived(secret);
             }
         } else if (frame.value(QStringLiteral("evt")) == QStringLiteral("JOIN_REQUEST")) {
-            // A friend clicked Listen Along on this profile. Accept:
-            // joining only exposes the room code they already used,
-            // and the room's own approval flow still applies.
-            const QString userId = frame.value(QStringLiteral("data"))
-                                       .toObject()
-                                       .value(QStringLiteral("user"))
-                                       .toObject()
-                                       .value(QStringLiteral("id"))
-                                       .toString();
+            // Someone asked to join. Accepting hands them this profile's
+            // join secret (the Together room code), so the host decides.
+            const QJsonObject user = frame.value(QStringLiteral("data"))
+                                         .toObject()
+                                         .value(QStringLiteral("user"))
+                                         .toObject();
+            const QString userId = user.value(QStringLiteral("id")).toString();
             if (!userId.isEmpty())
-                replyJoinRequest(userId, true);
+                emit joinRequested(userId, user.value(QStringLiteral("username")).toString());
         } else if (frame.value(QStringLiteral("cmd")) == QStringLiteral("SET_ACTIVITY")
                    && frame.value(QStringLiteral("evt")) != QStringLiteral("ERROR")
                    && !frame.value(QStringLiteral("data")).toObject().contains(QStringLiteral("code"))) {

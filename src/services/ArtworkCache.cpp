@@ -128,6 +128,11 @@ void ArtworkCache::requestArtwork(const QString &key, const QString &url)
         return;
     }
 
+    // Artwork URLs can come from remote peers; a file:// or UNC URL here
+    // would make the network layer read local or SMB resources.
+    const QString scheme = QUrl(url).scheme().toLower();
+    if (scheme != QLatin1String("http") && scheme != QLatin1String("https"))
+        return;
 
     QString normalized = url;
     if (normalized.contains(QLatin1String("vi_webp"))) {

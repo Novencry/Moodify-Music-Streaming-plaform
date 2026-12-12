@@ -50,6 +50,28 @@ numbers in `setup/Moodify.nsi`.
   and YouTube songs.
 - **Updates**: installing an app update now stops running mp3 downloads
   first, so setup can replace the bundled yt-dlp.
+- **Language switch crash**: changing the language deleted a main window
+  that lived on the stack; the window is now heap-owned and tray, second
+  launch and notification restores follow the current window.
+- **Downloads kept**: offline downloads live in their own folder that the
+  800 MiB cache cycle never clears; existing ones are moved there.
+- **Security**: `.arch` unpack no longer splices paths into a PowerShell
+  command; module network calls are http(s) only; backup restore rejects
+  `..\` entries and malformed zips, keeps the old database until the new
+  one is in place, and no longer exports tokens or keys; share links,
+  FLAC covers over 16 MiB and podcast/artwork URLs are bounded.
+- **Privacy**: diagnostics are sent only after a crash, can be turned off
+  in Settings, redact drive and network paths, and the disclosure says
+  what the log tail can contain. Together room codes are not logged.
+- **Together and Discord**: the host enforces its guest-control and
+  add-track settings; Discord "Ask to join" asks the host first.
+- **Playback**: a skipped song no longer keeps downloading; artist radio
+  appends instead of restarting the song; a stream that fails mid-song
+  resumes at the same spot; a corrupt cached file is re-fetched; quitting
+  after the last song counts it as fully played; songs added from the
+  artist page get their real duration.
+- **Library**: podcast, smart-playlist and delete writes check their
+  database commit.
 
 ## [3.5.1] - 2026-12-10
 

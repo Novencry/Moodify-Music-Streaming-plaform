@@ -3,6 +3,7 @@
 
 #include "AiClient.h"
 #include "Backend.h"
+#include "DiagnosticsReporter.h"
 #include "DiscordRichPresence.h"
 #include "LocalFileImporter.h"
 #include "LocalLibrary.h"
@@ -1165,20 +1166,20 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
                backupControl, QStringLiteral("backup restore export import zip migrate sync"));
     }
     {
-        // Transparency row only — diagnostics reporting is always on by
-        // design (no toggle): it sends anonymous crash/performance data
-        // so bugs can be fixed from real-world logs.
+        addToggleRow(tr("Send crash reports"),
+                     tr("After a crash, send a report on the next launch"), true,
+                     QStringLiteral("diagnostics telemetry crash report data send privacy"),
+                     QString(moodify::DiagnosticsReporter::kSendCrashReportsKey));
         auto *diagLabel = new QLabel(
-            tr("Always on: anonymous crash and performance diagnostics are sent "
-               "automatically to help fix bugs and improve performance. They contain "
-               "app/OS versions, device facts, aggregate counts, and a scrubbed log "
-               "tail — never your listening history, downloads, or personal files."),
+            tr("Reports are only sent after Moodify crashed in the previous session. "
+               "A report contains the app version, your OS and device facts, aggregate "
+               "library counts, an anonymous install id, and the last lines of the app "
+               "log, which can include song titles and searches. File paths are "
+               "redacted."),
             columnWidget);
         diagLabel->setWordWrap(true);
         diagLabel->setObjectName(QStringLiteral("MutedLabel"));
-        // Not developer-only: the always-on disclosure must be visible
-        // without enabling Developer mode.
-        addRow(tr("Diagnostics"), QString(), diagLabel,
+        addRow(tr("Crash report contents"), QString(), diagLabel,
                QStringLiteral("diagnostics telemetry crash performance data send privacy"));
     }
 

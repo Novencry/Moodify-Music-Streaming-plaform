@@ -40,6 +40,10 @@ public:
 
 signals:
     void joinSecretReceived(const QString &secret);
+    // A Discord user asked to join this profile's listening session.
+    // The listener must answer with replyJoinRequest(); nothing is
+    // accepted automatically.
+    void joinRequested(const QString &userId, const QString &username);
 
 private slots:
     void onConnected();

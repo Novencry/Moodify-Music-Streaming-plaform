@@ -142,6 +142,18 @@ void PodcastClient::downloadEpisode(const PodcastEpisode &episode)
 {
     if (episode.audioUrl.isEmpty() || episode.guid.isEmpty())
         return;
+    const QString scheme = QUrl(episode.audioUrl).scheme().toLower();
+    if (scheme != QLatin1String("http") && scheme != QLatin1String("https")) {
+        emit episodeDownloadFailed(episode.feedUrl, episode.guid,
+                                   tr("Unsupported episode URL"));
+        return;
+    }
+    const auto sameEpisode = [&episode](const PodcastEpisode &other) {
+        return other.feedUrl == episode.feedUrl && other.guid == episode.guid;
+    };
+    if ((m_downloadActive && sameEpisode(m_activeDownload))
+        || std::any_of(m_downloadQueue.cbegin(), m_downloadQueue.cend(), sameEpisode))
+        return;
     m_downloadQueue.enqueue(episode);
     startNextDownload();
 }

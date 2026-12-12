@@ -128,6 +128,7 @@ void PlayerController::startRadioForArtist(const QString &artist)
     m_radioHasSeed = false;
     m_radioAlbum = false;
     m_radioArtist = artist;
+    m_radioStartedFromQueue = false;
 
     Track seed;
     seed.artist = artist;
@@ -138,6 +139,7 @@ void PlayerController::startRadioForArtist(const QString &artist)
     if (!radioQueue.isEmpty()) {
         TrackRegistry::instance()->remember(radioQueue);
         playTrack(radioQueue.first(), radioQueue);
+        m_radioStartedFromQueue = true;
         m_radioLoadGeneration = m_loadGeneration;
         m_radioSearcher->search(QStringLiteral("%1 top songs").arg(artist), 20);
     } else {
@@ -217,15 +219,24 @@ void PlayerController::onRadioSearchFinished(const QVector<Track> &tracks)
         return;
     QVector<Track> radioQueue = buildArtistRadio(m_radioArtist, tracks, prefs, 25);
     const QSet<QString> recent(m_recentKeys.begin(), m_recentKeys.end());
+    const QSet<QString> queued =
+        m_radioStartedFromQueue ? keySet(m_playback.queue()) : QSet<QString>();
     QVector<Track> fresh;
     for (const Track &track : radioQueue) {
-        if (!recent.contains(trackKey(track)))
+        const QString key = trackKey(track);
+        if (!recent.contains(key) && !queued.contains(key))
             fresh.append(track);
     }
     if (fresh.isEmpty())
         return;
     TrackRegistry::instance()->remember(fresh);
-    playTrack(fresh.first(), fresh);
+    if (m_radioStartedFromQueue) {
+        m_playback.appendTracks(fresh);
+        emit queueChanged();
+        schedulePrefetch();
+    } else {
+        playTrack(fresh.first(), fresh);
+    }
     emit statusChanged(tr("Artist radio: %1").arg(m_radioArtist));
 }
 

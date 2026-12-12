@@ -15,7 +15,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
-#include <QNetworkRequest>
+#include <QRegularExpression>
 #include <QScreen>
 #include <QSettings>
 #include <QStandardPaths>
@@ -47,19 +47,28 @@ QString diagnosticsEndpoint()
 
 // Log tails can contain local paths (usernames, library locations) and
 // signed URLs from client errors: scrub both before anything leaves
-// the device.
+// the device. Any path that survives the known-folder replacements is
+// redacted wholesale (other drives, UNC shares).
 QString scrubLogText(const QString &text)
 {
     QString scrubbed = text;
-    const QString home = QDir::homePath();
-    if (!home.isEmpty())
-        scrubbed.replace(home, QStringLiteral("~"));
-    const QString appData = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    if (!appData.isEmpty())
-        scrubbed.replace(appData, QStringLiteral("<appdata>"));
+    const auto replaceFolder = [&scrubbed](const QString &folder, const QString &token) {
+        if (folder.isEmpty())
+            return;
+        scrubbed.replace(folder, token);
+        scrubbed.replace(QDir::toNativeSeparators(folder), token);
+    };
+    replaceFolder(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation),
+                  QStringLiteral("<appdata>"));
+    replaceFolder(QDir::homePath(), QStringLiteral("~"));
     static const QRegularExpression urlQuery(
         QStringLiteral(R"((https?://[^\s?'\"]+)\?[^\s'\"]*)"));
     scrubbed.replace(urlQuery, QStringLiteral("\\1"));
+    static const QRegularExpression drivePath(
+        QStringLiteral(R"((?<![A-Za-z0-9])[A-Za-z]:[\\/][^\s"']*)"));
+    scrubbed.replace(drivePath, QStringLiteral("<path>"));
+    static const QRegularExpression uncPath(QStringLiteral(R"(\\\\[^\s"']+)"));
+    scrubbed.replace(uncPath, QStringLiteral("<path>"));
     return scrubbed;
 }
 
@@ -121,9 +130,15 @@ DiagnosticsReporter::DiagnosticsReporter(QNetworkAccessManager *network, LocalLi
                 QSettings().sync();
             });
 
-    // Crash reports go out sooner; routine ones batch after startup so
-    // they never compete with first paint.
-    scheduleSend(m_crashedLastSession ? 5000 : 30000);
+    if (m_crashedLastSession)
+        scheduleSend(5000);
+    else
+        QTimer::singleShot(30000, this, [this] { flushOutbox(); });
+}
+
+bool DiagnosticsReporter::crashReportsEnabled()
+{
+    return QSettings().value(kSendCrashReportsKey, true).toBool();
 }
 
 QString DiagnosticsReporter::outboxDirectory() const
@@ -191,7 +206,8 @@ QJsonObject DiagnosticsReporter::collectSnapshot() const
 void DiagnosticsReporter::scheduleSend(int delayMs)
 {
     QTimer::singleShot(delayMs, this, [this] {
-        queueReport(collectSnapshot());
+        if (crashReportsEnabled())
+            queueReport(collectSnapshot());
         flushOutbox();
     });
 }
@@ -215,16 +231,29 @@ void DiagnosticsReporter::queueReport(const QJsonObject &snapshot)
 
 void DiagnosticsReporter::flushOutbox()
 {
+    const QString dir = outboxDirectory();
+    const QStringList files = QDir(dir).entryList({QStringLiteral("*.json")}, QDir::Files, QDir::Name);
+    if (!crashReportsEnabled()) {
+        for (const QString &name : files)
+            QFile::remove(dir + QLatin1Char('/') + name);
+        return;
+    }
     const QString endpoint = diagnosticsEndpoint();
     if (endpoint.isEmpty() || !m_network)
         return;
-    const QString dir = outboxDirectory();
-    const QStringList files = QDir(dir).entryList({QStringLiteral("*.json")}, QDir::Files, QDir::Name);
     for (const QString &name : files) {
         QFile file(dir + QLatin1Char('/') + name);
         if (!file.open(QIODevice::ReadOnly))
             continue;
-        postReport(endpoint, file.readAll(), file.fileName());
+        const QByteArray payload = file.readAll();
+        file.close();
+        const bool isCrashReport = QJsonDocument::fromJson(payload).object()
+                                       .value(QStringLiteral("crashedLastSession")).toBool();
+        if (!isCrashReport) {
+            QFile::remove(file.fileName());
+            continue;
+        }
+        postReport(endpoint, payload, file.fileName());
     }
 }
 

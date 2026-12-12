@@ -99,12 +99,20 @@
 using namespace moodify;
 
 namespace {
-// The three-column layout needs this much width; below it the window
-// switches to the compact layout, which fits down to kCompactMinWidth.
-constexpr int kWideLayoutWidth = 1080;
 constexpr int kCompactMinWidth = 640;
 constexpr int kMinHeight = 680;
+
+QPointer<MainWindow> &currentWindow()
+{
+    static QPointer<MainWindow> window;
+    return window;
+}
 } // namespace
+
+MainWindow *MainWindow::current()
+{
+    return currentWindow().data();
+}
 
 MainWindow::~MainWindow()
 {
@@ -117,6 +125,7 @@ MainWindow::MainWindow(moodify::AppContext &context, QWidget *parent)
     : QMainWindow(parent)
     , m_context(context)
 {
+    currentWindow() = this;
     QElapsedTimer startupTimer;
     startupTimer.start();
     const bool startupTiming = qEnvironmentVariableIsSet("MOODIFY_PROFILE_TIMING");
@@ -1735,6 +1744,31 @@ void MainWindow::connectSignals()
             });
     if (discordPlayer->hasTrack() && discordPlayer->isPlaying())
         publishDiscordTrack();
+
+    connect(&m_context.backend, &Backend::discordJoinRequested, this,
+            [this](const QString &userId, const QString &username) {
+                QTimer::singleShot(0, this, [this, userId, username] {
+                    askDiscordJoin(userId, username);
+                });
+            });
+}
+
+void MainWindow::askDiscordJoin(const QString &userId, const QString &username)
+{
+    // Discord drops an unanswered request after about 30 seconds.
+    constexpr int kDiscordJoinWindowMs = 25000;
+    const QString name = username.isEmpty() ? tr("Someone") : username;
+    auto *dialog = new ModalDialog(tr("Listening session"),
+                                   tr("%1 wants to join your listening session").arg(name),
+                                   ModalDialog::Mode::Confirm, tr("Accept"), this);
+    connect(dialog, &QDialog::finished, this, [this, dialog, userId](int result) {
+        m_context.backend.discord()->replyJoinRequest(userId, result == QDialog::Accepted);
+        dialog->deleteLater();
+    });
+    QTimer::singleShot(kDiscordJoinWindowMs, dialog, [dialog] { dialog->reject(); });
+    if (!isVisible() || isMinimized())
+        restoreFromTray();
+    dialog->open();
 }
 
 void MainWindow::restoreUiState()

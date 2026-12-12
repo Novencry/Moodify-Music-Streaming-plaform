@@ -61,6 +61,7 @@ private:
     void onRoomState(const QJsonObject &state);
     void onControlRequest(const QJsonObject &message);
     void onAddTrackRequest(const QJsonObject &message);
+    bool isKnownApprovedSender(const QJsonObject &message) const;
     void scheduleBroadcast();
     void broadcastNow();
     QJsonObject buildRoomState() const;

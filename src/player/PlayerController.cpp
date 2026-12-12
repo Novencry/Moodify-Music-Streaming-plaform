@@ -151,11 +151,12 @@ PlayerController::PlayerController(QObject *parent)
     connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this, [this] {
         if (!m_stats || !hasTrack())
             return;
-        const double fraction = m_currentTrack.durationSec > 0
-            ? double(m_positionMs) / (double(m_currentTrack.durationSec) * 1000.0)
-            : 0.0;
-        scrobbleFinalized(false, fraction);
-        m_stats->finalizeCurrent(false, fraction);
+        const double fraction = m_currentEndedNaturally ? 1.0
+            : m_currentTrack.durationSec > 0
+                ? double(m_positionMs) / (double(m_currentTrack.durationSec) * 1000.0)
+                : 0.0;
+        scrobbleFinalized(m_currentEndedNaturally, fraction);
+        m_stats->finalizeCurrent(m_currentEndedNaturally, fraction);
     });
     // Close the stats database while a QCoreApplication still exists
     // (registered after the finalize handler above, so it runs second):
@@ -293,6 +294,7 @@ Player *PlayerController::ensurePlayer()
         m_currentTrack.durationSec = int(ms / 1000);
         if (m_playback.currentIndex() >= 0 && m_playback.currentIndex() < m_playback.queue().size())
             m_playback.queue()[m_playback.currentIndex()].durationSec = m_currentTrack.durationSec;
+        TrackRegistry::instance()->remember(QVector<Track>{m_currentTrack});
         qInfo() << "Duration" << m_currentTrack.durationSec << m_currentTrack.title;
         emitPositionChanged();
     });
@@ -382,10 +384,17 @@ Player *PlayerController::ensurePlayer()
             m_currentIsStream = false;
             emit statusChanged(tr("Stream failed — downloading \"%1\" instead…")
                                      .arg(m_currentTrack.title));
+            m_pendingSeekMs = m_positionMs;
             m_resolver->fetchAudioDownloadOnly(m_currentTrack);
             return;
         }
         qWarning() << "Player error:" << error;
+        if (!m_currentTrack.localFile.isEmpty() && YtDlp::isCacheFile(m_currentTrack.localFile)) {
+            QFile::remove(m_currentTrack.localFile);
+            m_currentTrack.localFile.clear();
+            if (m_playback.currentIndex() >= 0 && m_playback.currentIndex() < m_playback.queue().size())
+                m_playback.queue()[m_playback.currentIndex()].localFile.clear();
+        }
         abandonLoad(error);
     });
     m_player->setVolume(effectiveVolume());
@@ -628,12 +637,8 @@ void PlayerController::beginResolve()
             && !m_currentTrack.localFile.startsWith(QStringLiteral("http://"), Qt::CaseInsensitive)
             && !m_currentTrack.localFile.startsWith(QStringLiteral("https://"), Qt::CaseInsensitive);
         bool available = localOk || LocalLibrary::instance()->isDownloaded(m_currentTrack);
-        if (!available && !m_currentTrack.id.isEmpty()) {
-            const QStringList names = QDir(YtDlp::cacheDir())
-                                          .entryList({m_currentTrack.id + QStringLiteral(".*")},
-                                                     QDir::Files);
-            available = !YtDlp::pickCachedAudio(names, m_currentTrack.id, 1).isEmpty();
-        }
+        if (!available && !m_currentTrack.id.isEmpty())
+            available = !YtDlp::findCachedFile(m_currentTrack.id, 1).isEmpty();
         if (!available) {
             abandonLoad(tr("Offline mode: \"%1\" is not downloaded").arg(m_currentTrack.title));
             return;

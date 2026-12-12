@@ -79,6 +79,8 @@ QByteArray exportSettingsJson()
     QSettings settings;
     QJsonObject root;
     for (const QString &key : settings.allKeys()) {
+        if (BackupService::isSensitiveSettingsKey(key))
+            continue;
         const QVariant value = settings.value(key);
         const QJsonValue jsonValue = QJsonValue::fromVariant(value);
         if (!jsonValue.isUndefined())
@@ -90,15 +92,61 @@ QByteArray exportSettingsJson()
 bool moveFile(const QString &from, const QString &to)
 {
     QDir().mkpath(QFileInfo(to).absolutePath());
-    QFile::remove(to);
     if (QFile::rename(from, to))
         return true;
-    // Cross-device or destination quirks: fall back to copy + remove.
     if (QFile::copy(from, to)) {
         QFile::remove(from);
         return true;
     }
+    QFile::remove(to);
     return false;
+}
+
+struct RestoreMove {
+    QString staged;
+    QString target;
+    QString aside;
+    bool movedAside = false;
+    bool placed = false;
+};
+
+QString asidePath(const QString &target)
+{
+    return target + QStringLiteral(".pre-restore");
+}
+
+void rollbackRestore(QVector<RestoreMove> &moves)
+{
+    for (int i = moves.size() - 1; i >= 0; --i) {
+        RestoreMove &move = moves[i];
+        if (move.placed)
+            QFile::remove(move.target);
+        if (move.movedAside)
+            QFile::rename(move.aside, move.target);
+    }
+}
+
+bool performRestoreMoves(QVector<RestoreMove> &moves)
+{
+    for (RestoreMove &move : moves) {
+        move.aside = asidePath(move.target);
+        QFile::remove(move.aside);
+        if (QFile::exists(move.target)) {
+            if (!QFile::rename(move.target, move.aside)) {
+                rollbackRestore(moves);
+                return false;
+            }
+            move.movedAside = true;
+        }
+        if (move.staged.isEmpty())
+            continue;
+        if (!moveFile(move.staged, move.target)) {
+            rollbackRestore(moves);
+            return false;
+        }
+        move.placed = true;
+    }
+    return true;
 }
 
 } // namespace
@@ -209,25 +257,48 @@ BackupResult BackupService::stageRestore(const QString &zipPath)
     const QString dir = pendingRestoreDirectory();
     QDir(dir).removeRecursively();
     QDir().mkpath(dir);
+    const QString stagingRoot = QDir::cleanPath(QFileInfo(dir).absoluteFilePath());
     for (const ZipEntry &entry : entries) {
         if (entry.name == QLatin1String("manifest.json"))
             continue;
-        const QString target = dir + QLatin1Char('/') + entry.name;
+        const QString target = QDir::cleanPath(
+            QFileInfo(dir + QLatin1Char('/') + entry.name).absoluteFilePath());
+        if (!target.startsWith(stagingRoot + QLatin1Char('/'))) {
+            QDir(dir).removeRecursively();
+            return failure(QStringLiteral("Unsafe path in backup: %1").arg(entry.name));
+        }
         QDir().mkpath(QFileInfo(target).absolutePath());
         QSaveFile file(target);
         if (!file.open(QIODevice::WriteOnly) || file.write(entry.data) != entry.data.size()
-            || !file.commit())
+            || !file.commit()) {
+            QDir(dir).removeRecursively();
             return failure(QStringLiteral("Could not stage %1").arg(entry.name));
+        }
     }
+    QJsonObject pending;
+    pending.insert(QStringLiteral("stagedSecs"), QDateTime::currentDateTime().toSecsSinceEpoch());
+    const QByteArray pendingBytes = QJsonDocument(pending).toJson(QJsonDocument::Compact);
     QSaveFile marker(dir + QStringLiteral("/pending.json"));
-    if (marker.open(QIODevice::WriteOnly)) {
-        QJsonObject pending;
-        pending.insert(QStringLiteral("stagedSecs"),
-                       QDateTime::currentDateTime().toSecsSinceEpoch());
-        marker.write(QJsonDocument(pending).toJson(QJsonDocument::Compact));
-        marker.commit();
+    if (!marker.open(QIODevice::WriteOnly) || marker.write(pendingBytes) != pendingBytes.size()
+        || !marker.commit()) {
+        QDir(dir).removeRecursively();
+        return failure(QStringLiteral("Could not write the restore marker"));
     }
     return {true, {}};
+}
+
+bool BackupService::isSensitiveSettingsKey(const QString &key)
+{
+    static const QStringList markers = {
+        QStringLiteral("token"),  QStringLiteral("secret"),   QStringLiteral("apikey"),
+        QStringLiteral("api_key"), QStringLiteral("password"),
+    };
+    const QString lowered = key.toLower();
+    for (const QString &marker : markers) {
+        if (lowered.contains(marker))
+            return true;
+    }
+    return false;
 }
 
 bool BackupService::applyPendingRestoreIfAny()
@@ -242,39 +313,50 @@ bool BackupService::applyPendingRestoreIfAny()
         return false;
     QDir().mkpath(appData);
 
-    const auto moveIfStaged = [&dir](const QString &entryName, const QString &targetPath) {
+    QVector<RestoreMove> moves;
+    const auto addIfStaged = [&moves, &dir](const QString &entryName, const QString &targetPath) {
         const QString staged = dir + QLatin1Char('/') + entryName;
         if (QFile::exists(staged))
-            moveFile(staged, targetPath);
+            moves.append({staged, targetPath, {}, false, false});
     };
 
-    // A stale WAL/shm must not pair with the restored database file.
     const QString dbTarget = appData + QStringLiteral("/moodify.db");
-    moveIfStaged(QStringLiteral("moodify.db"), dbTarget);
-    QFile::remove(dbTarget + QStringLiteral("-wal"));
-    QFile::remove(dbTarget + QStringLiteral("-shm"));
-    moveIfStaged(QStringLiteral("profile.json"),
-                 appData + QStringLiteral("/profile.json"));
-    moveIfStaged(QStringLiteral("play-history.json"), defaultPlayHistoryPath());
-    moveIfStaged(QStringLiteral("playback-session.json"), defaultPlaybackSessionPath());
+    addIfStaged(QStringLiteral("moodify.db"), dbTarget);
+    if (!moves.isEmpty()) {
+        // A stale WAL/shm must not pair with the restored database file.
+        moves.append({{}, dbTarget + QStringLiteral("-wal"), {}, false, false});
+        moves.append({{}, dbTarget + QStringLiteral("-shm"), {}, false, false});
+    }
+    addIfStaged(QStringLiteral("profile.json"), appData + QStringLiteral("/profile.json"));
+    addIfStaged(QStringLiteral("play-history.json"), defaultPlayHistoryPath());
+    addIfStaged(QStringLiteral("playback-session.json"), defaultPlaybackSessionPath());
 
     // Avatar entry keeps its original suffix (avatar.png/.jpg/...).
     const QStringList stagedFiles = QDir(dir).entryList(QDir::Files);
     for (const QString &name : stagedFiles) {
         if (name.startsWith(QLatin1String("avatar.")))
-            moveIfStaged(name, appData + QLatin1Char('/') + name);
+            addIfStaged(name, appData + QLatin1Char('/') + name);
     }
+
+    if (!performRestoreMoves(moves))
+        return false;
 
     const QString settingsPath = dir + QStringLiteral("/settings.json");
     if (QFile::exists(settingsPath)) {
         const QJsonObject settings =
             QJsonDocument::fromJson(readFileBytes(settingsPath)).object();
         QSettings target;
-        for (auto it = settings.constBegin(); it != settings.constEnd(); ++it)
-            target.setValue(it.key(), it.value().toVariant());
+        for (auto it = settings.constBegin(); it != settings.constEnd(); ++it) {
+            if (!isSensitiveSettingsKey(it.key()))
+                target.setValue(it.key(), it.value().toVariant());
+        }
         target.sync();
     }
 
+    for (const RestoreMove &move : moves) {
+        if (move.movedAside)
+            QFile::remove(move.aside);
+    }
     QDir(dir).removeRecursively();
     return true;
 }

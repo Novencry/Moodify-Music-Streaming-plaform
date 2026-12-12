@@ -168,6 +168,7 @@ void YtDlp::stopAllProcesses() {
     }
     m_searchProcess = nullptr;
     m_streamProcess = nullptr;
+    ++m_streamGeneration;
     ++m_spotifyGeneration;
 }
 
@@ -176,6 +177,35 @@ QString YtDlp::cacheDir() {
     if (base.isEmpty())
         base = QDir::tempPath() + "/MusicPlayer";
     return base + "/audio";
+}
+
+QString YtDlp::offlineDir() {
+    QString base = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+    if (base.isEmpty())
+        base = QDir::tempPath() + "/MusicPlayer";
+    return base + "/offline";
+}
+
+bool YtDlp::isCacheFile(const QString &path)
+{
+    if (path.isEmpty())
+        return false;
+    const QString dir = QDir::cleanPath(cacheDir());
+    const QString file = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+    return file.startsWith(dir + QLatin1Char('/'), Qt::CaseInsensitive);
+}
+
+QString YtDlp::moveToOfflineDir(const QString &path)
+{
+    if (!isCacheFile(path) || !QFile::exists(path))
+        return path;
+    QDir().mkpath(offlineDir());
+    const QString target = offlineDir() + QLatin1Char('/') + QFileInfo(path).fileName();
+    if (QFile::exists(target))
+        return target;
+    if (QFile::rename(path, target) || QFile::copy(path, target))
+        return target;
+    return path;
 }
 
 qint64 YtDlp::cacheSizeBytes()
@@ -265,6 +295,7 @@ void YtDlp::notePlayed(const QString &videoId)
         const QMutexLocker locker(&playedCacheMutex());
         playedCacheIds().insert(videoId);
     }
+    m_lastPlayedId = videoId;
     // Defer the clear-all evaluation one event-loop turn: callers
     // reach us from the cache-hit/download-finish path right before
     // emitting audioReady, and the player opens the file from that
@@ -291,7 +322,8 @@ void YtDlp::notePlayed(const QString &videoId)
         // It simply starts the new cycle as its first entry.
         int removed = 0;
         for (const QFileInfo &info : entries) {
-            if (cacheIdForFileName(info.fileName()) == videoId)
+            const QString id = cacheIdForFileName(info.fileName());
+            if (id == videoId || id == m_lastPlayedId)
                 continue;
             if (QFile::remove(info.absoluteFilePath()))
                 ++removed;
@@ -449,16 +481,20 @@ QString YtDlp::pickCachedAudio(const QStringList &fileNames, const QString &id, 
 QString YtDlp::findCachedFile(const QString &id, int minTier) {
     if (id.isEmpty())
         return {};
-    QDir dir(cacheDir());
-    const QString name = pickCachedAudio(dir.entryList({id + QStringLiteral(".*")}, QDir::Files),
-                                         id, minTier);
-    return name.isEmpty() ? QString() : dir.absoluteFilePath(name);
+    for (const QString &dirPath : {offlineDir(), cacheDir()}) {
+        const QDir dir(dirPath);
+        const QString name = pickCachedAudio(
+            dir.entryList({id + QStringLiteral(".*")}, QDir::Files), id, minTier);
+        if (!name.isEmpty())
+            return dir.absoluteFilePath(name);
+    }
+    return {};
 }
 
-void YtDlp::removeLowerTierAudio(const QString &id, int tier) {
+void YtDlp::removeLowerTierAudio(const QString &id, int tier, const QString &dirPath) {
     // A file the player still has open survives (the OS refuses the
     // removal); the cache cycle clears it later.
-    QDir dir(cacheDir());
+    QDir dir(dirPath);
     for (int lower = 1; lower < tier; ++lower) {
         const QString prefix = id + QLatin1Char('.') + audioFileTag(lower) + QLatin1Char('.');
         for (const QString &name : dir.entryList({prefix + QLatin1Char('*')}, QDir::Files))
@@ -771,13 +807,13 @@ void YtDlp::resolveStreamFirst(const Track &track, const QString &videoId, int e
                                int tier, const QString &spotifyId)
 {
     Q_UNUSED(tier);
-    if (m_streamProcess && m_streamProcess->state() == QProcess::Running)
-        m_streamProcess->kill();
+    retireProcess(m_streamProcess);
+    const quint64 generation = ++m_streamGeneration;
     auto *process = new QProcess(this);
     m_streamProcess = process;
     auto settled = std::make_shared<bool>(false);
-    auto fallback = [this, track, videoId, spotifyId, settled]() {
-        if (*settled)
+    auto fallback = [this, track, videoId, spotifyId, settled, generation]() {
+        if (*settled || generation != m_streamGeneration)
             return;
         *settled = true;
         downloadVideo(track, videoId, false, true, spotifyId);
@@ -792,9 +828,9 @@ void YtDlp::resolveStreamFirst(const Track &track, const QString &videoId, int e
                 }
             });
     connect(process, &QProcess::finished, this,
-            [this, process, track, videoId, spotifyId, settled, fallback](int code,
-                                                                           QProcess::ExitStatus status) {
-                if (*settled)
+            [this, process, track, videoId, spotifyId, settled, generation](int code,
+                                                                             QProcess::ExitStatus status) {
+                if (*settled || generation != m_streamGeneration)
                     return;
                 *settled = true;
                 const QByteArray out = process->readAllStandardOutput();
@@ -818,10 +854,12 @@ void YtDlp::resolveStreamFirst(const Track &track, const QString &videoId, int e
                    {QStringLiteral("-g"), QStringLiteral("-f"), audioFormatForQuality(effectiveQuality),
                     QStringLiteral("--no-warnings"), QStringLiteral("--no-playlist"),
                     QStringLiteral("https://www.youtube.com/watch?v=%1").arg(videoId)});
-    QTimer::singleShot(30000, process, [process, fallback] {
-        if (process->state() == QProcess::Running) {
-            process->kill();
-        }
+    QTimer::singleShot(30000, process, [this, process, fallback, settled, generation] {
+        if (*settled || generation != m_streamGeneration)
+            return;
+        if (m_streamProcess == process)
+            m_streamProcess = nullptr;
+        retireProcess(process);
         fallback();
     });
     disablePowerThrottlingForProcess(process->processId());
@@ -1074,6 +1112,9 @@ void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video
     const int effectiveQuality =
         quality == 0 ? adaptiveTierForBandwidth(measuredBandwidthBps()) : quality;
     const int tier = qualityTier(effectiveQuality);
+    const bool offline = m_offlineStorage && !video;
+    if (offline)
+        forPlayback = false;
     // One-shot playback-mode flags (stream-first / download-only): take
     // them now so a cache hit or a fallback cannot leak them into the
     // next request on this instance.
@@ -1117,13 +1158,15 @@ void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video
         return;
     }
 
-    QDir().mkpath(cacheDir());
-    pruneCache();
+    const QString outDir = offline ? offlineDir() : cacheDir();
+    QDir().mkpath(outDir);
+    if (!offline)
+        pruneCache();
     // The ".avc." marker in video filenames lets findVideoFile tell
     // H.264 downloads apart from legacy AV1 ones (see there).
     const QString outputTemplate =
-        video ? cacheDir() + "/%(id)s.video.avc.%(ext)s"
-              : cacheDir() + "/%(id)s." + audioFileTag(tier) + ".%(ext)s";
+        video ? outDir + "/%(id)s.video.avc.%(ext)s"
+              : outDir + "/%(id)s." + audioFileTag(tier) + ".%(ext)s";
 
 
     auto buffer = std::make_shared<QByteArray>();
@@ -1224,7 +1267,7 @@ void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video
 
     connect(process, &QProcess::finished, this,
             [this, process, buffer, track, videoId, video, settled, key, spotifyId,
-             tier](int code, QProcess::ExitStatus status) {
+             tier, outDir](int code, QProcess::ExitStatus status) {
                 if (*settled)
                     return;
                 *settled = true;
@@ -1266,7 +1309,7 @@ void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video
                 } else {
                     path = video ? findVideoFile(videoId) : findCachedFile(videoId, tier);
                     if (!video && !path.isEmpty())
-                        removeLowerTierAudio(videoId, tier);
+                        removeLowerTierAudio(videoId, tier, outDir);
                 }
                 if (path.isEmpty()) {
 

@@ -122,6 +122,20 @@ public:
 
     static QString cacheDir();
 
+    // Explicit downloads (DownloadManager) live here, a sibling of
+    // cacheDir(): the cache cycle and prune never touch it.
+    static QString offlineDir();
+    static bool isCacheFile(const QString &path);
+    // Moves a file out of cacheDir() into offlineDir() and returns its
+    // new path; any other path (or a failed move) is returned unchanged.
+    static QString moveToOfflineDir(const QString &path);
+    // Route this instance's audio downloads into offlineDir() and keep
+    // them out of the cache cycle's played set.
+    void setOfflineStorage(bool enabled) { m_offlineStorage = enabled; }
+
+    // Looks in offlineDir() first, then cacheDir().
+    static QString findCachedFile(const QString &id, int minTier);
+
     // Settings → cache management: total bytes of downloaded audio/video
     // in cacheDir(), and a best-effort clear (files locked by the
     // currently playing track are skipped by the OS and stay).
@@ -185,14 +199,16 @@ private:
     // Try .arch providers (searchTracks -> getTrackStreamUrl) and emit
     // streamReady on a hit. Returns false when no provider answers.
     bool tryArchStream(const Track &track);
-    static QString findCachedFile(const QString &id, int minTier);
-    static void removeLowerTierAudio(const QString &id, int tier);
+    static void removeLowerTierAudio(const QString &id, int tier, const QString &dirPath);
     static QString findVideoFile(const QString &id);
     static void pruneCache();
     static void pruneCacheImpl();
 
     QProcess *m_searchProcess = nullptr;
     QProcess *m_streamProcess = nullptr;
+    quint64 m_streamGeneration = 0;
+    QString m_lastPlayedId;
+    bool m_offlineStorage = false;
     // One-shot playback-mode flags for the next downloadVideo call on
     // this instance (see fetchAudioStreamFirst/fetchAudioDownloadOnly).
     bool m_streamNext = false;

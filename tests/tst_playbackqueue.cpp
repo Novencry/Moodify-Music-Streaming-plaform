@@ -1,4 +1,5 @@
 #include "PlaybackQueue.h"
+#include "TrackRegistry.h"
 
 #include <QtTest>
 
@@ -292,6 +293,29 @@ private slots:
         QCOMPARE(shuffled.size(), 2);
         QVERIFY(shuffled.at(0) == queue.shuffleBag().at(0));
         QVERIFY(shuffled.at(1) == queue.shuffleBag().at(1));
+    }
+
+    void registryBackfillsDurationAndArtwork()
+    {
+        const QString artist = QStringLiteral("Registry Backfill Artist");
+        Track first = makeTrack(QStringLiteral("Backfill Song"), artist);
+        TrackRegistry::instance()->remember({first});
+        QCOMPARE(TrackRegistry::instance()->tracksByArtist(artist).first().durationSec, 0);
+
+        Track learned = first;
+        learned.durationSec = 215;
+        learned.artworkUrl = QStringLiteral("https://example.invalid/a.jpg");
+        TrackRegistry::instance()->remember({learned});
+
+        const QVector<Track> stored = TrackRegistry::instance()->tracksByArtist(artist);
+        QCOMPARE(stored.size(), 1);
+        QCOMPARE(stored.first().durationSec, 215);
+        QCOMPARE(stored.first().artworkUrl, QStringLiteral("https://example.invalid/a.jpg"));
+
+        Track other = first;
+        other.durationSec = 99;
+        TrackRegistry::instance()->remember({other});
+        QCOMPARE(TrackRegistry::instance()->tracksByArtist(artist).first().durationSec, 215);
     }
 };
 

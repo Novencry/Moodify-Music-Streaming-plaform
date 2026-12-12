@@ -223,6 +223,41 @@ private slots:
         QCOMPARE(quint8(bytes.at(4)) & 0x7F, 0);
     }
 
+    void flacOversizedPictureIsRejectedNotTruncated()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.path() + QStringLiteral("/big.flac");
+        const QByteArray original = buildFlacFixture();
+        QVERIFY(writeFile(path, original));
+
+        AudioTags updated;
+        updated.title = QStringLiteral("New Song");
+        updated.coverImage = QByteArray(1 << 24, 'x');
+        updated.coverMime = QStringLiteral("image/png");
+        QString error;
+        QVERIFY(!writeAudioTags(path, updated, true, &error));
+        QVERIFY(error.contains(QStringLiteral("too large")));
+        QCOMPARE(readAll(path), original);
+        QVERIFY(!writeAudioTags(path, updated, true, nullptr));
+        QCOMPARE(readAll(path), original);
+    }
+
+    void truncatedId3HeaderFailsCleanlyWithoutErrorPointer()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QStringList contents = {QStringLiteral("ID3"), QStringLiteral("ID3\x04"),
+                                      QStringLiteral("ID3\x04\x00\x00")};
+        for (const QString &content : contents) {
+            const QString path = dir.path() + QStringLiteral("/trunc.mp3");
+            QVERIFY(writeFile(path, content.toLatin1()));
+            AudioTags tags;
+            QVERIFY(!readAudioTags(path, &tags, nullptr));
+            QVERIFY(!writeAudioTags(path, tags, false, nullptr));
+        }
+    }
+
     void unsupportedFilesRejected()
     {
         QTemporaryDir dir;

@@ -12,8 +12,24 @@ void TrackRegistry::appendUnique(QVector<Track> &tracks, QSet<QString> &keys,
     // Hash-set membership instead of a linear scan (was O(n) per track
     // per remember() call, i.e. O(n^2) over a whole queue).
     const QString key = trackKey(track);
-    if (keys.contains(key))
+    if (keys.contains(key)) {
+        // The first-seen copy is kept, but metadata it lacked (a duration
+        // learned from the decoder, artwork) is filled in from later ones.
+        for (Track &stored : tracks) {
+            if (trackKey(stored) != key)
+                continue;
+            if (stored.durationSec <= 0 && track.durationSec > 0)
+                stored.durationSec = track.durationSec;
+            if (stored.artworkUrl.isEmpty())
+                stored.artworkUrl = track.artworkUrl;
+            if (stored.genre.isEmpty())
+                stored.genre = track.genre;
+            if (stored.year <= 0)
+                stored.year = track.year;
+            break;
+        }
         return;
+    }
     keys.insert(key);
     tracks.append(track);
     // Per-bucket FIFO cap instead of the old clear-everything cliff.

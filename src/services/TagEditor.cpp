@@ -164,11 +164,12 @@ bool parseMp3Tag(QFile &file, Mp3Tag *tag, QString *error)
         return true; // no ID3v2 tag; audio starts at 0
     tag->present = true;
     const QByteArray version = file.read(2);
-    tag->versionMajor = quint8(version.at(0));
-    const quint8 flags = quint8(file.read(1).at(0));
+    const QByteArray flagBytes = file.read(1);
     const QByteArray sizeBytes = file.read(4);
-    if (sizeBytes.size() != 4)
+    if (version.size() != 2 || flagBytes.size() != 1 || sizeBytes.size() != 4)
         return fail(error, QStringLiteral("Truncated ID3 header"));
+    tag->versionMajor = quint8(version.at(0));
+    const quint8 flags = quint8(flagBytes.at(0));
     const qint64 tagSize = synchsafeToInt(sizeBytes);
     qint64 cursor = 10;
     const qint64 tagEnd = 10 + tagSize + ((flags & 0x10) ? 10 : 0); // footer
@@ -367,7 +368,7 @@ bool writeMp3Tags(QFile &source, const QString &path, const AudioTags &tags, boo
     if (out.write(header) != header.size() || out.write(frames) != frames.size())
         return fail(error, QStringLiteral("Writing tags failed"));
     if (!copyRange(source, tag.audioOffset, source.size() - tag.audioOffset, out, error))
-        return fail(error, *error);
+        return false;
     // Windows cannot replace a file still open by the source handle.
     source.close();
     if (!out.commit())
@@ -605,6 +606,11 @@ bool writeFlacTags(QFile &source, const QString &path, const AudioTags &tags, bo
     const QByteArray commentData = buildVorbisComment(comment);
     const QByteArray pictureData =
         (replaceCover && !tags.coverImage.isEmpty()) ? buildFlacPicture(tags) : QByteArray{};
+    constexpr qint64 kFlacMaxBlockLength = (qint64(1) << 24) - 1;
+    if (pictureData.size() > kFlacMaxBlockLength)
+        return fail(error, QStringLiteral("Cover image is too large for a FLAC file (16 MiB limit)"));
+    if (commentData.size() > kFlacMaxBlockLength)
+        return fail(error, QStringLiteral("Tag text is too large for a FLAC file"));
 
     // Stream order: STREAMINFO (and any other preserved blocks) in file
     // order, comment at the first comment block's slot (or appended),

@@ -49,14 +49,11 @@ void dosDateTime(quint16 *timeOut, quint16 *dateOut)
 
 bool isSafeEntryName(const QString &name)
 {
-    if (name.isEmpty() || name.startsWith(QLatin1Char('/'))
-        || name.startsWith(QLatin1Char('\\')))
-        return false;
-    if (name.size() >= 2 && name.at(1) == QLatin1Char(':')) // Windows drive
+    if (name.isEmpty() || name.contains(QLatin1Char('\\')) || name.contains(QLatin1Char(':')))
         return false;
     const QStringList parts = name.split(QLatin1Char('/'));
     for (const QString &part : parts) {
-        if (part == QLatin1String("..") || part.isEmpty())
+        if (part.isEmpty() || part == QLatin1String(".") || part == QLatin1String(".."))
             return false;
     }
     return true;
@@ -199,25 +196,29 @@ bool readStoredZip(const QByteArray &zip, QVector<ZipEntry> *outEntries, QString
     if (readU16(zip, endOffset + 4) != 0 || readU16(zip, endOffset + 6) != 0)
         return setError(error, QStringLiteral("multi-disk archives are not supported"));
     const int entryCount = readU16(zip, endOffset + 10);
-    const quint32 centralSize = readU32(zip, endOffset + 12);
-    const quint32 centralOffset = readU32(zip, endOffset + 16);
-    if (centralOffset + centralSize > quint32(zip.size()))
+    const qint64 zipSize = zip.size();
+    const qint64 centralSize = readU32(zip, endOffset + 12);
+    const qint64 centralOffset = readU32(zip, endOffset + 16);
+    if (centralOffset + centralSize > zipSize)
         return setError(error, QStringLiteral("corrupt central directory"));
 
-    int cursor = int(centralOffset);
+    qint64 cursor = centralOffset;
     for (int i = 0; i < entryCount; ++i) {
-        if (cursor + 46 > zip.size() || readU32(zip, cursor) != kCentralHeaderSig)
+        if (cursor + 46 > zipSize || readU32(zip, int(cursor)) != kCentralHeaderSig)
             return setError(error, QStringLiteral("corrupt central directory entry"));
-        const quint16 flags = readU16(zip, cursor + 8);
-        const quint16 method = readU16(zip, cursor + 10);
-        const quint32 crc = readU32(zip, cursor + 16);
-        const quint32 compressedSize = readU32(zip, cursor + 20);
-        const quint32 uncompressedSize = readU32(zip, cursor + 24);
-        const int nameLength = readU16(zip, cursor + 28);
-        const int extraLength = readU16(zip, cursor + 30);
-        const int commentLength = readU16(zip, cursor + 32);
-        const quint32 localOffset = readU32(zip, cursor + 42);
-        const QString name = QString::fromUtf8(zip.mid(cursor + 46, nameLength));
+        const int c = int(cursor);
+        const quint16 flags = readU16(zip, c + 8);
+        const quint16 method = readU16(zip, c + 10);
+        const quint32 crc = readU32(zip, c + 16);
+        const quint32 compressedSize = readU32(zip, c + 20);
+        const quint32 uncompressedSize = readU32(zip, c + 24);
+        const int nameLength = readU16(zip, c + 28);
+        const int extraLength = readU16(zip, c + 30);
+        const int commentLength = readU16(zip, c + 32);
+        const qint64 localOffset = readU32(zip, c + 42);
+        if (cursor + 46 + nameLength + extraLength + commentLength > zipSize)
+            return setError(error, QStringLiteral("corrupt central directory entry"));
+        const QString name = QString::fromUtf8(zip.mid(c + 46, nameLength));
 
         if ((flags & 0x1) != 0)
             return setError(error, QStringLiteral("encrypted entries are not supported"));
@@ -226,15 +227,14 @@ bool readStoredZip(const QByteArray &zip, QVector<ZipEntry> *outEntries, QString
         if (!isSafeEntryName(name))
             return setError(error, QStringLiteral("unsafe entry name: %1").arg(name));
 
-        // Local header: skip its variable-length name/extra to the data.
-        if (localOffset + 30 > quint32(zip.size()) || readU32(zip, int(localOffset)) != kLocalHeaderSig)
+        if (localOffset + 30 > zipSize || readU32(zip, int(localOffset)) != kLocalHeaderSig)
             return setError(error, QStringLiteral("corrupt local header"));
-        const int localNameLength = readU16(zip, int(localOffset) + 26);
-        const int localExtraLength = readU16(zip, int(localOffset) + 28);
-        const int dataStart = int(localOffset) + 30 + localNameLength + localExtraLength;
-        if (dataStart < 0 || dataStart + int(uncompressedSize) > zip.size())
+        const qint64 localNameLength = readU16(zip, int(localOffset) + 26);
+        const qint64 localExtraLength = readU16(zip, int(localOffset) + 28);
+        const qint64 dataStart = localOffset + 30 + localNameLength + localExtraLength;
+        if (dataStart + qint64(uncompressedSize) > zipSize)
             return setError(error, QStringLiteral("truncated entry data"));
-        const QByteArray data = zip.mid(dataStart, int(uncompressedSize));
+        const QByteArray data = zip.mid(int(dataStart), int(uncompressedSize));
         if (zipCrc32(data) != crc)
             return setError(error, QStringLiteral("CRC mismatch for %1").arg(name));
 

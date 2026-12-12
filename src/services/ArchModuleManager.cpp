@@ -16,6 +16,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTimer>
@@ -38,14 +39,20 @@ public:
                                     const QVariantMap &headers = {},
                                     const QString &body = {}) {
         QVariantMap res;
-        if (!m_net || url.isEmpty()) {
+        const QUrl target(url);
+        const QString scheme = target.scheme().toLower();
+        const bool allowedScheme =
+            scheme == QLatin1String("http") || scheme == QLatin1String("https");
+        if (!m_net || url.isEmpty() || !target.isValid() || !allowedScheme) {
             res["ok"] = false;
             res["status"] = 0;
             res["body"] = QString();
+            if (!url.isEmpty() && !allowedScheme)
+                res["error"] = QStringLiteral("Only http and https URLs are allowed");
             return res;
         }
 
-        QNetworkRequest req{QUrl(url)};
+        QNetworkRequest req{target};
         req.setHeader(QNetworkRequest::UserAgentHeader,
                       QStringLiteral("MusicPlayer-ArchRuntime/1.0"));
         for (auto it = headers.constBegin(); it != headers.constEnd(); ++it)
@@ -278,6 +285,69 @@ const char *const kKnownCapabilities[] = {
     "getHiResStreamUrl"
 };
 
+struct CallGuard {
+    explicit CallGuard(int &counter) : m_counter(counter) { ++m_counter; }
+    ~CallGuard() { --m_counter; }
+    CallGuard(const CallGuard &) = delete;
+    CallGuard &operator=(const CallGuard &) = delete;
+    int &m_counter;
+};
+
+bool isSafeRelativeEntry(const QString &rel)
+{
+    QString normalized = rel;
+    normalized.replace(QLatin1Char('\\'), QLatin1Char('/'));
+    if (normalized.isEmpty() || normalized.startsWith(QLatin1Char('/'))
+        || normalized.contains(QLatin1Char(':')) || QDir::isAbsolutePath(normalized))
+        return false;
+    const QStringList parts = normalized.split(QLatin1Char('/'));
+    for (const QString &part : parts) {
+        if (part == QLatin1String(".."))
+            return false;
+    }
+    return true;
+}
+
+QString safeArchDirName(const QString &baseName)
+{
+    QString out;
+    for (const QChar ch : baseName) {
+        out += (ch.isLetterOrNumber() || ch == QLatin1Char('-') || ch == QLatin1Char('_')
+                || ch == QLatin1Char('.'))
+                   ? ch
+                   : QLatin1Char('_');
+    }
+    int begin = 0;
+    int end = out.size();
+    while (begin < end && out.at(begin) == QLatin1Char('.'))
+        ++begin;
+    while (end > begin && out.at(end - 1) == QLatin1Char('.'))
+        --end;
+    return out.mid(begin, end - begin);
+}
+
+bool extractZipToDirectory(const QString &zipPath, const QString &destDir)
+{
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("MOODIFY_ARCH_SRC"), QDir::toNativeSeparators(zipPath));
+    env.insert(QStringLiteral("MOODIFY_ARCH_DST"), QDir::toNativeSeparators(destDir));
+    QProcess proc;
+    proc.setProcessEnvironment(env);
+    // ZipFile (not Expand-Archive): the .arch extension is rejected by
+    // Expand-Archive despite ZIP content.
+    proc.start(QStringLiteral("powershell"),
+               {QStringLiteral("-NoProfile"), QStringLiteral("-Command"),
+                QStringLiteral("Add-Type -AssemblyName System.IO.Compression.FileSystem; "
+                               "[System.IO.Compression.ZipFile]::ExtractToDirectory("
+                               "$env:MOODIFY_ARCH_SRC, $env:MOODIFY_ARCH_DST)")});
+    if (!proc.waitForFinished(15000)) {
+        proc.kill();
+        proc.waitForFinished(2000);
+        return false;
+    }
+    return proc.exitStatus() == QProcess::NormalExit && proc.exitCode() == 0;
+}
+
 }
 
 ArchModuleManager::ArchModuleManager(QNetworkAccessManager *network, QObject *parent)
@@ -295,7 +365,9 @@ QString ArchModuleManager::modulesDir() {
     return base + QStringLiteral("/modules");
 }
 
-void ArchModuleManager::clearLoaded() {
+bool ArchModuleManager::clearLoaded() {
+    if (m_inFlight > 0)
+        return false;
     for (LoadedModule &m : m_loaded) {
         if (m.engine) {
             m.engine->deleteLater();
@@ -304,10 +376,12 @@ void ArchModuleManager::clearLoaded() {
     }
     m_loaded.clear();
     m_modules.clear();
+    return true;
 }
 
-void ArchModuleManager::reloadModules() {
-    clearLoaded();
+bool ArchModuleManager::reloadModules() {
+    if (!clearLoaded())
+        return false;
 
     QDir dir(modulesDir());
     if (!dir.exists())
@@ -327,6 +401,7 @@ void ArchModuleManager::reloadModules() {
     }
 
     emit modulesChanged();
+    return true;
 }
 
 bool ArchModuleManager::loadSingleModule(const QString &dirOrFile, LoadedModule &out) {
@@ -339,20 +414,18 @@ bool ArchModuleManager::loadSingleModule(const QString &dirOrFile, LoadedModule 
     // unpack outside the scan dir (avoid duplicate registration with
     // the folder import path) and load the folder.
     if (!fi.isDir() && fi.suffix().compare(QStringLiteral("arch"), Qt::CaseInsensitive) == 0) {
-        const QString unpackDir =
-            QDir::tempPath() + QStringLiteral("/moodify-arch/") + fi.completeBaseName();
+        const QString dirName = safeArchDirName(fi.completeBaseName());
+        if (dirName.isEmpty()) {
+            out.info.id = fi.fileName();
+            out.info.name = out.info.id;
+            out.info.filePath = dirOrFile;
+            out.info.loadError = tr("Invalid .arch file name.");
+            return false;
+        }
+        const QString unpackDir = QDir::tempPath() + QStringLiteral("/moodify-arch/") + dirName;
         QDir(unpackDir).removeRecursively();
         QDir().mkpath(unpackDir);
-        QProcess proc;
-        proc.start(QStringLiteral("powershell"),
-                   {QStringLiteral("-NoProfile"), QStringLiteral("-Command"),
-                    // ZipFile (not Expand-Archive): the .arch extension
-                    // is rejected by Expand-Archive despite ZIP content.
-                    QStringLiteral("Add-Type -AssemblyName System.IO.Compression.FileSystem; "
-                                   "[System.IO.Compression.ZipFile]::ExtractToDirectory('%1','%2')")
-                        .arg(QString(fi.absoluteFilePath()).replace('\'', "''"),
-                             QString(unpackDir).replace('\'', "''"))});
-        if (!proc.waitForFinished(15000) || proc.exitCode() != 0) {
+        if (!extractZipToDirectory(fi.absoluteFilePath(), unpackDir)) {
             out.info.id = fi.completeBaseName();
             out.info.name = out.info.id;
             out.info.filePath = dirOrFile;
@@ -405,8 +478,13 @@ bool ArchModuleManager::loadSingleModule(const QString &dirOrFile, LoadedModule 
                 out.info.author = androidModule.value(QStringLiteral("author")).toString();
                 out.info.description = androidModule.value(QStringLiteral("description")).toString();
                 const QString entry = obj.value(QStringLiteral("entry")).toString();
-                if (!entry.isEmpty())
+                if (!entry.isEmpty()) {
+                    if (!isSafeRelativeEntry(entry)) {
+                        out.info.loadError = tr("Manifest entry path is not allowed.");
+                        return false;
+                    }
                     entryJs = fi.absoluteFilePath() + QLatin1Char('/') + entry;
+                }
                 androidSha256 = obj.value(QStringLiteral("sha256")).toString().trimmed().toLower();
                 // Settings defaults (object-map or array declarations);
                 // QSettings overrides win when present.
@@ -440,8 +518,13 @@ bool ArchModuleManager::loadSingleModule(const QString &dirOrFile, LoadedModule 
                 out.info.author = obj.value("author").toString();
                 out.info.description = obj.value("description").toString();
                 const QString mainRel = obj.value("main").toString();
-                if (!mainRel.isEmpty())
+                if (!mainRel.isEmpty()) {
+                    if (!isSafeRelativeEntry(mainRel)) {
+                        out.info.loadError = tr("Manifest entry path is not allowed.");
+                        return false;
+                    }
                     entryJs = fi.absoluteFilePath() + QLatin1Char('/') + mainRel;
+                }
             }
         }
     }
@@ -516,6 +599,11 @@ bool ArchModuleManager::loadSingleModule(const QString &dirOrFile, LoadedModule 
 }
 
 bool ArchModuleManager::importModuleFile(const QString &sourcePath, QString *errorOut) {
+    if (m_inFlight > 0) {
+        if (errorOut)
+            *errorOut = tr("A module call is in progress. Try again in a moment.");
+        return false;
+    }
     QFileInfo src(sourcePath);
     if (!src.exists()) {
         if (errorOut)
@@ -544,20 +632,17 @@ bool ArchModuleManager::importModuleFile(const QString &sourcePath, QString *err
     if (probe.open(QIODevice::ReadOnly))
         head = probe.read(2);
     if (head == "PK") {
-        const QString unpackDir = destDir + QLatin1Char('/') + src.completeBaseName();
+        const QString dirName = safeArchDirName(src.completeBaseName());
+        if (dirName.isEmpty()) {
+            if (errorOut)
+                *errorOut = tr("Invalid .arch file name.");
+            return false;
+        }
+        const QString unpackDir = destDir + QLatin1Char('/') + dirName;
         QDir(unpackDir).removeRecursively();
         QDir().mkpath(unpackDir);
 
-        QProcess proc;
-        proc.start(QStringLiteral("powershell"),
-                   {QStringLiteral("-NoProfile"), QStringLiteral("-Command"),
-                    // ZipFile (not Expand-Archive): .arch extension is
-                    // rejected by Expand-Archive despite ZIP content.
-                    QStringLiteral("Add-Type -AssemblyName System.IO.Compression.FileSystem; "
-                                   "[System.IO.Compression.ZipFile]::ExtractToDirectory('%1','%2')")
-                        .arg(QString(sourcePath).replace('\'', "''"),
-                             QString(unpackDir).replace('\'', "''"))});
-        if (!proc.waitForFinished(15000) || proc.exitCode() != 0) {
+        if (!extractZipToDirectory(sourcePath, unpackDir)) {
             if (errorOut)
                 *errorOut = tr("Failed to unpack .arch archive.");
             return false;
@@ -697,6 +782,7 @@ QVariant ArchModuleManager::callModuleSearch(LoadedModule &mod, const QString &q
 }
 
 QVector<Track> ArchModuleManager::searchTracks(const QString &query) {
+    CallGuard guard(m_inFlight);
     QVector<Track> out;
     for (LoadedModule &mod : m_loaded) {
         if (!mod.info.enabled || !mod.info.capabilities.contains(QStringLiteral("searchTracks")))
@@ -712,6 +798,7 @@ QVector<Track> ArchModuleManager::searchTracks(const QString &query) {
 }
 
 bool ArchModuleManager::getTrackMetadata(const Track &track, Track &outEnriched) {
+    CallGuard guard(m_inFlight);
     for (LoadedModule &mod : m_loaded) {
         if (!mod.info.enabled
             || !mod.info.capabilities.contains(QStringLiteral("getTrackMetadata"))) {
@@ -743,6 +830,7 @@ bool ArchModuleManager::getTrackMetadata(const Track &track, Track &outEnriched)
 
 QVector<Track> ArchModuleManager::getAlbum(const QString &albumId, const QString &title,
                                            const QString &artist) {
+    CallGuard guard(m_inFlight);
     for (LoadedModule &mod : m_loaded) {
         if (!mod.info.enabled || !mod.info.capabilities.contains(QStringLiteral("getAlbum")))
             continue;
@@ -764,6 +852,7 @@ QVector<Track> ArchModuleManager::getAlbum(const QString &albumId, const QString
 }
 
 bool ArchModuleManager::getLyrics(const Track &track, QString &outLyrics, QString &outProvider) {
+    CallGuard guard(m_inFlight);
     for (LoadedModule &mod : m_loaded) {
         if (!mod.info.enabled || !mod.info.capabilities.contains(QStringLiteral("getLyrics")))
             continue;
@@ -786,6 +875,7 @@ bool ArchModuleManager::getLyrics(const Track &track, QString &outLyrics, QStrin
 }
 
 bool ArchModuleManager::getCanvas(const Track &track, QString &outCanvasUrl) {
+    CallGuard guard(m_inFlight);
     for (LoadedModule &mod : m_loaded) {
         if (!mod.info.enabled || !mod.info.capabilities.contains(QStringLiteral("getCanvas")))
             continue;
@@ -803,6 +893,7 @@ bool ArchModuleManager::getCanvas(const Track &track, QString &outCanvasUrl) {
 }
 
 QString ArchModuleManager::getTrackStreamUrl(const Track &track) {
+    CallGuard guard(m_inFlight);
     for (LoadedModule &mod : m_loaded) {
         if (!mod.info.enabled
             || !mod.info.capabilities.contains(QStringLiteral("getTrackStreamUrl"))) {
@@ -820,6 +911,7 @@ QString ArchModuleManager::getTrackStreamUrl(const Track &track) {
 }
 
 QString ArchModuleManager::getHiResStreamUrl(const Track &track) {
+    CallGuard guard(m_inFlight);
     for (LoadedModule &mod : m_loaded) {
         if (!mod.info.enabled
             || !mod.info.capabilities.contains(QStringLiteral("getHiResStreamUrl"))) {

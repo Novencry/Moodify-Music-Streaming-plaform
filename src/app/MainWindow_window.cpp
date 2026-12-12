@@ -37,11 +37,6 @@
 
 using namespace moodify;
 
-namespace {
-// Mirrors the layout constants in the core MainWindow translation unit.
-constexpr int kWideLayoutWidth = 1080;
-} // namespace
-
 void MainWindow::resizeEvent(QResizeEvent *event)
 {
     QMainWindow::resizeEvent(event);

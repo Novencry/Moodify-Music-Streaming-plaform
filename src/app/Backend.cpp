@@ -163,6 +163,8 @@ DiscordRichPresence *Backend::discord()
                        "to show what's playing";
         }
         m_discord->setEnabled(enabled);
+        connect(m_discord, &DiscordRichPresence::joinRequested, this,
+                &Backend::discordJoinRequested);
     }
     return m_discord;
 }
@@ -190,7 +192,7 @@ TogetherSession *Backend::together()
                     code = code.trimmed().toUpper();
                     if (code.isEmpty() || code == m_together->sessionCode())
                         return;
-                    qInfo() << "Discord RPC: joining Together room" << code << "via Listen Along";
+                    qInfo() << "Discord RPC: joining a Together room via Listen Along";
                     m_together->joinWithCode(code);
                 });
     }

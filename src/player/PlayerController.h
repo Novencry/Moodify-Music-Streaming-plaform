@@ -230,6 +230,7 @@ private:
     Track m_radioSeed;
     QString m_radioArtist;
     quint64 m_radioLoadGeneration = 0;
+    bool m_radioStartedFromQueue = false;
     // True when the pending autoplay search was started early by
     // Automix (mid-track): finishing it only extends the queue
     // instead of cutting to the new track.

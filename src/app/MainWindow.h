@@ -46,12 +46,22 @@ class WindowsToastNotifier;
 
 
 
+// The three-column layout needs this much width; below it the window
+// switches to the compact layout, which fits down to kCompactMinWidth.
+inline constexpr int kWideLayoutWidth = 1080;
+
 class MainWindow : public QMainWindow, public QAbstractNativeEventFilter
 {
     Q_OBJECT
 public:
     explicit MainWindow(moodify::AppContext &context, QWidget *parent = nullptr);
     ~MainWindow() override;
+
+    // The live main window. A language switch replaces the window object,
+    // so anything that outlives a window (timers, IPC handlers) must look
+    // it up here instead of capturing a pointer. Null before the first
+    // window exists and after the last one is destroyed.
+    static MainWindow *current();
 
     // Activates a notification by id (Windows toast click, delivered
     // as --notification-id=<id> via main.cpp). Marks it read and
@@ -78,6 +88,7 @@ private:
     void setupTray();
     void connectSignals();
     void restoreUiState();
+    void askDiscordJoin(const QString &userId, const QString &username);
 
     void navigateTo(QWidget *page);
     void pruneDynamicPages();
