@@ -1190,8 +1190,8 @@ void MainWindow::connectSignals()
         connect(downloader, &SpotifyDownloader::batchFinished, this,
                 [](int ok, int failed) {
                     const QString message = failed == 0
-                        ? QStringLiteral("Downloaded %1 songs").arg(ok)
-                        : QStringLiteral("Downloaded %1 songs (%2 failed)").arg(ok).arg(failed);
+                        ? tr("Downloaded %1 songs").arg(ok)
+                        : tr("Downloaded %1 songs (%2 failed)").arg(ok).arg(failed);
                     emit PlayerController::instance()->noticeShown(message);
                 });
     }
