@@ -164,6 +164,10 @@ void applyStartPage()
         emit navigation->openArtistRequested(argument);
     } else if (kind == QLatin1String("settings")) {
         emit navigation->openSettingsRequested();
+        if (!argument.isEmpty()) {
+            if (auto *search = window->findChild<QLineEdit *>(QStringLiteral("SettingsSearch")))
+                search->setText(argument);
+        }
     } else if (kind == QLatin1String("profile")) {
         emit navigation->openProfileRequested();
     } else if (kind == QLatin1String("lyrics")) {

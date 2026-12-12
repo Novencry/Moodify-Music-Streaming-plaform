@@ -1,0 +1,51 @@
+name: Discord bot tests
+
+# Runs the bot's own tests whenever bot/ changes. Building or publishing
+# the bot image stays in bot-deploy.yml (bot-v* tags only).
+on:
+  push:
+    branches: [main, azu]
+    paths:
+      - 'bot/**'
+      - '.github/workflows/bot-ci.yml'
+  pull_request:
+    paths:
+      - 'bot/**'
+      - '.github/workflows/bot-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      # Manual clone: the repository uses SHA-256 object format, which
+      # actions/checkout cannot fetch (see build.yml).
+      - name: Checkout
+        run: |
+          repo="https://github.com/${GITHUB_REPOSITORY}.git"
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+            git clone --depth 1 "$repo" .
+            git fetch --depth 1 origin "${GITHUB_REF}"
+            git checkout FETCH_HEAD
+          else
+            git clone --depth 1 --branch "${GITHUB_REF_NAME}" "$repo" .
+          fi
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Install
+        working-directory: bot
+        run: npm ci --no-audit --no-fund
+
+      - name: Test
+        working-directory: bot
+        run: npm test
+
+      - name: Audit
+        working-directory: bot
+        run: npm audit --omit=dev --audit-level=high

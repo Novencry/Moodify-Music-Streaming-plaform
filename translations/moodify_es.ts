@@ -746,6 +746,513 @@ Redirect URI: http://127.0.0.1:8888/callback</source>
         <source>Notification pop-ups appear without a sound (no ping)</source>
         <translation>Las notificaciones aparecen sin sonido (sin ping)</translation>
     </message>
+    <message>
+        <source>No settings match your search.</source>
+        <translation>Ninguna configuración coincide con tu búsqueda.</translation>
+    </message>
+    <message>
+        <source>Needs ffmpeg, which was not found on this PC</source>
+        <translation>Requiere ffmpeg, que no se encontró en este PC</translation>
+    </message>
+    <message>
+        <source>Stream songs first</source>
+        <translation>Reproducir primero en streaming</translation>
+    </message>
+    <message>
+        <source>Start playback from a stream instead of downloading the whole song first; falls back to downloading automatically</source>
+        <translation>Inicia la reproducción desde un stream en lugar de descargar primero toda la canción; si falla, vuelve a la descarga automáticamente</translation>
+    </message>
+    <message>
+        <source>Cache streamed songs in the background</source>
+        <translation>Guardar en caché en segundo plano las canciones en streaming</translation>
+    </message>
+    <message>
+        <source>While a streamed song plays, download it into the cache so the next play is instant and available offline</source>
+        <translation>Mientras suena una canción en streaming, se descarga a la caché para que la próxima reproducción sea instantánea y esté disponible sin conexión</translation>
+    </message>
+    <message>
+        <source>DJ announcements</source>
+        <translation>Anuncios de DJ</translation>
+    </message>
+    <message>
+        <source>A short spoken-style intro line for each track (text, or voice when built with speech)</source>
+        <translation>Una breve introducción al estilo hablado para cada canción (texto, o voz cuando la compilación incluye voz)</translation>
+    </message>
+    <message>
+        <source>Remove all downloads</source>
+        <translation>Eliminar todas las descargas</translation>
+    </message>
+    <message>
+        <source>Delete every explicitly downloaded track (files and records)? The Downloaded library view will be empty.</source>
+        <translation>¿Eliminar todas las canciones descargadas explícitamente (archivos y registros)? La vista Descargadas de la biblioteca quedará vacía.</translation>
+    </message>
+    <message>
+        <source>Remove downloads</source>
+        <translation>Eliminar descargas</translation>
+    </message>
+    <message>
+        <source>Offline only</source>
+        <translation>Solo sin conexión</translation>
+    </message>
+    <message>
+        <source>Only play tracks with a local file or an explicit download</source>
+        <translation>Reproduce solo canciones con un archivo local o una descarga explícita</translation>
+    </message>
+    <message>
+        <source>Choose folder…</source>
+        <translation>Elegir carpeta…</translation>
+    </message>
+    <message>
+        <source>Choose download folder</source>
+        <translation>Elegir carpeta de descargas</translation>
+    </message>
+    <message>
+        <source>Download folder</source>
+        <translation>Carpeta de descargas</translation>
+    </message>
+    <message>
+        <source>Where &quot;Download as mp3&quot; and &quot;Download playlist&quot; save Spotify songs</source>
+        <translation>Dónde guardan las canciones de Spotify &quot;Descargar como mp3&quot; y &quot;Descargar playlist&quot;</translation>
+    </message>
+    <message>
+        <source>JS modules (.arch)</source>
+        <translation>Módulos JS (.arch)</translation>
+    </message>
+    <message>
+        <source>No modules installed. Import a .js module, or drop a module folder into %1</source>
+        <translation>No hay módulos instalados. Importa un módulo .js o coloca una carpeta de módulo en %1</translation>
+    </message>
+    <message>
+        <source>%1 (%2) — %3</source>
+        <translation>%1 (%2), %3</translation>
+    </message>
+    <message>
+        <source>loaded</source>
+        <translation>cargado</translation>
+    </message>
+    <message>
+        <source>Installed modules</source>
+        <translation>Módulos instalados</translation>
+    </message>
+    <message>
+        <source>JS providers consulted for lyrics before the built-in providers</source>
+        <translation>Proveedores JS que se consultan para las letras antes que los proveedores integrados</translation>
+    </message>
+    <message>
+        <source>Import module…</source>
+        <translation>Importar módulo…</translation>
+    </message>
+    <message>
+        <source>Reload modules</source>
+        <translation>Recargar módulos</translation>
+    </message>
+    <message>
+        <source>Import JS module</source>
+        <translation>Importar módulo JS</translation>
+    </message>
+    <message>
+        <source>JS modules (*.js *.arch);;All files (*)</source>
+        <translation>Módulos JS (*.js *.arch);;Todos los archivos (*)</translation>
+    </message>
+    <message>
+        <source>Import failed: %1</source>
+        <translation>Error al importar: %1</translation>
+    </message>
+    <message>
+        <source>Manage modules</source>
+        <translation>Administrar módulos</translation>
+    </message>
+    <message>
+        <source>Import a .js/.arch module file or rescan the modules folder</source>
+        <translation>Importa un archivo de módulo .js/.arch o vuelve a examinar la carpeta de módulos</translation>
+    </message>
+    <message>
+        <source>Cloud AI (Groq free tier)</source>
+        <translation>IA en la nube (nivel gratuito de Groq)</translation>
+    </message>
+    <message>
+        <source>Use Groq cloud AI</source>
+        <translation>Usar la IA en la nube de Groq</translation>
+    </message>
+    <message>
+        <source>Enhance DJ set intros and Discover Weekly with a free-tier Groq model (shared release key or your own API key; local logic remains the fallback)</source>
+        <translation>Mejora las introducciones de los sets de DJ y Discover Weekly con un modelo gratuito de Groq (clave compartida de la versión o tu propia clave de API; la lógica local sigue como respaldo)</translation>
+    </message>
+    <message>
+        <source>Groq model</source>
+        <translation>Modelo de Groq</translation>
+    </message>
+    <message>
+        <source>Free-tier model id on api.groq.com (change it if Groq retires the default)</source>
+        <translation>ID del modelo del nivel gratuito en api.groq.com (cámbialo si Groq retira el predeterminado)</translation>
+    </message>
+    <message>
+        <source>Groq API key</source>
+        <translation>Clave de API de Groq</translation>
+    </message>
+    <message>
+        <source>Free key from console.groq.com — stored with Windows DPAPI, never in plain text</source>
+        <translation>Clave gratuita de console.groq.com: se guarda con DPAPI de Windows, nunca en texto sin cifrar</translation>
+    </message>
+    <message>
+        <source>Discord account</source>
+        <translation>Cuenta de Discord</translation>
+    </message>
+    <message>
+        <source>Sign in with Discord (opens the Discord authorization page in your browser)</source>
+        <translation>Iniciar sesión con Discord (abre la página de autorización de Discord en tu navegador)</translation>
+    </message>
+    <message>
+        <source>Moodify&apos;s interface language — applies immediately</source>
+        <translation>Idioma de la interfaz de Moodify: se aplica de inmediato</translation>
+    </message>
+    <message>
+        <source>Dynamic (follows artwork)</source>
+        <translation>Dinámico (sigue la carátula)</translation>
+    </message>
+    <message>
+        <source>Dark</source>
+        <translation>Oscuro</translation>
+    </message>
+    <message>
+        <source>Light</source>
+        <translation>Claro</translation>
+    </message>
+    <message>
+        <source>High contrast</source>
+        <translation>Alto contraste</translation>
+    </message>
+    <message>
+        <source>Theme</source>
+        <translation>Tema</translation>
+    </message>
+    <message>
+        <source>High contrast uses opaque black surfaces with white text</source>
+        <translation>El alto contraste usa superficies negras opacas con texto blanco</translation>
+    </message>
+    <message>
+        <source>100% (default)</source>
+        <translation>100% (predeterminado)</translation>
+    </message>
+    <message>
+        <source>110%</source>
+        <translation>110%</translation>
+    </message>
+    <message>
+        <source>125%</source>
+        <translation>125%</translation>
+    </message>
+    <message>
+        <source>150%</source>
+        <translation>150%</translation>
+    </message>
+    <message>
+        <source>85%</source>
+        <translation>85%</translation>
+    </message>
+    <message>
+        <source>Font size</source>
+        <translation>Tamaño de fuente</translation>
+    </message>
+    <message>
+        <source>Scales interface text — applies immediately</source>
+        <translation>Escala el texto de la interfaz: se aplica de inmediato</translation>
+    </message>
+    <message>
+        <source>Backup &amp; restore</source>
+        <translation>Copia de seguridad y restauración</translation>
+    </message>
+    <message>
+        <source>Export backup…</source>
+        <translation>Exportar copia de seguridad…</translation>
+    </message>
+    <message>
+        <source>Restore backup…</source>
+        <translation>Restaurar copia de seguridad…</translation>
+    </message>
+    <message>
+        <source>Export backup</source>
+        <translation>Exportar copia de seguridad</translation>
+    </message>
+    <message>
+        <source>Moodify backup (*.zip)</source>
+        <translation>Copia de seguridad de Moodify (*.zip)</translation>
+    </message>
+    <message>
+        <source>Backup saved</source>
+        <translation>Copia de seguridad guardada</translation>
+    </message>
+    <message>
+        <source>Backup failed</source>
+        <translation>Error en la copia de seguridad</translation>
+    </message>
+    <message>
+        <source>Restore backup</source>
+        <translation>Restaurar copia de seguridad</translation>
+    </message>
+    <message>
+        <source>Backup verified</source>
+        <translation>Copia de seguridad verificada</translation>
+    </message>
+    <message>
+        <source>Restore failed</source>
+        <translation>Error al restaurar</translation>
+    </message>
+    <message>
+        <source>Restart Moodify to finish restoring this backup.</source>
+        <translation>Reinicia Moodify para terminar de restaurar esta copia de seguridad.</translation>
+    </message>
+    <message>
+        <source>Library backup</source>
+        <translation>Copia de seguridad de la biblioteca</translation>
+    </message>
+    <message>
+        <source>One .zip with your library, playlists, likes, taste feedback, settings and listening history — restore it on any PC</source>
+        <translation>Un solo .zip con tu biblioteca, playlists, canciones guardadas, comentarios sobre tus gustos, configuración e historial de reproducción: restáuralo en cualquier PC</translation>
+    </message>
+    <message>
+        <source>Send crash reports</source>
+        <translation>Enviar informes de fallos</translation>
+    </message>
+    <message>
+        <source>After a crash, send a report on the next launch</source>
+        <translation>Tras un fallo, envía un informe en el siguiente inicio</translation>
+    </message>
+    <message>
+        <source>Reports are only sent after Moodify crashed in the previous session. A report contains the app version, your OS and device facts, aggregate library counts, an anonymous install id, and the last lines of the app log, which can include song titles and searches. File paths are redacted.</source>
+        <translation>Los informes solo se envían si Moodify se cerró por un fallo en la sesión anterior. Un informe contiene la versión de la app, datos de tu sistema operativo y dispositivo, recuentos agregados de la biblioteca, un ID de instalación anónimo y las últimas líneas del registro de la app, que pueden incluir títulos de canciones y búsquedas. Las rutas de archivos se ocultan.</translation>
+    </message>
+    <message>
+        <source>Crash report contents</source>
+        <translation>Contenido del informe de fallos</translation>
+    </message>
+    <message>
+        <source>Keyboard shortcuts</source>
+        <translation>Atajos de teclado</translation>
+    </message>
+    <message>
+        <source>Discord voice bot</source>
+        <translation>Bot de voz de Discord</translation>
+    </message>
+    <message>
+        <source>Folder that contains the bot (bot\src\index.js)</source>
+        <translation>Carpeta que contiene el bot (bot\src\index.js)</translation>
+    </message>
+    <message>
+        <source>Browse...</source>
+        <translation>Examinar...</translation>
+    </message>
+    <message>
+        <source>Bot folder</source>
+        <translation>Carpeta del bot</translation>
+    </message>
+    <message>
+        <source>The bot runs on your PC or your own server, never on Moodify&apos;s side</source>
+        <translation>El bot se ejecuta en tu PC o en tu propio servidor, nunca del lado de Moodify</translation>
+    </message>
+    <message>
+        <source>1. Open Developer Portal</source>
+        <translation>1. Abrir el Developer Portal</translation>
+    </message>
+    <message>
+        <source>Application ID</source>
+        <translation>ID de aplicación</translation>
+    </message>
+    <message>
+        <source>2. Invite to a server</source>
+        <translation>2. Invitar a un servidor</translation>
+    </message>
+    <message>
+        <source>Bot token</source>
+        <translation>Token del bot</translation>
+    </message>
+    <message>
+        <source>3. Save token to bot folder</source>
+        <translation>3. Guardar el token en la carpeta del bot</translation>
+    </message>
+    <message>
+        <source>Paste the Application ID from the portal&apos;s General Information page.</source>
+        <translation>Pega el ID de aplicación de la página General Information del portal.</translation>
+    </message>
+    <message>
+        <source>Pick your server in the browser. The bot only asks for Connect and Speak.</source>
+        <translation>Elige tu servidor en el navegador. El bot solo pide los permisos Conectar y Hablar.</translation>
+    </message>
+    <message>
+        <source>Token saved to %1 only. Restart the bot if it is running.</source>
+        <translation>El token se guardó solo en %1. Reinicia el bot si se está ejecutando.</translation>
+    </message>
+    <message>
+        <source>Could not save the token: %1</source>
+        <translation>No se pudo guardar el token: %1</translation>
+    </message>
+    <message>
+        <source>Set up the bot</source>
+        <translation>Configurar el bot</translation>
+    </message>
+    <message>
+        <source>Create a bot in Discord, invite it, then hand its token to the bot folder</source>
+        <translation>Crea un bot en Discord, invítalo y luego entrega su token a la carpeta del bot</translation>
+    </message>
+    <message>
+        <source>Pairing code</source>
+        <translation>Código de vinculación</translation>
+    </message>
+    <message>
+        <source>Pair</source>
+        <translation>Vincular</translation>
+    </message>
+    <message>
+        <source>Unpair</source>
+        <translation>Desvincular</translation>
+    </message>
+    <message>
+        <source>Not paired. Start the bot here to pair automatically, or enter the code from its log (it lasts 5 minutes).</source>
+        <translation>No vinculado. Inicia el bot aquí para vincular automáticamente o introduce el código de su registro (dura 5 minutos).</translation>
+    </message>
+    <message>
+        <source>Bot offline: nothing answered at %1.</source>
+        <translation>Bot sin conexión: nada respondió en %1.</translation>
+    </message>
+    <message>
+        <source>Paired and online. Right-click a song and choose Play in Discord.</source>
+        <translation>Vinculado y en línea. Haz clic derecho en una canción y elige Reproducir en Discord.</translation>
+    </message>
+    <message>
+        <source>Paired. Checking the bot...</source>
+        <translation>Vinculado. Comprobando el bot...</translation>
+    </message>
+    <message>
+        <source>Pairing with the bot on this PC...</source>
+        <translation>Vinculando con el bot en este PC...</translation>
+    </message>
+    <message>
+        <source>Install bot</source>
+        <translation>Instalar bot</translation>
+    </message>
+    <message>
+        <source>Start bot</source>
+        <translation>Iniciar bot</translation>
+    </message>
+    <message>
+        <source>Stop bot</source>
+        <translation>Detener bot</translation>
+    </message>
+    <message>
+        <source>Choose the bot folder first.</source>
+        <translation>Primero elige la carpeta del bot.</translation>
+    </message>
+    <message>
+        <source>Node.js 22 or newer is needed. Get it from &lt;a href=&quot;%1&quot;&gt;nodejs.org&lt;/a&gt;, then press Install again.</source>
+        <translation>Se necesita Node.js 22 o posterior. Descárgalo desde &lt;a href=&quot;%1&quot;&gt;nodejs.org&lt;/a&gt; y luego pulsa Instalar de nuevo.</translation>
+    </message>
+    <message>
+        <source>Installing (npm ci)...</source>
+        <translation>Instalando (npm ci)...</translation>
+    </message>
+    <message>
+        <source>Installed.</source>
+        <translation>Instalado.</translation>
+    </message>
+    <message>
+        <source>Install failed: %1</source>
+        <translation>Error en la instalación: %1</translation>
+    </message>
+    <message>
+        <source>scripts\bot.ps1 was not found next to the bot folder.</source>
+        <translation>No se encontró scripts\bot.ps1 junto a la carpeta del bot.</translation>
+    </message>
+    <message>
+        <source>Stopping...</source>
+        <translation>Deteniendo...</translation>
+    </message>
+    <message>
+        <source>Starting...</source>
+        <translation>Iniciando...</translation>
+    </message>
+    <message>
+        <source>The bot did not %1: %2</source>
+        <translation>El bot no completó la acción (%1): %2</translation>
+    </message>
+    <message>
+        <source>Bot stopped.</source>
+        <translation>Bot detenido.</translation>
+    </message>
+    <message>
+        <source>Bot running.</source>
+        <translation>Bot en ejecución.</translation>
+    </message>
+    <message>
+        <source>Run the bot</source>
+        <translation>Ejecutar el bot</translation>
+    </message>
+    <message>
+        <source>It runs only after you start it here or with scripts\bot.ps1, and stops when you stop it</source>
+        <translation>Solo se ejecuta después de iniciarlo aquí o con scripts\bot.ps1, y se detiene cuando tú lo detienes</translation>
+    </message>
+    <message>
+        <source>Bot address</source>
+        <translation>Dirección del bot</translation>
+    </message>
+    <message>
+        <source>Leave as is when the bot runs on this PC</source>
+        <translation>Déjalo como está cuando el bot se ejecuta en este PC</translation>
+    </message>
+    <message>
+        <source>Pairing...</source>
+        <translation>Vinculando...</translation>
+    </message>
+    <message>
+        <source>Pair with the bot</source>
+        <translation>Vincular con el bot</translation>
+    </message>
+    <message>
+        <source>Only a pairing token is kept here, protected like your other keys. The Discord bot token stays in the bot folder.</source>
+        <translation>Aquí solo se guarda un token de vinculación, protegido como tus otras claves. El token del bot de Discord permanece en la carpeta del bot.</translation>
+    </message>
+    <message>
+        <source>Load servers</source>
+        <translation>Cargar servidores</translation>
+    </message>
+    <message>
+        <source>Save and restart bot</source>
+        <translation>Guardar y reiniciar el bot</translation>
+    </message>
+    <message>
+        <source>Pair with the bot first.</source>
+        <translation>Primero vincula con el bot.</translation>
+    </message>
+    <message>
+        <source>Loading...</source>
+        <translation>Cargando...</translation>
+    </message>
+    <message>
+        <source>The bot is in no server yet. Use the invite button above.</source>
+        <translation>El bot aún no está en ningún servidor. Usa el botón de invitación de arriba.</translation>
+    </message>
+    <message>
+        <source>Tick the servers the bot may play in.</source>
+        <translation>Marca los servidores en los que el bot puede reproducir.</translation>
+    </message>
+    <message>
+        <source>Could not save: %1</source>
+        <translation>No se pudo guardar: %1</translation>
+    </message>
+    <message numerus="yes">
+        <source>Saved %n server(s). Restarting the bot...</source>
+        <translation>
+            <numerusform>Se guardó %n servidor. Reiniciando el bot...</numerusform>
+            <numerusform>Se guardaron %n servidores. Reiniciando el bot...</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Servers</source>
+        <translation>Servidores</translation>
+    </message>
+    <message>
+        <source>The bot refuses to play anywhere you have not ticked</source>
+        <translation>El bot se niega a reproducir en cualquier lugar que no hayas marcado</translation>
+    </message>
 </context>
 <context>
     <name>moodify::ModalDialog</name>
@@ -880,6 +1387,244 @@ Restarting closes Moodify (playback stops) and launches the installer. Your libr
         <location filename="../src/widgets/UpdateDialog.cpp" line="266" />
         <source>%1 MB</source>
         <translation type="unfinished" />
+    </message>
+</context>
+<context>
+    <name>TrackMenu</name>
+    <message>
+        <source>Finding another match...</source>
+        <translation>Buscando otra coincidencia...</translation>
+    </message>
+    <message>
+        <source>Another match will be used next time</source>
+        <translation>La próxima vez se usará otra coincidencia</translation>
+    </message>
+    <message>
+        <source>Play in Discord: Bot offline</source>
+        <translation>Reproducir en Discord: bot desconectado</translation>
+    </message>
+    <message>
+        <source>Play in Discord</source>
+        <translation>Reproducir en Discord</translation>
+    </message>
+    <message>
+        <source>Play in %1</source>
+        <translation>Reproducir en %1</translation>
+    </message>
+    <message>
+        <source>last channel</source>
+        <translation>el último canal</translation>
+    </message>
+    <message>
+        <source>Loading voice channels...</source>
+        <translation>Cargando canales de voz...</translation>
+    </message>
+    <message>
+        <source>Pause</source>
+        <translation>Pausar</translation>
+    </message>
+    <message>
+        <source>Resume</source>
+        <translation>Reanudar</translation>
+    </message>
+    <message>
+        <source>Skip</source>
+        <translation>Saltar</translation>
+    </message>
+    <message>
+        <source>Leave voice channel</source>
+        <translation>Salir del canal de voz</translation>
+    </message>
+    <message>
+        <source>No voice channels in allowed servers</source>
+        <translation>No hay canales de voz en los servidores permitidos</translation>
+    </message>
+    <message>
+        <source>Choose a voice channel:</source>
+        <translation>Elige un canal de voz:</translation>
+    </message>
+    <message>
+        <source>Bot offline</source>
+        <translation>Bot desconectado</translation>
+    </message>
+    <message>
+        <source>Remove from queue</source>
+        <translation>Quitar de la cola</translation>
+    </message>
+    <message>
+        <source>Add to queue</source>
+        <translation>Añadir a la cola</translation>
+    </message>
+    <message>
+        <source>Play next</source>
+        <translation>Reproducir a continuación</translation>
+    </message>
+    <message>
+        <source>Start radio</source>
+        <translation>Iniciar radio</translation>
+    </message>
+    <message>
+        <source>Remove from playlist</source>
+        <translation>Quitar de la playlist</translation>
+    </message>
+    <message>
+        <source>Removed from playlist</source>
+        <translation>Quitado de la playlist</translation>
+    </message>
+    <message>
+        <source>Add to playlist</source>
+        <translation>Añadir a playlist</translation>
+    </message>
+    <message>
+        <source>Added to %1</source>
+        <translation>Añadido a %1</translation>
+    </message>
+    <message>
+        <source>Already in %1</source>
+        <translation>Ya está en %1</translation>
+    </message>
+    <message>
+        <source>No playlists yet</source>
+        <translation>Aún no hay playlists</translation>
+    </message>
+    <message>
+        <source>Already in every playlist</source>
+        <translation>Ya está en todas las playlists</translation>
+    </message>
+    <message>
+        <source>New playlist…</source>
+        <translation>Nueva playlist…</translation>
+    </message>
+    <message>
+        <source>New playlist</source>
+        <translation>Nueva playlist</translation>
+    </message>
+    <message>
+        <source>Playlist name</source>
+        <translation>Nombre de la playlist</translation>
+    </message>
+    <message>
+        <source>My Playlist</source>
+        <translation>Mi playlist</translation>
+    </message>
+    <message>
+        <source>Create</source>
+        <translation>Crear</translation>
+    </message>
+    <message>
+        <source>Liked Songs</source>
+        <translation>Canciones que te gustan</translation>
+    </message>
+    <message>
+        <source>Remove from Liked Songs</source>
+        <translation>Quitar de Canciones que te gustan</translation>
+    </message>
+    <message>
+        <source>Save to Liked Songs</source>
+        <translation>Guardar en Canciones que te gustan</translation>
+    </message>
+    <message>
+        <source>Unhide this song</source>
+        <translation>Mostrar esta canción</translation>
+    </message>
+    <message>
+        <source>Hide this song</source>
+        <translation>Ocultar esta canción</translation>
+    </message>
+    <message>
+        <source>Song unhidden</source>
+        <translation>Canción visible de nuevo</translation>
+    </message>
+    <message>
+        <source>Song hidden</source>
+        <translation>Canción oculta</translation>
+    </message>
+    <message>
+        <source>Undo dislike</source>
+        <translation>Deshacer no me gusta</translation>
+    </message>
+    <message>
+        <source>Dislike</source>
+        <translation>No me gusta</translation>
+    </message>
+    <message>
+        <source>Dislike removed</source>
+        <translation>No me gusta quitado</translation>
+    </message>
+    <message>
+        <source>Got it — less like this</source>
+        <translation>Entendido: menos de esto</translation>
+    </message>
+    <message>
+        <source>Allow this artist again</source>
+        <translation>Permitir de nuevo a este artista</translation>
+    </message>
+    <message>
+        <source>Don&apos;t play this artist</source>
+        <translation>No reproducir a este artista</translation>
+    </message>
+    <message>
+        <source>Artist allowed again: %1</source>
+        <translation>Artista permitido de nuevo: %1</translation>
+    </message>
+    <message>
+        <source>Won&apos;t play %1 in radio or mixes</source>
+        <translation>No se reproducirá a %1 en radios ni mixes</translation>
+    </message>
+    <message>
+        <source>Edit tags…</source>
+        <translation>Editar etiquetas…</translation>
+    </message>
+    <message>
+        <source>Tags updated</source>
+        <translation>Etiquetas actualizadas</translation>
+    </message>
+    <message>
+        <source>Go to artist</source>
+        <translation>Ir al artista</translation>
+    </message>
+    <message>
+        <source>Go to album</source>
+        <translation>Ir al álbum</translation>
+    </message>
+    <message>
+        <source>Copy link</source>
+        <translation>Copiar enlace</translation>
+    </message>
+    <message>
+        <source>Link copied</source>
+        <translation>Enlace copiado</translation>
+    </message>
+    <message>
+        <source>Wrong song? Find another match</source>
+        <translation>¿Canción equivocada? Buscar otra coincidencia</translation>
+    </message>
+    <message>
+        <source>Show downloaded mp3</source>
+        <translation>Mostrar mp3 descargado</translation>
+    </message>
+    <message>
+        <source>Download as mp3</source>
+        <translation>Descargar como mp3</translation>
+    </message>
+    <message>
+        <source>Downloading &quot;%1&quot;…</source>
+        <translation>Descargando &quot;%1&quot;…</translation>
+    </message>
+    <message>
+        <source>Copy universal link (song.link)</source>
+        <translation>Copiar enlace universal (song.link)</translation>
+    </message>
+    <message>
+        <source>Universal link copied</source>
+        <translation>Enlace universal copiado</translation>
+    </message>
+</context>
+<context>
+    <name>SearchPage</name>
+    <message>
+        <source>Live radio: radio-browser.info</source>
+        <translation>Radio en vivo: radio-browser.info</translation>
     </message>
 </context>
 </TS>

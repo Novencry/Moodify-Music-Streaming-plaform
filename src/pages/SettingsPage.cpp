@@ -150,6 +150,7 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
     m_column->addSpacing(14);
 
     m_search = new QLineEdit(columnWidget);
+    m_search->setObjectName(QStringLiteral("SettingsSearch"));
     m_search->setPlaceholderText(tr("Search settings"));
     m_search->setClearButtonEnabled(true);
     m_search->addAction(Theme::icon(QStringLiteral("search"), Theme::muted(), 16),
@@ -936,6 +937,7 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
     addRow(tr("Discord account"),
            tr("Sign in with Discord (opens the Discord authorization page in your browser)"),
            discordControl, QStringLiteral("discord connect login oauth sign in account authorization url"));
+    addDiscordBotSection(columnWidget);
 
     addSection(tr("Scrobbling (ListenBrainz)"), true);
     auto *scrobbleToggle = addToggleRow(
@@ -1292,11 +1294,16 @@ void SettingsPage::addRow(const QString &title, const QString &subtitle, QWidget
 {
     auto *row = new QFrame(m_column->parentWidget());
     row->setObjectName(QStringLiteral("SettingRow"));
-    auto *layout = new QHBoxLayout(row);
+    // A control this wide would squeeze the text beside it into a few
+    // words per line, so it goes under the text instead.
+    constexpr int kSideBySideMaxControlWidth = 300;
+    const bool stacked = control && control->sizeHint().width() > kSideBySideMaxControlWidth;
+    QBoxLayout *layout = stacked ? static_cast<QBoxLayout *>(new QVBoxLayout(row))
+                                 : static_cast<QBoxLayout *>(new QHBoxLayout(row));
     // Android preference rows pad their group content at h20/v16 (at
     // phone scale); h16/v14 keeps the same breathing room at PC density.
     layout->setContentsMargins(16, 14, 16, 14);
-    layout->setSpacing(20);
+    layout->setSpacing(stacked ? 10 : 20);
 
     auto *text = new QVBoxLayout;
     text->setSpacing(2);
@@ -1310,12 +1317,12 @@ void SettingsPage::addRow(const QString &title, const QString &subtitle, QWidget
         subtitleLabel->setWordWrap(true);
         text->addWidget(subtitleLabel);
     }
-    layout->addLayout(text, 1);
+    layout->addLayout(text, stacked ? 0 : 1);
     if (control) {
         control->setParent(row);
         if (control->accessibleName().isEmpty())
             control->setAccessibleName(title);
-        layout->addWidget(control, 0, Qt::AlignVCenter);
+        layout->addWidget(control, 0, stacked ? Qt::AlignLeft : Qt::AlignVCenter);
     }
 
     m_column->addWidget(row);

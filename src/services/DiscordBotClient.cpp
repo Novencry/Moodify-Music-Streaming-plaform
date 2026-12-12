@@ -1,0 +1,292 @@
+#include "DiscordBotClient.h"
+
+#include "SecureTokenStore.h"
+#include "SpotifyTrackResolver.h"
+
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QRegularExpression>
+#include <QSettings>
+#include <QUrlQuery>
+
+namespace moodify {
+namespace {
+const QString kAddressKey = QStringLiteral("moodify/discordBot/address");
+const QString kTokenKey = QStringLiteral("moodify/discordBot/pairingToken");
+const QString kGuildKey = QStringLiteral("moodify/discordBot/guildId");
+const QString kChannelKey = QStringLiteral("moodify/discordBot/channelId");
+const QString kChannelNameKey = QStringLiteral("moodify/discordBot/channelName");
+constexpr int kTimeoutMs = 20000;
+
+bool isYouTubeId(const QString &id)
+{
+    static const QRegularExpression pattern(QStringLiteral("^[A-Za-z0-9_-]{11}$"));
+    return pattern.match(id).hasMatch();
+}
+} // namespace
+
+DiscordBotClient::DiscordBotClient(QNetworkAccessManager *network, QObject *parent)
+    : QObject(parent), m_net(network)
+{
+    const QSettings settings;
+    const QString stored = settings.value(kAddressKey).toString();
+    m_address = isValidAddress(stored) ? stored : QString::fromLatin1(kDefaultAddress);
+    m_token = SecureTokenStore::readSecret(kTokenKey);
+    m_lastTarget = {settings.value(kGuildKey).toString(), settings.value(kChannelKey).toString(),
+                    settings.value(kChannelNameKey).toString()};
+}
+
+bool DiscordBotClient::isValidAddress(const QString &address)
+{
+    const QUrl url(address.trimmed(), QUrl::StrictMode);
+    return url.isValid() && !url.host().isEmpty()
+           && (url.scheme() == QLatin1String("http") || url.scheme() == QLatin1String("https"))
+           && url.userInfo().isEmpty() && !url.hasQuery() && !url.hasFragment();
+}
+
+bool DiscordBotClient::setAddress(const QString &address)
+{
+    QString trimmed = address.trimmed();
+    while (trimmed.endsWith(QLatin1Char('/')))
+        trimmed.chop(1);
+    if (!isValidAddress(trimmed))
+        return false;
+    if (trimmed != m_address) {
+        m_address = trimmed;
+        QSettings().setValue(kAddressKey, m_address);
+    }
+    return true;
+}
+
+QNetworkRequest DiscordBotClient::buildRequest(const QUrl &base, const QString &path, const QString &token)
+{
+    QUrl url = base;
+    QString basePath = url.path();
+    while (basePath.endsWith(QLatin1Char('/')))
+        basePath.chop(1);
+    const int queryStart = path.indexOf(QLatin1Char('?'));
+    url.setPath(basePath + (queryStart < 0 ? path : path.left(queryStart)));
+    if (queryStart >= 0)
+        url.setQuery(QUrlQuery(path.mid(queryStart + 1)));
+
+    QNetworkRequest request(url);
+    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    if (!token.isEmpty())
+        request.setRawHeader("Authorization", "Bearer " + token.toUtf8());
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    request.setTransferTimeout(kTimeoutMs);
+    return request;
+}
+
+QJsonObject DiscordBotClient::trackPayload(const Track &track, const QString &spotifyMatchVideoId)
+{
+    QJsonObject payload;
+    QString videoId;
+    if (track.source == TrackSource::YouTube && isYouTubeId(track.id))
+        videoId = track.id;
+    else if (track.source == TrackSource::Spotify && isYouTubeId(spotifyMatchVideoId))
+        videoId = spotifyMatchVideoId;
+    if (!videoId.isEmpty())
+        payload.insert(QStringLiteral("youtubeId"), videoId);
+    if (!track.title.isEmpty())
+        payload.insert(QStringLiteral("title"), track.title.left(200));
+    if (!track.artist.isEmpty())
+        payload.insert(QStringLiteral("artist"), track.artist.left(200));
+    if (track.durationSec > 0)
+        payload.insert(QStringLiteral("durationSec"), track.durationSec);
+    return payload;
+}
+
+QVector<DiscordBotClient::Guild> DiscordBotClient::parseGuilds(const QJsonObject &reply)
+{
+    QVector<Guild> guilds;
+    for (const QJsonValue &guildValue : reply.value(QStringLiteral("guilds")).toArray()) {
+        const QJsonObject object = guildValue.toObject();
+        Guild guild{object.value(QStringLiteral("id")).toString(),
+                    object.value(QStringLiteral("name")).toString(),
+                    object.value(QStringLiteral("allowed")).toBool(true), {}};
+        if (guild.id.isEmpty())
+            continue;
+        for (const QJsonValue &channelValue : object.value(QStringLiteral("voiceChannels")).toArray()) {
+            const QJsonObject channel = channelValue.toObject();
+            const QString id = channel.value(QStringLiteral("id")).toString();
+            if (!id.isEmpty())
+                guild.voiceChannels.append({id, channel.value(QStringLiteral("name")).toString()});
+        }
+        guilds.append(guild);
+    }
+    return guilds;
+}
+
+DiscordBotClient::Reachability DiscordBotClient::reachabilityFor(int httpStatus)
+{
+    if (httpStatus >= 200 && httpStatus < 300)
+        return Reachability::Online;
+    if (httpStatus == 401)
+        return Reachability::Unpaired;
+    if (httpStatus == 0 || httpStatus >= 500)
+        return Reachability::Offline;
+    // Any other answer (400, 403, 409...) still came from a running bot.
+    return Reachability::Online;
+}
+
+void DiscordBotClient::setReachability(Reachability reachability)
+{
+    if (reachability == m_reachability)
+        return;
+    m_reachability = reachability;
+    emit reachabilityChanged(reachability);
+}
+
+void DiscordBotClient::checkStatus()
+{
+    if (!isPaired()) {
+        setReachability(Reachability::Unpaired);
+        return;
+    }
+    get(QStringLiteral("/status"), [](const QJsonObject &) {}, [](const QString &) {});
+}
+
+void DiscordBotClient::finish(QNetworkReply *reply, const Handler &onOk, const ErrorHandler &onError)
+{
+    reply->deleteLater();
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    const QJsonObject body = QJsonDocument::fromJson(reply->readAll()).object();
+    const bool isPairRequest = reply->url().path().endsWith(QLatin1String("/pair"));
+    if (!isPairRequest || status != 401)
+        setReachability(reachabilityFor(status));
+
+    if (reply->error() == QNetworkReply::NoError && status >= 200 && status < 300) {
+        onOk(body);
+        return;
+    }
+
+    QString message = body.value(QStringLiteral("error")).toString();
+    if (status == 401 && !isPairRequest) {
+        clearToken();
+        message = tr("The Discord bot no longer accepts this app. Pair again in Settings.");
+    } else if (message.isEmpty()) {
+        message = status == 0 ? tr("Discord bot offline: nothing answered at %1.").arg(m_address)
+                              : tr("The Discord bot answered with HTTP %1.").arg(status);
+    }
+    if (onError)
+        onError(message);
+    else
+        emit statusMessage(message);
+}
+
+void DiscordBotClient::post(const QString &path, const QJsonObject &body, Handler onOk, ErrorHandler onError)
+{
+    if (!m_net)
+        return;
+    QNetworkReply *reply = m_net->post(buildRequest(QUrl(m_address), path, m_token),
+                                       QJsonDocument(body).toJson(QJsonDocument::Compact));
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply, onOk = std::move(onOk), onError = std::move(onError)] {
+                finish(reply, onOk, onError);
+            });
+}
+
+void DiscordBotClient::get(const QString &path, Handler onOk, ErrorHandler onError)
+{
+    if (!m_net)
+        return;
+    QNetworkReply *reply = m_net->get(buildRequest(QUrl(m_address), path, m_token));
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply, onOk = std::move(onOk), onError = std::move(onError)] {
+                finish(reply, onOk, onError);
+            });
+}
+
+void DiscordBotClient::pair(const QString &code)
+{
+    m_token.clear();
+    post(
+        QStringLiteral("/pair"), {{QStringLiteral("code"), code.trimmed()}},
+        [this](const QJsonObject &body) {
+            const QString token = body.value(QStringLiteral("token")).toString();
+            if (token.isEmpty()) {
+                emit pairingFinished(false, tr("The bot did not return a pairing token."));
+                return;
+            }
+            m_token = token;
+            SecureTokenStore::writeSecret(kTokenKey, m_token);
+            emit pairingFinished(true, tr("Paired with the Discord bot."));
+        },
+        [this](const QString &message) { emit pairingFinished(false, message); });
+}
+
+void DiscordBotClient::unpair()
+{
+    if (isPaired())
+        post(QStringLiteral("/unpair"), {}, [](const QJsonObject &) {}, [](const QString &) {});
+    clearToken();
+    setLastTarget({});
+}
+
+void DiscordBotClient::clearToken()
+{
+    m_token.clear();
+    SecureTokenStore::removeSecret(kTokenKey);
+    setReachability(Reachability::Unpaired);
+}
+
+void DiscordBotClient::setLastTarget(const Target &target)
+{
+    m_lastTarget = target;
+    QSettings settings;
+    settings.setValue(kGuildKey, target.guildId);
+    settings.setValue(kChannelKey, target.channelId);
+    settings.setValue(kChannelNameKey, target.channelName);
+}
+
+void DiscordBotClient::fetchGuilds()
+{
+    get(QStringLiteral("/guilds"),
+        [this](const QJsonObject &body) { emit guildsReady(parseGuilds(body)); },
+        [this](const QString &message) { emit guildsFailed(message); });
+}
+
+void DiscordBotClient::playIn(const Target &target, const Track &track)
+{
+    if (!target.isValid() || !isPaired())
+        return;
+    setLastTarget(target);
+
+    QString spotifyMatch;
+    if (track.source == TrackSource::Spotify)
+        spotifyMatch = SpotifyTrackResolver::cachedMatch(track.id, track.durationSec).videoId;
+    const QJsonObject trackJson = trackPayload(track, spotifyMatch);
+    const QString title = track.title;
+
+    emit statusMessage(tr("Sending \"%1\" to Discord...").arg(title));
+    post(QStringLiteral("/join"),
+         {{QStringLiteral("guildId"), target.guildId}, {QStringLiteral("channelId"), target.channelId}},
+         [this, target, trackJson, title](const QJsonObject &) {
+             post(QStringLiteral("/play"),
+                  {{QStringLiteral("guildId"), target.guildId}, {QStringLiteral("track"), trackJson}},
+                  [this, target, title](const QJsonObject &) {
+                      emit statusMessage(target.channelName.isEmpty()
+                                             ? tr("Playing \"%1\" in Discord").arg(title)
+                                             : tr("Playing \"%1\" in %2").arg(title, target.channelName));
+                  });
+         });
+}
+
+void DiscordBotClient::sendGuildCommand(const QString &command, const QString &doneMessage)
+{
+    if (!m_lastTarget.isValid() || !isPaired())
+        return;
+    post(QLatin1Char('/') + command, {{QStringLiteral("guildId"), m_lastTarget.guildId}},
+         [this, doneMessage](const QJsonObject &) { emit statusMessage(doneMessage); });
+}
+
+void DiscordBotClient::pause() { sendGuildCommand(QStringLiteral("pause"), tr("Discord bot paused")); }
+void DiscordBotClient::resume() { sendGuildCommand(QStringLiteral("resume"), tr("Discord bot resumed")); }
+void DiscordBotClient::skip() { sendGuildCommand(QStringLiteral("skip"), tr("Discord bot skipped")); }
+void DiscordBotClient::leave() { sendGuildCommand(QStringLiteral("leave"), tr("Discord bot left the voice channel")); }
+
+} // namespace moodify

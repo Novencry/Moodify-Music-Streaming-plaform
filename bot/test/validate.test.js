@@ -1,0 +1,132 @@
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
+import { test } from 'node:test';
+import { parseTrack, requireSnowflake, ValidationError } from '../src/validate.js';
+import { pickSearchMatch } from '../src/match.js';
+import { parseSearchOutput, searchQuery } from '../src/audio.js';
+
+test('snowflakes must be numeric Discord ids', () => {
+  assert.equal(requireSnowflake('123456789012345678', 'guildId'), '123456789012345678');
+  for (const bad of [undefined, 123456789012345678, '12', '12345678901234567x', '../etc']) {
+    assert.throws(() => requireSnowflake(bad, 'guildId'), ValidationError);
+  }
+});
+
+test('track accepts a YouTube id or a title', () => {
+  assert.deepEqual(parseTrack({ youtubeId: 'dQw4w9WgXcQ' }),
+    { youtubeId: 'dQw4w9WgXcQ', title: '', artist: '', durationSec: 0 });
+  assert.deepEqual(parseTrack({ title: ' Song ', artist: 'Band', durationSec: 212.6 }),
+    { youtubeId: '', title: 'Song', artist: 'Band', durationSec: 213 });
+});
+
+test('track rejects unsafe or malformed input', () => {
+  const bad = [
+    null,
+    [],
+    {},
+    { youtubeId: '--exec=calc' },
+    { youtubeId: 'https://x.y' },
+    { title: 42 },
+    { title: 'x'.repeat(201) },
+    { title: 'ok', durationSec: -1 },
+    { title: 'ok', durationSec: 'long' },
+  ];
+  for (const value of bad) assert.throws(() => parseTrack(value), ValidationError, JSON.stringify(value));
+});
+
+test('control characters are stripped from titles', () => {
+  assert.equal(parseTrack({ title: 'a\nb\u0000c' }).title, 'a b c');
+});
+
+test('pickSearchMatch mirrors the desktop rule', () => {
+  assert.equal(pickSearchMatch([], 200), -1);
+  assert.equal(pickSearchMatch([{ durationSec: 999 }], 0), 0);
+  assert.equal(pickSearchMatch([{ durationSec: 400 }, { durationSec: 210 }], 200), 1);
+  assert.equal(pickSearchMatch([{ durationSec: 400 }, { durationSec: 0 }, { durationSec: 500 }], 200), 1);
+  assert.equal(pickSearchMatch([{ durationSec: 400 }], 200), -1);
+  assert.equal(pickSearchMatch([{ durationSec: 615 }], 600), 0);
+});
+
+test('search output parsing ignores junk lines', () => {
+  const out = '{"id":"aaaaaaaaaaa","duration":201}\nnot json\n{"duration":5}\n{"id":"bbbbbbbbbbb"}\n';
+  assert.deepEqual(parseSearchOutput(out), [
+    { id: 'aaaaaaaaaaa', durationSec: 201 },
+    { id: 'bbbbbbbbbbb', durationSec: 0 },
+  ]);
+  assert.equal(searchQuery({ artist: 'Band', title: 'Song' }), 'ytsearch5:Band Song');
+});
+
+test('search resolves through the shared match rule without shelling out', async () => {
+  const { createAudioSource } = await import('../src/audio.js');
+  const seen = [];
+  const audio = createAudioSource({
+    ytDlpPath: 'yt-dlp',
+    ffmpegPath: 'ffmpeg',
+    run: async (command, args) => {
+      seen.push([command, args]);
+      return '{"id":"aaaaaaaaaaa","duration":400}\n{"id":"bbbbbbbbbbb","duration":205}\n';
+    },
+  });
+  assert.equal(await audio.resolveVideoId({ youtubeId: 'ccccccccccc' }), 'ccccccccccc');
+  assert.equal(seen.length, 0, 'a known id needs no search');
+  assert.equal(await audio.resolveVideoId({ title: 'Song', artist: 'Band', durationSec: 200 }), 'bbbbbbbbbbb');
+  assert.deepEqual(seen[0][1].slice(-2), ['--', 'ytsearch5:Band Song']);
+
+  const broken = createAudioSource({ ytDlpPath: 'x', ffmpegPath: 'y', run: async () => { throw new Error('ENOENT'); } });
+  await assert.rejects(broken.resolveVideoId({ title: 'Song' }), (error) => error.userFacing === true);
+});
+
+function fakeProcess({ output, exitCode = 0 }) {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough();
+  child.stdin = new PassThrough();
+  child.killed = false;
+  child.kill = () => { child.killed = true; };
+  setImmediate(() => {
+    if (output) child.stdout.write(output);
+    else { child.stdout.end(); child.emit('close', exitCode); }
+  });
+  return child;
+}
+
+test('opus audio is passed through with one yt-dlp process and no ffmpeg', async () => {
+  const { createAudioSource, OPUS_FORMAT } = await import('../src/audio.js');
+  const spawned = [];
+  const audio = createAudioSource({
+    ytDlpPath: 'yt-dlp',
+    ffmpegPath: 'ffmpeg',
+    spawnProcess: (command, args) => {
+      const child = fakeProcess({ output: Buffer.from('webm') });
+      spawned.push({ command, args, child });
+      return child;
+    },
+  });
+  const source = await audio.open('dQw4w9WgXcQ');
+  assert.equal(source.inputType, 'webm/opus');
+  assert.equal(spawned.length, 1);
+  assert.equal(spawned[0].command, 'yt-dlp');
+  assert.equal(spawned[0].args[spawned[0].args.indexOf('-f') + 1], OPUS_FORMAT);
+  assert.deepEqual(spawned[0].args.slice(-2), ['--', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ']);
+  source.stop();
+  assert.ok(spawned[0].child.killed, 'stop kills the process');
+});
+
+test('without an opus format the bot falls back to ffmpeg', async () => {
+  const { createAudioSource } = await import('../src/audio.js');
+  const spawned = [];
+  const audio = createAudioSource({
+    ytDlpPath: 'yt-dlp',
+    ffmpegPath: 'ffmpeg',
+    spawnProcess: (command, args) => {
+      const child = fakeProcess(spawned.length === 0 ? { output: null, exitCode: 1 } : { output: Buffer.from('x') });
+      spawned.push({ command, args, child });
+      return child;
+    },
+  });
+  const source = await audio.open('dQw4w9WgXcQ');
+  assert.equal(source.inputType, 'ogg/opus');
+  assert.deepEqual(spawned.map((s) => s.command), ['yt-dlp', 'yt-dlp', 'ffmpeg']);
+  source.stop();
+  assert.ok(spawned[1].child.killed && spawned[2].child.killed);
+});

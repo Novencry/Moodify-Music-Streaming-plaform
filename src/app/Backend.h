@@ -30,6 +30,7 @@ class RadioBrowserClient;
 class UpdateChecker;
 class NotificationService;
 class ScrobbleClient;
+class DiscordBotClient;
 class AiClient;
 class TogetherSession;
 
@@ -87,6 +88,8 @@ public:
     UpdateChecker *updateChecker() const { return m_updateChecker; }
     NotificationService *notifications() const { return m_notifications; }
     ScrobbleClient *scrobbler() const { return m_scrobbler; }
+    // Self-hosted voice bot (bot/); only commands, never audio.
+    DiscordBotClient *discordBot() const { return m_discordBot; }
     // Groq cloud AI (DJ lines, mix reranking; lazy
     // configuration from QSettings/SecureTokenStore in its ctor).
     AiClient *ai() const { return m_ai; }
@@ -125,6 +128,7 @@ private:
     UpdateChecker *m_updateChecker = nullptr;
     NotificationService *m_notifications = nullptr;
     ScrobbleClient *m_scrobbler = nullptr;
+    DiscordBotClient *m_discordBot = nullptr;
     AiClient *m_ai = nullptr;
     TogetherSession *m_together = nullptr;
 };

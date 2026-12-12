@@ -227,6 +227,7 @@ add_library(moodify_core STATIC
     src/pages/SearchPage.cpp
     src/pages/SearchPage.h
     src/pages/SettingsPage.cpp
+    src/pages/SettingsDiscordBot.cpp
     src/pages/SettingsPage.h
     src/pages/WrappedPage.cpp
     src/pages/WrappedPage.h
@@ -324,6 +325,10 @@ add_library(moodify_core STATIC
     src/services/MetadataClient.h
     src/services/LocalFileImporter.cpp
     src/services/LocalFileImporter.h
+    src/services/DiscordBotClient.cpp
+    src/services/DiscordBotClient.h
+    src/services/DiscordBotSetup.cpp
+    src/services/DiscordBotSetup.h
     src/services/ScrobbleClient.cpp
     src/services/ScrobbleClient.h
     src/services/ShortcutSettings.cpp

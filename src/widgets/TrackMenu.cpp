@@ -2,6 +2,7 @@
 #include "AppContext.h"
 
 #include "Backend.h"
+#include "DiscordBotClient.h"
 #include "LocalLibrary.h"
 #include "LocalTagDialog.h"
 #include "ModalDialog.h"
@@ -12,6 +13,7 @@
 #include "SpotifyTrackResolver.h"
 #include "Theme.h"
 
+#include <QCoreApplication>
 #include <QApplication>
 #include <QClipboard>
 #include <QDesktopServices>
@@ -53,14 +55,93 @@ void rematchSpotifyTrack(moodify::AppContext &context, const Track &track)
     if (player->hasTrack() && isTarget(player->currentTrack())) {
         Track current = player->currentTrack();
         current.localFile.clear();
-        emit player->statusChanged(QStringLiteral("Finding another match..."));
+        emit player->statusChanged(QCoreApplication::translate("TrackMenu", "Finding another match..."));
         player->playTrack(current, queue);
         return;
     }
 
     if (queueChanged)
         player->setQueue(queue);
-    emit player->statusChanged(QStringLiteral("Another match will be used next time"));
+    emit player->statusChanged(QCoreApplication::translate("TrackMenu", "Another match will be used next time"));
+}
+
+// "Play in Discord": the remembered voice channel first, then every voice
+// channel the bot can see (fetched when the submenu opens), then controls
+// for whatever the bot is playing.
+void addDiscordBotMenu(QMenu *menu, DiscordBotClient *bot, const Track &track)
+{
+    // One status call per menu: the answer applies the next time it opens.
+    bot->checkStatus();
+    if (bot->reachability() != DiscordBotClient::Reachability::Online) {
+        QAction *offline = menu->addAction(Theme::icon(QStringLiteral("share"), Theme::muted(), 16),
+                                           QCoreApplication::translate("TrackMenu", "Play in Discord: Bot offline"));
+        offline->setEnabled(false);
+        return;
+    }
+
+    QMenu *discord = menu->addMenu(Theme::icon(QStringLiteral("share"), Theme::muted(), 16),
+                                   QCoreApplication::translate("TrackMenu", "Play in Discord"));
+    QPointer<DiscordBotClient> client(bot);
+
+    const DiscordBotClient::Target last = bot->lastTarget();
+    if (last.isValid()) {
+        QAction *again = discord->addAction(
+            QCoreApplication::translate("TrackMenu", "Play in %1").arg(last.channelName.isEmpty() ? QCoreApplication::translate("TrackMenu", "last channel")
+                                                                        : last.channelName));
+        QObject::connect(again, &QAction::triggered, discord, [client, last, track] {
+            if (client)
+                client->playIn(last, track);
+        });
+        discord->addSeparator();
+    }
+
+    QAction *loading = discord->addAction(QCoreApplication::translate("TrackMenu", "Loading voice channels..."));
+    loading->setEnabled(false);
+    QAction *controlsSeparator = discord->addSeparator();
+    const auto addControl = [discord, client](const QString &label, void (DiscordBotClient::*command)()) {
+        QAction *action = discord->addAction(label);
+        QObject::connect(action, &QAction::triggered, discord, [client, command] {
+            if (client)
+                (client.data()->*command)();
+        });
+    };
+    addControl(QCoreApplication::translate("TrackMenu", "Pause"), &DiscordBotClient::pause);
+    addControl(QCoreApplication::translate("TrackMenu", "Resume"), &DiscordBotClient::resume);
+    addControl(QCoreApplication::translate("TrackMenu", "Skip"), &DiscordBotClient::skip);
+    addControl(QCoreApplication::translate("TrackMenu", "Leave voice channel"), &DiscordBotClient::leave);
+
+    QObject::connect(bot, &DiscordBotClient::guildsReady, discord,
+                     [discord, loading, controlsSeparator, client, track](
+                         const QVector<DiscordBotClient::Guild> &guilds) {
+                         int channels = 0;
+                         for (const DiscordBotClient::Guild &guild : guilds) {
+                             for (const DiscordBotClient::VoiceChannel &channel : guild.voiceChannels) {
+                                 auto *action = new QAction(
+                                     QStringLiteral("%1 / %2").arg(guild.name, channel.name), discord);
+                                 const DiscordBotClient::Target target{guild.id, channel.id, channel.name};
+                                 QObject::connect(action, &QAction::triggered, discord,
+                                                  [client, target, track] {
+                                                      if (client)
+                                                          client->playIn(target, track);
+                                                  });
+                                 discord->insertAction(controlsSeparator, action);
+                                 ++channels;
+                             }
+                         }
+                         loading->setText(channels == 0
+                                              ? QCoreApplication::translate("TrackMenu", "No voice channels in allowed servers")
+                                              : QCoreApplication::translate("TrackMenu", "Choose a voice channel:"));
+                     });
+    QObject::connect(bot, &DiscordBotClient::guildsFailed, discord,
+                     [loading, client](const QString &message) {
+                         const bool offline = client
+                             && client->reachability() == DiscordBotClient::Reachability::Offline;
+                         loading->setText(offline ? QCoreApplication::translate("TrackMenu", "Bot offline") : message);
+                     });
+    QObject::connect(discord, &QMenu::aboutToShow, discord, [client] {
+        if (client)
+            client->fetchGuilds();
+    }, Qt::SingleShotConnection);
 }
 
 }
@@ -74,7 +155,7 @@ void show(moodify::AppContext &context, QWidget *parent, const Track &track,
     if (queueIndex >= 0) {
         QAction *removeAction = menu->addAction(
             Theme::icon(QStringLiteral("close"), Theme::muted(), 16),
-            QStringLiteral("Remove from queue"));
+            QCoreApplication::translate("TrackMenu", "Remove from queue"));
         QObject::connect(removeAction, &QAction::triggered, menu, [&context, queueIndex] {
             context.playerController.removeFromQueue(queueIndex);
         });
@@ -82,35 +163,38 @@ void show(moodify::AppContext &context, QWidget *parent, const Track &track,
     }
 
     QAction *queueAction = menu->addAction(Theme::icon(QStringLiteral("queue"), Theme::muted(), 16),
-                                          QStringLiteral("Add to queue"));
+                                          QCoreApplication::translate("TrackMenu", "Add to queue"));
     QObject::connect(queueAction, &QAction::triggered, menu, [&context, track] {
         context.playerController.addToQueue(track);
     });
 
     QAction *playNextAction = menu->addAction(
-        Theme::icon(QStringLiteral("next"), Theme::muted(), 16), QStringLiteral("Play next"));
+        Theme::icon(QStringLiteral("next"), Theme::muted(), 16), QCoreApplication::translate("TrackMenu", "Play next"));
     QObject::connect(playNextAction, &QAction::triggered, menu, [&context, track] {
         context.playerController.playNext(track);
     });
 
     QAction *radioAction = menu->addAction(
-        Theme::icon(QStringLiteral("radio"), Theme::muted(), 16), QStringLiteral("Start radio"));
+        Theme::icon(QStringLiteral("radio"), Theme::muted(), 16), QCoreApplication::translate("TrackMenu", "Start radio"));
     QObject::connect(radioAction, &QAction::triggered, menu, [&context, track] {
         context.playerController.startRadio(track);
     });
 
+    if (DiscordBotClient *bot = context.backend.discordBot(); bot && bot->isPaired())
+        addDiscordBotMenu(menu, bot, track);
+
     if (localPlaylistId >= 0) {
-        QAction *removeAction = menu->addAction(QStringLiteral("Remove from playlist"));
+        QAction *removeAction = menu->addAction(QCoreApplication::translate("TrackMenu", "Remove from playlist"));
         QObject::connect(removeAction, &QAction::triggered, menu,
                          [&context, localPlaylistId, track] {
                              if (context.localLibrary.removeTrack(localPlaylistId, track))
                                  emit context.playerController.statusChanged(
-                                     QStringLiteral("Removed from playlist"));
+                                     QCoreApplication::translate("TrackMenu", "Removed from playlist"));
                          });
         menu->addSeparator();
     }
 
-    QMenu *playlists = menu->addMenu(QStringLiteral("Add to playlist"));
+    QMenu *playlists = menu->addMenu(QCoreApplication::translate("TrackMenu", "Add to playlist"));
     playlists->setIcon(Theme::icon(QStringLiteral("plus"), Theme::muted(), 16));
     // Local database playlists (created in Your Library). Filled when the
     // submenu opens, so the list is current and playlists that already hold
@@ -133,25 +217,25 @@ void show(moodify::AppContext &context, QWidget *parent, const Track &track,
                                  const bool added =
                                      context.localLibrary.addTrack(playlistId, track);
                                  emit context.playerController.statusChanged(
-                                     added ? QStringLiteral("Added to %1").arg(name)
-                                           : QStringLiteral("Already in %1").arg(name));
+                                     added ? QCoreApplication::translate("TrackMenu", "Added to %1").arg(name)
+                                           : QCoreApplication::translate("TrackMenu", "Already in %1").arg(name));
                              });
         }
         if (offered == 0) {
             QAction *noneAction = playlists->addAction(
-                localPlaylists.isEmpty() ? QStringLiteral("No playlists yet")
-                                         : QStringLiteral("Already in every playlist"));
+                localPlaylists.isEmpty() ? QCoreApplication::translate("TrackMenu", "No playlists yet")
+                                         : QCoreApplication::translate("TrackMenu", "Already in every playlist"));
             noneAction->setEnabled(false);
         }
         playlists->addSeparator();
-        QAction *newPlaylistAction = playlists->addAction(QStringLiteral("New playlist…"));
+        QAction *newPlaylistAction = playlists->addAction(QCoreApplication::translate("TrackMenu", "New playlist…"));
         QObject::connect(newPlaylistAction, &QAction::triggered, playlists,
                          [&context, guarded, track] {
                              bool ok = false;
                              const QString name = ModalDialog::getText(
-                                 guarded.data(), QStringLiteral("New playlist"),
-                                 QStringLiteral("Playlist name"), QStringLiteral("My Playlist"),
-                                 QStringLiteral("Create"), &ok)
+                                 guarded.data(), QCoreApplication::translate("TrackMenu", "New playlist"),
+                                 QCoreApplication::translate("TrackMenu", "Playlist name"), QCoreApplication::translate("TrackMenu", "My Playlist"),
+                                 QCoreApplication::translate("TrackMenu", "Create"), &ok)
                                                     .trimmed();
                              if (!ok || name.isEmpty())
                                  return;
@@ -159,11 +243,11 @@ void show(moodify::AppContext &context, QWidget *parent, const Track &track,
                              if (id > 0) {
                                  context.localLibrary.addTrack(id, track);
                                  emit context.playerController.statusChanged(
-                                     QStringLiteral("Added to %1").arg(name));
+                                     QCoreApplication::translate("TrackMenu", "Added to %1").arg(name));
                              }
                          });
         playlists->addSeparator();
-        QAction *likedAction = playlists->addAction(QStringLiteral("Liked Songs"));
+        QAction *likedAction = playlists->addAction(QCoreApplication::translate("TrackMenu", "Liked Songs"));
         QObject::connect(likedAction, &QAction::triggered, playlists, [&context, track] {
             context.playerController.toggleLike(track);
         });
@@ -173,7 +257,7 @@ void show(moodify::AppContext &context, QWidget *parent, const Track &track,
     QAction *saveAction = menu->addAction(
         Theme::icon(liked ? QStringLiteral("heart-filled") : QStringLiteral("heart"),
                     liked ? Theme::green() : Theme::muted(), 16),
-        liked ? QStringLiteral("Remove from Liked Songs") : QStringLiteral("Save to Liked Songs"));
+        liked ? QCoreApplication::translate("TrackMenu", "Remove from Liked Songs") : QCoreApplication::translate("TrackMenu", "Save to Liked Songs"));
     QObject::connect(saveAction, &QAction::triggered, menu, [&context, track] {
         context.playerController.toggleLike(track);
     });
@@ -185,38 +269,38 @@ void show(moodify::AppContext &context, QWidget *parent, const Track &track,
     const bool hidden = context.localLibrary.hasTasteFeedback(TasteFeedbackKind::Hide, key);
     QAction *hideAction = menu->addAction(
         Theme::icon(QStringLiteral("close"), Theme::muted(), 16),
-        hidden ? QStringLiteral("Unhide this song") : QStringLiteral("Hide this song"));
+        hidden ? QCoreApplication::translate("TrackMenu", "Unhide this song") : QCoreApplication::translate("TrackMenu", "Hide this song"));
     QObject::connect(hideAction, &QAction::triggered, menu, [&context, key, hidden] {
         context.localLibrary.setTasteFeedback(TasteFeedbackKind::Hide, key, !hidden);
         emit context.playerController.statusChanged(
-            hidden ? QStringLiteral("Song unhidden") : QStringLiteral("Song hidden"));
+            hidden ? QCoreApplication::translate("TrackMenu", "Song unhidden") : QCoreApplication::translate("TrackMenu", "Song hidden"));
     });
 
     const bool disliked =
         context.localLibrary.hasTasteFeedback(TasteFeedbackKind::Dislike, key);
     QAction *dislikeAction = menu->addAction(
         Theme::icon(QStringLiteral("ban"), Theme::muted(), 16),
-        disliked ? QStringLiteral("Undo dislike") : QStringLiteral("Dislike"));
+        disliked ? QCoreApplication::translate("TrackMenu", "Undo dislike") : QCoreApplication::translate("TrackMenu", "Dislike"));
     QObject::connect(dislikeAction, &QAction::triggered, menu, [&context, key, disliked] {
         context.localLibrary.setTasteFeedback(TasteFeedbackKind::Dislike, key, !disliked);
         emit context.playerController.statusChanged(
-            disliked ? QStringLiteral("Dislike removed") : QStringLiteral("Got it — less like this"));
+            disliked ? QCoreApplication::translate("TrackMenu", "Dislike removed") : QCoreApplication::translate("TrackMenu", "Got it — less like this"));
     });
 
     if (!artistKey.isEmpty()) {
         const bool banned = context.localLibrary.hasTasteFeedback(TasteFeedbackKind::BanArtist,
                                                                   artistKey);
         QAction *banAction = menu->addAction(
-            banned ? QStringLiteral("Allow this artist again")
-                   : QStringLiteral("Don't play this artist"));
+            banned ? QCoreApplication::translate("TrackMenu", "Allow this artist again")
+                   : QCoreApplication::translate("TrackMenu", "Don't play this artist"));
         QObject::connect(banAction, &QAction::triggered, menu,
                          [&context, artistKey, banned, track] {
                              context.localLibrary.setTasteFeedback(TasteFeedbackKind::BanArtist,
                                                                    artistKey, !banned);
                              emit context.playerController.statusChanged(
-                                 banned ? QStringLiteral("Artist allowed again: %1")
+                                 banned ? QCoreApplication::translate("TrackMenu", "Artist allowed again: %1")
                                               .arg(track.artist)
-                                       : QStringLiteral("Won't play %1 in radio or mixes")
+                                       : QCoreApplication::translate("TrackMenu", "Won't play %1 in radio or mixes")
                                              .arg(track.artist));
                          });
     }
@@ -225,7 +309,7 @@ void show(moodify::AppContext &context, QWidget *parent, const Track &track,
         && moodify::tagFormatForFile(track.localFile) != moodify::TagFormat::Unsupported) {
         QAction *editTagsAction = menu->addAction(
             Theme::icon(QStringLiteral("edit"), Theme::muted(), 16),
-            QStringLiteral("Edit tags…"));
+            QCoreApplication::translate("TrackMenu", "Edit tags…"));
         QObject::connect(editTagsAction, &QAction::triggered, menu,
                          [&context, parent, track] {
                              LocalTagDialog dialog(track.localFile, parent);
@@ -234,43 +318,43 @@ void show(moodify::AppContext &context, QWidget *parent, const Track &track,
                                  context.localLibrary.updateLocalTrackMetadata(
                                      track.localFile, tags.title, tags.artist, tags.album);
                                  emit context.playerController.statusChanged(
-                                     QStringLiteral("Tags updated"));
+                                     QCoreApplication::translate("TrackMenu", "Tags updated"));
                              }
                          });
     }
 
     menu->addSeparator();
-    QAction *artistAction = menu->addAction(QStringLiteral("Go to artist"));
+    QAction *artistAction = menu->addAction(QCoreApplication::translate("TrackMenu", "Go to artist"));
     QObject::connect(artistAction, &QAction::triggered, menu, [&context, track] {
         context.navigation.openArtistRequested(track.artist);
     });
-    QAction *albumAction = menu->addAction(QStringLiteral("Go to album"));
+    QAction *albumAction = menu->addAction(QCoreApplication::translate("TrackMenu", "Go to album"));
     QObject::connect(albumAction, &QAction::triggered, menu, [&context, track] {
         context.navigation.openAlbumRequested(track.album);
     });
 
     menu->addSeparator();
     const QString link = shareUrl(track);
-    QAction *copyAction = menu->addAction(QStringLiteral("Copy link"));
+    QAction *copyAction = menu->addAction(QCoreApplication::translate("TrackMenu", "Copy link"));
     copyAction->setEnabled(!link.isEmpty());
     QObject::connect(copyAction, &QAction::triggered, menu, [&context, link] {
         QApplication::clipboard()->setText(link);
-        emit context.playerController.statusChanged(QStringLiteral("Link copied"));
+        emit context.playerController.statusChanged(QCoreApplication::translate("TrackMenu", "Link copied"));
     });
     // Universal link (song.link/Odesli landing page): one URL that
     // fans out to the recipient's own streaming service. Link-out only —
     // the Odesli public API was retired in 2026 (allowlist-only now),
     // so nothing here calls it.
     QAction *universalAction =
-        menu->addAction(QStringLiteral("Copy universal link (song.link)"));
+        menu->addAction(QCoreApplication::translate("TrackMenu", "Copy universal link (song.link)"));
     universalAction->setEnabled(!link.isEmpty());
     QObject::connect(universalAction, &QAction::triggered, menu, [&context, link] {
         QApplication::clipboard()->setText(QStringLiteral("https://song.link/%1").arg(link));
-        emit context.playerController.statusChanged(QStringLiteral("Universal link copied"));
+        emit context.playerController.statusChanged(QCoreApplication::translate("TrackMenu", "Universal link copied"));
     });
 
     if (track.source == TrackSource::Spotify && SpotifyTrackResolver::isTrackId(track.id)) {
-        QAction *rematchAction = menu->addAction(QStringLiteral("Wrong song? Find another match"));
+        QAction *rematchAction = menu->addAction(QCoreApplication::translate("TrackMenu", "Wrong song? Find another match"));
         QObject::connect(rematchAction, &QAction::triggered, menu, [&context, track] {
             rematchSpotifyTrack(context, track);
         });
@@ -285,8 +369,8 @@ void show(moodify::AppContext &context, QWidget *parent, const Track &track,
             !moodify::SpotifyDownloader::existingDownload(expected).isEmpty();
         QAction *downloadAction = menu->addAction(
             Theme::icon(QStringLiteral("download"), Theme::muted(), 16),
-            alreadyOnDisk ? QStringLiteral("Show downloaded mp3")
-                          : QStringLiteral("Download as mp3"));
+            alreadyOnDisk ? QCoreApplication::translate("TrackMenu", "Show downloaded mp3")
+                          : QCoreApplication::translate("TrackMenu", "Download as mp3"));
         QObject::connect(downloadAction, &QAction::triggered, menu, [track, expected, downloader] {
             if (!moodify::SpotifyDownloader::existingDownload(expected).isEmpty()) {
                 QDesktopServices::openUrl(
@@ -295,7 +379,7 @@ void show(moodify::AppContext &context, QWidget *parent, const Track &track,
             }
             downloader->enqueue(track);
             emit PlayerController::instance()->statusChanged(
-                QStringLiteral("Downloading \"%1\"…").arg(track.title));
+                QCoreApplication::translate("TrackMenu", "Downloading \"%1\"…").arg(track.title));
         });
     }
 
