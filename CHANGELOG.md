@@ -16,7 +16,7 @@ This file has two parts:
 
 ## [Unreleased]
 
-Pushed to `azu` on 2026-12-13, on top of upstream 3.7.1; not released.
+Pushed to `azu` on 2026-12-14, on top of upstream 3.7.1; not released.
 Items marked "(upstream x.y.z)" fix a problem that came in with that
 upstream release.
 
@@ -76,6 +76,11 @@ upstream release.
   show English for these until translated.
 
 ### Changed
+- **Discord bot 0.3.0**: an installed copy shows "Update bot" in Settings.
+  The bot searches "Artist - Song audio", logs timed steps, and a play
+  that cannot start logs why before the bot exits. Keep yt-dlp current
+  (`python -m pip install -U yt-dlp`): old versions get HTTP 403 from
+  YouTube, which makes the bot fall back to FFmpeg or skip songs.
 - **On upstream 3.7.1** (2026-12-13): merged with no behavior conflicts.
   The Discord bot now points at the yt-dlp and FFmpeg that 3.7.1's
   MoodifyUpdater keeps in `%LOCALAPPDATA%\Moodify\tools` first, then the
