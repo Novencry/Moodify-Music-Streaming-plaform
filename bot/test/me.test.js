@@ -17,7 +17,7 @@ const B1 = '300000000000000003';
 
 const songs = (...titles) => titles.map((title) => ({ youtubeId: '', title, artist: 'Band', durationSec: 100 }));
 
-function setup({ allowed = new Set(), owner = OWNER, exitWhenDone = false } = {}) {
+function setup({ allowed = new Set(), owner = OWNER, exitWhenDone = false, announced = [] } = {}) {
   mock.timers.reset();
   mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const guildA = fakeGuild(A, 'Alpha', [[A1, 'General'], [A2, 'Music']]);
@@ -37,6 +37,9 @@ function setup({ allowed = new Set(), owner = OWNER, exitWhenDone = false } = {}
     exitWhenDone,
     shutdown: async (code) => { exits.push(code); },
     log: (line) => logs.push(line),
+    announce: async (guildId, channelId, track, videoId, color) => {
+      announced.push(color === undefined ? [guildId, channelId, track.title, videoId] : [guildId, channelId, track.title, videoId, color]);
+    },
   });
   return { client, controller, me, voice, audio, exits, logs, guildA, guildB, guildC };
 }
@@ -84,7 +87,7 @@ test('play with the owner outside voice is not_in_voice with an invite link', as
     assert.equal(error.message, 'Join a voice channel in a server the bot is in.');
     assert.equal(
       error.details.inviteUrl,
-      `https://discord.com/oauth2/authorize?client_id=${APP}&scope=bot&permissions=3145728`,
+      `https://discord.com/oauth2/authorize?client_id=${APP}&scope=bot&permissions=3165184`,
     );
     return true;
   });
@@ -399,4 +402,38 @@ test('abort ends a play without exiting the process', async (t) => {
   assert.equal(me.state().active, false);
   assert.equal(voice.connections[0].destroyed, true);
   assert.deepEqual(exits, []);
+});
+
+test('each started track is announced in the channel chosen for the server it plays in', async (t) => {
+  done(t);
+  const announced = [];
+  const { me, guildA, voice } = setup({ announced });
+  seatVoice(guildA, OWNER, A1);
+  const TEXT_A = '400000000000000001';
+
+  await me.play(songs('bad', 'one', 'two'), 0, { [A]: TEXT_A, [B]: '400000000000000002' });
+  assert.deepEqual(announced, [[A, TEXT_A, 'one', 'id-one']], 'a track that could not start is not announced');
+
+  voice.players[0].finishTrack();
+  await flush();
+  assert.deepEqual(announced.at(-1), [A, TEXT_A, 'two', 'id-two']);
+});
+
+test('the colour sent with the play reaches every message', async (t) => {
+  done(t);
+  const announced = [];
+  const { me, guildA } = setup({ announced });
+  seatVoice(guildA, OWNER, A1);
+  await me.play(songs('one'), 0, { [A]: '400000000000000001' }, 0xf4c2c2);
+  assert.equal(announced[0][4], 0xf4c2c2);
+});
+
+test('no channel chosen for the server: nothing is announced', async (t) => {
+  done(t);
+  const announced = [];
+  const { me, guildA } = setup({ announced });
+  seatVoice(guildA, OWNER, A1);
+  await me.play(songs('one'), 0, { [B]: '400000000000000002' });
+  await me.play(songs('two'));
+  assert.deepEqual(announced, []);
 });

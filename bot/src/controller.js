@@ -46,6 +46,7 @@ export class DiscordController extends EventEmitter {
         name: guild.name,
         allowed,
         voiceChannels: allowed ? this.listChannels(guild.id) : [],
+        textChannels: allowed ? this.listTextChannels(guild.id) : [],
       };
     });
   }
@@ -55,6 +56,16 @@ export class DiscordController extends EventEmitter {
     if (!guild) return [];
     return [...guild.channels.cache.values()]
       .filter((channel) => channel.isVoiceBased())
+      .sort((a, b) => a.rawPosition - b.rawPosition)
+      .map((channel) => ({ id: channel.id, name: channel.name }));
+  }
+
+  // Channels a now-playing message can go to (not voice channels' chat, not threads).
+  listTextChannels(guildId) {
+    const guild = this.#client.guilds.cache.get(guildId);
+    if (!guild) return [];
+    return [...guild.channels.cache.values()]
+      .filter((channel) => channel.isTextBased?.() && !channel.isVoiceBased?.() && !channel.isThread?.())
       .sort((a, b) => a.rawPosition - b.rawPosition)
       .map((channel) => ({ id: channel.id, name: channel.name }));
   }

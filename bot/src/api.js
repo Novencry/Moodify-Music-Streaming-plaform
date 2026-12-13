@@ -1,6 +1,6 @@
 import { isGuildAllowed } from './config.js';
 import { RateLimitError } from './errors.js';
-import { parseStartIndex, parseTrack, parseTracks, requireSnowflake, ValidationError } from './validate.js';
+import { parseAnnounceChannels, parseAnnounceColor, parseStartIndex, parseTrack, parseTracks, requireSnowflake, ValidationError } from './validate.js';
 
 const MAX_BODY_BYTES = 16 * 1024;
 // A play of up to 200 tracks carries far more than one track.
@@ -105,7 +105,12 @@ export function createApiHandler({ pairing, controller, me, allowedGuildIds }) {
     'GET /me/state': async () => me.state(),
     'POST /me/play': async (body) => {
       const tracks = parseTracks(body.tracks);
-      return me.play(tracks, parseStartIndex(body.startIndex, tracks.length));
+      return me.play(
+        tracks,
+        parseStartIndex(body.startIndex, tracks.length),
+        parseAnnounceChannels(body.announceChannels),
+        parseAnnounceColor(body.announceColor),
+      );
     },
     'POST /me/pause': async () => me.pause(),
     'POST /me/resume': async () => me.resume(),

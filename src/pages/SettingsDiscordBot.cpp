@@ -10,6 +10,8 @@
 #include "PlayerController.h"
 
 #include <QCheckBox>
+#include <QColorDialog>
+#include <QComboBox>
 #include <memory>
 #include <QCoreApplication>
 #include <QDesktopServices>
@@ -18,6 +20,8 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
+#include <QIcon>
+#include <QPixmap>
 #include <QHostAddress>
 #include <QLabel>
 #include <QLineEdit>
@@ -274,7 +278,7 @@ void SettingsPage::addDiscordBotSection(QWidget *columnWidget)
             }
             QSettings().setValue(kApplicationIdKey, appIdEdit->text().trimmed());
             QDesktopServices::openUrl(QUrl(url));
-            status->setText(tr("Pick your server in the browser. The bot only asks for Connect and Speak."));
+            status->setText(tr("Pick your server in the browser. The bot asks to connect, speak, and post now-playing messages."));
         });
         connect(saveToken, &QPushButton::clicked, this, [botDir, tokenEdit, appIdEdit, status] {
             const QString token = tokenEdit->text().trimmed();
@@ -596,5 +600,90 @@ void SettingsPage::addDiscordBotSection(QWidget *columnWidget)
         });
         addRow(tr("Servers"), tr("Optional: tick servers to limit the bot to them. With none ticked it plays in every server you invited it to"),
                control, QStringLiteral("discord bot servers guilds allowlist"));
+    }
+
+    // Now-playing messages: one text channel per server, used by whichever
+    // server the bot finds you in. Saved here and sent with every play.
+    {
+        QVBoxLayout *layout = nullptr;
+        QWidget *control = column(columnWidget, &layout);
+        QHBoxLayout *buttons = row(layout);
+        auto *load = pillButton(tr("Load channels"), control);
+        auto *colorButton = pillButton(tr("Message color"), control);
+        const auto showColor = [colorButton] {
+            const QColor color = DiscordBotClient::announceColor();
+            QPixmap swatch(14, 14);
+            swatch.fill(color);
+            colorButton->setIcon(QIcon(swatch));
+            colorButton->setToolTip(color.name());
+        };
+        showColor();
+        connect(colorButton, &QPushButton::clicked, this, [this, showColor] {
+            const QColor color = QColorDialog::getColor(DiscordBotClient::announceColor(), this,
+                                                        tr("Now playing message color"));
+            if (!color.isValid())
+                return;
+            DiscordBotClient::setAnnounceColor(color);
+            showColor();
+        });
+        buttons->addWidget(load);
+        buttons->addWidget(colorButton);
+        buttons->addStretch(1);
+        auto *list = new QWidget(control);
+        auto *listLayout = new QVBoxLayout(list);
+        listLayout->setContentsMargins(0, 0, 0, 0);
+        listLayout->setSpacing(4);
+        layout->addWidget(list);
+        auto *status = mutedLabel(control);
+        layout->addWidget(status);
+
+        connect(load, &QPushButton::clicked, this, [bot, status] {
+            if (!bot->isPaired()) {
+                status->setText(tr("Pair with the bot first."));
+                return;
+            }
+            status->setText(tr("Loading..."));
+            bot->fetchGuilds();
+        });
+        connect(bot, &DiscordBotClient::guildsFailed, control,
+                [status](const QString &message) { status->setText(message.toHtmlEscaped()); });
+        connect(bot, &DiscordBotClient::guildsReady, control,
+                [list, listLayout, status](const QVector<DiscordBotClient::Guild> &guilds) {
+                    qDeleteAll(list->findChildren<QWidget *>(Qt::FindDirectChildrenOnly));
+                    int shown = 0;
+                    for (const DiscordBotClient::Guild &guild : guilds) {
+                        if (!guild.allowed)
+                            continue;
+                        auto *line = new QWidget(list);
+                        auto *lineLayout = new QHBoxLayout(line);
+                        lineLayout->setContentsMargins(0, 0, 0, 0);
+                        lineLayout->setSpacing(8);
+                        auto *name = new QLabel(guild.name, line);
+                        name->setTextFormat(Qt::PlainText);
+                        name->setMinimumWidth(140);
+                        auto *channels = new QComboBox(line);
+                        channels->setMinimumWidth(180);
+                        channels->addItem(tr("Off"), QString());
+                        for (const DiscordBotClient::VoiceChannel &channel : guild.textChannels)
+                            channels->addItem(QStringLiteral("#") + channel.name, channel.id);
+                        const int saved = channels->findData(DiscordBotClient::announceChannel(guild.id));
+                        channels->setCurrentIndex(qMax(0, saved));
+                        const QString guildId = guild.id;
+                        QObject::connect(channels, &QComboBox::currentIndexChanged, channels, [channels, guildId] {
+                            DiscordBotClient::setAnnounceChannel(guildId, channels->currentData().toString());
+                        });
+                        lineLayout->addWidget(name);
+                        lineLayout->addWidget(channels);
+                        lineLayout->addStretch(1);
+                        listLayout->addWidget(line);
+                        ++shown;
+                    }
+                    status->setText(shown == 0
+                                        ? tr("The bot is in no server it may play in yet.")
+                                        : tr("Pick a channel per server. The bot needs View Channel, Send Messages and Embed Links there."));
+                });
+        addRow(tr("Now playing messages"),
+               tr("When the bot starts a song, it posts \"Started playing\" in the channel you pick for the server you are in"),
+               control, QStringLiteral("discord bot now playing message text channel announce"));
     }
 }

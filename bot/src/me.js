@@ -2,8 +2,11 @@ import { isGuildAllowed } from './config.js';
 import { BotError } from './errors.js';
 
 export const OWNER_WAIT_MS = 15_000;
+
+const seconds = (since) => `${((Date.now() - since) / 1000).toFixed(1)} s`;
 export const PAUSE_LIMIT_MS = 60_000;
-const INVITE_PERMISSIONS = 3_145_728;
+// View Channel, Send Messages, Embed Links (now-playing messages), Connect, Speak.
+const INVITE_PERMISSIONS = 3_165_184;
 
 const INACTIVE = Object.freeze({
   active: false,
@@ -32,6 +35,7 @@ export class MePlay {
   #shutdown;
   #timers;
   #log;
+  #announce;
   #ownerId = null;
   #play = null;
   #token = 0;
@@ -45,6 +49,7 @@ export class MePlay {
     shutdown,
     timers = globalThis,
     log = console.log,
+    announce = async () => {},
   }) {
     this.#client = client;
     this.#controller = controller;
@@ -54,6 +59,7 @@ export class MePlay {
     this.#shutdown = shutdown;
     this.#timers = timers;
     this.#log = log;
+    this.#announce = announce;
     client.on('voiceStateUpdate', (oldState, newState) => this.#onVoiceState(oldState, newState));
     controller.on('left', (guildId) => this.#onLeft(guildId));
   }
@@ -88,10 +94,14 @@ export class MePlay {
 
   // A play that cannot start ends the bot too when Moodify started it for
   // this play (BOT_EXIT_WHEN_DONE): nothing is left running without a play.
-  async play(tracks, startIndex = 0) {
+  // announceChannels: { guildId: textChannelId } for now-playing messages.
+  // announceColor: the message's bar colour (0xRRGGBB), null for the default.
+  async play(tracks, startIndex = 0, announceChannels = {}, announceColor = null) {
+    this.#log(`[me] Play requested: ${tracks.length} track(s) from #${startIndex + 1}.`);
     try {
-      return await this.#startPlay(tracks, startIndex);
+      return await this.#startPlay(tracks, startIndex, announceChannels, announceColor);
     } catch (error) {
+      this.#log(`[me] Play did not start: ${error?.message ?? error}`);
       if (this.#exitWhenDone && !this.#play) {
         this.#shutdown(0).catch((shutdownError) =>
           this.#log(`[me] Shutdown failed: ${shutdownError?.message ?? shutdownError}`));
@@ -100,7 +110,7 @@ export class MePlay {
     }
   }
 
-  async #startPlay(tracks, startIndex) {
+  async #startPlay(tracks, startIndex, announceChannels, announceColor) {
     const ownerId = this.#ownerId ?? await this.refreshOwner();
     if (!ownerId) {
       throw new BotError(
@@ -124,12 +134,16 @@ export class MePlay {
       if (previous.guildId !== where.guild.id) this.#controller.leave(previous.guildId);
     }
 
+    const joinStarted = Date.now();
     await this.#controller.join(where.guild.id, where.channelId);
+    this.#log(`[me] In voice in ${where.guild.name} after ${seconds(joinStarted)}.`);
     if (token !== this.#token) return this.state();
 
     const play = {
       tracks,
       index: startIndex,
+      announceChannels,
+      announceColor,
       history: [],
       guildId: where.guild.id,
       seq: 0,
@@ -226,8 +240,13 @@ export class MePlay {
     for (let i = from; i < play.tracks.length; i += 1) {
       play.index = i;
       this.#clearPause(play);
+      const started = Date.now();
       try {
         await this.#controller.play(play.guildId, play.tracks[i]);
+        if (this.#play === play && play.seq === seq) {
+          this.#log(`[me] Playing track ${i + 1} of ${play.tracks.length} after ${seconds(started)}.`);
+        }
+        if (this.#play === play && play.seq === seq) this.#announceTrack(play, play.tracks[i]);
         if (this.#play === play && play.waiting) play.pausedByWait = this.#controller.pause(play.guildId);
         return;
       } catch (error) {
@@ -237,6 +256,14 @@ export class MePlay {
       }
     }
     throw lastError;
+  }
+
+  #announceTrack(play, track) {
+    const channelId = play.announceChannels[play.guildId];
+    if (!channelId) return;
+    const videoId = this.#controller.state(play.guildId).nowPlaying?.youtubeId ?? '';
+    this.#announce(play.guildId, channelId, track, videoId, play.announceColor ?? undefined)
+      .catch((error) => this.#log(`[me] Now-playing message failed: ${error?.message ?? error}`));
   }
 
   #goTo(play, index) {

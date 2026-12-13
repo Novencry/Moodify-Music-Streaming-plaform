@@ -21,6 +21,12 @@ Items marked "(upstream x.y.z)" fix a problem that came in with that
 upstream release.
 
 ### Added
+- **Now playing messages** (Settings, Discord voice bot): pick a text
+  channel per server; when the bot starts a song it posts "Started playing
+  **Song by Artist**" there, linked to the video, in whichever server it
+  found you. The invite link now also asks for View Channel, Send Messages
+  and Embed Links; a bot invited earlier needs those given to it in the
+  server (or invite it again).
 - **Discord voice bot**: a private, self-hosted bot (`bot/`, Node 22,
   discord.js + @discordjs/voice) that joins a voice channel in your own
   server and plays the song you pick with "Play in Discord" in the track
@@ -105,6 +111,16 @@ upstream release.
   fragments may not be glued together.
 
 ### Fixed
+- **Discord bot played the wrong song**: it picked the first YouTube result
+  of about the right length, so "Open Hearts" could play a TV medley that
+  opens with "Baptized In Fear". It now searches "Artist - Song audio" and
+  prefers results named after the song over videos, live cuts and medleys.
+- **Player bar during a Discord play** showed the bot's title with the
+  cover of the paused local song; it now shows the bot's track, cover
+  included.
+- The bot log has timestamps and logs each step (play requested, in voice,
+  match and first-audio times, why a play did not start); Moodify logs how
+  long starting the bot took and any play failure.
 - **Language switch crash** (upstream): changing the language deleted a
   main window that lived on the stack; the window is now heap-owned and
   tray, second launch and notification restores follow the current window.

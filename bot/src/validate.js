@@ -59,6 +59,34 @@ export function parseTracks(value) {
   return value.map(parseTrack);
 }
 
+const MAX_ANNOUNCE_GUILDS = 100;
+
+// { guildId: textChannelId }: where each server gets its now-playing message.
+export function parseAnnounceChannels(value) {
+  if (value === undefined || value === null) return {};
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    throw new ValidationError('announceChannels must be an object of server id to channel id.');
+  }
+  const entries = Object.entries(value);
+  if (entries.length > MAX_ANNOUNCE_GUILDS) {
+    throw new ValidationError(`announceChannels lists more than ${MAX_ANNOUNCE_GUILDS} servers.`);
+  }
+  const channels = {};
+  for (const [guildId, channelId] of entries) {
+    channels[requireSnowflake(guildId, 'announceChannels server id')] = requireSnowflake(channelId, 'announceChannels channel id');
+  }
+  return channels;
+}
+
+// The now-playing bar colour as 0xRRGGBB; null keeps the bot's default.
+export function parseAnnounceColor(value) {
+  if (value === undefined || value === null) return null;
+  if (!Number.isInteger(value) || value < 0 || value > 0xffffff) {
+    throw new ValidationError('announceColor must be a colour from 0 to 0xFFFFFF.');
+  }
+  return value;
+}
+
 export function parseStartIndex(value, total) {
   if (value === undefined || value === null) return 0;
   if (!Number.isInteger(value) || value < 0 || value >= total) {

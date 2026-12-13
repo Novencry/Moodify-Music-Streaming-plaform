@@ -3,6 +3,8 @@
 #include "DiscordBotSetup.h"
 
 #include <QCoreApplication>
+#include <QDebug>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QProcess>
 #include <QTimer>
@@ -34,6 +36,7 @@ DiscordRemote::DiscordRemote(DiscordBotClient *bot, QObject *parent)
     connect(m_poll, &QTimer::timeout, m_bot, &DiscordBotClient::fetchMeState);
     connect(m_bot, &DiscordBotClient::meStateChanged, this, &DiscordRemote::applyState);
     connect(m_bot, &DiscordBotClient::mePlayFailed, this, [this](const QString &message) {
+        qInfo().noquote() << "Discord bot: play failed:" << message;
         m_starting = false;
         emit notice(message);
         emit stateChanged();
@@ -65,8 +68,19 @@ void DiscordRemote::play(const QVector<Track> &tracks, int startIndex)
             return;
         }
         emit notice(tr("Joining your voice channel..."));
+        qInfo().noquote() << "Discord bot: asking it to play" << tracks.size() << "track(s)";
+        m_tracks = tracks;
         m_bot->playForMe(tracks, startIndex);
     });
+}
+
+Track DiscordRemote::currentTrack() const
+{
+    if (!m_state.active || m_state.index < 0 || m_state.index >= m_tracks.size())
+        return {};
+    const Track &track = m_tracks.at(m_state.index);
+    // The bot trims titles to 200 characters (DiscordBotClient::trackPayload).
+    return track.title.left(200).trimmed() == m_state.trackTitle ? track : Track{};
 }
 
 void DiscordRemote::togglePause()
@@ -134,10 +148,14 @@ void DiscordRemote::startBot(const std::function<void(bool ok)> &done)
     process->setProcessEnvironment(environment);
     process->setProcessChannelMode(QProcess::MergedChannels);
     emit notice(tr("Starting the Discord bot..."));
+    auto clock = std::make_shared<QElapsedTimer>();
+    clock->start();
     connect(process, &QProcess::finished, this,
-            [this, process, botDir, done](int exitCode, QProcess::ExitStatus status) {
+            [this, process, botDir, done, clock](int exitCode, QProcess::ExitStatus status) {
                 const QString output = QString::fromLocal8Bit(process->readAll());
                 process->deleteLater();
+                qInfo().noquote() << "Discord bot: start script finished in" << clock->elapsed() << "ms, exit"
+                                  << exitCode;
                 if (status != QProcess::NormalExit || exitCode != 0) {
                     emit notice(tr("The Discord bot did not start: %1").arg(lastOutputLine(output)));
                     done(false);
@@ -190,8 +208,10 @@ void DiscordRemote::applyState(const DiscordBotClient::MeState &state)
     else if (!state.active)
         m_poll->stop();
     setKeepAwake(state.active && !state.paused);
-    if (wasActive && !state.active)
+    if (wasActive && !state.active) {
+        qInfo() << "Discord bot: play ended";
         emit notice(tr("Discord play ended"));
+    }
     emit stateChanged();
 }
 

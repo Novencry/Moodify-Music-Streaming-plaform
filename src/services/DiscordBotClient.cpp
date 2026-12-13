@@ -112,15 +112,19 @@ QVector<DiscordBotClient::Guild> DiscordBotClient::parseGuilds(const QJsonObject
         const QJsonObject object = guildValue.toObject();
         Guild guild{object.value(QStringLiteral("id")).toString(),
                     object.value(QStringLiteral("name")).toString(),
-                    object.value(QStringLiteral("allowed")).toBool(true), {}};
+                    object.value(QStringLiteral("allowed")).toBool(true), {}, {}};
         if (guild.id.isEmpty())
             continue;
-        for (const QJsonValue &channelValue : object.value(QStringLiteral("voiceChannels")).toArray()) {
-            const QJsonObject channel = channelValue.toObject();
-            const QString id = channel.value(QStringLiteral("id")).toString();
-            if (!id.isEmpty())
-                guild.voiceChannels.append({id, channel.value(QStringLiteral("name")).toString()});
-        }
+        const auto readChannels = [&object](const QString &key, QVector<VoiceChannel> &into) {
+            for (const QJsonValue &channelValue : object.value(key).toArray()) {
+                const QJsonObject channel = channelValue.toObject();
+                const QString id = channel.value(QStringLiteral("id")).toString();
+                if (!id.isEmpty())
+                    into.append({id, channel.value(QStringLiteral("name")).toString()});
+            }
+        };
+        readChannels(QStringLiteral("voiceChannels"), guild.voiceChannels);
+        readChannels(QStringLiteral("textChannels"), guild.textChannels);
         guilds.append(guild);
     }
     return guilds;
@@ -312,7 +316,61 @@ void DiscordBotClient::checkStatus(std::function<void(bool online)> done)
         [done](const QString &) { done(false); });
 }
 
-QJsonObject DiscordBotClient::mePlayPayload(const QVector<Track> &tracks, int startIndex)
+namespace {
+const QString kAnnounceKey = QStringLiteral("moodify/discordBot/announceChannels");
+const QString kAnnounceColorKey = QStringLiteral("moodify/discordBot/announceColor");
+constexpr QRgb kDefaultAnnounceColor = 0xf4c2c2; // baby pink
+const QRegularExpression &discordId()
+{
+    static const QRegularExpression pattern(QStringLiteral("^\\d{17,20}$"));
+    return pattern;
+}
+} // namespace
+
+QJsonObject DiscordBotClient::announceChannels()
+{
+    QJsonObject channels;
+    const QVariantMap saved = QSettings().value(kAnnounceKey).toMap();
+    for (auto it = saved.cbegin(); it != saved.cend(); ++it) {
+        const QString channelId = it.value().toString();
+        if (discordId().match(it.key()).hasMatch() && discordId().match(channelId).hasMatch())
+            channels.insert(it.key(), channelId);
+    }
+    return channels;
+}
+
+QString DiscordBotClient::announceChannel(const QString &guildId)
+{
+    return announceChannels().value(guildId).toString();
+}
+
+void DiscordBotClient::setAnnounceChannel(const QString &guildId, const QString &channelId)
+{
+    if (!discordId().match(guildId).hasMatch())
+        return;
+    QSettings settings;
+    QVariantMap saved = settings.value(kAnnounceKey).toMap();
+    if (discordId().match(channelId).hasMatch())
+        saved.insert(guildId, channelId);
+    else
+        saved.remove(guildId);
+    settings.setValue(kAnnounceKey, saved);
+}
+
+QColor DiscordBotClient::announceColor()
+{
+    const QColor saved(QSettings().value(kAnnounceColorKey).toString());
+    return saved.isValid() ? saved : QColor::fromRgb(kDefaultAnnounceColor);
+}
+
+void DiscordBotClient::setAnnounceColor(const QColor &color)
+{
+    if (color.isValid())
+        QSettings().setValue(kAnnounceColorKey, color.name(QColor::HexRgb));
+}
+
+QJsonObject DiscordBotClient::mePlayPayload(const QVector<Track> &tracks, int startIndex,
+                                            const QJsonObject &announceChannels, const QColor &announceColor)
 {
     constexpr int kMaxTracks = 200; // the bot's limit
     QJsonArray list;
@@ -324,8 +382,13 @@ QJsonObject DiscordBotClient::mePlayPayload(const QVector<Track> &tracks, int st
             spotifyMatch = SpotifyTrackResolver::cachedMatch(track.id, track.durationSec).videoId;
         list.append(trackPayload(track, spotifyMatch));
     }
-    return {{QStringLiteral("tracks"), list},
-            {QStringLiteral("startIndex"), qBound(0, startIndex, qMax(0, int(list.size()) - 1))}};
+    QJsonObject payload{{QStringLiteral("tracks"), list},
+                        {QStringLiteral("startIndex"), qBound(0, startIndex, qMax(0, int(list.size()) - 1))}};
+    if (!announceChannels.isEmpty())
+        payload.insert(QStringLiteral("announceChannels"), announceChannels);
+    if (announceColor.isValid())
+        payload.insert(QStringLiteral("announceColor"), int(announceColor.rgb() & 0xffffff));
+    return payload;
 }
 
 DiscordBotClient::MeState DiscordBotClient::parseMeState(const QJsonObject &reply)
@@ -347,7 +410,7 @@ void DiscordBotClient::playForMe(const QVector<Track> &tracks, int startIndex)
 {
     if (tracks.isEmpty() || !isPaired())
         return;
-    post(QStringLiteral("/me/play"), mePlayPayload(tracks, startIndex),
+    post(QStringLiteral("/me/play"), mePlayPayload(tracks, startIndex, announceChannels(), announceColor()),
          [this](const QJsonObject &body) { emit meStateChanged(parseMeState(body)); },
          [this](const QString &message) { emit mePlayFailed(message); });
 }

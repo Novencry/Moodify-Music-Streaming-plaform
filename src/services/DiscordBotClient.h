@@ -2,6 +2,7 @@
 
 #include "Track.h"
 
+#include <QColor>
 #include <QJsonObject>
 #include <functional>
 #include <QObject>
@@ -31,9 +32,11 @@ public:
     struct Guild {
         QString id;
         QString name;
-        // In ALLOWED_GUILD_IDS; only allowed servers list voice channels.
+        // In ALLOWED_GUILD_IDS; only allowed servers list channels.
         bool allowed = true;
         QVector<VoiceChannel> voiceChannels;
+        // Where a now-playing message can go.
+        QVector<VoiceChannel> textChannels;
     };
     struct Target {
         QString guildId;
@@ -106,7 +109,18 @@ public:
     // How a reply (HTTP status, 0 when the bot could not be reached)
     // changes what we know about the bot.
     static Reachability reachabilityFor(int httpStatus);
-    static QJsonObject mePlayPayload(const QVector<Track> &tracks, int startIndex);
+    // announceChannels: {guildId: textChannelId}, sent only when not empty.
+    static QJsonObject mePlayPayload(const QVector<Track> &tracks, int startIndex,
+                                     const QJsonObject &announceChannels = {},
+                                     const QColor &announceColor = {});
+    // The text channel chosen in Settings for each server's now-playing
+    // messages; an empty channelId turns a server's messages off.
+    static QJsonObject announceChannels();
+    static QString announceChannel(const QString &guildId);
+    static void setAnnounceChannel(const QString &guildId, const QString &channelId);
+    // The bar colour of those messages; baby pink until changed.
+    static QColor announceColor();
+    static void setAnnounceColor(const QColor &color);
     static MeState parseMeState(const QJsonObject &reply);
 
 signals:

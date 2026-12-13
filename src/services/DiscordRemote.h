@@ -29,6 +29,9 @@ public:
     bool isActive() const { return m_state.active; }
     bool isStarting() const { return m_starting; }
     DiscordBotClient::MeState state() const { return m_state; }
+    // The track the bot is on, from the list this Moodify sent it (so the
+    // player bar has its cover); empty when the bot's state does not match it.
+    Track currentTrack() const;
 
     void play(const QVector<Track> &tracks, int startIndex = 0);
     void togglePause();
@@ -51,6 +54,7 @@ private:
     DiscordBotClient *m_bot = nullptr;
     QTimer *m_poll = nullptr;
     DiscordBotClient::MeState m_state;
+    QVector<Track> m_tracks;
     bool m_starting = false;
     bool m_keepingAwake = false;
 };

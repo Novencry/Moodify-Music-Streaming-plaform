@@ -29,15 +29,19 @@ export function parseSearchOutput(stdout) {
     .flatMap((line) => {
       try {
         const entry = JSON.parse(line);
-        return typeof entry.id === 'string' ? [{ id: entry.id, durationSec: Number(entry.duration) || 0 }] : [];
+        if (typeof entry.id !== 'string') return [];
+        return [{ id: entry.id, title: typeof entry.title === 'string' ? entry.title : '', durationSec: Number(entry.duration) || 0 }];
       } catch {
         return [];
       }
     });
 }
 
+// Same wording as the desktop's Spotify query (SpotifyTrackResolver::searchQuery):
+// "audio" ranks the plain song above music videos with intros and TV medleys.
 export function searchQuery(track) {
-  return `ytsearch${SEARCH_RESULTS}:${[track.artist, track.title].filter(Boolean).join(' ')}`;
+  const name = track.artist ? `${track.artist} - ${track.title}` : track.title;
+  return `ytsearch${SEARCH_RESULTS}:${name} audio`;
 }
 
 export const OPUS_FORMAT = 'bestaudio[acodec=opus]';
@@ -87,7 +91,7 @@ export function createAudioSource({
       throw new BotError('The bot could not search YouTube (is yt-dlp installed and up to date?).');
     }
     const candidates = parseSearchOutput(stdout);
-    const index = pickSearchMatch(candidates, track.durationSec);
+    const index = pickSearchMatch(candidates, track.durationSec, track.title);
     if (index < 0) throw new BotError(`No YouTube match for "${track.title}".`);
     return candidates[index].id;
   }
@@ -108,6 +112,7 @@ export function createAudioSource({
       return { stream: direct.stdout, inputType: 'webm/opus', stop: () => direct.kill() };
     }
     direct.kill();
+    console.log(`[audio] ${videoId}: no opus stream from yt-dlp, trying yt-dlp + FFmpeg.`);
 
     const ytdlp = spawnProcess(
       ytDlpPath,

@@ -48,13 +48,34 @@ test('pickSearchMatch mirrors the desktop rule', () => {
   assert.equal(pickSearchMatch([{ durationSec: 615 }], 600), 0);
 });
 
+test('pickSearchMatch prefers results named after the song', () => {
+  // Real results for "The Weeknd Open Hearts": a medley of another song and
+  // the music video come before the song itself.
+  const results = [
+    { title: 'The Weeknd: Baptized In Fear/Open Hearts | The Tonight Show', durationSec: 304 },
+    { title: 'The Weeknd - Baptized In Fear (Audio)', durationSec: 236 },
+    { title: 'The Weeknd - Open Hearts (Official Video)', durationSec: 320 },
+    { title: 'The Weeknd - Open Hearts (Audio)', durationSec: 236 },
+  ];
+  assert.equal(pickSearchMatch(results, 234, 'Open Hearts'), 3);
+  assert.equal(pickSearchMatch(results, 0, 'Open Hearts'), 3, 'no length: the plain recording');
+  assert.equal(pickSearchMatch(results.slice(0, 3), 0, 'Open Hearts'), 0, 'only variants: first one naming the song');
+  assert.equal(pickSearchMatch([{ title: 'Song (Live)', durationSec: 200 }], 200, 'Song - Live'), 0);
+  assert.equal(pickSearchMatch(results, 234, 'Open Hearts (Remastered)'), 3);
+  assert.equal(pickSearchMatch(results, 234, 'Nothing Named Like This'), 1, 'no named result: duration rule');
+  assert.equal(pickSearchMatch(results, 234, 'Hearts'), 3, 'whole words only');
+  assert.equal(pickSearchMatch([{ title: 'Heartsick', durationSec: 234 }], 234, 'Hearts'), 0);
+  assert.equal(pickSearchMatch([{ title: 'Beyoncé - Halo', durationSec: 0 }], 0, 'Halo'), 0);
+});
+
 test('search output parsing ignores junk lines', () => {
   const out = '{"id":"aaaaaaaaaaa","duration":201}\nnot json\n{"duration":5}\n{"id":"bbbbbbbbbbb"}\n';
   assert.deepEqual(parseSearchOutput(out), [
-    { id: 'aaaaaaaaaaa', durationSec: 201 },
-    { id: 'bbbbbbbbbbb', durationSec: 0 },
+    { id: 'aaaaaaaaaaa', title: '', durationSec: 201 },
+    { id: 'bbbbbbbbbbb', title: '', durationSec: 0 },
   ]);
-  assert.equal(searchQuery({ artist: 'Band', title: 'Song' }), 'ytsearch5:Band Song');
+  assert.equal(searchQuery({ artist: 'Band', title: 'Song' }), 'ytsearch5:Band - Song audio');
+  assert.equal(searchQuery({ artist: '', title: 'Song' }), 'ytsearch5:Song audio');
 });
 
 test('search resolves through the shared match rule without shelling out', async () => {
@@ -71,7 +92,7 @@ test('search resolves through the shared match rule without shelling out', async
   assert.equal(await audio.resolveVideoId({ youtubeId: 'ccccccccccc' }), 'ccccccccccc');
   assert.equal(seen.length, 0, 'a known id needs no search');
   assert.equal(await audio.resolveVideoId({ title: 'Song', artist: 'Band', durationSec: 200 }), 'bbbbbbbbbbb');
-  assert.deepEqual(seen[0][1].slice(-2), ['--', 'ytsearch5:Band Song']);
+  assert.deepEqual(seen[0][1].slice(-2), ['--', 'ytsearch5:Band - Song audio']);
 
   const broken = createAudioSource({ ytDlpPath: 'x', ffmpegPath: 'y', run: async () => { throw new Error('ENOENT'); } });
   await assert.rejects(broken.resolveVideoId({ title: 'Song' }), (error) => error.userFacing === true);

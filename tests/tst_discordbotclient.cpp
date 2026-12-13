@@ -126,8 +126,8 @@ private slots:
     {
         const QString url = DiscordBotSetup::inviteUrl(QStringLiteral(" 123456789012345678 "));
         QCOMPARE(url, QStringLiteral("https://discord.com/oauth2/authorize?client_id=123456789012345678"
-                                     "&scope=bot&permissions=3145728"));
-        QCOMPARE(DiscordBotSetup::kInvitePermissions, qint64(1048576 + 2097152));
+                                     "&scope=bot&permissions=3165184"));
+        QCOMPARE(DiscordBotSetup::kInvitePermissions, qint64(1024 + 2048 + 16384 + 1048576 + 2097152));
         QVERIFY(DiscordBotSetup::inviteUrl(QStringLiteral("abc")).isEmpty());
         QVERIFY(DiscordBotSetup::inviteUrl(QStringLiteral("123&scope=admin")).isEmpty());
     }
@@ -189,6 +189,13 @@ private slots:
         QCOMPARE(payload.value(QStringLiteral("tracks")).toArray().size(), 200); // the bot's limit
         QCOMPARE(payload.value(QStringLiteral("startIndex")).toInt(), 199);
         QCOMPARE(DiscordBotClient::mePlayPayload(tracks.mid(0, 3), -4).value(QStringLiteral("startIndex")).toInt(), 0);
+        QVERIFY(!payload.contains(QStringLiteral("announceChannels")));
+        QVERIFY(!payload.contains(QStringLiteral("announceColor")));
+        QCOMPARE(DiscordBotClient::mePlayPayload(tracks.mid(0, 1), 0, {}, QColor(QStringLiteral("#f4c2c2")))
+                     .value(QStringLiteral("announceColor")).toInt(), 0xf4c2c2);
+        const QJsonObject announce{{QStringLiteral("123456789012345678"), QStringLiteral("223456789012345678")}};
+        QCOMPARE(DiscordBotClient::mePlayPayload(tracks.mid(0, 1), 0, announce)
+                     .value(QStringLiteral("announceChannels")).toObject(), announce);
     }
 
     void meStateParses()
@@ -337,6 +344,15 @@ private slots:
         QCOMPARE(guilds.at(0).voiceChannels.size(), 1);
         QCOMPARE(guilds.at(0).voiceChannels.at(0).name, QStringLiteral("General"));
         QVERIFY(guilds.at(0).allowed);
+        QVERIFY(guilds.at(0).textChannels.isEmpty());
+        const auto withText = DiscordBotClient::parseGuilds(QJsonObject{
+            {QStringLiteral("guilds"),
+             QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("1")},
+                                    {QStringLiteral("textChannels"),
+                                     QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("3")},
+                                                            {QStringLiteral("name"), QStringLiteral("music")}}}}}}}});
+        QCOMPARE(withText.at(0).textChannels.size(), 1);
+        QCOMPARE(withText.at(0).textChannels.at(0).name, QStringLiteral("music"));
         const auto setup = DiscordBotClient::parseGuilds(QJsonObject{
             {QStringLiteral("guilds"), QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("9")},
                                                               {QStringLiteral("allowed"), false}}}}});

@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client, Events, GatewayIntentBits, Options } from 'discord.js';
+import { createAnnouncer } from './announce.js';
 import { createApiHandler } from './api.js';
 import { createAudioSource } from './audio.js';
 import { ConfigError, loadConfig } from './config.js';
@@ -13,6 +14,13 @@ import { resolveOwnerId } from './owner.js';
 import { PairingStore } from './pairing.js';
 import { exitOnRevokedToken, exitOnServerError, loginOnce, warnIfExposed } from './startup.js';
 import { watchProcess } from './watch.js';
+
+// Every log line starts with the time, so .bot.log shows where startup and
+// each song's wait go.
+for (const name of ['log', 'error']) {
+  const write = console[name].bind(console);
+  console[name] = (...args) => write(new Date().toTimeString().slice(0, 8) + '.' + String(Date.now() % 1000).padStart(3, '0'), ...args);
+}
 
 const botRoot = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const envFile = join(botRoot, '.env');
@@ -86,6 +94,7 @@ const me = new MePlay({
     override: config.ownerUserId,
   }),
   exitWhenDone: config.exitWhenDone,
+  announce: createAnnouncer({ client }),
   // Scheduled, not awaited: the request that ended the play must get its
   // reply before the process exits.
   shutdown: async (code) => {

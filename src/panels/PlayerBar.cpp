@@ -585,7 +585,12 @@ void PlayerBar::updateDiscordRemote()
     m_discordButton->setToolTip(state.guildName.isEmpty()
                                     ? tr("Playing in #%1").arg(state.channelName)
                                     : tr("Playing in #%1 (%2)").arg(state.channelName, state.guildName));
-    if (!state.trackTitle.isEmpty()) {
+    // The bar shows the bot's track, cover included, not the paused local one.
+    const Track track = remote->currentTrack();
+    if (!track.title.isEmpty()) {
+        if (track.id != m_track.id || track.source != m_track.source || track.title != m_track.title)
+            updateTrack(track);
+    } else if (!state.trackTitle.isEmpty()) {
         m_title->setText(state.trackTitle);
         m_artist->setText(state.trackArtist);
     }

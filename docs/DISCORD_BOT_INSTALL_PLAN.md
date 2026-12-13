@@ -46,7 +46,8 @@ One **Set up Discord bot** panel, steps run in this order:
    the bot token.
 3. **Paste token.** Moodify derives the application ID from the token
    (S2), stores the token encrypted (S6), and shows the invite link.
-4. **Invite** opens Discord in the browser with Connect and Speak only.
+4. **Invite** opens Discord in the browser with Connect and Speak, plus
+   View Channel, Send Messages and Embed Links for now-playing messages.
    Pick your server; that is all. No server list to fill in.
 5. Done: "Join a voice channel, then right-click a song or a playlist and
    choose Play in Discord." The bot starts, pairs (already automatic on

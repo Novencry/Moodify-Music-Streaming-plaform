@@ -215,9 +215,14 @@ In Moodify, Settings > Discord voice bot walks through it:
 1. Bot folder: found next to the build (the repo's `bot/`), or browse to it.
 2. "Open Developer Portal", create an application and a bot. Paste the
    Application ID and press "Invite to a server": Moodify opens the invite
-   link (scope `bot`, permissions Connect and Speak only).
+   link (scope `bot`; permissions Connect and Speak, plus View Channel,
+   Send Messages and Embed Links for now-playing messages).
 3. Paste the bot token and press "Save token": it is written to `bot/.env`
    only (gitignored), never to QSettings, logs or the binary.
+   Optional: "Now playing messages" lists each allowed server's text
+   channels; the channel picked for the server you are in gets a
+   "Started playing **Song by Artist**" message each time a track starts
+   (sent with each play as `announceChannels`, kept in Moodify's settings).
 4. "Install bot" runs `npm ci` when Node.js 22+ is installed, otherwise it
    links to nodejs.org. "Start bot" runs `scripts\bot.ps1 start`; Moodify then
    pairs automatically by reading the single-use code from `bot/data`.

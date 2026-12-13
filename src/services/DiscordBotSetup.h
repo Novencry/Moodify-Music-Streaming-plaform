@@ -16,7 +16,9 @@ namespace moodify {
 namespace DiscordBotSetup {
 
 // Connect (1 << 20) + Speak (1 << 21): all the bot needs in voice.
-constexpr qint64 kInvitePermissions = (qint64(1) << 20) | (qint64(1) << 21);
+// View Channel, Send Messages, Embed Links (now-playing messages), Connect, Speak.
+constexpr qint64 kInvitePermissions = (qint64(1) << 10) | (qint64(1) << 11) | (qint64(1) << 14)
+                                      | (qint64(1) << 20) | (qint64(1) << 21);
 
 QString developerPortalUrl();
 QString nodeDownloadUrl();

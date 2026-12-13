@@ -1,6 +1,6 @@
 {
   "name": "moodify-discord-bot",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Private, self-hosted Discord voice bot paired to the Moodify desktop app.",
   "type": "module",
