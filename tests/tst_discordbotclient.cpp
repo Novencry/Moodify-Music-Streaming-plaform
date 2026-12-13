@@ -1,6 +1,7 @@
 #include "DiscordBotClient.h"
 #include "DiscordBotSetup.h"
 #include "BotInstaller.h"
+#include "DiscordRemote.h"
 
 #include <QJsonArray>
 #include <QJsonObject>
@@ -191,6 +192,9 @@ private slots:
         QCOMPARE(DiscordBotClient::mePlayPayload(tracks.mid(0, 3), -4).value(QStringLiteral("startIndex")).toInt(), 0);
         QVERIFY(!payload.contains(QStringLiteral("announceChannels")));
         QVERIFY(!payload.contains(QStringLiteral("announceColor")));
+        QVERIFY(!payload.contains(QStringLiteral("shuffle")));
+        QVERIFY(DiscordBotClient::mePlayPayload(tracks.mid(0, 2), 0, {}, {}, true)
+                    .value(QStringLiteral("shuffle")).toBool());
         QCOMPARE(DiscordBotClient::mePlayPayload(tracks.mid(0, 1), 0, {}, QColor(QStringLiteral("#f4c2c2")))
                      .value(QStringLiteral("announceColor")).toInt(), 0xf4c2c2);
         const QJsonObject announce{{QStringLiteral("123456789012345678"), QStringLiteral("223456789012345678")}};
@@ -217,7 +221,97 @@ private slots:
         QCOMPARE(state.total, 10);
         QCOMPARE(state.trackTitle, QStringLiteral("Song"));
         QCOMPARE(state.trackArtist, QStringLiteral("Band"));
+        QCOMPARE(state.trackIndex, 2); // older bots: list order, trackIndex == index
+        QVERIFY(!state.shuffle);
+        QCOMPARE(state.positionMs, 0);
         QVERIFY(!DiscordBotClient::parseMeState({}).active);
+
+        QJsonObject shuffled = reply;
+        shuffled.insert(QStringLiteral("trackIndex"), 7);
+        shuffled.insert(QStringLiteral("shuffle"), true);
+        shuffled.insert(QStringLiteral("positionMs"), 61500);
+        shuffled.insert(QStringLiteral("durationMs"), 205000);
+        const DiscordBotClient::MeState newer = DiscordBotClient::parseMeState(shuffled);
+        QCOMPARE(newer.index, 2);
+        QCOMPARE(newer.trackIndex, 7);
+        QVERIFY(newer.shuffle);
+        QCOMPARE(newer.positionMs, 61500);
+        QCOMPARE(newer.durationMs, 205000);
+        shuffled.insert(QStringLiteral("positionMs"), -5);
+        QCOMPARE(DiscordBotClient::parseMeState(shuffled).positionMs, 0);
+    }
+
+    void remoteFindsAPickedSongInTheList()
+    {
+        QVector<Track> list(3);
+        for (int i = 0; i < list.size(); ++i) {
+            list[i].source = TrackSource::Spotify;
+            list[i].id = QStringLiteral("id%1").arg(i);
+            list[i].title = QStringLiteral("Song %1").arg(i);
+            list[i].artist = QStringLiteral("Band");
+        }
+        Track picked = list.at(2);
+        QCOMPARE(DiscordRemote::indexOf(list, picked), 2);
+        picked.id = QStringLiteral("other-id"); // same song from another source
+        picked.source = TrackSource::YouTube;
+        picked.title = QStringLiteral("song 1");
+        QCOMPARE(DiscordRemote::indexOf(list, picked), 1);
+        picked.title = QStringLiteral("Not here");
+        QCOMPARE(DiscordRemote::indexOf(list, picked), -1);
+        QCOMPARE(DiscordRemote::indexOf({}, picked), -1);
+    }
+
+    void remoteMirrorsTheBotForViews()
+    {
+        QNetworkAccessManager network;
+        DiscordBotClient client(&network);
+        DiscordRemote remote(&client);
+        QSignalSpy active(&remote, &DiscordRemote::activeChanged);
+        QSignalSpy track(&remote, &DiscordRemote::trackChanged);
+        QSignalSpy playback(&remote, &DiscordRemote::playbackStateChanged);
+        QSignalSpy position(&remote, &DiscordRemote::positionMillisecondsChanged);
+
+        DiscordBotClient::MeState state;
+        state.active = true;
+        state.trackTitle = QStringLiteral("Song");
+        state.trackArtist = QStringLiteral("Band");
+        state.trackIndex = 4; // not in a list this Moodify sent: title and artist only
+        state.positionMs = 30000;
+        state.durationMs = 200000; // the track itself has no length here
+        emit client.meStateChanged(state);
+        QCOMPARE(active.size(), 1);
+        QVERIFY(active.at(0).at(0).toBool());
+        QCOMPARE(track.size(), 1);
+        QCOMPARE(track.at(0).at(0).value<Track>().title, QStringLiteral("Song"));
+        QCOMPARE(playback.size(), 1);
+        QVERIFY(playback.at(0).at(0).toBool());
+        QCOMPARE(position.at(0).at(0).toInt(), 30000);
+        QCOMPARE(position.at(0).at(1).toInt(), 200000);
+        QCOMPARE(remote.durationMilliseconds(), 200000);
+        QVERIFY(remote.positionMilliseconds() >= 30000);
+
+        emit client.meStateChanged(state); // same song: only the position moves
+        QCOMPARE(track.size(), 1);
+        QCOMPARE(playback.size(), 1);
+        QCOMPARE(position.size(), 2);
+
+        state.paused = true;
+        emit client.meStateChanged(state);
+        QCOMPARE(playback.size(), 2);
+        QVERIFY(!playback.at(1).at(0).toBool());
+        QCOMPARE(remote.positionMilliseconds(), 30000); // paused: no estimate
+
+        state.paused = false;
+        state.trackTitle = QStringLiteral("Next");
+        emit client.meStateChanged(state);
+        QCOMPARE(track.size(), 2);
+        QCOMPARE(track.at(1).at(0).value<Track>().title, QStringLiteral("Next"));
+
+        emit client.meStateChanged(DiscordBotClient::MeState{});
+        QCOMPARE(active.size(), 2);
+        QVERIFY(!active.at(1).at(0).toBool());
+        QVERIFY(remote.currentTrack().title.isEmpty());
+        QCOMPARE(track.size(), 2); // views go back to the local player via activeChanged
     }
 
     void applicationIdComesFromTheToken()

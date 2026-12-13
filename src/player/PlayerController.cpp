@@ -471,6 +471,8 @@ bool PlayerController::isLiked(const Track &track) const
 
 void PlayerController::playTrack(const Track &track, const QVector<Track> &context)
 {
+    if (m_playInterceptor && m_playInterceptor(track, context))
+        return;
     const int index = m_playback.locateTrack(track, context);
     qInfo() << "Play track" << track.title << "index" << index;
     m_playback.setCurrentIndex(index);

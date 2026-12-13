@@ -1036,8 +1036,8 @@ void MainWindow::connectSignals()
         // by setThemeMode.
         if (Theme::themeMode() != Theme::ThemeMode::Dynamic)
             return;
-        if (m_context.playerController.hasTrack())
-            Theme::applyTrackTheme(m_context.playerController.currentTrack());
+        if (const Track track = shownTrack(); !track.title.isEmpty())
+            Theme::applyTrackTheme(track);
         else
             Theme::applyIdleTheme();
     });
@@ -1446,8 +1446,8 @@ void MainWindow::connectSignals()
             });
     connect(&m_context.artworkCache, &ArtworkCache::artworkReady, this,
             [this](const QString &key) {
-                PlayerController *player = &m_context.playerController;
-                if (player->hasTrack() && ArtworkCache::keyFor(player->currentTrack()) == key) {
+                if (const Track track = shownTrack();
+                    !track.title.isEmpty() && ArtworkCache::keyFor(track) == key) {
                     regenerateBackdrop();
                     applyTrackTheme();
                 }
@@ -1788,10 +1788,32 @@ void MainWindow::connectSignals()
         });
         // The voice channel is the speaker now: local playback pauses so the
         // song is not heard twice.
+        // The backdrop and dynamic theme follow the bot's song too.
+        connect(remote, &DiscordRemote::trackChanged, this, [this] {
+            regenerateBackdrop();
+            applyTrackTheme();
+        });
+        connect(remote, &DiscordRemote::activeChanged, this, [this] {
+            regenerateBackdrop();
+            applyTrackTheme();
+        });
         connect(remote, &DiscordRemote::stateChanged, this, [this, remote] {
             if (remote->isActive() && m_context.playerController.isPlaying())
                 m_context.playerController.togglePlay();
         });
+        // A song picked anywhere in Moodify during a Discord play goes to
+        // the bot (same list: it jumps there) instead of playing here too.
+        m_context.playerController.setPlayInterceptor(
+            [this, remote](const Track &track, const QVector<Track> &context) {
+                if (!remote->isActive())
+                    return false;
+                remote->playFrom(track, context, m_context.playerController.shuffleEnabled());
+                return true;
+            });
+        // The shuffle button (bar, fullscreen, media keys) also shuffles
+        // what is left of a Discord play.
+        connect(&m_context.playerController, &PlayerController::shuffleChanged, remote,
+                [remote](bool enabled) { remote->setShuffle(enabled); });
     }
 
     connect(&m_context.backend, &Backend::discordJoinRequested, this,

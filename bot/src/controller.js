@@ -253,6 +253,10 @@ export class DiscordController extends EventEmitter {
     else if (session.current) status = 'playing';
 
     const track = session.current?.track;
+    // How far into the current track Discord has been sent.
+    const positionMs = session.current && !session.loading
+      ? Math.round(session.player.state.resource?.playbackDuration ?? 0)
+      : 0;
     return {
       guildId,
       connected: true,
@@ -261,6 +265,11 @@ export class DiscordController extends EventEmitter {
       status,
       nowPlaying: track ? { title: track.title, artist: track.artist, youtubeId: session.current.videoId } : null,
       queueLength: session.queue.length,
+      positionMs,
+      // The track's own length, else the matched video's; 0 when unknown.
+      durationMs: track
+        ? Math.round((track.durationSec || this.#audio.durationOf?.(session.current.videoId) || 0) * 1000)
+        : 0,
     };
   }
 

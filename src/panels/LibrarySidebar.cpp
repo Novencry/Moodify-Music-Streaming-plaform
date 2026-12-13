@@ -580,7 +580,9 @@ void LibrarySidebar::contextMenuEvent(QContextMenuEvent *event)
             if (tracks.isEmpty())
                 emit m_context.playerController.noticeShown(tr("This playlist is empty."));
             else
-                m_context.backend.discordRemote()->play(tracks);
+                // Like local playback: shuffle starts on a random song.
+                m_context.backend.discordRemote()->play(tracks, -1,
+                                                        m_context.playerController.shuffleEnabled());
         } else if (chosen == deleteAction) {
             // No confirmation dialog: delete immediately.
             m_context.localLibrary.deletePlaylist(playlistId);

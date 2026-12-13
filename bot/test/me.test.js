@@ -64,8 +64,12 @@ test('play joins the owner channel, replaces the queue from startIndex and repor
     guildName: 'Alpha',
     channelId: A2,
     channelName: 'Music',
-    index: 1,
-    total: 3,
+    index: 0,
+    trackIndex: 1,
+    total: 2,
+    shuffle: false,
+    positionMs: 0,
+    durationMs: 100000,
     track: { title: 'two', artist: 'Band' },
   });
   assert.equal(client.application.id, APP);
@@ -436,4 +440,143 @@ test('no channel chosen for the server: nothing is announced', async (t) => {
   await me.play(songs('one'), 0, { [B]: '400000000000000002' });
   await me.play(songs('two'));
   assert.deepEqual(announced, []);
+});
+
+test('playOrder: list order from the start, or the start then the rest shuffled', async () => {
+  const { playOrder, shuffled } = await import('../src/me.js');
+  assert.deepEqual(playOrder(4, 1, false), [1, 2, 3]);
+  const zero = () => 0;
+  assert.deepEqual(shuffled([0, 2, 3], zero), [2, 3, 0]);
+  assert.deepEqual(playOrder(4, 1, true, zero), [1, 2, 3, 0]);
+  for (let run = 0; run < 50; run += 1) {
+    const order = playOrder(10, 4, true);
+    assert.equal(order[0], 4);
+    assert.deepEqual([...order].sort((a, b) => a - b), [...Array(10).keys()], 'every track exactly once');
+  }
+});
+
+function setupShuffled(t, random) {
+  done(t);
+  mock.timers.reset();
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const guildA = fakeGuild(A, 'Alpha', [[A1, 'General']]);
+  const client = fakeClient([guildA]);
+  const voice = fakeVoice();
+  const audio = fakeAudio();
+  const controller = new DiscordController({ client, allowedGuildIds: new Set(), audio, voice });
+  const me = new MePlay({
+    client, controller, allowedGuildIds: new Set(), resolveOwner: async () => OWNER,
+    shutdown: async () => {}, log: () => {}, random,
+  });
+  seatVoice(guildA, OWNER, A1);
+  return { me, audio, voice };
+}
+
+test('a shuffled play starts on the chosen track and plays every other one once', async (t) => {
+  const { me, audio } = setupShuffled(t, () => 0);
+  const state = await me.play(songs('a', 'b', 'c', 'd'), 2, {}, null, true);
+  assert.equal(state.shuffle, true);
+  assert.equal(state.trackIndex, 2);
+  assert.equal(state.total, 4);
+  for (let i = 0; i < 3; i += 1) {
+    me.skip();
+    await flush();
+  }
+  // order with random()=0: [2, then shuffled([0,1,3]) = [1,3,0]]
+  assert.deepEqual(audio.opened, ['id-c', 'id-b', 'id-d', 'id-a']);
+  assert.equal(me.state().trackIndex, 0);
+  assert.equal(me.previous().trackIndex, 3, 'previous walks back through what was played');
+});
+
+test('turning shuffle on mid-play keeps the song and shuffles only what is left', async (t) => {
+  const { me, audio } = setupShuffled(t, () => 0);
+  await me.play(songs('a', 'b', 'c', 'd', 'e'), 0);
+  me.skip(); // b
+  await flush();
+  const state = me.setShuffle(true);
+  assert.equal(state.trackIndex, 1, 'current track unchanged');
+  assert.equal(state.shuffle, true);
+  assert.equal(audio.opened.length, 2, 'nothing restarted');
+  for (let i = 0; i < 3; i += 1) {
+    me.skip();
+    await flush();
+  }
+  // left [2,3,4] shuffled with random()=0 -> [3,4,2]
+  assert.deepEqual(audio.opened, ['id-a', 'id-b', 'id-d', 'id-e', 'id-c']);
+});
+
+test('turning shuffle off continues in list order after the current song', async (t) => {
+  const { me, audio } = setupShuffled(t, () => 0);
+  await me.play(songs('a', 'b', 'c', 'd', 'e'), 2, {}, null, true); // order c, b, d, e, a
+  me.skip(); // b
+  await flush();
+  assert.equal(me.state().trackIndex, 1);
+  const state = me.setShuffle(false);
+  assert.equal(state.shuffle, false);
+  assert.equal(state.total, 4, 'c, b played; d, e left');
+  me.skip();
+  await flush();
+  me.skip();
+  await flush();
+  // after b in list order, not yet played: d, e (a is before b, dropped like Spotify)
+  assert.deepEqual(audio.opened, ['id-c', 'id-b', 'id-d', 'id-e']);
+  me.skip();
+  await flush();
+  assert.equal(me.state().active, false, 'list end reached');
+});
+
+test('shuffle without a play is no_play', async (t) => {
+  const { me } = setupShuffled(t, Math.random);
+  assert.throws(() => me.setShuffle(true), (error) => error.code === 'no_play');
+});
+
+test('jumping to a list track plays it now and continues the list from there', async (t) => {
+  const { me, audio } = setupShuffled(t, () => 0);
+  await me.play(songs('a', 'b', 'c', 'd', 'e'), 0);
+  const state = me.jumpTo(3);
+  await flush();
+  assert.equal(me.state().trackIndex, 3);
+  assert.equal(state.active, true);
+  me.skip();
+  await flush();
+  assert.deepEqual(audio.opened, ['id-a', 'id-d', 'id-e']);
+  assert.equal(me.previous().trackIndex, 3);
+  await flush();
+  assert.equal(me.previous().trackIndex, 0, 'history goes back past the jump');
+});
+
+test('jumping back to an earlier track replays the list from it', async (t) => {
+  const { me, audio } = setupShuffled(t, () => 0);
+  await me.play(songs('a', 'b', 'c'), 2);
+  me.jumpTo(0);
+  await flush();
+  me.skip();
+  await flush();
+  assert.deepEqual(audio.opened, ['id-c', 'id-a', 'id-b']);
+});
+
+test('jumping while shuffled plays the track, then the unplayed rest shuffled', async (t) => {
+  const { me, audio } = setupShuffled(t, () => 0);
+  await me.play(songs('a', 'b', 'c', 'd', 'e'), 0, {}, null, true); // a, then shuffled
+  me.jumpTo(4);
+  await flush();
+  const after = [];
+  for (let i = 0; i < 3; i += 1) {
+    me.skip();
+    await flush();
+    after.push(me.state().trackIndex);
+  }
+  assert.equal(audio.opened[1], 'id-e');
+  assert.deepEqual([...after].sort(), [1, 2, 3], 'b, c, d each once, a and e not again');
+  me.skip();
+  await flush();
+  assert.equal(me.state().active, false);
+});
+
+test('jumping outside the list is refused and changes nothing', async (t) => {
+  const { me, audio } = setupShuffled(t, () => 0);
+  await me.play(songs('a', 'b'), 0);
+  assert.throws(() => me.jumpTo(2), (error) => error.code === 'bad_track');
+  await flush();
+  assert.deepEqual(audio.opened, ['id-a']);
 });

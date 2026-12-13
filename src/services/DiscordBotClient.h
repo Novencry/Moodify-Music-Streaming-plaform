@@ -56,8 +56,17 @@ public:
         QString channelName;
         QString trackTitle;
         QString trackArtist;
+        // Position in the play order, and the track's index in the list
+        // sent with /me/play (they differ when shuffled).
         int index = -1;
+        int trackIndex = -1;
         int total = 0;
+        bool shuffle = false;
+        // How far into the track the bot is, as of this reply.
+        int positionMs = 0;
+        // The bot's idea of the track length (from the YouTube match when
+        // the track came without one); 0 when unknown.
+        int durationMs = 0;
     };
 
     static constexpr const char *kDefaultAddress = "http://127.0.0.1:7837";
@@ -93,7 +102,11 @@ public:
 
     // The bot joins whatever voice channel its owner is in and plays
     // `tracks` from `startIndex`. Errors arrive as mePlayFailed.
-    void playForMe(const QVector<Track> &tracks, int startIndex);
+    void playForMe(const QVector<Track> &tracks, int startIndex, bool shuffle = false);
+    // Reorders what is left of the current play; the song keeps playing.
+    void setMeShuffle(bool on);
+    // Plays list track `trackIndex` of the current play now.
+    void meJump(int trackIndex);
     // pause, resume, skip, previous or stop for the current "me" play.
     void sendMeCommand(const QString &command);
     void fetchMeState();
@@ -112,7 +125,7 @@ public:
     // announceChannels: {guildId: textChannelId}, sent only when not empty.
     static QJsonObject mePlayPayload(const QVector<Track> &tracks, int startIndex,
                                      const QJsonObject &announceChannels = {},
-                                     const QColor &announceColor = {});
+                                     const QColor &announceColor = {}, bool shuffle = false);
     // The text channel chosen in Settings for each server's now-playing
     // messages; an empty channelId turns a server's messages off.
     static QJsonObject announceChannels();

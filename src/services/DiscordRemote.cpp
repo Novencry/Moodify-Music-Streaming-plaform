@@ -1,5 +1,6 @@
 #include "DiscordRemote.h"
 
+#include "ArtworkCache.h"
 #include "DiscordBotSetup.h"
 
 #include <QCoreApplication>
@@ -7,6 +8,7 @@
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QProcess>
+#include <QRandomGenerator>
 #include <QTimer>
 #include <memory>
 
@@ -20,7 +22,8 @@
 namespace moodify {
 
 namespace {
-constexpr int kPollMs = 2000;
+// Often enough that a new song shows in about a second.
+constexpr int kPollMs = 1000;
 
 QString lastOutputLine(const QString &output)
 {
@@ -55,13 +58,16 @@ bool DiscordRemote::isAvailable()
     return DiscordBotSetup::isBotDir(botDir) && DiscordBotSetup::hasBotToken(botDir);
 }
 
-void DiscordRemote::play(const QVector<Track> &tracks, int startIndex)
+void DiscordRemote::play(const QVector<Track> &tracks, int startIndex, bool shuffle)
 {
     if (tracks.isEmpty() || m_starting)
         return;
+    if (startIndex < 0)
+        startIndex = shuffle ? int(QRandomGenerator::global()->bounded(tracks.size())) : 0;
+    startIndex = qBound(0, startIndex, int(tracks.size()) - 1);
     m_starting = true;
     emit stateChanged();
-    ensureRunning([this, tracks, startIndex](bool ok) {
+    ensureRunning([this, tracks, startIndex, shuffle](bool ok) {
         if (!ok) {
             m_starting = false;
             emit stateChanged();
@@ -70,17 +76,79 @@ void DiscordRemote::play(const QVector<Track> &tracks, int startIndex)
         emit notice(tr("Joining your voice channel..."));
         qInfo().noquote() << "Discord bot: asking it to play" << tracks.size() << "track(s)";
         m_tracks = tracks;
-        m_bot->playForMe(tracks, startIndex);
+        m_bot->playForMe(tracks, startIndex, shuffle);
     });
 }
 
 Track DiscordRemote::currentTrack() const
 {
-    if (!m_state.active || m_state.index < 0 || m_state.index >= m_tracks.size())
+    if (!m_state.active || m_state.trackTitle.isEmpty())
         return {};
-    const Track &track = m_tracks.at(m_state.index);
     // The bot trims titles to 200 characters (DiscordBotClient::trackPayload).
-    return track.title.left(200).trimmed() == m_state.trackTitle ? track : Track{};
+    if (m_state.trackIndex >= 0 && m_state.trackIndex < m_tracks.size()) {
+        const Track &track = m_tracks.at(m_state.trackIndex);
+        if (track.title.left(200).trimmed() == m_state.trackTitle)
+            return track;
+    }
+    Track track;
+    track.title = m_state.trackTitle;
+    track.artist = m_state.trackArtist;
+    return track;
+}
+
+int DiscordRemote::positionMilliseconds() const
+{
+    if (!m_state.active)
+        return 0;
+    qint64 position = m_state.positionMs;
+    if (!m_state.paused && m_positionClock.isValid())
+        position += m_positionClock.elapsed();
+    const qint64 duration = durationMilliseconds();
+    return int(duration > 0 ? qMin(position, duration) : position);
+}
+
+int DiscordRemote::indexOf(const QVector<Track> &tracks, const Track &track)
+{
+    for (int i = 0; i < tracks.size(); ++i) {
+        const Track &candidate = tracks.at(i);
+        if (!track.id.isEmpty() && candidate.source == track.source && candidate.id == track.id)
+            return i;
+    }
+    for (int i = 0; i < tracks.size(); ++i) {
+        const Track &candidate = tracks.at(i);
+        if (candidate.title.compare(track.title, Qt::CaseInsensitive) == 0
+            && candidate.artist.compare(track.artist, Qt::CaseInsensitive) == 0)
+            return i;
+    }
+    return -1;
+}
+
+void DiscordRemote::playFrom(const Track &track, const QVector<Track> &context, bool shuffle)
+{
+    if (m_state.active) {
+        if (const int index = indexOf(m_tracks, track); index >= 0) {
+            m_bot->meJump(index);
+            return;
+        }
+    }
+    QVector<Track> list = context.isEmpty() ? QVector<Track>{track} : context;
+    int start = indexOf(list, track);
+    if (start < 0) {
+        list.prepend(track);
+        start = 0;
+    }
+    play(list, start, shuffle);
+}
+
+int DiscordRemote::durationMilliseconds() const
+{
+    return m_shownTrack.durationSec > 0 ? m_shownTrack.durationSec * 1000 : m_state.durationMs;
+}
+
+void DiscordRemote::setShuffle(bool on)
+{
+    if (m_state.active && m_state.shuffle != on)
+        m_bot->setMeShuffle(on);
 }
 
 void DiscordRemote::togglePause()
@@ -200,7 +268,9 @@ void DiscordRemote::pairWithLocalBot(const QString &botDir, const std::function<
 void DiscordRemote::applyState(const DiscordBotClient::MeState &state)
 {
     const bool wasActive = m_state.active;
+    const bool wasPaused = m_state.paused;
     m_state = state;
+    m_positionClock.start();
     if (state.active)
         m_starting = false;
     if (state.active && !m_poll->isActive())
@@ -211,6 +281,24 @@ void DiscordRemote::applyState(const DiscordBotClient::MeState &state)
     if (wasActive && !state.active) {
         qInfo() << "Discord bot: play ended";
         emit notice(tr("Discord play ended"));
+    }
+
+    const Track track = currentTrack();
+    const bool trackSwitched = track.id != m_shownTrack.id || track.source != m_shownTrack.source
+                               || track.title != m_shownTrack.title || track.artist != m_shownTrack.artist;
+    m_shownTrack = track;
+    if (state.active != wasActive)
+        emit activeChanged(state.active);
+    if (state.active) {
+        if (trackSwitched && !track.title.isEmpty()) {
+            // Covers load on request, as PlayerController does for local songs.
+            if (ArtworkCache *artwork = ArtworkCache::instance())
+                artwork->requestArtwork(track);
+            emit trackChanged(track);
+        }
+        if (!wasActive || trackSwitched || state.paused != wasPaused)
+            emit playbackStateChanged(!state.paused);
+        emit positionMillisecondsChanged(state.positionMs, durationMilliseconds());
     }
     emit stateChanged();
 }

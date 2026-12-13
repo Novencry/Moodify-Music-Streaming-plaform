@@ -370,7 +370,8 @@ void DiscordBotClient::setAnnounceColor(const QColor &color)
 }
 
 QJsonObject DiscordBotClient::mePlayPayload(const QVector<Track> &tracks, int startIndex,
-                                            const QJsonObject &announceChannels, const QColor &announceColor)
+                                            const QJsonObject &announceChannels, const QColor &announceColor,
+                                            bool shuffle)
 {
     constexpr int kMaxTracks = 200; // the bot's limit
     QJsonArray list;
@@ -388,6 +389,8 @@ QJsonObject DiscordBotClient::mePlayPayload(const QVector<Track> &tracks, int st
         payload.insert(QStringLiteral("announceChannels"), announceChannels);
     if (announceColor.isValid())
         payload.insert(QStringLiteral("announceColor"), int(announceColor.rgb() & 0xffffff));
+    if (shuffle)
+        payload.insert(QStringLiteral("shuffle"), true);
     return payload;
 }
 
@@ -399,18 +402,23 @@ DiscordBotClient::MeState DiscordBotClient::parseMeState(const QJsonObject &repl
     state.guildName = reply.value(QStringLiteral("guildName")).toString();
     state.channelName = reply.value(QStringLiteral("channelName")).toString();
     state.index = reply.value(QStringLiteral("index")).toInt(-1);
+    // Bots before 0.3 play in list order and send no trackIndex.
+    state.trackIndex = reply.value(QStringLiteral("trackIndex")).toInt(state.index);
     state.total = reply.value(QStringLiteral("total")).toInt();
+    state.shuffle = reply.value(QStringLiteral("shuffle")).toBool();
+    state.positionMs = qMax(0, reply.value(QStringLiteral("positionMs")).toInt());
+    state.durationMs = qMax(0, reply.value(QStringLiteral("durationMs")).toInt());
     const QJsonObject track = reply.value(QStringLiteral("track")).toObject();
     state.trackTitle = track.value(QStringLiteral("title")).toString();
     state.trackArtist = track.value(QStringLiteral("artist")).toString();
     return state;
 }
 
-void DiscordBotClient::playForMe(const QVector<Track> &tracks, int startIndex)
+void DiscordBotClient::playForMe(const QVector<Track> &tracks, int startIndex, bool shuffle)
 {
     if (tracks.isEmpty() || !isPaired())
         return;
-    post(QStringLiteral("/me/play"), mePlayPayload(tracks, startIndex, announceChannels(), announceColor()),
+    post(QStringLiteral("/me/play"), mePlayPayload(tracks, startIndex, announceChannels(), announceColor(), shuffle),
          [this](const QJsonObject &body) { emit meStateChanged(parseMeState(body)); },
          [this](const QString &message) { emit mePlayFailed(message); });
 }
@@ -423,6 +431,24 @@ void DiscordBotClient::sendMeCommand(const QString &command)
     if (!allowed.contains(command) || !isPaired())
         return;
     post(QStringLiteral("/me/") + command, {},
+         [this](const QJsonObject &body) { emit meStateChanged(parseMeState(body)); },
+         [this](const QString &message) { emit statusMessage(message); });
+}
+
+void DiscordBotClient::setMeShuffle(bool on)
+{
+    if (!isPaired())
+        return;
+    post(QStringLiteral("/me/shuffle"), {{QStringLiteral("on"), on}},
+         [this](const QJsonObject &body) { emit meStateChanged(parseMeState(body)); },
+         [this](const QString &message) { emit statusMessage(message); });
+}
+
+void DiscordBotClient::meJump(int trackIndex)
+{
+    if (!isPaired() || trackIndex < 0)
+        return;
+    post(QStringLiteral("/me/jump"), {{QStringLiteral("trackIndex"), trackIndex}},
          [this](const QJsonObject &body) { emit meStateChanged(parseMeState(body)); },
          [this](const QString &message) { emit statusMessage(message); });
 }

@@ -1,5 +1,8 @@
 #include "FullscreenPlayer.h"
 #include "AppContext.h"
+#include "Backend.h"
+#include "DiscordRemote.h"
+#include "NowPlayingSource.h"
 
 #include "ArtworkCache.h"
 #include "CoverWidget.h"
@@ -292,13 +295,14 @@ FullscreenPlayer::FullscreenPlayer(moodify::AppContext &context, QWidget *parent
             });
 
     PlayerController *player = &m_context.playerController;
-    connect(player, &PlayerController::trackChanged, this, &FullscreenPlayer::updateTrack);
-    connect(player, &PlayerController::playbackStateChanged, this,
-            &FullscreenPlayer::updatePlayback);
-    connect(player, &PlayerController::positionChanged, this,
-            &FullscreenPlayer::updatePosition);
-    connect(player, &PlayerController::positionMillisecondsChanged, this,
-            &FullscreenPlayer::updatePositionMs);
+    followNowPlaying(m_context, this,
+                     {[this](const Track &track) { updateTrack(track); },
+                      [this](bool playing) { updatePlayback(playing); },
+                      [this](int positionMs, int durationMs) { updatePositionMs(positionMs, durationMs); }});
+    connect(player, &PlayerController::positionChanged, this, [this](int position, int duration) {
+        if (!discordPlaying(m_context))
+            updatePosition(position, duration);
+    });
     m_smoothTimer = new QTimer(this);
     m_smoothTimer->setInterval(33);
     connect(m_smoothTimer, &QTimer::timeout, this, &FullscreenPlayer::smoothTick);
@@ -315,9 +319,9 @@ FullscreenPlayer::FullscreenPlayer(moodify::AppContext &context, QWidget *parent
     connect(player, &PlayerController::repeatChanged, this,
             &FullscreenPlayer::updateRepeat);
 
-    connect(m_playPause, &QToolButton::clicked, player, &PlayerController::togglePlay);
-    connect(previous, &QToolButton::clicked, player, &PlayerController::previous);
-    connect(next, &QToolButton::clicked, player, &PlayerController::next);
+    connect(m_playPause, &QToolButton::clicked, this, [this] { nowPlayingTogglePlay(m_context); });
+    connect(previous, &QToolButton::clicked, this, [this] { nowPlayingPrevious(m_context); });
+    connect(next, &QToolButton::clicked, this, [this] { nowPlayingNext(m_context); });
     connect(m_shuffle, &QToolButton::clicked, player, &PlayerController::toggleShuffle);
     connect(m_repeat, &QToolButton::clicked, player, &PlayerController::cycleRepeat);
     connect(m_mute, &QToolButton::clicked, player, &PlayerController::toggleMute);
@@ -326,9 +330,7 @@ FullscreenPlayer::FullscreenPlayer(moodify::AppContext &context, QWidget *parent
     connect(m_progress, &QSlider::sliderPressed, this, [this] { m_seeking = true; });
     connect(m_progress, &QSlider::sliderReleased, this, [this] {
         m_seeking = false;
-        m_context.playerController.seekTo(m_progress->value() / 1000);
-        m_targetPositionMs = m_progress->value();
-        m_positionClock.restart();
+        seekOrSnapBack();
     });
     connect(m_progress, &QSlider::valueChanged, this, [this](int value) {
         if (!m_seeking)
@@ -814,9 +816,7 @@ bool FullscreenPlayer::eventFilter(QObject *watched, QEvent *event)
             slider->releaseMouse();
             if (slider == m_progress) {
                 m_seeking = false;
-                m_context.playerController.seekTo(m_progress->value() / 1000);
-                m_targetPositionMs = m_progress->value();
-                m_positionClock.restart();
+                seekOrSnapBack();
             }
             return true;
         }
@@ -845,13 +845,27 @@ void FullscreenPlayer::keyPressEvent(QKeyEvent *event)
         player->setVolume(qMax(0, player->volume() - 5));
         return;
     case Qt::Key_Left:
-        player->seekTo(qMax(0, player->positionSeconds() - 5));
+        if (!discordPlaying(m_context))
+            player->seekTo(qMax(0, player->positionSeconds() - 5));
         return;
     case Qt::Key_Right:
-        player->seekTo(player->positionSeconds() + 5);
+        if (!discordPlaying(m_context))
+            player->seekTo(player->positionSeconds() + 5);
         return;
     default:
         break;
     }
     QWidget::keyPressEvent(event);
+}
+
+// The Discord bot cannot seek: the slider goes back to where it plays.
+void FullscreenPlayer::seekOrSnapBack()
+{
+    if (discordPlaying(m_context)) {
+        m_targetPositionMs = m_context.backend.discordRemote()->positionMilliseconds();
+    } else {
+        m_context.playerController.seekTo(m_progress->value() / 1000);
+        m_targetPositionMs = m_progress->value();
+    }
+    m_positionClock.restart();
 }

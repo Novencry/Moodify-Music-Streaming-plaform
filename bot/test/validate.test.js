@@ -92,6 +92,8 @@ test('search resolves through the shared match rule without shelling out', async
   assert.equal(await audio.resolveVideoId({ youtubeId: 'ccccccccccc' }), 'ccccccccccc');
   assert.equal(seen.length, 0, 'a known id needs no search');
   assert.equal(await audio.resolveVideoId({ title: 'Song', artist: 'Band', durationSec: 200 }), 'bbbbbbbbbbb');
+  assert.equal(audio.durationOf('bbbbbbbbbbb'), 205, 'the match length is kept for tracks without one');
+  assert.equal(audio.durationOf('ccccccccccc'), 0);
   assert.deepEqual(seen[0][1].slice(-2), ['--', 'ytsearch5:Band - Song audio']);
 
   const broken = createAudioSource({ ytDlpPath: 'x', ffmpegPath: 'y', run: async () => { throw new Error('ENOENT'); } });

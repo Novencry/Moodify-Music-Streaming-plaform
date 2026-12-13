@@ -177,6 +177,7 @@ private:
 
     void regenerateBackdrop();
     void applyTrackTheme();
+    Track shownTrack() const;
 
 
 

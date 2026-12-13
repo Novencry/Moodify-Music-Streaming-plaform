@@ -56,6 +56,7 @@ private:
     void updatePlayback(bool playing);
     void updatePosition(int position, int duration);
     void updatePositionMs(int positionMs, int durationMs);
+    void seekOrSnapBack();
     void smoothTick();
     void updateVolume(int volume, bool muted);
     void updateShuffle(bool enabled);

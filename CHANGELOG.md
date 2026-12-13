@@ -21,6 +21,15 @@ Items marked "(upstream x.y.z)" fix a problem that came in with that
 upstream release.
 
 ### Added
+- **Discord play follows Moodify's controls**: shuffle applies to Play in
+  Discord (a playlist starts on a random song) and toggling it mid-play
+  reshuffles only what is left; picking a song while the bot plays sends it
+  to the bot (a song from the same list jumps there, any other starts that
+  list) instead of playing it locally too.
+- **Discord play shows everywhere**: the Now playing panel, lyrics (synced
+  to the bot's position), progress, fullscreen, mini player, backdrop and
+  dynamic theme follow the bot's song; the bot reports its position and
+  the track length. Seeking is not possible during a Discord play.
 - **Now playing messages** (Settings, Discord voice bot): pick a text
   channel per server; when the bot starts a song it posts "Started playing
   **Song by Artist**" there, linked to the video, in whichever server it

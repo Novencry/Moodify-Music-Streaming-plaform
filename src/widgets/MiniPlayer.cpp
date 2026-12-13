@@ -2,6 +2,7 @@
 #include "AppContext.h"
 
 #include "Backend.h"
+#include "NowPlayingSource.h"
 #include "CoverWidget.h"
 #include "ElideLabel.h"
 #include "NowPlayingPanel.h"
@@ -102,8 +103,8 @@ MiniPlayer::MiniPlayer(AppContext &context, QWidget *parent)
     root->addWidget(close);
 
     connect(previous, &QToolButton::clicked, player, &PlayerController::previous);
-    connect(m_playPause, &QPushButton::clicked, player, &PlayerController::togglePlay);
-    connect(next, &QToolButton::clicked, player, &PlayerController::next);
+    connect(m_playPause, &QPushButton::clicked, this, [this] { nowPlayingTogglePlay(m_context); });
+    connect(next, &QToolButton::clicked, this, [this] { nowPlayingNext(m_context); });
     connect(restore, &QToolButton::clicked, this, [this] { emit restoreRequested(); });
     connect(close, &QToolButton::clicked, this, [this] {
         emit miniClosed();
@@ -113,9 +114,9 @@ MiniPlayer::MiniPlayer(AppContext &context, QWidget *parent)
     connect(player, &PlayerController::videoModeChanged, this,
             [this](bool active) { setVideoActive(active); });
 
-    connect(player, &PlayerController::trackChanged, this, &MiniPlayer::updateTrack);
-    connect(player, &PlayerController::playbackStateChanged, this,
-            &MiniPlayer::updatePlayback);
+    followNowPlaying(m_context, this,
+                     {[this](const Track &track) { updateTrack(track); },
+                      [this](bool playing) { updatePlayback(playing); }, {}});
     if (player->videoMode())
         setVideoActive(true);
     if (player->hasTrack())

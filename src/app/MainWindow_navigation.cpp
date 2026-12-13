@@ -3,6 +3,7 @@
 #include "AppContext.h"
 #include "ArtistPage.h"
 #include "Backend.h"
+#include "DiscordRemote.h"
 #include "DeezerAlbumClient.h"
 #include "EqualizerPage.h"
 #include "FullscreenPlayer.h"
@@ -11,6 +12,7 @@
 #include "LocalLibrary.h"
 #include "LyricsPage.h"
 #include "MiniPlayer.h"
+#include "NowPlayingSource.h"
 #include "ModalDialog.h"
 #include "NowPlayingPanel.h"
 #include "Player.h"
@@ -402,7 +404,11 @@ void MainWindow::openLyrics()
         return;
     }
     LyricsPage *lyrics = ensureLyricsPage();
-    if (m_context.playerController.hasTrack())
+    // During a Discord play the lyrics are the bot's song's.
+    if (const Track track = discordPlaying(m_context) ? m_context.backend.discordRemote()->currentTrack() : Track{};
+        !track.title.isEmpty())
+        lyrics->setTrack(track);
+    else if (m_context.playerController.hasTrack())
         lyrics->setTrack(m_context.playerController.currentTrack());
     navigateTo(lyrics);
     lyrics->setFocus();

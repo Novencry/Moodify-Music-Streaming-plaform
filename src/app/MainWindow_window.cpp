@@ -2,9 +2,12 @@
 
 #include "AppContext.h"
 #include "ArtworkCache.h"
+#include "Backend.h"
+#include "DiscordRemote.h"
 #include "FullscreenPlayer.h"
 #include "LyricsPage.h"
 #include "NowPlayingPanel.h"
+#include "NowPlayingSource.h"
 #include "TitleBar.h"
 #include "PlayerBar.h"
 #include "PlayerController.h"
@@ -115,16 +118,23 @@ void MainWindow::updateBackdrop()
         regenerateBackdrop();
 }
 
+// The song the window is dressed for: the Discord bot's during a Discord
+// play, the local player's otherwise. Empty title: nothing playing.
+Track MainWindow::shownTrack() const
+{
+    if (discordPlaying(m_context))
+        return m_context.backend.discordRemote()->currentTrack();
+    return m_context.playerController.hasTrack() ? m_context.playerController.currentTrack() : Track{};
+}
+
 void MainWindow::regenerateBackdrop()
 {
     if (width() <= 0 || height() <= 0)
         return;
 
-    PlayerController *player = &m_context.playerController;
     QString sourceKey;
     QImage source;
-    if (player->hasTrack()) {
-        const Track &track = player->currentTrack();
+    if (const Track track = shownTrack(); !track.title.isEmpty()) {
         const QString artworkKey = ArtworkCache::keyFor(track);
         source = m_context.artworkCache.artworkImageFor(artworkKey);
         sourceKey = artworkKey + (source.isNull() ? QStringLiteral("|placeholder")
@@ -256,10 +266,9 @@ void MainWindow::regenerateBackdrop()
 
 void MainWindow::applyTrackTheme()
 {
-    PlayerController *player = &m_context.playerController;
-    if (!player->hasTrack())
+    const Track track = shownTrack();
+    if (track.title.isEmpty())
         return;
-    const Track &track = player->currentTrack();
     const QString key = ArtworkCache::keyFor(track);
     // Apply the placeholder theme now and let artworkReady upgrade it: a
     // cover that never arrives (offline, 404) must not leave the previous

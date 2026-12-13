@@ -36,8 +36,8 @@ let ownerKnown = true;
 const me = {
   ownerStatus: () => ({ ownerKnown, ownerId: ownerKnown ? OWNER : null }),
   state: () => meState,
-  play: async (tracks, startIndex) => {
-    meCalls.push(['play', tracks, startIndex]);
+  play: async (tracks, startIndex, _channels, _color, shuffle) => {
+    meCalls.push(['play', tracks, startIndex, shuffle]);
     if (tracks[0].title === 'unknown') throw new BotError('who?', { code: 'owner_unknown' });
     if (tracks[0].title === 'novoice') {
       throw new BotError('Join a voice channel in a server the bot is in.', { code: 'not_in_voice', details: { inviteUrl: 'https://discord.com/oauth2/authorize?client_id=1' } });
@@ -49,6 +49,8 @@ const me = {
   skip: () => { meCalls.push(['skip']); return meState; },
   previous: () => { throw new BotError('Nothing is playing.', { code: 'no_play' }); },
   stop: () => { meCalls.push(['stop']); return { ...meState, active: false }; },
+  setShuffle: (on) => { meCalls.push(['shuffle', on]); return { ...meState, shuffle: on }; },
+  jumpTo: (trackIndex) => { meCalls.push(['jump', trackIndex]); return { ...meState, trackIndex }; },
 };
 
 const dir = mkdtempSync(join(tmpdir(), 'moodify-bot-api-'));
@@ -244,10 +246,29 @@ test('me play validates tracks and startIndex, then reaches the me service', asy
     { tracks: [track], startIndex: 1 },
     { tracks: [track], startIndex: -1 },
     { tracks: [track], startIndex: 'one' },
+    { tracks: [track], shuffle: 'yes' },
   ]) {
     assert.equal((await call('POST', '/me/play', { body })).status, 400, JSON.stringify(body).slice(0, 80));
   }
   assert.deepEqual(meCalls, []);
+});
+
+test('me play passes shuffle on; me/shuffle toggles it and checks its body', async () => {
+  meCalls.length = 0;
+  assert.equal((await call('POST', '/me/play', { body: { tracks: [{ title: 'A' }], shuffle: true } })).status, 200);
+  assert.equal(meCalls[0][3], true);
+  const on = await call('POST', '/me/shuffle', { body: { on: true } });
+  assert.equal(on.status, 200);
+  assert.equal(on.json.shuffle, true);
+  assert.equal((await call('POST', '/me/shuffle', { body: { on: 'off' } })).status, 400);
+  assert.deepEqual(meCalls.slice(1), [['shuffle', true]]);
+
+  meCalls.length = 0;
+  assert.equal((await call('POST', '/me/jump', { body: { trackIndex: 3 } })).json.trackIndex, 3);
+  for (const trackIndex of [-1, 1.5, '3', undefined]) {
+    assert.equal((await call('POST', '/me/jump', { body: { trackIndex } })).status, 400);
+  }
+  assert.deepEqual(meCalls, [['jump', 3]]);
 });
 
 test('me play takes a full 200-track list that would not fit the normal body limit', async () => {

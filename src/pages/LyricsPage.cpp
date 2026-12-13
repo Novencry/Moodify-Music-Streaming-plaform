@@ -4,6 +4,7 @@
 
 #include "ArtworkCache.h"
 #include "Backend.h"
+#include "NowPlayingSource.h"
 #include "CoverWidget.h"
 #include "LyricsClient.h"
 #include "LyricaClient.h"
@@ -232,25 +233,27 @@ LyricsPage::LyricsPage(moodify::AppContext &context, QWidget *parent, bool embed
     // handlers below), instead of 62 wakeups/s forever.
 
     PlayerController *player = &m_context.playerController;
-    connect(player, &PlayerController::positionMillisecondsChanged, this,
-            [this](int positionMs, int) {
-                m_basePositionMs = positionMs;
-                m_positionClock.restart();
-                if (!isVisible())
-                    return; // line styles refresh on the next tick after show
-                updateActiveLine(positionMs);
-                updateWordProgress(positionMs);
-            });
-    connect(player, &PlayerController::playbackStateChanged, this, [this](bool playing) {
-        if (!playing && m_playing)
-            m_basePositionMs = estimatedPositionMs();
-        m_playing = playing;
-        if (playing)
-            m_positionClock.restart();
-        updateWordTimer();
-        updateBlobTimer();
-    });
-    connect(player, &PlayerController::trackChanged, this, &LyricsPage::setTrack);
+    // Follows the Discord bot during a Discord play, the local player otherwise.
+    followNowPlaying(
+        m_context, this,
+        {[this](const Track &track) { setTrack(track); },
+         [this](bool playing) {
+             if (!playing && m_playing)
+                 m_basePositionMs = estimatedPositionMs();
+             m_playing = playing;
+             if (playing)
+                 m_positionClock.restart();
+             updateWordTimer();
+             updateBlobTimer();
+         },
+         [this](int positionMs, int) {
+             m_basePositionMs = positionMs;
+             m_positionClock.restart();
+             if (!isVisible())
+                 return; // line styles refresh on the next tick after show
+             updateActiveLine(positionMs);
+             updateWordProgress(positionMs);
+         }});
 
     LyricsClient *lyrics = m_context.backend.lyrics();
     connect(lyrics, &LyricsClient::lyricsReady, this,

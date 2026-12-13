@@ -7,6 +7,7 @@
 #include "CoverWidget.h"
 #include "ElideLabel.h"
 #include "Navigation.h"
+#include "NowPlayingSource.h"
 #include "PlayerController.h"
 #include "Theme.h"
 #include "TogetherDialog.h"
@@ -292,21 +293,14 @@ PlayerBar::PlayerBar(moodify::AppContext &context, QWidget *parent)
 
     PlayerController *player = &m_context.playerController;
     // During a Discord play the bar shows the bot, not the (paused) local player.
-    const auto discordActive = [this] {
-        const DiscordRemote *remote = m_context.backend.discordRemote();
-        return remote && remote->isActive();
-    };
-    connect(player, &PlayerController::trackChanged, this, [this, discordActive](const Track &track) {
-        if (!discordActive())
-            updateTrack(track);
+    followNowPlaying(m_context, this,
+                     {[this](const Track &track) { updateTrack(track); },
+                      [this](bool playing) { updatePlayback(playing); },
+                      [this](int positionMs, int durationMs) { updatePositionMs(positionMs, durationMs); }});
+    connect(player, &PlayerController::positionChanged, this, [this](int position, int duration) {
+        if (!discordPlaying(m_context))
+            updatePosition(position, duration);
     });
-    connect(player, &PlayerController::playbackStateChanged, this, [this, discordActive](bool playing) {
-        if (!discordActive())
-            updatePlayback(playing);
-    });
-    connect(player, &PlayerController::positionChanged, this, &PlayerBar::updatePosition);
-    connect(player, &PlayerController::positionMillisecondsChanged, this,
-            &PlayerBar::updatePositionMs);
     connect(player, &PlayerController::likedSongsChanged, this, &PlayerBar::updateLiked);
     connect(player, &PlayerController::shuffleChanged, this, &PlayerBar::updateShuffle);
     connect(player, &PlayerController::repeatChanged, this, &PlayerBar::updateRepeat);
@@ -389,6 +383,13 @@ PlayerBar::PlayerBar(moodify::AppContext &context, QWidget *parent)
     connect(m_progress, &QSlider::sliderReleased, this, [this] {
         m_seeking = false;
         hideScrubBubble();
+        // The bot cannot seek: the slider goes back to where it plays.
+        if (discordPlaying(m_context)) {
+            m_targetPositionMs = m_context.backend.discordRemote()->positionMilliseconds();
+            m_positionClock.restart();
+            smoothTick();
+            return;
+        }
         m_context.playerController.seekTo(m_progress->value() / 1000);
         m_targetPositionMs = m_progress->value();
         m_positionClock.restart();
@@ -396,6 +397,8 @@ PlayerBar::PlayerBar(moodify::AppContext &context, QWidget *parent)
     connect(m_progress, &QAbstractSlider::actionTriggered, this, [this](int action) {
         if (m_seeking || action == QAbstractSlider::SliderNoAction
             || action == QAbstractSlider::SliderMove)
+            return;
+        if (discordPlaying(m_context))
             return;
         const int positionMs = m_progress->sliderPosition();
         m_context.playerController.seekTo(positionMs / 1000);
@@ -573,28 +576,12 @@ void PlayerBar::updateDiscordRemote()
     DiscordRemote *remote = m_context.backend.discordRemote();
     const bool active = remote && remote->isActive();
     m_discordButton->setVisible(active);
-    PlayerController *player = &m_context.playerController;
-    if (!active) {
-        // Back to local playback.
-        if (player->hasTrack())
-            updateTrack(player->currentTrack());
-        updatePlayback(player->isPlaying());
-        return;
-    }
+    if (!active)
+        return; // followNowPlaying restores the local track
     const auto state = remote->state();
     m_discordButton->setToolTip(state.guildName.isEmpty()
                                     ? tr("Playing in #%1").arg(state.channelName)
                                     : tr("Playing in #%1 (%2)").arg(state.channelName, state.guildName));
-    // The bar shows the bot's track, cover included, not the paused local one.
-    const Track track = remote->currentTrack();
-    if (!track.title.isEmpty()) {
-        if (track.id != m_track.id || track.source != m_track.source || track.title != m_track.title)
-            updateTrack(track);
-    } else if (!state.trackTitle.isEmpty()) {
-        m_title->setText(state.trackTitle);
-        m_artist->setText(state.trackArtist);
-    }
-    updatePlayback(!state.paused);
 }
 
 void PlayerBar::showStatusLine()

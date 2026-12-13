@@ -16,9 +16,31 @@ const INACTIVE = Object.freeze({
   channelId: null,
   channelName: null,
   index: 0,
+  trackIndex: 0,
   total: 0,
+  shuffle: false,
+  positionMs: 0,
+  durationMs: 0,
   track: null,
 });
+
+// Fisher-Yates over a copy; `random` returns [0, 1).
+export function shuffled(items, random = Math.random) {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+// The order a play goes through its tracks: from startIndex to the end of
+// the list, or startIndex then every other track shuffled.
+export function playOrder(total, startIndex, shuffle, random = Math.random) {
+  const all = [...Array(total).keys()];
+  if (!shuffle) return all.slice(startIndex);
+  return [startIndex, ...shuffled(all.filter((i) => i !== startIndex), random)];
+}
 
 // One "play" for the application owner: a track list started from Moodify,
 // played in the voice channel the owner is in, followed when the owner moves
@@ -36,6 +58,7 @@ export class MePlay {
   #timers;
   #log;
   #announce;
+  #random;
   #ownerId = null;
   #play = null;
   #token = 0;
@@ -50,6 +73,7 @@ export class MePlay {
     timers = globalThis,
     log = console.log,
     announce = async () => {},
+    random = Math.random,
   }) {
     this.#client = client;
     this.#controller = controller;
@@ -60,6 +84,7 @@ export class MePlay {
     this.#timers = timers;
     this.#log = log;
     this.#announce = announce;
+    this.#random = random;
     client.on('voiceStateUpdate', (oldState, newState) => this.#onVoiceState(oldState, newState));
     controller.on('left', (guildId) => this.#onLeft(guildId));
   }
@@ -78,7 +103,9 @@ export class MePlay {
     const play = this.#play;
     if (!play) return { ...INACTIVE };
     const channel = this.#controller.sessionChannel(play.guildId);
-    const track = play.tracks[play.index];
+    const trackIndex = play.order[play.index];
+    const track = play.tracks[trackIndex];
+    const { positionMs = 0, durationMs = 0 } = this.#controller.state(play.guildId);
     return {
       active: true,
       paused: play.userPaused || play.pausedByWait,
@@ -87,7 +114,11 @@ export class MePlay {
       channelId: channel?.channelId ?? null,
       channelName: channel?.channelName ?? '',
       index: play.index,
-      total: play.tracks.length,
+      trackIndex,
+      total: play.order.length,
+      shuffle: play.shuffle,
+      positionMs,
+      durationMs,
       track: track ? { title: track.title, artist: track.artist } : null,
     };
   }
@@ -96,10 +127,11 @@ export class MePlay {
   // this play (BOT_EXIT_WHEN_DONE): nothing is left running without a play.
   // announceChannels: { guildId: textChannelId } for now-playing messages.
   // announceColor: the message's bar colour (0xRRGGBB), null for the default.
-  async play(tracks, startIndex = 0, announceChannels = {}, announceColor = null) {
-    this.#log(`[me] Play requested: ${tracks.length} track(s) from #${startIndex + 1}.`);
+  // shuffle: play the tracks after startIndex in random order.
+  async play(tracks, startIndex = 0, announceChannels = {}, announceColor = null, shuffle = false) {
+    this.#log(`[me] Play requested: ${tracks.length} track(s) from #${startIndex + 1}${shuffle ? ', shuffled' : ''}.`);
     try {
-      return await this.#startPlay(tracks, startIndex, announceChannels, announceColor);
+      return await this.#startPlay(tracks, startIndex, announceChannels, announceColor, shuffle);
     } catch (error) {
       this.#log(`[me] Play did not start: ${error?.message ?? error}`);
       if (this.#exitWhenDone && !this.#play) {
@@ -110,7 +142,7 @@ export class MePlay {
     }
   }
 
-  async #startPlay(tracks, startIndex, announceChannels, announceColor) {
+  async #startPlay(tracks, startIndex, announceChannels, announceColor, shuffle) {
     const ownerId = this.#ownerId ?? await this.refreshOwner();
     if (!ownerId) {
       throw new BotError(
@@ -141,7 +173,9 @@ export class MePlay {
 
     const play = {
       tracks,
-      index: startIndex,
+      order: playOrder(tracks.length, startIndex, shuffle, this.#random),
+      shuffle,
+      index: 0,
       announceChannels,
       announceColor,
       history: [],
@@ -158,7 +192,7 @@ export class MePlay {
     this.#play = play;
     this.#controller.watchTracks(play.guildId, () => this.#onTrackEnd(play));
     try {
-      await this.#startFrom(play, startIndex);
+      await this.#startFrom(play, 0);
     } catch (error) {
       await this.#finish(play, 'no track could be started', { exit: false });
       throw error;
@@ -188,6 +222,39 @@ export class MePlay {
 
   skip() {
     const play = this.#requirePlay();
+    play.history.push(play.index);
+    this.#goTo(play, play.index + 1);
+    return this.state();
+  }
+
+  // Reorders the tracks not played yet; the current one keeps playing.
+  // Off continues in list order from the current track, like Spotify.
+  setShuffle(on) {
+    const play = this.#requirePlay();
+    const played = play.order.slice(0, play.index + 1);
+    const seen = new Set(played);
+    const current = play.order[play.index];
+    const left = [...play.tracks.keys()].filter((i) => !seen.has(i) && (on || i > current));
+    play.order = [...played, ...(on ? shuffled(left, this.#random) : left)];
+    play.shuffle = Boolean(on);
+    return this.state();
+  }
+
+  // Plays list track `trackIndex` now, keeping the play and its history:
+  // with shuffle the tracks not played yet follow in random order,
+  // without it the list continues from that track to its end.
+  jumpTo(trackIndex) {
+    const play = this.#requirePlay();
+    if (!Number.isInteger(trackIndex) || trackIndex < 0 || trackIndex >= play.tracks.length) {
+      throw new BotError('That track is not in the current play.', { code: 'bad_track' });
+    }
+    const played = play.order.slice(0, play.index + 1);
+    const seen = new Set(played);
+    const all = [...play.tracks.keys()];
+    const next = play.shuffle
+      ? [trackIndex, ...shuffled(all.filter((i) => i !== trackIndex && !seen.has(i)), this.#random)]
+      : all.slice(trackIndex);
+    play.order = [...played, ...next];
     play.history.push(play.index);
     this.#goTo(play, play.index + 1);
     return this.state();
@@ -237,22 +304,23 @@ export class MePlay {
   async #startFrom(play, from) {
     const seq = (play.seq += 1);
     let lastError = null;
-    for (let i = from; i < play.tracks.length; i += 1) {
+    for (let i = from; i < play.order.length; i += 1) {
       play.index = i;
       this.#clearPause(play);
       const started = Date.now();
       try {
-        await this.#controller.play(play.guildId, play.tracks[i]);
+        const track = play.tracks[play.order[i]];
+        await this.#controller.play(play.guildId, track);
         if (this.#play === play && play.seq === seq) {
-          this.#log(`[me] Playing track ${i + 1} of ${play.tracks.length} after ${seconds(started)}.`);
+          this.#log(`[me] Playing #${play.order[i] + 1} (${i + 1} of ${play.order.length}) after ${seconds(started)}.`);
         }
-        if (this.#play === play && play.seq === seq) this.#announceTrack(play, play.tracks[i]);
+        if (this.#play === play && play.seq === seq) this.#announceTrack(play, track);
         if (this.#play === play && play.waiting) play.pausedByWait = this.#controller.pause(play.guildId);
         return;
       } catch (error) {
         if (this.#play !== play || play.seq !== seq) return;
         lastError = error;
-        this.#log(`[me] Could not start track ${i + 1} of ${play.tracks.length}: ${error.message}`);
+        this.#log(`[me] Could not start #${play.order[i] + 1} (${i + 1} of ${play.order.length}): ${error.message}`);
       }
     }
     throw lastError;
@@ -267,7 +335,7 @@ export class MePlay {
   }
 
   #goTo(play, index) {
-    if (index >= play.tracks.length) {
+    if (index >= play.order.length) {
       void this.#finish(play, 'last track finished');
       return;
     }

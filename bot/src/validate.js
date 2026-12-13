@@ -87,6 +87,17 @@ export function parseAnnounceColor(value) {
   return value;
 }
 
+export function parseBoolean(value, field) {
+  if (value === undefined || value === null) return false;
+  if (typeof value !== 'boolean') throw new ValidationError(`${field} must be true or false.`);
+  return value;
+}
+
+export function parseTrackIndex(value) {
+  if (!Number.isInteger(value) || value < 0) throw new ValidationError('trackIndex must be a track position.');
+  return value;
+}
+
 export function parseStartIndex(value, total) {
   if (value === undefined || value === null) return 0;
   if (!Number.isInteger(value) || value < 0 || value >= total) {

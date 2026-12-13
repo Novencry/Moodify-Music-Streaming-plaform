@@ -9,6 +9,7 @@
 #include <QSet>
 #include <QStringList>
 #include <QTimer>
+#include <functional>
 #include <QVector>
 
 
@@ -59,6 +60,12 @@ public:
     bool usingRealAudio() const { return !m_simulated; }
 
     QVector<Track> playlist(const QString &name) const { return m_userPlaylists.value(name); }
+
+    // Gets the first say on every song the user picks (playTrack): when it
+    // returns true it has taken the song elsewhere (the Discord bot) and
+    // nothing plays here.
+    using PlayInterceptor = std::function<bool(const Track &track, const QVector<Track> &context)>;
+    void setPlayInterceptor(PlayInterceptor interceptor) { m_playInterceptor = std::move(interceptor); }
 
 public slots:
     void playTrack(const Track &track, const QVector<Track> &context = {});
@@ -201,6 +208,7 @@ private:
     bool m_shuffle = false;
     RepeatMode m_repeat = RepeatOff;
     int m_positionMs = 0;
+    PlayInterceptor m_playInterceptor;
     int m_volume = 40; // restored from QSettings in the constructor
     bool m_muted = false;
     bool m_simulated = true;

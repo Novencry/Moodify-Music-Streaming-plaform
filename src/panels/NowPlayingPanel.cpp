@@ -3,6 +3,7 @@
 
 #include "ArtworkCache.h"
 #include "Backend.h"
+#include "NowPlayingSource.h"
 #include "Player.h"
 #include "CoverWidget.h"
 #include "PlayerController.h"
@@ -286,7 +287,7 @@ NowPlayingPanel::NowPlayingPanel(moodify::AppContext &context, QWidget *parent)
     });
 
     PlayerController *player = &m_context.playerController;
-    connect(player, &PlayerController::trackChanged, this, &NowPlayingPanel::updateTrack);
+    followNowPlaying(m_context, this, {[this](const Track &track) { updateTrack(track); }, {}, {}});
     connect(&m_context.artworkCache, &ArtworkCache::artworkReady, this,
             [this](const QString &key) {
                 if (key != m_pendingArtworkKey)

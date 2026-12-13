@@ -81,6 +81,10 @@ export function createAudioSource({
   spawnProcess = spawn,
   firstOutputTimeoutMs = FIRST_OUTPUT_TIMEOUT_MS,
 }) {
+  // Lengths of matched videos, for tracks that came without one.
+  const durations = new Map();
+  const durationOf = (videoId) => durations.get(videoId) ?? 0;
+
   async function resolveVideoId(track) {
     if (track.youtubeId) return track.youtubeId;
     let stdout;
@@ -93,7 +97,12 @@ export function createAudioSource({
     const candidates = parseSearchOutput(stdout);
     const index = pickSearchMatch(candidates, track.durationSec, track.title);
     if (index < 0) throw new BotError(`No YouTube match for "${track.title}".`);
-    return candidates[index].id;
+    const match = candidates[index];
+    if (match.durationSec > 0) {
+      if (durations.size > 500) durations.clear();
+      durations.set(match.id, match.durationSec);
+    }
+    return match.id;
   }
 
   // Normal path: YouTube's own webm/opus stream goes straight to Discord
@@ -139,5 +148,5 @@ export function createAudioSource({
     return { stream: ffmpeg.stdout, inputType: 'ogg/opus', stop };
   }
 
-  return { resolveVideoId, open };
+  return { resolveVideoId, open, durationOf };
 }

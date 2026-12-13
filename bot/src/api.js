@@ -1,6 +1,6 @@
 import { isGuildAllowed } from './config.js';
 import { RateLimitError } from './errors.js';
-import { parseAnnounceChannels, parseAnnounceColor, parseStartIndex, parseTrack, parseTracks, requireSnowflake, ValidationError } from './validate.js';
+import { parseAnnounceChannels, parseAnnounceColor, parseBoolean, parseStartIndex, parseTrackIndex, parseTrack, parseTracks, requireSnowflake, ValidationError } from './validate.js';
 
 const MAX_BODY_BYTES = 16 * 1024;
 // A play of up to 200 tracks carries far more than one track.
@@ -110,12 +110,15 @@ export function createApiHandler({ pairing, controller, me, allowedGuildIds }) {
         parseStartIndex(body.startIndex, tracks.length),
         parseAnnounceChannels(body.announceChannels),
         parseAnnounceColor(body.announceColor),
+        parseBoolean(body.shuffle, 'shuffle'),
       );
     },
     'POST /me/pause': async () => me.pause(),
     'POST /me/resume': async () => me.resume(),
     'POST /me/skip': async () => me.skip(),
     'POST /me/previous': async () => me.previous(),
+    'POST /me/shuffle': async (body) => me.setShuffle(parseBoolean(body.on, 'on')),
+    'POST /me/jump': async (body) => me.jumpTo(parseTrackIndex(body.trackIndex)),
     'POST /me/stop': async () => me.stop(),
     'POST /unpair': async (_body, _url, token) => ({ revoked: pairing.revoke(token) }),
   };

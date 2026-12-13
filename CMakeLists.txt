@@ -337,6 +337,8 @@ add_library(moodify_core STATIC
     src/services/BotInstaller.h
     src/services/DiscordRemote.cpp
     src/services/DiscordRemote.h
+    src/services/NowPlayingSource.cpp
+    src/services/NowPlayingSource.h
     src/services/ScrobbleClient.cpp
     src/services/ScrobbleClient.h
     src/services/ShortcutSettings.cpp
