@@ -1,6 +1,9 @@
 #include "Track.h"
 
 #include <QRegularExpression>
+#include <QStringList>
+
+#include <algorithm>
 
 namespace {
 
@@ -145,6 +148,52 @@ bool isOfficialLabelTrack(const Track &track)
             return true;
     }
     return false;
+}
+
+QVector<ArtistCredit> creditedArtists(const Track &track)
+{
+    // Names that contain what otherwise separates two artists.
+    static const QStringList whole{QStringLiteral("Tyler, The Creator"), QStringLiteral("Earth, Wind & Fire"),
+                                   QStringLiteral("Crosby, Stills, Nash & Young"),
+                                   QStringLiteral("Crosby, Stills & Nash"), QStringLiteral("Blood, Sweat & Tears"),
+                                   QStringLiteral("Emerson, Lake & Palmer"), QStringLiteral("Peter, Paul and Mary")};
+    static const QRegularExpression feat(QStringLiteral(R"(\s*[(\[]?\s*\b(?:feat|ft|featuring)\b\.?\s+)"),
+                                         QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression titleFeat(
+        QStringLiteral(R"([(\[\s](?:feat|ft|featuring)\b\.?\s+([^)\]]+))"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression comma(QStringLiteral(R"(\s*[,;]\s*)"));
+    static const QRegularExpression guests(QStringLiteral(R"(\s*(?:[,;&]|\band\b)\s*)"),
+                                           QRegularExpression::CaseInsensitiveOption);
+
+    QVector<ArtistCredit> credits;
+    const auto add = [&credits](QString text, const QRegularExpression &separator, bool featured) {
+        QStringList names;
+        for (const QString &name : whole) {
+            const qsizetype at = text.indexOf(name, 0, Qt::CaseInsensitive);
+            if (at < 0)
+                continue;
+            names.append(text.mid(at, name.size()));
+            text.replace(at, name.size(), QStringLiteral(","));
+        }
+        names += text.split(separator, Qt::SkipEmptyParts);
+        for (QString name : std::as_const(names)) {
+            name = name.trimmed();
+            const bool known = std::any_of(credits.cbegin(), credits.cend(), [&name](const ArtistCredit &credit) {
+                return credit.name.compare(name, Qt::CaseInsensitive) == 0;
+            });
+            if (!name.isEmpty() && !known)
+                credits.append({name, featured});
+        }
+    };
+
+    const QRegularExpressionMatch split = feat.match(track.artist);
+    add(split.hasMatch() ? track.artist.left(split.capturedStart()) : track.artist, comma, false);
+    if (split.hasMatch())
+        add(track.artist.mid(split.capturedEnd()).remove(QLatin1Char(')')).remove(QLatin1Char(']')), guests, true);
+    if (const QRegularExpressionMatch match = titleFeat.match(track.title); match.hasMatch())
+        add(match.captured(1), guests, true);
+    return credits;
 }
 
 QString defaultCoverKey(const Track &track)

@@ -378,7 +378,9 @@ protected:
                 // seam colors in Theme's GlobalSearch QSS.
                 QColor topTint;
                 QColor bottomTint;
-                if (Theme::darkMode()) {
+                if (Theme::minimal()) {
+                    topTint = bottomTint = Theme::surface(); // flat, like the open bar
+                } else if (Theme::darkMode()) {
                     topTint = Theme::surface();
                     topTint.setAlpha(238);
                     bottomTint = Theme::surface();
@@ -417,7 +419,8 @@ protected:
                                rr.right(), rr.bottom() - radius + k,
                                rr.right(), rr.bottom() - radius);
                 stroke.lineTo(rr.right(), rr.top());
-                painter.setPen(QPen(Theme::accent(), 1));
+                // The same line as the bar's border.
+                painter.setPen(QPen(Theme::minimal() ? Theme::text() : Theme::accent(), 1));
                 painter.drawPath(stroke);
             }
         }

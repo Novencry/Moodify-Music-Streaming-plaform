@@ -14,6 +14,7 @@ public:
     {
         m_fullText = text;
         refresh();
+        updateGeometry(); // the shortened text may be unchanged
     }
     QString fullText() const { return m_fullText; }
 

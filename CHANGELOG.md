@@ -133,6 +133,12 @@ upstream release.
   by hand need `DISCORD_BOT_TOKEN` set.
 
 ### Changed
+- **Now playing panel** (branch `azu-minimal`): a large cover, the song with
+  its heart, About the artist with photo, fans, Follow and a short
+  biography, Credits with a Follow button per artist, and the next song.
+  The Now playing / Queue switch is gone: the player bar's Queue button and
+  "Open queue" show the queue, and the same button or its X leads back.
+- **Player bar**: the heart sits beside the song title.
 - **The Discord bot needs Developer mode** (Settings, Developer; off by
   default). While it is off there is no bot section in Settings, no "Play in
   Discord" in the song and playlist menus, and nothing contacts or starts the
@@ -190,6 +196,8 @@ upstream release.
   fragments may not be glued together.
 
 ### Removed
+- **Smart playlists row on Home** (On Repeat This Week, Rediscover
+  Forgotten Favorites, Liked & Rarely Played): "Your top mixes" covers it.
 - **DJ button on Home**, with the spoken DJ session it started. A session
   left open by an earlier version is not resumed. DJ Mix in the library and
   the "DJ announcements" setting stay.

@@ -35,7 +35,7 @@ required for most features.
 - **Release Radar** on Home plus bell notifications for new releases from
   artists you follow.
 - **Made for You**: Discover Weekly, Daily Mix, and Daylist-style mixes,
-  rule-based Smart Playlists, and taste feedback (Hide / Dislike / "Don't
+  and taste feedback (Hide / Dislike / "Don't
   play this artist") respected by radio, autoplay, and mixes.
 - **Your Year in Music**: a Wrapped-style recap with an exportable
   summary card.

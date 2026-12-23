@@ -110,6 +110,26 @@ QLabel {
     background: transparent;
     color: #F5F5F7;
 }
+QLabel#PanelTitle { font-size: 20px; font-weight: 700; }
+QLabel#CardTitle { font-size: 14px; font-weight: 700; }
+QPushButton#FollowPill {
+    background: transparent;
+    border: 1px solid rgba(255, 255, 255, 110);
+    border-radius: 14px;
+    padding: 0 14px;
+    font-size: 12px;
+    font-weight: 700;
+}
+QPushButton#FollowPill:hover { border-color: #FFFFFF; }
+QPushButton#TextLink {
+    background: transparent;
+    border: none;
+    padding: 0;
+    font-size: 12px;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 165);
+}
+QPushButton#TextLink:hover { color: #FFFFFF; }
 QLabel#SectionTitle {
     font-size: 22px;
     font-weight: 700;

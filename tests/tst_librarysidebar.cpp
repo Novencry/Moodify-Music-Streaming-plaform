@@ -8,6 +8,8 @@
 #include "LocalLibrary.h"
 #include "MainWindow.h"
 #include "Navigation.h"
+#include "ArtistAboutCard.h"
+#include "CountryChartsManager.h"
 #include "NowPlayingPanel.h"
 #include "PlayerController.h"
 #include "PlaylistPage.h"
@@ -21,7 +23,9 @@
 
 #include <QContextMenuEvent>
 #include <QDir>
+#include <QLabel>
 #include <QLineEdit>
+#include <QListView>
 #include <QListWidget>
 #include <QMenu>
 #include <QPushButton>
@@ -397,6 +401,73 @@ private slots:
     }
 
     // Switched in the open window: flat while on, the backdrop back when off.
+    // The panel shows the song, its artist and credits; the queue is one
+    // click away and leads back.
+    void nowPlayingPanelShowsTheSong()
+    {
+        NowPlayingPanel panel(*m_context);
+        panel.resize(340, 900);
+        panel.show();
+        Track track;
+        track.title = QStringLiteral("Raindance (feat. Tems)");
+        track.artist = QStringLiteral("Dave");
+        QVERIFY(QMetaObject::invokeMethod(&panel, "updateTrack", Q_ARG(Track, track)));
+        const auto labels = [&panel] {
+            QStringList shown;
+            for (const QLabel *label : panel.findChildren<QLabel *>()) {
+                if (label->isVisibleTo(&panel))
+                    shown.append(label->text());
+            }
+            return shown;
+        };
+        QVERIFY(labels().contains(QStringLiteral("Tems")));
+        QVERIFY(labels().contains(QStringLiteral("Featured artist")));
+        ArtistAbout about;
+        about.fans = 29580918;
+        panel.findChild<ArtistAboutCard *>()->showAbout(about);
+        QVERIFY(labels().contains(QStringLiteral("29,580,918 fans")));
+
+        FollowButton *follow = panel.findChild<CreditsCard *>()->findChildren<FollowButton *>().last();
+        follow->click();
+        QVERIFY(m_context->savedLibrary.isArtistSaved(QStringLiteral("Tems")));
+        QCOMPARE(follow->text(), QStringLiteral("Following"));
+        follow->click();
+        QVERIFY(!m_context->savedLibrary.isArtistSaved(QStringLiteral("Tems")));
+
+        QVERIFY(!panel.isQueueViewShown());
+        for (QPushButton *button : panel.findChildren<QPushButton *>()) {
+            QVERIFY(button->text() != QLatin1String("Queue"));
+            if (button->text() == QLatin1String("Open queue"))
+                button->click();
+        }
+        QVERIFY(panel.isQueueViewShown());
+        for (QToolButton *button : panel.findChildren<QToolButton *>()) {
+            if (button->toolTip() == QLatin1String("Back to Now playing"))
+                button->click();
+        }
+        QVERIFY(!panel.isQueueViewShown());
+    }
+
+    void creditsNameEveryArtist()
+    {
+        const auto names = [](const char *artist, const char *title) {
+            Track track;
+            track.artist = QString::fromUtf8(artist);
+            track.title = QString::fromUtf8(title);
+            QStringList out;
+            for (const ArtistCredit &credit : creditedArtists(track))
+                out.append((credit.featured ? QStringLiteral("+") : QString()) + credit.name);
+            return out.join(QLatin1Char('|'));
+        };
+        QCOMPARE(names("Dave, Tems", "Raindance (feat. Tems)"), QStringLiteral("Dave|Tems"));
+        QCOMPARE(names("Drake ft. Future & Tems", "Wait"), QStringLiteral("Drake|+Future|+Tems"));
+        QCOMPARE(names("A", "Song [feat. B, C and D]"), QStringLiteral("A|+B|+C|+D"));
+        QCOMPARE(names("Tyler, The Creator", "EARFQUAKE"), QStringLiteral("Tyler, The Creator"));
+        QCOMPARE(names("Simon & Garfunkel", "The Boxer"), QStringLiteral("Simon & Garfunkel"));
+        QCOMPARE(names("Daft Punk", "Defeat the Feat"), QStringLiteral("Daft Punk"));
+        QCOMPARE(names("", "Untitled"), QString());
+    }
+
     void minimalThemeSwitchesLive()
     {
         QSettings settings;
@@ -447,6 +518,22 @@ private slots:
             QVERIFY(hovered.pixelColor(hovered.width() / 2, 3) != Theme::background());
             button->setAttribute(Qt::WA_UnderMouse, false);
         }
+        // The open search and its list are one sheet: same line, same fill.
+        auto *search = window.findChild<QLineEdit *>(QStringLiteral("GlobalSearch"));
+        window.findChild<CountryChartsManager *>()->setSearchHistory(
+            {QStringLiteral("esdee kid"), QStringLiteral("central cee"), QStringLiteral("lil tjay")});
+        window.activateWindow();
+        search->setFocus();
+        auto *list = window.findChild<QListView *>(QStringLiteral("SearchCompleterPopup"));
+        QTRY_VERIFY(list && list->isVisible());
+        QTest::qWait(300);
+        const QImage open = window.grab().toImage();
+        const QWidget *popup = list->parentWidget();
+        const QPoint popupAt = popup->mapTo(&window, QPoint());
+        const QPoint barAt = search->mapTo(&window, QPoint());
+        QCOMPARE(open.pixelColor(popupAt + QPoint(0, 40)), open.pixelColor(barAt + QPoint(100, 0)));
+        QCOMPARE(open.pixelColor(popupAt + QPoint(3, 40)), open.pixelColor(barAt + QPoint(100, 4)));
+        search->clearFocus();
         minimal->click();
         QVERIFY(!Theme::minimal());
         QTRY_VERIFY(homeGap() > 40);

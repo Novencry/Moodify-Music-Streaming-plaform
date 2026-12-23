@@ -36,16 +36,6 @@ struct GeneratedPlaylist {
     QVector<Track> tracks;
 };
 
-// Rule-based smart playlist criteria over ListeningStats windows:
-// qualified listens (listened >= minListenedSec) whose last play is
-// between minAgeDays and maxAgeDays old (0 = unbounded on that side).
-struct SmartRule {
-    int minListenedSec = 0;
-    int minAgeDays = 0;
-    int maxAgeDays = 0;
-    bool likedOnly = false;
-};
-
 // Applies an external (cloud AI) ordering over an already-built,
 // locally scored track list: indices named by the model come first in
 // model order, every remaining track keeps its local order afterwards.
@@ -53,21 +43,13 @@ struct SmartRule {
 // never drop or invent tracks.
 QVector<Track> applyAiRerank(const QVector<Track> &tracks, const QVector<int> &indices);
 
-QString smartRuleToParams(const SmartRule &rule);
-SmartRule smartRuleFromParams(const QString &params);
-
 GeneratedPlaylist buildDiscoverWeekly(const PersonalizationInputs &inputs, int limit = 30);
 GeneratedPlaylist buildDailyMix(const PersonalizationInputs &inputs, int limit = 30);
 GeneratedPlaylist buildDaylist(const PersonalizationInputs &inputs, int hourOfDay, int limit = 30);
 QString daylistName(int hourOfDay);
 
-// Smart playlist from a rule: stats matches (plays desc) first, then
-// eligible library fill.
-QVector<Track> buildSmartPlaylist(const SmartRule &rule, const PersonalizationInputs &inputs,
-                                  int limit = 50);
-
 // Refresh cadence by kind: weekly mixes refresh after 7 days, the daily
-// mix on calendar-day change, daylist after 6 hours, smart after 7 days.
+// mix on calendar-day change, daylist after 6 hours.
 bool personalMixIsStale(const QString &kind, qint64 generatedAt, qint64 nowSecs);
 
 } // namespace moodify

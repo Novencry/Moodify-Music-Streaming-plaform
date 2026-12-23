@@ -113,8 +113,6 @@ private:
     QHBoxLayout *m_radarRow = nullptr;
     QWidget *m_mixesSection = nullptr;
     QHBoxLayout *m_mixesRow = nullptr;
-    QWidget *m_smartSection = nullptr;
-    QHBoxLayout *m_smartRow = nullptr;
     bool m_personalizedBuilt = false;
     bool m_discoverFetchInFlight = false;
     // Cloud AI (Groq) pending state: Discover rerank. The id guards

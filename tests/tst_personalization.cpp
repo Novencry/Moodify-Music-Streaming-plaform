@@ -95,51 +95,6 @@ private slots:
         QCOMPARE(mix.tracks.first().title, QStringLiteral("Fresh"));
     }
 
-    void smartRuleWindows()
-    {
-        PersonalizationInputs inputs;
-        inputs.nowSecs = kNow;
-        const Track recent = makeTrack("Recent", "A");
-        const Track old = makeTrack("Old Favorite", "B");
-        const Track glimpse = makeTrack("Glimpse", "C");
-        const Track likedOld = makeTrack("Liked Old", "D");
-        inputs.topTracksAllTime = {
-            topOf(recent, 12, 2400, kNow - 2 * 86400),
-            topOf(old, 8, 1600, kNow - 30 * 86400),
-            topOf(glimpse, 3, 10, kNow - 30 * 86400), // < 30s listened
-            topOf(likedOld, 5, 900, kNow - 40 * 86400),
-        };
-        inputs.libraryTracks = {likedOld};
-        inputs.prefs.likedTrackKeys.insert(trackKey(likedOld));
-
-        // "Played 30s+ last week" — within 7 days, qualified.
-        const SmartRule thisWeek{30, 0, 7, false};
-        const QVector<Track> week = buildSmartPlaylist(thisWeek, inputs);
-        QCOMPARE(week.size(), 1);
-        QCOMPARE(week.first().title, QStringLiteral("Recent"));
-
-        // "Not played in the last 14 days" — qualified old favorites.
-        const SmartRule rediscover{30, 14, 0, false};
-        const QVector<Track> found = buildSmartPlaylist(rediscover, inputs);
-        QVERIFY(containsKey(found, trackKey(old)));
-        QVERIFY(containsKey(found, trackKey(likedOld)));
-        QVERIFY(!containsKey(found, trackKey(recent)));
-        QVERIFY(!containsKey(found, trackKey(glimpse)));
-
-        // Liked-only fill: library liked tracks join stats matches.
-        const SmartRule likedRule{0, 30, 0, true};
-        const QVector<Track> liked = buildSmartPlaylist(likedRule, inputs);
-        QVERIFY(containsKey(liked, trackKey(likedOld)));
-        QVERIFY(!containsKey(liked, trackKey(old)));
-
-        // Params round-trip through JSON persistence.
-        const SmartRule roundTripped = smartRuleFromParams(smartRuleToParams(rediscover));
-        QCOMPARE(roundTripped.minListenedSec, 30);
-        QCOMPARE(roundTripped.minAgeDays, 14);
-        QCOMPARE(roundTripped.maxAgeDays, 0);
-        QCOMPARE(roundTripped.likedOnly, false);
-    }
-
     void daylistAndStaleness()
     {
         QCOMPARE(daylistName(8), QStringLiteral("Daylist: Morning Acoustic"));

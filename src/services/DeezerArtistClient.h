@@ -45,6 +45,8 @@ public:
     ~DeezerArtistClient() override;
 
     void fetch(const QString &artistName);
+    // Only artistFound and bioLoaded.
+    void fetchAbout(const QString &artistName);
 
     // Pure parsers, unit-tested.
     // The search hit named exactly `name` (case and punctuation ignored)
@@ -62,7 +64,7 @@ public:
     static QString pickWikipediaPage(const QJsonArray &pages, const QString &name);
 
 signals:
-    void artistFound(qint64 fans);
+    void artistFound(qint64 fans, const QString &pictureUrl);
     void topTracksLoaded(const QVector<Track> &tracks);
     void releasesLoaded(const QVector<ArtistRelease> &releases);
     void relatedLoaded(const QVector<RelatedArtist> &artists);
@@ -71,6 +73,8 @@ signals:
 private:
     void get(const QUrl &url, std::function<void(const QJsonObject &)> onJson);
     void fetchBio(const QString &artistName);
+    // Finds the artist on Deezer, emits artistFound, then calls `onId`.
+    void findArtist(const QString &artistName, std::function<void(const QString &id)> onId);
 
     QNetworkAccessManager *m_network = nullptr;
     QList<QNetworkReply *> m_replies;

@@ -193,11 +193,12 @@ add_library(moodify_core STATIC
     src/widgets/WaveLoader.h
     src/widgets/ElideLabel.h
     src/widgets/TwoLineText.h
-    src/widgets/WrapLabel.h
 
     # Shell panels
     src/panels/LibraryOrder.cpp
     src/panels/LibraryOrder.h
+    src/panels/ArtistAboutCard.cpp
+    src/panels/ArtistAboutCard.h
     src/panels/LibrarySidebar.cpp
     src/panels/LibrarySidebar.h
     src/panels/LibrarySidebar_p.h

@@ -1227,7 +1227,7 @@ void MainWindow::connectSignals()
             });
 
     connect(m_playerBar, &PlayerBar::nowPlayingToggled, this, [this] {
-        if (m_rightPanel->isVisible()) {
+        if (m_rightPanel->isVisible() && !m_rightPanel->isQueueViewShown()) {
             m_rightPanel->hide();
         } else {
             m_rightPanel->show();
@@ -1235,6 +1235,10 @@ void MainWindow::connectSignals()
         }
     });
     connect(m_playerBar, &PlayerBar::queueToggled, this, [this] {
+        if (m_rightPanel->isQueueViewShown()) {
+            m_rightPanel->showNowPlayingView();
+            return;
+        }
         m_rightPanel->show();
         m_rightPanel->showQueueView();
     });

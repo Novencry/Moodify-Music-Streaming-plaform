@@ -144,10 +144,11 @@ PlayerBar::PlayerBar(moodify::AppContext &context, QWidget *parent)
     textColumn->addWidget(m_title);
     textColumn->addWidget(m_artist);
     textColumn->addStretch(1);
-    leftLayout->addLayout(textColumn, 1);
+    leftLayout->addLayout(textColumn);
 
     m_like = makeButton(QStringLiteral("heart"), QStringLiteral("Save to Liked Songs"), 16);
     leftLayout->addWidget(m_like);
+    leftLayout->addStretch(1); // the heart stays beside the title
     root->addWidget(left, 3);
 
 

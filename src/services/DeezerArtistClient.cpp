@@ -194,16 +194,20 @@ void DeezerArtistClient::get(const QUrl &url, std::function<void(const QJsonObje
     });
 }
 
-void DeezerArtistClient::fetch(const QString &artistName)
+void DeezerArtistClient::fetchAbout(const QString &artistName)
 {
     fetchBio(artistName);
+    findArtist(artistName, [](const QString &) {});
+}
 
+void DeezerArtistClient::findArtist(const QString &artistName, std::function<void(const QString &id)> onId)
+{
     QUrl url(kDeezer + QStringLiteral("/search/artist"));
     QUrlQuery query;
     query.addQueryItem(QStringLiteral("q"), artistName);
     query.addQueryItem(QStringLiteral("limit"), QStringLiteral("10"));
     url.setQuery(query);
-    get(url, [this, artistName](const QJsonObject &root) {
+    get(url, [this, artistName, onId = std::move(onId)](const QJsonObject &root) {
         const QJsonObject artist =
             pickArtist(root.value(QStringLiteral("data")).toArray(), artistName);
         const QString id = artist.value(QStringLiteral("id")).toVariant().toString();
@@ -211,7 +215,16 @@ void DeezerArtistClient::fetch(const QString &artistName)
             qInfo() << "Artist page: no Deezer artist named" << artistName;
             return;
         }
-        emit artistFound(qint64(artist.value(QStringLiteral("nb_fan")).toDouble()));
+        emit artistFound(qint64(artist.value(QStringLiteral("nb_fan")).toDouble()),
+                         artist.value(QStringLiteral("picture_xl")).toString());
+        onId(id);
+    });
+}
+
+void DeezerArtistClient::fetch(const QString &artistName)
+{
+    fetchBio(artistName);
+    findArtist(artistName, [this](const QString &id) {
         const QString base = kDeezer + QStringLiteral("/artist/") + id;
 
         get(QUrl(base + QStringLiteral("/top?limit=10")), [this](const QJsonObject &top) {
@@ -246,7 +259,7 @@ void DeezerArtistClient::fetchBio(const QString &artistName)
     QUrl url(kWikipedia + QStringLiteral("/w/rest.php/v1/search/page"));
     QUrlQuery query;
     query.addQueryItem(QStringLiteral("q"), artistName);
-    query.addQueryItem(QStringLiteral("limit"), QStringLiteral("5"));
+    query.addQueryItem(QStringLiteral("limit"), QStringLiteral("10"));
     url.setQuery(query);
     get(url, [this, artistName](const QJsonObject &root) {
         const QString key =

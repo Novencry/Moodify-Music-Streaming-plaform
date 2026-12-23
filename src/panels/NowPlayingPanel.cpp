@@ -1,6 +1,7 @@
 #include "NowPlayingPanel.h"
 #include "AppContext.h"
 
+#include "ArtistAboutCard.h"
 #include "ArtworkCache.h"
 #include "Backend.h"
 #include "NowPlayingSource.h"
@@ -8,14 +9,10 @@
 #include "CoverWidget.h"
 #include "PlayerController.h"
 #include "SampleData.h"
-#include "SegmentButton.h"
-#include "SegmentedTrack.h"
 #include "Theme.h"
 #include "TrackMenu.h"
 #include "TrackRowWidget.h"
-#include "WrapLabel.h"
 
-#include <QButtonGroup>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -27,8 +24,10 @@
 #include <QPainterPath>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QStackedWidget>
 #include <QStyledItemDelegate>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <QVariantAnimation>
 #include <QVideoSink>
@@ -209,7 +208,7 @@ void VideoSurfaceWidget::setFrame(const QVideoFrame &frame)
 {
     m_frame = frame;
     m_imageDirty = true;
-    // While hidden (queue tab / collapsed panel / audio-only), keep
+    // While hidden (queue view / collapsed panel / audio-only), keep
     // only the latest frame reference; the QImage conversion happens
     // once on the next visible paint instead of per sink frame.
     if (isVisible())
@@ -247,44 +246,11 @@ NowPlayingPanel::NowPlayingPanel(moodify::AppContext &context, QWidget *parent)
     layout->setContentsMargins(12, 12, 12, 12);
     layout->setSpacing(10);
 
-    auto *segmented = new SegmentedTrack(this);
-    // Not "Segmented": see PlaylistPage.cpp (QSS square frame issue).
-    segmented->setObjectName(QStringLiteral("SegmentedTrack"));
-    segmented->setFixedHeight(36);
-    auto *segLayout = new QHBoxLayout(segmented);
-    segLayout->setContentsMargins(3, 3, 3, 3);
-    segLayout->setSpacing(3);
-    m_nowPlayingButton = new SegmentButton(tr("Now playing"), segmented);
-    m_nowPlayingButton->setObjectName(QStringLiteral("Segment"));
-    m_nowPlayingButton->setCheckable(true);
-    m_queueButton = new SegmentButton(tr("Queue"), segmented);
-    m_queueButton->setObjectName(QStringLiteral("Segment"));
-    m_queueButton->setCheckable(true);
-    auto *group = new QButtonGroup(this);
-    group->setExclusive(true);
-    group->addButton(m_nowPlayingButton, 0);
-    group->addButton(m_queueButton, 1);
-    m_nowPlayingButton->setChecked(true);
-    segLayout->addWidget(m_nowPlayingButton, 1);
-    segLayout->addWidget(m_queueButton, 1);
-    layout->addWidget(segmented);
-
     m_stack = new QStackedWidget(this);
     buildNowPlayingView();
     // The Queue page is built lazily on first show (see showQueueView):
     // it is hidden at startup, so building it here only delays first paint.
     layout->addWidget(m_stack, 1);
-
-    connect(m_nowPlayingButton, &QPushButton::toggled, this, [this](bool checked) {
-        if (checked)
-            m_stack->setCurrentIndex(0);
-    });
-    connect(m_queueButton, &QPushButton::toggled, this, [this](bool checked) {
-        if (checked) {
-            ensureQueueView();
-            m_stack->setCurrentIndex(1);
-        }
-    });
 
     PlayerController *player = &m_context.playerController;
     followNowPlaying(m_context, this, {[this](const Track &track) { updateTrack(track); }, {}, {}});
@@ -316,15 +282,19 @@ NowPlayingPanel::NowPlayingPanel(moodify::AppContext &context, QWidget *parent)
         }
     });
     connect(player, &PlayerController::queueChanged, this, &NowPlayingPanel::updateQueue);
-    connect(player, &PlayerController::likedSongsChanged, this, [this] { updateNextUp(); });
+    connect(player, &PlayerController::likedSongsChanged, this, [this] {
+        updateNextUp();
+        updateLiked();
+    });
 
     if (player->hasTrack()) {
         updateTrack(player->currentTrack());
     } else {
         m_title->setText(tr("Nothing playing"));
         m_artist->setText(tr("Pick a song to start listening"));
-        m_bioCard->hide();
-        m_creditsCard->hide();
+        m_about->hide();
+        m_credits->hide();
+        m_like->hide();
         updateNextUp();
     }
     updateQueue();
@@ -332,15 +302,28 @@ NowPlayingPanel::NowPlayingPanel(moodify::AppContext &context, QWidget *parent)
 
 void NowPlayingPanel::buildNowPlayingView()
 {
-    auto *scroll = new QScrollArea(this);
+    auto *page = new QWidget(this);
+    auto *pageLayout = new QVBoxLayout(page);
+    pageLayout->setContentsMargins(4, 4, 4, 0);
+    pageLayout->setSpacing(12);
+    auto *header = new QLabel(tr("Now playing"), page);
+    header->setObjectName(QStringLiteral("CardTitle"));
+    pageLayout->addWidget(header);
+
+    auto *scroll = new QScrollArea(page);
+    m_scroll = scroll;
     Theme::installSmoothScrolling(scroll);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    // No bar: one that comes and goes would resize the cover each time.
+    scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->viewport()->installEventFilter(this);
+    pageLayout->addWidget(scroll, 1);
 
     auto *content = new QWidget(scroll);
     auto *layout = new QVBoxLayout(content);
-    layout->setContentsMargins(4, 4, 4, 12);
+    layout->setContentsMargins(0, 0, 0, 12);
     layout->setSpacing(12);
 
     m_cover = new CoverWidget(m_context, content);
@@ -355,14 +338,26 @@ void NowPlayingPanel::buildNowPlayingView()
     m_coverFadeOverlay = new CoverFadeOverlay(m_cover);
     layout->addWidget(m_cover, 0, Qt::AlignHCenter);
 
+    auto *songRow = new QHBoxLayout;
+    songRow->setSpacing(8);
+    auto *songText = new QVBoxLayout;
+    songText->setSpacing(2);
     m_title = new QLabel(content);
-    m_title->setFont(Theme::font(20, QFont::Bold));
+    m_title->setObjectName(QStringLiteral("PanelTitle"));
     m_title->setWordWrap(true);
     m_artist = new QLabel(content);
     m_artist->setObjectName(QStringLiteral("MutedLabel"));
-    m_artist->setFont(Theme::font(13));
-    layout->addWidget(m_title);
-    layout->addWidget(m_artist);
+    m_artist->setWordWrap(true);
+    songText->addWidget(m_title);
+    songText->addWidget(m_artist);
+    m_like = new QToolButton(content);
+    m_like->setObjectName(QStringLiteral("IconButton"));
+    m_like->setCursor(Qt::PointingHandCursor);
+    m_like->setIconSize(QSize(18, 18));
+    connect(m_like, &QToolButton::clicked, this, [this] { m_context.playerController.toggleLike(m_track); });
+    songRow->addLayout(songText, 1);
+    songRow->addWidget(m_like);
+    layout->addLayout(songRow);
 
     m_videoTitle = new QLabel(QStringLiteral("Music Video"), content);
     m_videoTitle->setFont(Theme::font(14, QFont::Bold));
@@ -380,52 +375,53 @@ void NowPlayingPanel::buildNowPlayingView()
     m_videoTitle->setVisible(false);
     m_videoContainer->setVisible(false);
 
-    auto *bioCard = new QFrame(content);
-    m_bioCard = bioCard;
-    bioCard->setObjectName(QStringLiteral("Card"));
-    auto *bioLayout = new QVBoxLayout(bioCard);
-    bioLayout->setContentsMargins(14, 12, 14, 12);
-    bioLayout->setSpacing(6);
-    auto *bioTitle = new QLabel(tr("About the artist"), bioCard);
-    bioTitle->setFont(Theme::font(14, QFont::Bold));
-    m_bio = new WrapLabel(bioCard);
-    m_bio->setWordWrap(true);
-    m_bio->setObjectName(QStringLiteral("MutedLabel"));
-    m_bio->setFont(Theme::font(12));
-    bioLayout->addWidget(bioTitle);
-    bioLayout->addWidget(m_bio);
-    layout->addWidget(bioCard);
+    m_about = new ArtistAboutCard(m_context, content);
+    layout->addWidget(m_about);
+    m_credits = new CreditsCard(m_context, content);
+    layout->addWidget(m_credits);
 
-    auto *creditsCard = new QFrame(content);
-    m_creditsCard = creditsCard;
-    creditsCard->setObjectName(QStringLiteral("Card"));
-    auto *creditsLayout = new QVBoxLayout(creditsCard);
-    creditsLayout->setContentsMargins(14, 12, 14, 12);
-    creditsLayout->setSpacing(6);
-    auto *creditsTitle = new QLabel(tr("Credits"), creditsCard);
-    creditsTitle->setFont(Theme::font(14, QFont::Bold));
-    m_credits = new WrapLabel(creditsCard);
-    m_credits->setWordWrap(true);
-    m_credits->setTextFormat(Qt::RichText);
-    m_credits->setObjectName(QStringLiteral("MutedLabel"));
-    m_credits->setFont(Theme::font(12));
-    creditsLayout->addWidget(creditsTitle);
-    creditsLayout->addWidget(m_credits);
-    layout->addWidget(creditsCard);
-
-    m_nextHeader = new QLabel(tr("Next in queue"), content);
-    m_nextHeader->setFont(Theme::font(14, QFont::Bold));
-    m_nextRow = new TrackRowWidget(m_context, content);
+    m_nextCard = new QFrame(content);
+    m_nextCard->setObjectName(QStringLiteral("Card"));
+    auto *nextLayout = new QVBoxLayout(m_nextCard);
+    nextLayout->setContentsMargins(8, 12, 8, 8);
+    nextLayout->setSpacing(6);
+    auto *nextHeader = new QHBoxLayout;
+    nextHeader->setContentsMargins(6, 0, 6, 0);
+    auto *nextTitle = new QLabel(tr("Next in queue"), m_nextCard);
+    nextTitle->setObjectName(QStringLiteral("CardTitle"));
+    auto *openQueue = new QPushButton(tr("Open queue"), m_nextCard);
+    openQueue->setObjectName(QStringLiteral("TextLink"));
+    openQueue->setCursor(Qt::PointingHandCursor);
+    connect(openQueue, &QPushButton::clicked, this, &NowPlayingPanel::showQueueView);
+    nextHeader->addWidget(nextTitle, 1);
+    nextHeader->addWidget(openQueue);
+    nextLayout->addLayout(nextHeader);
+    m_nextRow = new TrackRowWidget(m_context, m_nextCard);
     m_nextRow->setMinimumHeight(56);
     connect(m_nextRow, &TrackRowWidget::playRequested, this, [this](const Track &track) {
         m_context.playerController.playTrack(track, m_context.playerController.queue());
     });
-    layout->addWidget(m_nextHeader);
-    layout->addWidget(m_nextRow);
+    nextLayout->addWidget(m_nextRow);
+    layout->addWidget(m_nextCard);
     layout->addStretch(1);
 
     scroll->setWidget(content);
-    m_stack->addWidget(scroll);
+    m_stack->addWidget(page);
+}
+
+void NowPlayingPanel::fitCover()
+{
+    const int side = qBound(120, m_scroll->viewport()->width(), 420);
+    if (m_cover->width() != side)
+        m_cover->setFixedSize(side, side);
+}
+
+void NowPlayingPanel::updateLiked()
+{
+    const bool liked = m_context.playerController.isLiked(m_track);
+    m_like->setIcon(Theme::icon(liked ? QStringLiteral("heart-filled") : QStringLiteral("heart"),
+                                liked ? Theme::green() : Theme::muted(), 18));
+    m_like->setToolTip(liked ? tr("Remove from Liked Songs") : tr("Save to Liked Songs"));
 }
 
 void NowPlayingPanel::buildQueueView()
@@ -437,12 +433,21 @@ void NowPlayingPanel::buildQueueView()
 
     auto *header = new QHBoxLayout;
     auto *title = new QLabel(tr("Queue"), page);
-    title->setFont(Theme::font(18, QFont::Bold));
-    auto *clear = new QPushButton(QStringLiteral("Clear"), page);
+    title->setObjectName(QStringLiteral("PanelTitle"));
+    auto *clear = new QPushButton(tr("Clear"), page);
+    clear->setObjectName(QStringLiteral("TextLink"));
     clear->setCursor(Qt::PointingHandCursor);
+    auto *close = new QToolButton(page);
+    close->setObjectName(QStringLiteral("IconButton"));
+    close->setIcon(Theme::icon(QStringLiteral("close"), Theme::muted(), 14));
+    close->setToolTip(tr("Back to Now playing"));
+    close->setCursor(Qt::PointingHandCursor);
+    connect(close, &QToolButton::clicked, this, &NowPlayingPanel::showNowPlayingView);
     header->addWidget(title);
     header->addStretch(1);
     header->addWidget(clear);
+    header->addSpacing(8);
+    header->addWidget(close);
     layout->addLayout(header);
 
     m_queueList = new QListWidget(page);
@@ -496,13 +501,12 @@ void NowPlayingPanel::buildQueueView()
 
 void NowPlayingPanel::showNowPlayingView()
 {
-    m_nowPlayingButton->setChecked(true);
     m_stack->setCurrentIndex(0);
 }
 
 bool NowPlayingPanel::isQueueViewShown() const
 {
-    return isVisible() && m_queueButton && m_queueButton->isChecked();
+    return isVisible() && m_stack->currentIndex() == 1;
 }
 
 void NowPlayingPanel::ensureQueueView()
@@ -517,7 +521,6 @@ void NowPlayingPanel::ensureQueueView()
 void NowPlayingPanel::showQueueView()
 {
     ensureQueueView();
-    m_queueButton->setChecked(true);
     m_stack->setCurrentIndex(1);
 }
 
@@ -542,7 +545,10 @@ bool NowPlayingPanel::handleQueueRemoveClick(const QPoint &position)
 
 bool NowPlayingPanel::eventFilter(QObject *watched, QEvent *event)
 {
-    if (m_queueList && watched == m_queueList->viewport()) {
+    if (m_scroll && watched == m_scroll->viewport()) {
+        if (event->type() == QEvent::Resize)
+            fitCover();
+    } else if (m_queueList && watched == m_queueList->viewport()) {
         if (event->type() == QEvent::MouseButtonPress) {
             const auto *mouse = static_cast<const QMouseEvent *>(event);
             if (mouse->button() == Qt::LeftButton
@@ -578,6 +584,9 @@ bool NowPlayingPanel::eventFilter(QObject *watched, QEvent *event)
 
 void NowPlayingPanel::updateTrack(const Track &track)
 {
+    if (track != m_track)
+        m_scroll->verticalScrollBar()->setValue(0);
+    m_track = track;
     m_title->setText(track.title);
     m_artist->setText(track.artist);
     const QPixmap outgoingCover = m_cover->isVisible() ? m_cover->grab() : QPixmap();
@@ -589,27 +598,18 @@ void NowPlayingPanel::updateTrack(const Track &track)
         && m_context.artworkCache.artworkFor(track.coverKey, 16).isNull();
     m_pendingArtworkKey = artworkPending ? track.coverKey : QString();
     m_placeholderCover = artworkPending
-        ? Theme::cover(track.coverKey, track.color1, track.color2, 240)
+        ? Theme::cover(track.coverKey, track.color1, track.color2, m_cover->width())
         : QPixmap();
 
-    const ArtistInfo *artist = m_context.sampleData.artistByName(track.artist);
-    m_bioCard->setVisible(artist && !artist->bio.isEmpty());
-    if (artist)
-        m_bio->setText(artist->bio);
-
-    // Only facts the track carries: writer/producer credits are not known.
-    QStringList credits;
-    const auto addCredit = [&credits](const QString &label, const QString &value) {
-        if (!value.isEmpty())
-            credits << QStringLiteral("<b>%1</b> %2").arg(label.toHtmlEscaped(), value.toHtmlEscaped());
-    };
-    addCredit(tr("Artist"), track.artist);
-    addCredit(tr("Album"), track.album);
-    if (track.durationSec > 0)
-        addCredit(tr("Length"), formatDuration(track.durationSec));
-    m_credits->setText(QStringLiteral("<div style='line-height:150%'>%1</div>")
-                           .arg(credits.join(QStringLiteral("<br>"))));
-    m_creditsCard->setVisible(!credits.isEmpty());
+    const QVector<ArtistCredit> credits = creditedArtists(track);
+    m_about->setVisible(!credits.isEmpty());
+    if (!credits.isEmpty()) {
+        const ArtistInfo *known = m_context.sampleData.artistByName(credits.first().name);
+        m_about->setArtist(credits.first().name, known ? known->bio : QString());
+    }
+    m_credits->setTrack(track);
+    m_like->show();
+    updateLiked();
 
     updateNextUp();
     updateQueue();
@@ -633,8 +633,7 @@ void NowPlayingPanel::updateNextUp()
 {
     const Track next = nextTrack();
     const bool hasNext = !next.title.isEmpty();
-    m_nextHeader->setVisible(hasNext);
-    m_nextRow->setVisible(hasNext);
+    m_nextCard->setVisible(hasNext);
     if (hasNext)
         m_nextRow->setTrack(next, -1, true, false);
 }

@@ -7,12 +7,15 @@
 #include <QPixmap>
 #include <QVideoFrame>
 
+class ArtistAboutCard;
 class CoverFadeOverlay;
 class CoverWidget;
+class CreditsCard;
 class QLabel;
 class QListWidget;
-class QPushButton;
+class QScrollArea;
 class QStackedWidget;
+class QToolButton;
 class TrackRowWidget;
 namespace moodify {
 struct AppContext;
@@ -61,13 +64,13 @@ private:
     // Builds the (initially hidden) Queue page on first use; see ctor.
     void ensureQueueView();
     Track nextTrack() const;
+    void fitCover();
+    void updateLiked();
 
 
     bool handleQueueRemoveClick(const QPoint &position);
 
     moodify::AppContext &m_context;
-    QPushButton *m_nowPlayingButton = nullptr;
-    QPushButton *m_queueButton = nullptr;
     QStackedWidget *m_stack = nullptr;
 
     CoverWidget *m_cover = nullptr;
@@ -76,12 +79,13 @@ private:
     QPixmap m_placeholderCover;
     QLabel *m_title = nullptr;
     QLabel *m_artist = nullptr;
-    QLabel *m_bio = nullptr;
-    QLabel *m_credits = nullptr;
-    QWidget *m_bioCard = nullptr;
-    QWidget *m_creditsCard = nullptr;
+    QToolButton *m_like = nullptr;
+    QScrollArea *m_scroll = nullptr;
+    ArtistAboutCard *m_about = nullptr;
+    CreditsCard *m_credits = nullptr;
+    QFrame *m_nextCard = nullptr;
+    Track m_track;
     TrackRowWidget *m_nextRow = nullptr;
-    QLabel *m_nextHeader = nullptr;
     QLabel *m_videoTitle = nullptr;
     QWidget *m_videoContainer = nullptr;
     VideoSurfaceWidget *m_videoWidget = nullptr;

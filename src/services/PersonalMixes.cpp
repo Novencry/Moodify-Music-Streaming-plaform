@@ -269,27 +269,6 @@ QVector<Track> applyAiRerank(const QVector<Track> &tracks, const QVector<int> &i
     return result;
 }
 
-QString smartRuleToParams(const SmartRule &rule)
-{
-    QJsonObject object;
-    object.insert(QStringLiteral("minListenedSec"), rule.minListenedSec);
-    object.insert(QStringLiteral("minAgeDays"), rule.minAgeDays);
-    object.insert(QStringLiteral("maxAgeDays"), rule.maxAgeDays);
-    object.insert(QStringLiteral("likedOnly"), rule.likedOnly);
-    return QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Compact));
-}
-
-SmartRule smartRuleFromParams(const QString &params)
-{
-    SmartRule rule;
-    const QJsonObject object = QJsonDocument::fromJson(params.toUtf8()).object();
-    rule.minListenedSec = object.value(QStringLiteral("minListenedSec")).toInt();
-    rule.minAgeDays = object.value(QStringLiteral("minAgeDays")).toInt();
-    rule.maxAgeDays = object.value(QStringLiteral("maxAgeDays")).toInt();
-    rule.likedOnly = object.value(QStringLiteral("likedOnly")).toBool();
-    return rule;
-}
-
 GeneratedPlaylist buildDiscoverWeekly(const PersonalizationInputs &inputs, int limit)
 {
     GeneratedPlaylist result;
@@ -470,62 +449,6 @@ GeneratedPlaylist buildDaylist(const PersonalizationInputs &inputs, int hourOfDa
         scored.append({candidate, score});
     }
     pickGreedy(scored, result.tracks, limit);
-    return result;
-}
-
-QVector<Track> buildSmartPlaylist(const SmartRule &rule, const PersonalizationInputs &inputs,
-                                  int limit)
-{
-    QVector<Track> result;
-    QSet<QString> included;
-
-    // Stats matches first, most-played first.
-    QVector<TopTrack> matches;
-    for (const TopTrack &entry : inputs.topTracksAllTime) {
-        if (entry.listenedSec < rule.minListenedSec)
-            continue;
-        const qint64 ageDays = inputs.nowSecs > 0 && entry.lastPlayed > 0
-            ? (inputs.nowSecs - entry.lastPlayed) / 86400
-            : 0;
-        if (rule.minAgeDays > 0 && ageDays < rule.minAgeDays)
-            continue;
-        if (rule.maxAgeDays > 0 && ageDays > rule.maxAgeDays)
-            continue;
-        if (rule.likedOnly && !inputs.prefs.likedTrackKeys.contains(trackKey(entry.track)))
-            continue;
-        if (!eligibleAll(entry.track, inputs.prefs))
-            continue;
-        matches.append(entry);
-    }
-    std::sort(matches.begin(), matches.end(), [](const TopTrack &a, const TopTrack &b) {
-        if (a.plays != b.plays)
-            return a.plays > b.plays;
-        return a.listenedSec > b.listenedSec;
-    });
-    for (const TopTrack &entry : matches) {
-        if (static_cast<int>(result.size()) >= limit)
-            break;
-        const QString key = trackKey(entry.track);
-        if (!included.contains(key)) {
-            included.insert(key);
-            result.append(entry.track);
-        }
-    }
-
-    // Library fill so the playlist stays useful for sparse stats.
-    // Windowed rules stay exact (library tracks have no listened-age
-    // data to check against the window); liked-only rules always fill.
-    const bool allowFill = rule.likedOnly || (rule.minAgeDays == 0 && rule.maxAgeDays == 0);
-    for (const Track &track : allowFill ? inputs.libraryTracks : QVector<Track>{}) {
-        if (static_cast<int>(result.size()) >= limit)
-            break;
-        if (rule.likedOnly && !inputs.prefs.likedTrackKeys.contains(trackKey(track)))
-            continue;
-        if (!eligibleAll(track, inputs.prefs) || included.contains(trackKey(track)))
-            continue;
-        included.insert(trackKey(track));
-        result.append(track);
-    }
     return result;
 }
 

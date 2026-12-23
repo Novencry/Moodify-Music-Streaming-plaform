@@ -107,8 +107,6 @@ HomePage::HomePage(moodify::AppContext &context, QWidget *parent)
         makePersonalizedRow(QStringLiteral("Your top mixes"), &m_mixesSection, &m_mixesRow));
     contentLayout->addWidget(makeReleaseRadarRow());
     contentLayout->addWidget(makeCardGrid(QStringLiteral("Quick picks"), m_quickPicksGrid));
-    contentLayout->addWidget(makePersonalizedRow(QStringLiteral("Smart playlists"), &m_smartSection,
-                                                 &m_smartRow));
     contentLayout->addWidget(makeCountryTopRow());
 
     m_emptyLabel = new QLabel(content);
@@ -688,7 +686,7 @@ QWidget *HomePage::makePersonalizedRow(const QString &titleText, QWidget **secti
 
 void HomePage::refreshPersonalizedSections()
 {
-    if (!m_mixesRow || !m_mixesSection || !m_smartRow || !m_smartSection)
+    if (!m_mixesRow || !m_mixesSection)
         return;
     const qint64 now = QDateTime::currentDateTime().toSecsSinceEpoch();
     const QVector<moodify::SmartPlaylist> stored = m_context.localLibrary.smartPlaylists();
@@ -705,6 +703,9 @@ void HomePage::refreshPersonalizedSections()
     if (m_personalizedBuilt) {
         bool stale = false;
         for (const moodify::SmartPlaylist &playlist : stored) {
+            // Left over from the removed Smart playlists row; never refreshed.
+            if (playlist.kind == QLatin1String("smart"))
+                continue;
             if (moodify::personalMixIsStale(playlist.kind, playlist.generatedAt, now)) {
                 stale = true;
                 break;
@@ -739,64 +740,7 @@ void HomePage::refreshPersonalizedSections()
     m_generatedMixes.append({moodify::daylistName(hour),
                              resolveGenerated(moodify::buildDaylist(inputs, hour))});
 
-    struct Preset {
-        QString name;
-        moodify::SmartRule rule;
-    };
-    const QVector<Preset> presets = {
-        {QStringLiteral("On Repeat This Week"), {30, 0, 7, false}},
-        {QStringLiteral("Rediscover Forgotten Favorites"), {30, 14, 0, false}},
-        {QStringLiteral("Liked & Rarely Played"), {0, 30, 0, true}},
-    };
-    QVector<NamedMix> smart;
-    for (const Preset &preset : presets) {
-        moodify::GeneratedPlaylist generated;
-        generated.name = preset.name;
-        generated.kind = QStringLiteral("smart");
-        generated.params = moodify::smartRuleToParams(preset.rule);
-        generated.tracks = moodify::buildSmartPlaylist(preset.rule, inputs);
-        smart.append({preset.name, resolveGenerated(generated)});
-    }
-
-    const auto renderRow = [this](QWidget *section, QHBoxLayout *row,
-                                  const QVector<NamedMix> &items) {
-        clearRow(row);
-        int shown = 0;
-        for (const NamedMix &item : items) {
-            if (item.tracks.isEmpty())
-                continue;
-            Track representative = item.tracks.first();
-            ensureDisplayData(representative);
-            CardData card;
-            card.title = item.name;
-            card.subtitle = tr("%n track(s)", nullptr, item.tracks.size());
-            card.coverKey = representative.coverKey;
-            card.color1 = representative.color1;
-            card.color2 = representative.color2;
-            card.representative = representative;
-            card.kind = CardData::Playlist;
-            auto *cardWidget = new MediaCardWidget(m_context, section);
-            cardWidget->setData(card);
-            const QVector<Track> tracks = item.tracks;
-            const QString name = item.name;
-            connect(cardWidget, &MediaCardWidget::activated, this,
-                    [this, name, tracks] {
-                        emit m_context.navigation.openTracksRequested(name, tracks);
-                    });
-            connect(cardWidget, &MediaCardWidget::playRequested, this,
-                    [this, tracks] {
-                        if (!tracks.isEmpty())
-                            m_context.playerController.playTrack(tracks.first(), tracks);
-                    });
-            row->addWidget(cardWidget);
-            ++shown;
-        }
-        row->addStretch(1);
-        setSectionHasContent(section, shown > 0);
-    };
-
     refreshTopMixes(inputs);
-    renderRow(m_smartSection, m_smartRow, smart);
     m_personalizedBuilt = true;
 
     // Cloud AI rerank of the weekly Discover snapshot (one free-tier

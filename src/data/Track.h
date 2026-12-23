@@ -4,6 +4,7 @@
 #include <QHash>
 #include <QMetaType>
 #include <QString>
+#include <QVector>
 
 enum class TrackSource { YouTube, Spotify };
 enum class TrackVariant { Original, MusicVideo, LyricVideo, Live, Cover, Remix, Acoustic, Other };
@@ -76,6 +77,14 @@ QString trackVariantBadge(const Track &track);
 QString trackVariantLabel(const Track &track);
 QString originalTrackTitle(const Track &track);
 bool isOfficialLabelTrack(const Track &track);
+
+struct ArtistCredit {
+    QString name;
+    bool featured = false;
+};
+// The artists a song names, in its artist field ("Dave, Tems") and as
+// "(feat. ...)" in its title, each once.
+QVector<ArtistCredit> creditedArtists(const Track &track);
 
 // Fills the display-only fields (cover gradient, cached variant) for
 // tracks that came from a backend, so every page can render artwork
