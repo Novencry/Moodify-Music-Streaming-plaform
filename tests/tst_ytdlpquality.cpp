@@ -130,6 +130,48 @@ private slots:
         QCOMPARE(YtDlp::pickSearchMatch({}, 0), -1);
         QCOMPARE(YtDlp::pickSearchMatch({}, expected), -1);
     }
+
+    void emptySearchFallsBackWithoutOneTitleWord()
+    {
+        // YouTube returns nothing for "Lil Tjay - Sex Sounds" logged out,
+        // but "Lil Tjay Sounds" finds the official upload.
+        Track track;
+        track.artist = QStringLiteral("Lil Tjay");
+        track.title = QStringLiteral("Sex Sounds");
+        QCOMPARE(YtDlp::fallbackSearchQueries(track),
+                 QStringList({QStringLiteral("Lil Tjay sounds"), QStringLiteral("Lil Tjay sex")}));
+
+        // Bracketed parts are not title words; the year is the last resort.
+        track.title = QStringLiteral("Naked (Remastered)");
+        track.year = 2018;
+        QCOMPARE(YtDlp::fallbackSearchQueries(track),
+                 QStringList({QStringLiteral("Lil Tjay naked 2018")}));
+
+        // At most three single-word drops.
+        track.title = QStringLiteral("One Two Three Four Five");
+        track.year = 0;
+        QCOMPARE(YtDlp::fallbackSearchQueries(track).size(), 3);
+
+        track.title = QStringLiteral("(Intro)");
+        QVERIFY(YtDlp::fallbackSearchQueries(track).isEmpty());
+    }
+
+    void fallbackHitsMustNameTheWholeTitle()
+    {
+        const QVector<YtSearchCandidate> hits{
+            {QStringLiteral("a"), QStringLiteral("Lil Tjay - Sex Sounds (Official Video)"), 174},
+            {QStringLiteral("b"), QStringLiteral("Pop Smoke - Mood Swings ft. Lil Tjay"), 255},
+            {QStringLiteral("c"), QStringLiteral("LIL TJAY – SEX SOUNDS [Lyrics]"), 163},
+            {QStringLiteral("d"), QStringLiteral("Lil Tjay - Sounds of the Bronx"), 160},
+        };
+        const QVector<YtSearchCandidate> kept =
+            YtDlp::withTitleWords(hits, QStringLiteral("Sex Sounds"));
+        QCOMPARE(kept.size(), 2);
+        QCOMPARE(kept.at(0).videoId, QStringLiteral("a"));
+        QCOMPARE(kept.at(1).videoId, QStringLiteral("c"));
+        // "(feat. X)" in the song title is not required in the hit.
+        QCOMPARE(YtDlp::withTitleWords(hits, QStringLiteral("Sex Sounds (feat. Nobody)")).size(), 2);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestYtDlpQuality)

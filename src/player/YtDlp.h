@@ -120,6 +120,17 @@ public:
     static int pickSearchMatch(const QVector<YtSearchCandidate> &candidates,
                                int expectedDurationSec);
 
+    // YouTube answers some logged-out searches with no results at all
+    // ("Lil Tjay - Sex Sounds", "Ella Mai - Naked"), though the videos
+    // exist. These are the queries to try next, in order: artist and
+    // title with one title word left out, then artist, title and year.
+    static QStringList fallbackSearchQueries(const Track &track);
+    // A fallback query no longer names the whole title, so its hits are
+    // kept only when their title holds every word of the song's title
+    // (bracketed parts such as "(feat. X)" ignored).
+    static QVector<YtSearchCandidate> withTitleWords(const QVector<YtSearchCandidate> &candidates,
+                                                     const QString &title);
+
     static QString cacheDir();
 
     // Explicit downloads (DownloadManager) live here, a sibling of
@@ -183,8 +194,11 @@ signals:
 
 private:
     void resolveSpotifyAudio(const Track &track, bool prefetch);
+    // `fallbacks`: the queries still to try when this one finds nothing;
+    // `isFallback`: this query is one of them (see fallbackSearchQueries).
     void searchYouTube(const Track &track, const QString &query, int expectedDurationSec,
-                       bool prefetch, const QString &rememberAs);
+                       bool prefetch, const QString &rememberAs, QStringList fallbacks = {},
+                       bool isFallback = false);
     void startDownload(const Track &track, const QString &videoId, const QString &videoTitle,
                        const QString &spotifyId, bool forPlayback);
     // `forPlayback` marks requests that serve actual playback (as

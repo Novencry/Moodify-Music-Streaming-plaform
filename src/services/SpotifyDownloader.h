@@ -106,7 +106,9 @@ private:
     // gets ok=false when it failed to start, crashed or exited non-zero.
     void runYtDlpQuery(const QStringList &args, int timeoutMs,
                        std::function<void(bool ok, const QByteArray &out, const QByteArray &err)> done);
-    void searchYoutube(const Job &job, const QString &query, int expectedDurationSec);
+    // See YtDlp::fallbackSearchQueries for `fallbacks` and `isFallback`.
+    void searchYoutube(const Job &job, const QString &query, int expectedDurationSec,
+                       QStringList fallbacks = {}, bool isFallback = false);
     void runYtDlp(const Job &job, const QString &videoId);
     void finishJob(bool ok, const QString &message, const QString &localPath);
     void emitProgress(const QString &status);

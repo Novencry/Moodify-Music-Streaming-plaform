@@ -729,6 +729,65 @@ int YtDlp::pickSearchMatch(const QVector<YtSearchCandidate> &candidates, int exp
     return unmeasured;
 }
 
+namespace {
+
+// Lowercased words of `text` outside (...) and [...], letters and digits only.
+QStringList titleWords(const QString &text)
+{
+    QString plain;
+    int depth = 0;
+    for (const QChar ch : text) {
+        if (ch == QLatin1Char('(') || ch == QLatin1Char('['))
+            ++depth;
+        else if (ch == QLatin1Char(')') || ch == QLatin1Char(']'))
+            depth = qMax(0, depth - 1);
+        else if (depth == 0)
+            plain.append(ch.isLetterOrNumber() ? ch.toLower() : QChar(QLatin1Char(' ')));
+    }
+    return plain.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+}
+
+}
+
+QStringList YtDlp::fallbackSearchQueries(const Track &track)
+{
+    const QStringList words = titleWords(track.title);
+    if (words.isEmpty())
+        return {};
+    const QString artist = track.artist.trimmed();
+    const auto join = [&artist](const QStringList &parts) {
+        return (artist + QLatin1Char(' ') + parts.join(QLatin1Char(' '))).trimmed();
+    };
+
+    QStringList queries;
+    if (words.size() >= 2) {
+        for (int skip = 0; skip < qMin(int(words.size()), 3); ++skip) {
+            QStringList rest = words;
+            rest.removeAt(skip);
+            queries.append(join(rest));
+        }
+    }
+    if (track.year > 0)
+        queries.append(join(words) + QLatin1Char(' ') + QString::number(track.year));
+    queries.removeDuplicates();
+    return queries;
+}
+
+QVector<YtSearchCandidate> YtDlp::withTitleWords(const QVector<YtSearchCandidate> &candidates,
+                                                 const QString &title)
+{
+    const QStringList wanted = titleWords(title);
+    QVector<YtSearchCandidate> kept;
+    for (const YtSearchCandidate &candidate : candidates) {
+        const QStringList have = titleWords(candidate.title);
+        const bool all = std::all_of(wanted.begin(), wanted.end(),
+                                     [&have](const QString &word) { return have.contains(word); });
+        if (all)
+            kept.append(candidate);
+    }
+    return kept;
+}
+
 void YtDlp::fetchAudio(const Track &track, bool prefetch) {
     const QString exe = executable();
     if (exe.isEmpty()) {
@@ -913,7 +972,8 @@ void YtDlp::resolveSpotifyAudio(const Track &track, bool prefetch) {
 }
 
 void YtDlp::searchYouTube(const Track &track, const QString &query, int expectedDurationSec,
-                          bool prefetch, const QString &rememberAs) {
+                          bool prefetch, const QString &rememberAs, QStringList fallbacks,
+                          bool isFallback) {
     emit audioProgress(tr("Finding a YouTube match for \"%1\"…").arg(track.searchQuery()));
     auto *process = new QProcess(this);
     auto settled = std::make_shared<bool>(false);
@@ -927,8 +987,8 @@ void YtDlp::searchYouTube(const Track &track, const QString &query, int expected
                 }
             });
     connect(process, &QProcess::finished, this,
-            [this, process, track, prefetch, expectedDurationSec, rememberAs, settled](
-                int code, QProcess::ExitStatus status) {
+            [this, process, track, prefetch, expectedDurationSec, rememberAs, settled, fallbacks,
+             isFallback](int code, QProcess::ExitStatus status) mutable {
                 if (*settled)
                     return;
                 *settled = true;
@@ -959,7 +1019,19 @@ void YtDlp::searchYouTube(const Track &track, const QString &query, int expected
                     candidates = SpotifyTrackResolver::withoutRejected(
                         candidates, SpotifyTrackResolver::rejectedIds(rememberAs));
                 }
+                if (isFallback)
+                    candidates = withTitleWords(candidates, track.title);
                 if (candidates.isEmpty()) {
+                    if (!isFallback)
+                        fallbacks = fallbackSearchQueries(track);
+                    if (!fallbacks.isEmpty()) {
+                        const QString next = fallbacks.takeFirst();
+                        qInfo() << "YouTube search found nothing for" << track.searchQuery()
+                                << "- retrying as" << next;
+                        searchYouTube(track, next, expectedDurationSec, prefetch, rememberAs,
+                                      fallbacks, true);
+                        return;
+                    }
                     emit audioFailed(track, tr("No YouTube match found for \"%1\".")
                                                 .arg(track.searchQuery()));
                     return;
@@ -997,7 +1069,9 @@ void YtDlp::searchYouTube(const Track &track, const QString &query, int expected
     const int rejected =
         rememberAs.isEmpty() ? 0 : int(SpotifyTrackResolver::rejectedIds(rememberAs).size());
     process->start(executable(), {"--flat-playlist", "--dump-single-json", "--no-warnings",
-                                  QStringLiteral("ytsearch%1:%2").arg(3 + rejected).arg(query)});
+                                  QStringLiteral("ytsearch%1:%2")
+                                      .arg((isFallback ? 8 : 3) + rejected)
+                                      .arg(query)});
     QTimer::singleShot(60000, process, [process] {
         if (process->state() == QProcess::Running)
             process->kill();

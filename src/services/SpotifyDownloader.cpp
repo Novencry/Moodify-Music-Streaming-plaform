@@ -550,14 +550,17 @@ void SpotifyDownloader::fallbackMatch(const Job &job, const SpotifyTrackMeta &me
 }
 
 void SpotifyDownloader::searchYoutube(const Job &job, const QString &query,
-                                      int expectedDurationSec)
+                                      int expectedDurationSec, QStringList fallbacks,
+                                      bool isFallback)
 {
     emitProgress(tr("Finding a YouTube match for \"%1\"…").arg(job.track.title));
     runYtDlpQuery(
         {QStringLiteral("--flat-playlist"), QStringLiteral("--dump-single-json"),
-         QStringLiteral("--no-warnings"), QStringLiteral("ytsearch3:") + query},
+         QStringLiteral("--no-warnings"),
+         (isFallback ? QStringLiteral("ytsearch8:") : QStringLiteral("ytsearch3:")) + query},
         kSearchTimeoutMs,
-        [this, job, expectedDurationSec](bool ok, const QByteArray &out, const QByteArray &err) {
+        [this, job, expectedDurationSec, fallbacks, isFallback](
+            bool ok, const QByteArray &out, const QByteArray &err) mutable {
             if (!isCurrent(job))
                 return;
             if (!ok) {
@@ -580,7 +583,16 @@ void SpotifyDownloader::searchYoutube(const Job &job, const QString &query,
                 candidates = SpotifyTrackResolver::withoutRejected(
                     candidates, SpotifyTrackResolver::rejectedIds(job.track.id));
             }
+            if (isFallback)
+                candidates = YtDlp::withTitleWords(candidates, job.track.title);
             if (candidates.isEmpty()) {
+                if (!isFallback)
+                    fallbacks = YtDlp::fallbackSearchQueries(job.track);
+                if (!fallbacks.isEmpty()) {
+                    const QString next = fallbacks.takeFirst();
+                    searchYoutube(job, next, expectedDurationSec, fallbacks, true);
+                    return;
+                }
                 failCurrent(tr("No YouTube match found."));
                 return;
             }
