@@ -53,7 +53,7 @@ void SegmentButton::paintEvent(QPaintEvent *event)
         painter.fillPath(pill, wash);
     }
 
-    const QColor checkedInk(0x14, 0x14, 0x1A);
+    const QColor checkedInk = Theme::minimal() ? Theme::text() : QColor(0x14, 0x14, 0x1A);
     QColor plainInk;
     if (light) {
         plainInk = (underMouse() || isDown()) ? QColor(0x14, 0x14, 0x1A)

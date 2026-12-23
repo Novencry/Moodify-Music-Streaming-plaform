@@ -670,7 +670,7 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
         QString::fromLatin1(moodify::DiscordBotClient::kDeveloperModeKey));
     m_developerMode = developerToggle->isChecked();
     addRow(tr("Minimal theme"),
-           tr("A flat, quiet look: no glass or glow, one soft accent, and cover art as the only color"),
+           tr("A flat, quiet look: black window, dark panels, white buttons, and green only for what is on"),
            minimalToggle, QStringLiteral("minimal theme flat clean simple look design"), true);
     connect(developerToggle, &ToggleSwitch::toggled, this,
             [this, scroll, developerToggle, minimalToggle](bool on) {

@@ -79,6 +79,10 @@ void setMinimal(bool on);
 void loadMinimal();
 // Row highlight of the Minimal theme: nothing at rest.
 QColor minimalRowFill(bool hovered, bool selected);
+// The corner radius to paint: Minimal tightens every rounded shape.
+int corner(int regular);
+// Glyph on the player's round play button (white in Minimal, accent otherwise).
+QColor playGlyph();
 // UI font scaling (Settings -> Display): scales Theme::font() pixel
 // sizes. Persisted by callers under moodify/fontScale.
 // (Re)installs the UI translator for a language code ("" = follow the

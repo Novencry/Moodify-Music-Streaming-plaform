@@ -209,8 +209,8 @@ protected:
             // The photo, only shaded enough for the name to read on it.
             if (hasBanner) {
                 QLinearGradient shade(0, 0, 0, bucket.height());
-                shade.setColorAt(0.0, QColor(18, 18, 20, 90));
-                shade.setColorAt(1.0, QColor(18, 18, 20, 225));
+                shade.setColorAt(0.0, QColor(18, 18, 18, 60));
+                shade.setColorAt(1.0, QColor(18, 18, 18, 255));
                 painter.fillRect(bg.rect(), shade);
             }
         } else {
@@ -419,7 +419,7 @@ ArtistPage::ArtistPage(moodify::AppContext &context, const ArtistInfo &artist,
     auto *playButton = new QPushButton(actions);
     playButton->setFixedSize(56, 56);
     playButton->setCursor(Qt::PointingHandCursor);
-    playButton->setIcon(Theme::icon(QStringLiteral("play"), Theme::minimal() ? Qt::white : Qt::black, 24));
+    playButton->setIcon(Theme::icon(QStringLiteral("play"), Qt::black, 24));
     playButton->setIconSize(QSize(24, 24));
     playButton->setObjectName(QStringLiteral("HeroPlay"));
 

@@ -147,10 +147,10 @@ void MediaCardWidget::paintEvent(QPaintEvent *)
     const bool minimal = Theme::minimal();
     painter.setPen(Qt::NoPen);
     if (minimal)
-        painter.setBrush(QColor(255, 255, 255, int(13 * hover)));
+        painter.setBrush(QColor(255, 255, 255, int(20 * hover)));
     else
         painter.setBrush(glass);
-    painter.drawRoundedRect(QRectF(rect()).adjusted(0, 0, -1, -1), 16, 16);
+    painter.drawRoundedRect(QRectF(rect()).adjusted(0, 0, -1, -1), Theme::corner(16), Theme::corner(16));
     if (!minimal) {
         painter.setPen(QColor(255, 255, 255, 26));
         painter.drawLine(rect().left() + 10, rect().top() + 1, rect().right() - 10,
@@ -188,7 +188,7 @@ void MediaCardWidget::paintEvent(QPaintEvent *)
     if (m_data.circular)
         clip.addEllipse(QRectF(cover));
     else
-        clip.addRoundedRect(QRectF(cover), 16, 16);
+        clip.addRoundedRect(QRectF(cover), Theme::corner(16), Theme::corner(16));
     painter.save();
     painter.setClipPath(clip);
     const int zoom = int(6 * hover);
@@ -221,14 +221,14 @@ void MediaCardWidget::paintEvent(QPaintEvent *)
         painter.setPen(Theme::muted());
         drawTwoLines(painter, QRect(12, cover.bottom() + 12, textWidth, 2 * painter.fontMetrics().lineSpacing()),
                      Qt::AlignTop, m_data.subtitle);
-        CardKeyboard::paintFocusRing(this, painter, Theme::kMediaRadius);
+        CardKeyboard::paintFocusRing(this, painter, Theme::corner(Theme::kMediaRadius));
         return;
     }
     QFont titleFont = Theme::font(14, QFont::DemiBold);
     painter.setFont(titleFont);
     painter.setPen(Theme::text());
     const QString title = painter.fontMetrics().elidedText(m_data.title, Qt::ElideRight, textWidth);
-    const int titleY = cover.bottom() + 26;
+    const int titleY = cover.bottom() + (minimal ? 10 : 26);
     painter.drawText(QRect(12, titleY, textWidth, 20),
                      m_data.circular ? Qt::AlignHCenter : Qt::AlignLeft, title);
 
@@ -244,7 +244,7 @@ void MediaCardWidget::paintEvent(QPaintEvent *)
                                                              textWidth);
     painter.drawText(QRect(12, titleY + 20, textWidth, 18),
                      m_data.circular ? Qt::AlignHCenter : Qt::AlignLeft, subtitle);
-    CardKeyboard::paintFocusRing(this, painter, Theme::kMediaRadius);
+    CardKeyboard::paintFocusRing(this, painter, Theme::corner(Theme::kMediaRadius));
 }
 
 void MediaCardWidget::paintBand(QPainter &painter, const QRect &cover) const

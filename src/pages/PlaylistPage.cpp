@@ -597,7 +597,7 @@ void PlaylistPage::setup(const QString &badge, const QString &title, const QStri
 
     auto *playButton = new QPushButton(QStringLiteral("Play"), toolbar);
     playButton->setObjectName(QStringLiteral("GreenPill"));
-    playButton->setIcon(Theme::icon(QStringLiteral("play"), Theme::minimal() ? Qt::white : Qt::black, 16));
+    playButton->setIcon(Theme::icon(QStringLiteral("play"), Qt::black, 16));
     playButton->setIconSize(QSize(16, 16));
     playButton->setCursor(Qt::PointingHandCursor);
     playButton->setFixedHeight(44);

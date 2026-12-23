@@ -39,14 +39,15 @@ inline constexpr int kMenuRadius = 24;
 inline constexpr int kComboPopupRadius = 12;
 
 // Minimal theme palette (see Theme_minimal.cpp).
-inline constexpr QColor kMinimalBase{0x12, 0x12, 0x14};
-inline constexpr QColor kMinimalSheetColor{0x19, 0x19, 0x1C};
-inline constexpr QColor kMinimalRaised{0x24, 0x24, 0x28};
-inline constexpr QColor kMinimalHover{0x30, 0x30, 0x35};
-inline constexpr QColor kMinimalLine{0x2A, 0x2A, 0x2E};
-inline constexpr QColor kMinimalText{0xEC, 0xEC, 0xEE};
-inline constexpr QColor kMinimalMuted{0x9C, 0x9C, 0xA5};
-inline constexpr QColor kMinimalAccent{0x6F, 0x95, 0x82};
+inline constexpr QColor kMinimalBase{0x00, 0x00, 0x00};
+inline constexpr QColor kMinimalSheetColor{0x12, 0x12, 0x12};
+inline constexpr QColor kMinimalCard{0x1F, 0x1F, 0x1F};
+inline constexpr QColor kMinimalRaised{0x2A, 0x2A, 0x2A};
+inline constexpr QColor kMinimalHover{0x3A, 0x3A, 0x3A};
+inline constexpr QColor kMinimalLine{0x2A, 0x2A, 0x2A};
+inline constexpr QColor kMinimalText{0xFF, 0xFF, 0xFF};
+inline constexpr QColor kMinimalMuted{0xB3, 0xB3, 0xB3};
+inline constexpr QColor kMinimalAccent{0x1E, 0xD7, 0x60};
 QString minimalStyleSheet();
 
 } // namespace Theme::detail

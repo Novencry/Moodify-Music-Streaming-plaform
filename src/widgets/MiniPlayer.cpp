@@ -88,7 +88,7 @@ MiniPlayer::MiniPlayer(AppContext &context, QWidget *parent)
     m_playPause->setObjectName(QStringLiteral("PlayButton"));
     m_playPause->setFixedSize(40, 40);
     m_playPause->setCursor(Qt::PointingHandCursor);
-    m_playPause->setIcon(Theme::icon(QStringLiteral("play"), Qt::white, 20));
+    m_playPause->setIcon(Theme::icon(QStringLiteral("play"), Theme::playGlyph(), 20));
     m_playPause->setIconSize(QSize(20, 20));
     m_playPause->setToolTip(QStringLiteral("Play/Pause (Space)"));
     root->addWidget(m_playPause);
@@ -196,10 +196,18 @@ void MiniPlayer::setVideoActive(bool active)
         move(bottomRight - rect().bottomRight());
 }
 
+void MiniPlayer::changeEvent(QEvent *event)
+{
+    if (event->type() == QEvent::StyleChange && m_playPause)
+        updatePlayback(m_playing);
+    QWidget::changeEvent(event);
+}
+
 void MiniPlayer::updatePlayback(bool playing)
 {
+    m_playing = playing;
     m_playPause->setIcon(Theme::icon(playing ? QStringLiteral("pause") : QStringLiteral("play"),
-                                     Qt::white, 20));
+                                     Theme::playGlyph(), 20));
 }
 
 void MiniPlayer::placeDefault()

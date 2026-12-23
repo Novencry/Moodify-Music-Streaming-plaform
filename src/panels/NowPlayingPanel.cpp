@@ -83,7 +83,7 @@ protected:
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setRenderHint(QPainter::SmoothPixmapTransform);
         QPainterPath clip;
-        clip.addRoundedRect(QRectF(rect()), m_radius, m_radius);
+        clip.addRoundedRect(QRectF(rect()), Theme::corner(m_radius), Theme::corner(m_radius));
         painter.setClipPath(clip);
         painter.setOpacity(m_opacity);
         painter.drawPixmap(rect(), m_snapshot);
@@ -148,12 +148,12 @@ public:
         if (option.state & QStyle::State_MouseOver) {
             painter->setPen(Qt::NoPen);
             painter->setBrush(Theme::minimal() ? Theme::minimalRowFill(true, false) : QColor(0, 0, 0, 10));
-            painter->drawRoundedRect(QRectF(row), 16, 16);
+            painter->drawRoundedRect(QRectF(row), Theme::corner(16), Theme::corner(16));
         }
 
         const QRect cover(row.left() + 4, row.center().y() - 20, 40, 40);
         QPainterPath clip;
-        clip.addRoundedRect(QRectF(cover), 8, 8);
+        clip.addRoundedRect(QRectF(cover), Theme::corner(8), Theme::corner(8));
         painter->save();
         painter->setClipPath(clip);
         m_artworkCache.registerInterest(

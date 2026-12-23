@@ -73,7 +73,7 @@ public:
             // Light sanded sidebar: white pills with a faint dark edge.
             // Dark-mode sidebar: faint white-glass pills instead.
             QPainterPath path;
-            path.addRoundedRect(QRectF(pill), 16, 16);
+            path.addRoundedRect(QRectF(pill), Theme::corner(16), Theme::corner(16));
             if (Theme::minimal()) {
                 painter->fillPath(path, Theme::minimalRowFill(hovered, selected));
                 painter->setPen(Qt::NoPen);
@@ -99,7 +99,7 @@ public:
         if (circular)
             clip.addEllipse(QRectF(cover));
         else
-            clip.addRoundedRect(QRectF(cover), 8, 8);
+            clip.addRoundedRect(QRectF(cover), Theme::corner(8), Theme::corner(8));
         painter->save();
         painter->setClipPath(clip);
         m_artworkCache.registerInterest(key, option.widget);
@@ -393,8 +393,8 @@ protected:
             return;
         painter.setRenderHint(QPainter::Antialiasing);
         QPainterPath path;
-        path.addRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), kCreateMenuRadius,
-                            kCreateMenuRadius);
+        path.addRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), Theme::corner(kCreateMenuRadius),
+                            Theme::corner(kCreateMenuRadius));
         // Frosted glass: blurred capture of what's behind, under a
         // translucent tint. Opaque window: Theme::roundPopup masks the
         // corners, so the whole rect is painted, from a solid base when the

@@ -66,12 +66,15 @@ private:
     void updateNotificationBadge(bool animatePop);
     void updateMaximizeIcon();
     void refreshThemeButton();
+    void placeHomeButton();
 
     QLineEdit *m_search = nullptr;
     QAction *m_searchAction = nullptr;
     QToolButton *m_back = nullptr;
     QToolButton *m_forward = nullptr;
+    QToolButton *m_home = nullptr;
     QToolButton *m_themeButton = nullptr;
+    bool m_compact = false;
     QToolButton *m_bell = nullptr;
     QToolButton *m_profile = nullptr;
     QToolButton *m_maximize = nullptr;

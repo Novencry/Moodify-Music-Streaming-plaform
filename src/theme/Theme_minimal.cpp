@@ -3,29 +3,41 @@
 
 #include <QString>
 
-// The Minimal theme: one flat background, one raised sheet for the page, no
-// glass, outlines or gradients, and a single accent. Cover art is the only
-// strong colour on screen.
+// The Minimal theme, modelled on the Spotify desktop page: a black window,
+// three dark panels, tight corners, white buttons, and green only for things
+// that are on. Cover art is the only strong colour on screen.
 namespace Theme::detail {
 
 namespace {
 // Appended last, so it overrides the glass rules of the base stylesheet.
 const char *kMinimalSheet = R"QSS(
-QFrame#Sidebar, QFrame#RightPanel, QFrame#PlayerBar {
+QFrame#PlayerBar {
     background: transparent;
     border: 1px solid transparent;
 }
-QFrame#ContentCard {
+QFrame#Sidebar, QFrame#RightPanel {
     background: @sheet;
     border: 1px solid transparent;
+    border-radius: 8px;
 }
+QFrame#ContentCard {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 @card, stop:0.4 @sheet);
+    border: 1px solid transparent;
+}
+/* Qt drops a radius over half the button (31 px), which squares the hover. */
+QPushButton#IconButton, QToolButton#IconButton { border-radius: 15px; }
+QToolButton#IconButton[homeButton="true"] {
+    background: @card;
+    border-radius: 20px;
+}
+QToolButton#IconButton[homeButton="true"]:hover { background: @raised; }
 QWidget#PlayerBarNowPlaying, QFrame#SidebarHeaderChip {
     background: transparent;
     border: 1px solid transparent;
 }
 QLabel { color: @text; }
-QLabel#SectionTitle { color: @text; font-size: 19px; font-weight: 600; }
-QLabel#PageTitle, QLineEdit#PageTitle { color: @text; font-size: 30px; font-weight: 600; }
+QLabel#SectionTitle { color: @text; font-size: 20px; font-weight: 700; }
+QLabel#PageTitle, QLineEdit#PageTitle { color: @text; font-size: 32px; font-weight: 700; }
 QLabel#SettingSectionTitle, QFrame#ContentCard QLabel#SettingSectionTitle {
     color: @text;
     font-size: 17px;
@@ -36,10 +48,11 @@ QFrame#PlayerBar QLabel#MutedLabel, QFrame#PlayerBar QLabel#SmallMuted {
     color: @muted;
 }
 QFrame#Card, QFrame#EqCard {
-    background: @raised;
+    background: @card;
     border: 1px solid transparent;
+    border-radius: 8px;
 }
-QFrame#Card:hover { background: @hover; }
+QFrame#Card:hover { background: @raised; }
 QFrame#SettingRow {
     background: transparent;
     border: none;
@@ -53,39 +66,47 @@ QFrame#EqCard QComboBox, QFrame#EqCard QLabel#EqBandsChip {
     color: @text;
     placeholder-text-color: @muted;
 }
+QLineEdit#GlobalSearch { background: @card; }
 QLineEdit:hover, QComboBox:hover, QFrame#EqCard QComboBox:hover {
     background: @hover;
     border-color: transparent;
 }
 QLineEdit:focus, QLineEdit#GlobalSearch:focus {
     background: @raised;
-    border: 1px solid @accent;
+    border: 1px solid @text;
 }
 QLineEdit#GlobalSearch[dropdownOpen="true"] {
     background: @raised;
-    border: 1px solid @accent;
+    border: 1px solid @text;
     border-bottom: none;
 }
 QPushButton { font-weight: 500; }
 QPushButton[chip="true"] {
     background-color: @raised;
     border: none;
-    color: @muted;
+    color: @text;
 }
 QPushButton[chip="true"]:hover { background-color: @hover; color: @text; }
 QPushButton[chip="true"]:checked { background-color: @text; color: @base; }
 QPushButton#OutlinePill, QFrame#EqCard QPushButton#OutlinePill,
 QPushButton#ModalCancel {
-    background: @raised;
-    border: 1px solid transparent;
+    background: transparent;
+    border: 1px solid #7C7C7C;
     color: @text;
 }
 QPushButton#OutlinePill:hover, QFrame#EqCard QPushButton#OutlinePill:hover,
 QPushButton#ModalCancel:hover {
-    background: @hover;
-    border-color: transparent;
+    background: transparent;
+    border-color: @text;
 }
-QPushButton#GreenPill, QPushButton#ModalPrimary { font-weight: 600; }
+QPushButton#GreenPill, QPushButton#ModalPrimary, QPushButton#PlayButton, QPushButton#HeroPlay {
+    background: @text;
+    color: @base;
+}
+QPushButton#GreenPill:hover, QPushButton#ModalPrimary:hover, QPushButton#PlayButton:hover,
+QPushButton#HeroPlay:hover, QFrame#ContentCard QPushButton#HeroPlay:hover {
+    background: #E6E6E6;
+}
 QMenu, QComboBoxPrivateContainer, QToolTip {
     background: @raised;
     border: 1px solid @line;
@@ -99,8 +120,7 @@ QFrame#ModalCard, QDialog, QMessageBox {
     background: @raised;
     border: 1px solid transparent;
 }
-QFrame#ModalCard QLineEdit, QDialog QLineEdit,
-QFrame#ModalCard QPushButton#ModalCancel, QDialog QPushButton#ModalCancel {
+QFrame#ModalCard QLineEdit, QDialog QLineEdit {
     background: @hover;
 }
 QFrame#ContentCard QHeaderView::section {
@@ -117,7 +137,15 @@ QScrollBar::handle:vertical:hover, QScrollBar::handle:horizontal:hover {
     background: @muted;
 }
 QSlider::groove:horizontal, QFrame#PlayerBar QSlider::groove:horizontal {
-    background: @hover;
+    background: #4D4D4D;
+}
+QSlider::sub-page:horizontal, QFrame#PlayerBar QSlider::sub-page:horizontal,
+QSlider#VolumeSlider::sub-page:horizontal {
+    background: @text;
+}
+QSlider::sub-page:horizontal:hover, QFrame#PlayerBar QSlider::sub-page:horizontal:hover,
+QSlider#VolumeSlider::sub-page:horizontal:hover {
+    background: @accent;
 }
 QSlider::handle:horizontal, QFrame#PlayerBar QSlider::handle:horizontal {
     background: @text;
@@ -134,6 +162,7 @@ QString minimalStyleSheet()
     };
     fill("@base", kMinimalBase);
     fill("@sheet", kMinimalSheetColor);
+    fill("@card", kMinimalCard);
     fill("@raised", kMinimalRaised);
     fill("@hover", kMinimalHover);
     fill("@line", kMinimalLine);

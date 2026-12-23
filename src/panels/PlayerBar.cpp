@@ -174,7 +174,7 @@ PlayerBar::PlayerBar(moodify::AppContext &context, QWidget *parent)
     m_playPause->setObjectName(QStringLiteral("PlayButton"));
     m_playPause->setFixedSize(kPlayButtonSize, kPlayButtonSize);
     m_playPause->setCursor(Qt::PointingHandCursor);
-    m_playPause->setIcon(Theme::icon(QStringLiteral("play"), Qt::white, 22));
+    m_playPause->setIcon(Theme::icon(QStringLiteral("play"), Theme::playGlyph(), 22));
     m_playPause->setIconSize(QSize(22, 22));
     m_playPause->setAccessibleName(QStringLiteral("Play or pause"));
     
@@ -563,6 +563,7 @@ void PlayerBar::refreshBarIcons()
                                     button->property("moodifyIconSize").toInt()));
     }
 
+    updatePlayback(m_playing);
     PlayerController *player = &m_context.playerController;
     updateShuffle(player->shuffleEnabled());
     updateRepeat(int(player->repeatMode()));
@@ -629,7 +630,7 @@ void PlayerBar::updatePlayback(bool playing)
 {
     m_playing = playing;
     m_playPause->setIcon(Theme::icon(playing ? QStringLiteral("pause") : QStringLiteral("play"),
-                                     Qt::white, 22));
+                                     Theme::playGlyph(), 22));
     m_playPause->setToolTip(playing ? QStringLiteral("Pause") : QStringLiteral("Play"));
     // The shadow stays on during playback: it is what makes the glass
     // bar read as floating above the backdrop (Android's floating bars

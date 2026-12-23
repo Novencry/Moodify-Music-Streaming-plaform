@@ -41,6 +41,7 @@ protected:
     void mousePressEvent(QMouseEvent *event) override;
     void mouseDoubleClickEvent(QMouseEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
+    void changeEvent(QEvent *event) override;
 
 private:
     void updateTrack(const Track &track);
@@ -57,6 +58,7 @@ private:
     ElideLabel *m_title = nullptr;
     ElideLabel *m_artist = nullptr;
     QPushButton *m_playPause = nullptr;
+    bool m_playing = false;
     QParallelAnimationGroup *m_openAnim = nullptr;
     bool m_hasPlaced = false;
     Track m_track;

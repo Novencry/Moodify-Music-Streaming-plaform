@@ -288,8 +288,8 @@ protected:
             return;
         painter.setRenderHint(QPainter::Antialiasing);
         QPainterPath path;
-        path.addRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), kGlassMenuRadius,
-                            kGlassMenuRadius);
+        path.addRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), Theme::corner(kGlassMenuRadius),
+                            Theme::corner(kGlassMenuRadius));
         // Opaque window: Theme::roundPopup masks the corners, so the whole
         // rect is painted, starting from the blurred capture or a solid base.
         const bool hasBackdrop = !m_backdrop.isNull();
@@ -362,10 +362,11 @@ TitleBar::TitleBar(QWidget *parent)
 
     m_back = makeButton(QStringLiteral("chevron-left"), QStringLiteral("Go back"));
     m_forward = makeButton(QStringLiteral("chevron-right"), QStringLiteral("Go forward"));
-    QToolButton *home = makeButton(QStringLiteral("home"), QStringLiteral("Home"));
+    m_home = makeButton(QStringLiteral("home"), QStringLiteral("Home"));
+    m_home->setProperty("homeButton", true);
     layout->addWidget(m_back);
     layout->addWidget(m_forward);
-    layout->addWidget(home);
+    layout->addWidget(m_home);
     layout->addSpacing(8);
     layout->addStretch(1);
 
@@ -424,7 +425,7 @@ TitleBar::TitleBar(QWidget *parent)
 
     connect(m_back, &QToolButton::clicked, this, &TitleBar::backClicked);
     connect(m_forward, &QToolButton::clicked, this, &TitleBar::forwardClicked);
-    connect(home, &QToolButton::clicked, this, &TitleBar::homeClicked);
+    connect(m_home, &QToolButton::clicked, this, &TitleBar::homeClicked);
     connect(m_search, &QLineEdit::textChanged, this, &TitleBar::searchChanged);
     connect(minimize, &QToolButton::clicked, this, [this] { window()->showMinimized(); });
     connect(m_maximize, &QToolButton::clicked, this, [this] {
@@ -435,6 +436,7 @@ TitleBar::TitleBar(QWidget *parent)
 
     setBackEnabled(false);
     setForwardEnabled(false);
+    placeHomeButton();
 }
 
 void TitleBar::setProfileName(const QString &name)
@@ -448,7 +450,8 @@ void TitleBar::setProfileName(const QString &name)
 
 void TitleBar::setCompact(bool compact)
 {
-    m_themeButton->setVisible(!compact);
+    m_compact = compact;
+    refreshThemeButton();
     m_search->setMinimumWidth(compact ? 120 : 220);
 }
 
@@ -827,7 +830,7 @@ void TitleBar::refreshThemeButton()
     if (!m_themeButton)
         return;
     // The Minimal theme replaces the modes this button cycles through.
-    m_themeButton->setVisible(!Theme::minimal());
+    m_themeButton->setVisible(!m_compact && !Theme::minimal());
     const Theme::ThemeMode mode = Theme::themeMode();
     const char *icon = mode == Theme::ThemeMode::Dark   ? "moon"
                        : mode == Theme::ThemeMode::Light ? "sun"
@@ -851,6 +854,22 @@ void TitleBar::updateMaximizeIcon()
                                    Theme::text(), 14));
 }
 
+void TitleBar::placeHomeButton()
+{
+    // Minimal keeps Home as a round button right beside the search.
+    const bool minimal = Theme::minimal();
+    const int size = minimal ? 40 : 32;
+    if (m_home->width() == size)
+        return;
+    auto *row = static_cast<QHBoxLayout *>(layout());
+    row->removeWidget(m_home);
+    row->insertWidget(row->indexOf(minimal ? static_cast<QWidget *>(m_search) : m_forward) + (minimal ? 0 : 1),
+                      m_home);
+    m_home->setFixedSize(size, size);
+    m_home->setIconSize(minimal ? QSize(20, 20) : QSize(16, 16));
+    m_home->setIcon(Theme::icon(QStringLiteral("home"), Theme::text(), minimal ? 20 : 16));
+}
+
 bool TitleBar::event(QEvent *event)
 {
     if (event->type() == QEvent::StyleChange && m_searchAction) {
@@ -858,6 +877,7 @@ bool TitleBar::event(QEvent *event)
             QStringLiteral("search"),
             Theme::darkMode() ? Theme::muted() : QColor(0x55, 0x56, 0x5E), 16));
         refreshThemeButton();
+        placeHomeButton();
     }
     return QWidget::event(event);
 }

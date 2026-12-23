@@ -32,6 +32,7 @@
 #include <QSplitterHandle>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QToolButton>
 #include <QtTest>
 
 #include <algorithm>
@@ -423,10 +424,32 @@ private slots:
         QVERIFY(minimal);
         const auto edge = [&window] { return window.grab().toImage().pixelColor(3, 3); };
         QTRY_VERIFY(edge() != Theme::background());
+        // Home sits left of the search with a gap in Minimal only.
+        const auto homeGap = [&window] {
+            const auto *search = window.findChild<QLineEdit *>(QStringLiteral("GlobalSearch"));
+            for (const QToolButton *button : window.findChildren<QToolButton *>()) {
+                if (button->property("homeButton").toBool())
+                    return search->geometry().left() - button->geometry().right();
+            }
+            return -1;
+        };
+        QTRY_VERIFY(homeGap() > 40);
         minimal->click();
         QCOMPARE(edge(), Theme::background());
+        QTRY_VERIFY(homeGap() >= 0 && homeGap() < 16);
+        // Hover highlights on the title bar are round, not square.
+        for (QToolButton *button : window.findChildren<QToolButton *>()) {
+            if (button->toolTip() != QLatin1String("You"))
+                continue;
+            button->setAttribute(Qt::WA_UnderMouse);
+            const QImage hovered = window.grab(QRect(button->mapTo(&window, QPoint()), button->size())).toImage();
+            QCOMPARE(hovered.pixelColor(1, 1), Theme::background());
+            QVERIFY(hovered.pixelColor(hovered.width() / 2, 3) != Theme::background());
+            button->setAttribute(Qt::WA_UnderMouse, false);
+        }
         minimal->click();
         QVERIFY(!Theme::minimal());
+        QTRY_VERIFY(homeGap() > 40);
         QTRY_VERIFY(edge() != Theme::background());
         settings.remove(QStringLiteral("moodify/settings/developerMode"));
     }

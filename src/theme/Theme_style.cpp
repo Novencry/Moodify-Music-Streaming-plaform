@@ -533,8 +533,8 @@ QString styleSheet()
                "QFrame#ContentCard { border: %4px solid rgba(255, 255, 255, 120);"
                " border-radius: %5px; }"
                "QFrame#VideoFrame { background-color: #000000; border-radius: %6px; }")
-               .arg(detail::kMenuRadius).arg(detail::kComboPopupRadius).arg(kModalCardRadius)
-               .arg(kContentCardBorder).arg(kContentCardRadius).arg(kMediaRadius);
+               .arg(corner(detail::kMenuRadius)).arg(corner(detail::kComboPopupRadius)).arg(corner(kModalCardRadius))
+               .arg(kContentCardBorder).arg(corner(kContentCardRadius)).arg(corner(kMediaRadius));
 
     // Liquid-glass panels: vertical gradient (lighter specular top edge
     // fading down) over the translucent accent-tinted base colors.

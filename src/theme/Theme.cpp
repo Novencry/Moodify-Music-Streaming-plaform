@@ -109,7 +109,8 @@ private:
 
     static void applyMask(QWidget *widget)
     {
-        const int radius = qMax(popupRadius(widget), clipRadius(widget));
+        const int regular = qMax(popupRadius(widget), clipRadius(widget));
+        const int radius = regular > 0 ? Theme::corner(regular) : 0;
         const QRectF rect(widget->rect());
         QPainterPath path;
         path.addRoundedRect(rect, radius, radius);
@@ -433,7 +434,19 @@ void setMinimal(bool on)
 
 QColor minimalRowFill(bool hovered, bool selected)
 {
-    return QColor(255, 255, 255, selected ? 22 : hovered ? 13 : 0);
+    return QColor(255, 255, 255, selected ? 36 : hovered ? 20 : 0);
+}
+
+int corner(int regular)
+{
+    if (!s_minimal)
+        return regular;
+    return regular > 20 ? 8 : regular > 8 ? 6 : 4;
+}
+
+QColor playGlyph()
+{
+    return s_minimal ? QColor(Qt::black) : QColor(Qt::white);
 }
 
 bool highContrast()

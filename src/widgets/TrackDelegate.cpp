@@ -73,7 +73,7 @@ void TrackDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
         // Android's active list container is a 20dp pill (24dp inner in
         // the segmented list shape); idle rows read as the same pill,
         // tinted by hover/selection like the Android list rows.
-        path.addRoundedRect(QRectF(pill), 20, 20);
+        path.addRoundedRect(QRectF(pill), Theme::corner(20), Theme::corner(20));
         QColor fill;
         if (dark) {
             fill = QColor(255, 255, 255, hovered ? 46 : 28);
@@ -97,7 +97,7 @@ void TrackDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
         painter->drawPath(path);
         painter->setPen(Qt::NoPen);
         if (view && view->keyboardFocused() && view->currentIndex().row() == index.row())
-            Theme::paintFocusRing(painter, option.widget, QRectF(pill), 20);
+            Theme::paintFocusRing(painter, option.widget, QRectF(pill), Theme::corner(20));
     }
 
     const QRect r = option.rect.adjusted(6, 0, -6, 0);
@@ -118,7 +118,7 @@ void TrackDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
         const int coverSize = 40;
         const QRect cover(r.left(), r.center().y() - coverSize / 2, coverSize, coverSize);
         QPainterPath clip;
-        clip.addRoundedRect(QRectF(cover), 8, 8);
+        clip.addRoundedRect(QRectF(cover), Theme::corner(8), Theme::corner(8));
         painter->save();
         painter->setClipPath(clip);
         m_context.artworkCache.registerInterest(

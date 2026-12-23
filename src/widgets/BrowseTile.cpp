@@ -102,7 +102,7 @@ void BrowseTile::paintEvent(QPaintEvent *)
         int(m_color.blue() + (hoverColor.blue() - m_color.blue()) * hover));
 
     QPainterPath tile;
-    tile.addRoundedRect(QRectF(rect()).adjusted(0, 0, -1, -1), 16, 16);
+    tile.addRoundedRect(QRectF(rect()).adjusted(0, 0, -1, -1), Theme::corner(16), Theme::corner(16));
     painter.setClipPath(tile);
     // Frosted glass tile: translucent vertical gradient + specular edge.
     QColor gradTop = fillColor.lighter(112);
@@ -155,7 +155,7 @@ void BrowseTile::paintEvent(QPaintEvent *)
                      m_title);
     painter.setPen(Qt::white);
     painter.drawText(QRect(16, 12, width() - 24, 34), Qt::AlignLeft | Qt::AlignVCenter, m_title);
-    CardKeyboard::paintFocusRing(this, painter, Theme::kMediaRadius);
+    CardKeyboard::paintFocusRing(this, painter, Theme::corner(Theme::kMediaRadius));
 }
 
 void BrowseTile::enterEvent(QEnterEvent *event)

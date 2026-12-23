@@ -123,7 +123,7 @@ void QuickPickCard::paintEvent(QPaintEvent *)
     glass.setColorAt(0.0, topColor);
     glass.setColorAt(1.0, baseColor);
     QPainterPath cardShape;
-    cardShape.addRoundedRect(QRectF(rect()).adjusted(0, 0, -1, -1), 16, 16);
+    cardShape.addRoundedRect(QRectF(rect()).adjusted(0, 0, -1, -1), Theme::minimal() ? 4 : 16, Theme::minimal() ? 4 : 16);
     painter.setPen(Qt::NoPen);
     if (Theme::minimal()) {
         painter.fillPath(cardShape, baseColor);
@@ -181,7 +181,7 @@ void QuickPickCard::paintEvent(QPaintEvent *)
         painter.drawPixmap(button.center() - QPoint(icon.width() / 2, icon.height() / 2), icon);
         painter.restore();
     }
-    CardKeyboard::paintFocusRing(this, painter, 10);
+    CardKeyboard::paintFocusRing(this, painter, Theme::corner(10));
 }
 
 void QuickPickCard::enterEvent(QEnterEvent *event)

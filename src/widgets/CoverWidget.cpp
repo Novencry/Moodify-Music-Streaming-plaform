@@ -143,7 +143,7 @@ void CoverWidget::paintEvent(QPaintEvent *)
     if (m_circular)
         clip.addEllipse(QRectF(rect()));
     else
-        clip.addRoundedRect(QRectF(rect()), m_radius, m_radius);
+        clip.addRoundedRect(QRectF(rect()), Theme::corner(m_radius), Theme::corner(m_radius));
     painter.setClipPath(clip);
 
     // Live cache query for key-based covers: artwork that finished loading
