@@ -106,6 +106,8 @@ upstream release.
   bot. Turning it off ends a running Discord play. A bot that is already set
   up keeps its token, pairing and channels and is back when Developer mode is
   turned on. "Show music in Discord" (your status) is not affected.
+- **Developer mode is the last setting**: everything it unlocks appears
+  below it, and Settings scrolls there when you turn it on.
 - **Discord bot 0.3.0**: an installed copy shows "Update bot" in Settings.
   The bot searches "Artist - Song audio", logs timed steps, and a play
   that cannot start logs why before the bot exits. Keep yt-dlp current

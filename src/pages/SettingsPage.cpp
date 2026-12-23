@@ -31,6 +31,9 @@
 #include "ArchModuleManager.h"
 #endif
 
+#include <QTimer>
+#include <QScrollBar>
+#include <QPropertyAnimation>
 #include <QApplication>
 #include <QComboBox>
 #include <QCoreApplication>
@@ -651,6 +654,7 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
     }
 
     addSection(tr("Developer"));
+    const int developerSection = int(m_sections.size()) - 1;
     auto *developerToggle = addToggleRow(
         tr("Developer mode"),
         tr("Show the Discord bot and advanced settings such as local server URLs, API keys and client IDs"),
@@ -658,12 +662,22 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
         QStringLiteral("developer mode advanced dev api key client id server url lyrica jamendo discord voice bot"),
         QString::fromLatin1(moodify::DiscordBotClient::kDeveloperModeKey));
     m_developerMode = developerToggle->isChecked();
-    connect(developerToggle, &ToggleSwitch::toggled, this, [this](bool on) {
+    connect(developerToggle, &ToggleSwitch::toggled, this, [this, scroll, developerToggle](bool on) {
         m_developerMode = on;
         filterRows(m_search->text());
-        if (on)
+        if (on) {
             m_context.backend.discordBot()->checkStatus();
-        else if (auto *remote = m_context.backend.discordRemote())
+            // Once the new rows are laid out, bring them into view.
+            QTimer::singleShot(0, developerToggle, [scroll, developerToggle] {
+                QScrollBar *bar = scroll->verticalScrollBar();
+                auto *glide = new QPropertyAnimation(bar, "value", bar);
+                glide->setDuration(260);
+                glide->setEasingCurve(Theme::easeOutQuint());
+                glide->setEndValue(qMin(bar->maximum(),
+                                        developerToggle->mapTo(scroll->widget(), QPoint()).y() - 80));
+                glide->start(QAbstractAnimation::DeleteWhenStopped);
+            });
+        } else if (auto *remote = m_context.backend.discordRemote())
             remote->shutDown();
     });
 
@@ -1273,6 +1287,8 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
                QStringLiteral("keyboard shortcut keys %1").arg(action.id));
     }
 
+    moveDeveloperSettingsLast(developerSection);
+
     // Apply the initial (empty-search, persisted developer-mode) visibility.
     filterRows(m_search->text());
 
@@ -1364,6 +1380,34 @@ ToggleSwitch *SettingsPage::addToggleRow(const QString &title, const QString &su
         bindToggle(toggle, settingsKey);
     addRow(title, subtitle, toggle, extraKeywords, developerOnly);
     return toggle;
+}
+
+void SettingsPage::moveDeveloperSettingsLast(int developerSection)
+{
+    // The toggle ends the normal settings; what it unlocks follows it: first
+    // single rows of normal sections, then the developer-only sections.
+    const auto moveSection = [this](int index) {
+        m_column->removeWidget(m_sections.at(index).header);
+        m_column->addWidget(m_sections.at(index).header);
+        for (const Row &row : std::as_const(m_rows)) {
+            if (row.section == index) {
+                m_column->removeWidget(row.widget);
+                m_column->addWidget(row.widget);
+            }
+        }
+    };
+    moveSection(developerSection);
+    for (Row &row : m_rows) {
+        if (!row.developerOnly || row.section < 0 || m_sections.at(row.section).developerOnly)
+            continue;
+        row.section = developerSection;
+        m_column->removeWidget(row.widget);
+        m_column->addWidget(row.widget);
+    }
+    for (int i = 0; i < m_sections.size(); ++i) {
+        if (m_sections.at(i).developerOnly)
+            moveSection(i);
+    }
 }
 
 void SettingsPage::filterRows(const QString &text)

@@ -17,6 +17,7 @@
 
 #include <QDir>
 #include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QMenu>
 #include <QSettings>
@@ -50,6 +51,28 @@ class TestDeveloperMode : public QObject
                 shown.append(label->text());
         }
         return shown;
+    }
+
+    // Shown Settings rows and section headers from top to bottom.
+    static QVector<const QWidget *> shownRows(const SettingsPage &page)
+    {
+        const QWidget *toggleRow = developerToggle(page)->parentWidget();
+        const QLayout *column = toggleRow->parentWidget()->layout();
+        QVector<const QWidget *> shown;
+        for (int i = 0; i < column->count(); ++i) {
+            if (const QWidget *widget = column->itemAt(i)->widget(); widget && widget->isVisibleTo(&page))
+                shown.append(widget);
+        }
+        return shown;
+    }
+
+    static ToggleSwitch *developerToggle(const SettingsPage &page)
+    {
+        for (ToggleSwitch *toggle : page.findChildren<ToggleSwitch *>()) {
+            if (toggle->accessibleName() == QLatin1String("Developer mode"))
+                return toggle;
+        }
+        return nullptr;
     }
 
     QStringList discordActions() const
@@ -108,11 +131,7 @@ private slots:
     void botNeedsDeveloperMode()
     {
         SettingsPage page(*m_context);
-        ToggleSwitch *developer = nullptr;
-        for (ToggleSwitch *toggle : page.findChildren<ToggleSwitch *>()) {
-            if (toggle->accessibleName() == QLatin1String("Developer mode"))
-                developer = toggle;
-        }
+        ToggleSwitch *developer = developerToggle(page);
         QVERIFY(developer);
         auto *search = page.findChild<QLineEdit *>(QStringLiteral("SettingsSearch"));
         QVERIFY(search);
@@ -134,6 +153,16 @@ private slots:
         QVERIFY(!DiscordRemote::isAvailable());
         QCOMPARE(discordActions(), QStringList());
         QCOMPARE(botLabels(page), QStringList());
+
+        // The toggle is the last setting, and all it unlocks comes after it.
+        const QVector<const QWidget *> normal = shownRows(page);
+        QCOMPARE(normal.last(), developer->parentWidget());
+        developer->click();
+        const QVector<const QWidget *> all = shownRows(page);
+        QVERIFY(all.size() > normal.size());
+        QCOMPARE(all.first(normal.size()), normal);
+        developer->click();
+        QCOMPARE(shownRows(page), normal);
 
         // Not even a direct call starts the bot.
         DiscordRemote *remote = m_context->backend.discordRemote();

@@ -55,6 +55,7 @@ private:
     ToggleSwitch *addToggleRow(const QString &title, const QString &subtitle, bool checked,
                                const QString &extraKeywords = {},
                                const QString &settingsKey = {}, bool developerOnly = false);
+    void moveDeveloperSettingsLast(int developerSection);
     void filterRows(const QString &text);
     // Discord voice bot setup and pairing (SettingsDiscordBot.cpp).
     void addDiscordBotSection(QWidget *columnWidget);
