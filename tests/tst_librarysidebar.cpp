@@ -11,6 +11,7 @@
 #include "ArtistAboutCard.h"
 #include "CountryChartsManager.h"
 #include "NowPlayingPanel.h"
+#include "PlayerBar.h"
 #include "PlayerController.h"
 #include "PlaylistPage.h"
 #include "QuickPickCard.h"
@@ -446,6 +447,34 @@ private slots:
                 button->click();
         }
         QVERIFY(!panel.isQueueViewShown());
+    }
+
+    // Straight lines of the player bar icons fill whole pixels; a line
+    // between two pixels shows as a gray blur.
+    void playerBarIconsAreSharp()
+    {
+        const auto partial = [](const QString &name, bool row, int at) {
+            const QImage image = Theme::iconPixmap(name, Qt::white, 20).toImage();
+            int count = 0;
+            for (int i = 0; i < 20; ++i) {
+                const int alpha = (row ? image.pixelColor(i, at) : image.pixelColor(at, i)).alpha();
+                count += alpha > 8 && alpha < 247;
+            }
+            return count;
+        };
+        QCOMPARE(partial(QStringLiteral("pip"), true, 7), 0);
+        QCOMPARE(partial(QStringLiteral("pip"), false, 8), 0);
+        QCOMPARE(partial(QStringLiteral("next"), false, 15), 0);
+        QCOMPARE(partial(QStringLiteral("queue"), false, 5), 0);
+        QCOMPARE(partial(QStringLiteral("fullscreen"), false, 6), 0);
+
+        PlayerBar bar(*m_context);
+        for (const QToolButton *button : bar.findChildren<QToolButton *>()) {
+            if (button->property("moodifyIcon").isValid()) {
+                QCOMPARE(button->iconSize(), QSize(20, 20));
+                QCOMPARE(button->icon().availableSizes().value(0), QSize(20, 20));
+            }
+        }
     }
 
     void creditsNameEveryArtist()

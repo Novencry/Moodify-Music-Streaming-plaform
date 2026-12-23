@@ -139,6 +139,8 @@ upstream release.
   The Now playing / Queue switch is gone: the player bar's Queue button and
   "Open queue" show the queue, and the same button or its X leads back.
 - **Player bar**: the heart sits beside the song title.
+- **Player bar icons** are redrawn to sit on whole pixels, so they are sharp
+  instead of blurry, and stay sharp on scaled displays.
 - **The Discord bot needs Developer mode** (Settings, Developer; off by
   default). While it is off there is no bot section in Settings, no "Play in
   Discord" in the song and playlist menus, and nothing contacts or starts the

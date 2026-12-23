@@ -353,7 +353,7 @@ void NowPlayingPanel::buildNowPlayingView()
     m_like = new QToolButton(content);
     m_like->setObjectName(QStringLiteral("IconButton"));
     m_like->setCursor(Qt::PointingHandCursor);
-    m_like->setIconSize(QSize(18, 18));
+    m_like->setIconSize(QSize(20, 20));
     connect(m_like, &QToolButton::clicked, this, [this] { m_context.playerController.toggleLike(m_track); });
     songRow->addLayout(songText, 1);
     songRow->addWidget(m_like);
@@ -420,7 +420,7 @@ void NowPlayingPanel::updateLiked()
 {
     const bool liked = m_context.playerController.isLiked(m_track);
     m_like->setIcon(Theme::icon(liked ? QStringLiteral("heart-filled") : QStringLiteral("heart"),
-                                liked ? Theme::green() : Theme::muted(), 18));
+                                liked ? Theme::green() : Theme::muted(), 20));
     m_like->setToolTip(liked ? tr("Remove from Liked Songs") : tr("Save to Liked Songs"));
 }
 

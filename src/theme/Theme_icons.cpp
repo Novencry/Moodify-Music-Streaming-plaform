@@ -2,6 +2,7 @@
 
 #include "Track.h"
 
+#include <QGuiApplication>
 #include <QHash>
 #include <QPainter>
 #include <QStringList>
@@ -66,7 +67,7 @@ const QHash<QString, QString> &svgIcons()
         add(QStringLiteral("play"),
             QStringLiteral("<path fill='%1' d='M8 5v14l11-7z'/>"));
         add(QStringLiteral("pause"),
-            QStringLiteral("<path fill='%1' d='M6.5 5h4v14h-4zM13.5 5h4v14h-4z'/>"));
+            QStringLiteral("<path fill='%1' d='M6 5h4v14H6zM14 5h4v14h-4z'/>"));
         add(QStringLiteral("radio"),
             QStringLiteral("<circle cx='12' cy='12' r='2' fill='%1'/>"
                            "<path d='M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8' "
@@ -203,6 +204,46 @@ const QHash<QString, QString> &svgIcons()
     return icons;
 }
 
+// The player bar's icons again, drawn for 20 px: straight lines are two
+// pixels wide and sit on whole pixels, where the 24-unit art blurs.
+constexpr int kFittedSize = 20;
+
+const QHash<QString, QString> &fittedIcons()
+{
+    const auto stroke = [](const char *d) {
+        return QStringLiteral("<path d='%2' fill='none' stroke='%1' stroke-width='2' "
+                              "stroke-linecap='round' stroke-linejoin='round'/>")
+            .replace(QStringLiteral("%2"), QLatin1String(d));
+    };
+    const auto fill = [](const char *d) {
+        return QStringLiteral("<path d='%2' fill='%1'/>").replace(QStringLiteral("%2"), QLatin1String(d));
+    };
+    static const QHash<QString, QString> icons{
+        {QStringLiteral("music"), fill("M6 3h12v10a3 3 0 1 1-2-2.83V6H8v9a3 3 0 1 1-2-2.83z")},
+        {QStringLiteral("mic"), stroke("M10 3a3 3 0 0 1 3 3v3a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM4 9a6 6 0 0 0 12 0M10 15v3M7 18h6")},
+        {QStringLiteral("queue"), stroke("M3 4h8M3 9h8M3 14h4M15 14V4h3")
+             + fill("M13.5 12a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z")},
+        {QStringLiteral("friends"), stroke("M7 3a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM2 17v-1a4 4 0 0 1 4-4h2a4 4 0 0 1 4 4v1M13 3.2a3 3 0 0 1 0 5.6M15 12.3a4 4 0 0 1 3 3.7v1")},
+        {QStringLiteral("volume"), fill("M2 7h3l5-4v14l-5-4H2z")
+             + stroke("M13 7.5a4 4 0 0 1 0 5M15.5 4.5a8 8 0 0 1 0 11")},
+        {QStringLiteral("mute"), fill("M2 7h3l5-4v14l-5-4H2z")
+             + stroke("M13 8l4 4M17 8l-4 4")},
+        {QStringLiteral("sliders"), stroke("M4 17v-4M4 9V3M10 17v-6M10 7V3M16 17v-3M16 10V3M2 13h4M8 7h4M14 14h4")},
+        {QStringLiteral("fullscreen"), stroke("M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4")},
+        {QStringLiteral("pip"), stroke("M4 4h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z")
+             + fill("M10 10h6v4h-6z")},
+        {QStringLiteral("share"), stroke("M10 12V3M6 7l4-4 4 4M4 11v6h12v-6")},
+        {QStringLiteral("shuffle"), stroke("M2 5h2c4.5 0 6.5 10 12 10h1M2 15h2c1.6 0 2.9-1.2 4-3M17 5h-1c-1.8 0-3.1 1.2-4.2 3M15 2l3 3-3 3M15 12l3 3-3 3")},
+        {QStringLiteral("prev"), fill("M4 4h2v12H4zM16 4v12l-9-6z")},
+        {QStringLiteral("next"), fill("M14 4h2v12h-2zM4 4v12l9-6z")},
+        {QStringLiteral("repeat"), stroke("M3 9V8a3 3 0 0 1 3-3h11M14 2l3 3-3 3M17 11v1a3 3 0 0 1-3 3H3M6 12l-3 3 3 3")},
+        {QStringLiteral("repeat-one"), stroke("M3 9V8a3 3 0 0 1 3-3h11M14 2l3 3-3 3M17 11v1a3 3 0 0 1-3 3H3M6 12l-3 3 3 3")
+             + fill("M9 7h2v6H9zM8 8h1v2H8z")},
+        {QStringLiteral("heart"), stroke("M10 17S3 12.5 3 7.5A3.5 3.5 0 0 1 10 6a3.5 3.5 0 0 1 7 1.5C17 12.5 10 17 10 17z")},
+        {QStringLiteral("heart-filled"), fill("M10 17S3 12.5 3 7.5A3.5 3.5 0 0 1 10 6a3.5 3.5 0 0 1 7 1.5C17 12.5 10 17 10 17z")},
+    };
+    return icons;
+}
 
 } // namespace
 QPixmap iconPixmap(const QString &name, const QColor &color, int size)
@@ -219,13 +260,15 @@ QPixmap iconPixmap(const QString &name, const QColor &color, int size)
     QPixmap pixmap(size, size);
     pixmap.fill(Qt::transparent);
     if (it != icons.constEnd()) {
+        const bool fitted = size % kFittedSize == 0 && fittedIcons().contains(name);
         // Cache the parsed renderer per (icon, ink): a pixmap-cache
         // miss used to re-parse the SVG document every time, and a
         // theme toggle re-renders every icon with the other ink in
         // the middle of one repaint pass.
         static QHash<QString, QSvgRenderer *> renderers;
         const QString rendererKey =
-            name + QLatin1Char('|') + color.name(QColor::HexRgb);
+            name + QLatin1Char('|') + color.name(QColor::HexRgb)
+            + (fitted ? QStringLiteral("|fitted") : QString());
         auto rit = renderers.constFind(rendererKey);
         if (rit == renderers.constEnd()) {
             while (renderers.size() > 1024) {
@@ -233,7 +276,9 @@ QPixmap iconPixmap(const QString &name, const QColor &color, int size)
                 delete oldest.value();
                 renderers.remove(oldest.key());
             }
-            QString svg = it.value();
+            QString svg = fitted ? QStringLiteral("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'>")
+                                       + fittedIcons().value(name) + QStringLiteral("</svg>")
+                                 : it.value();
             svg.replace(QStringLiteral("%1"), color.name(QColor::HexRgb));
             rit = renderers.insert(rendererKey, new QSvgRenderer(svg.toUtf8()));
         }
@@ -252,7 +297,14 @@ QPixmap iconPixmap(const QString &name, const QColor &color, int size)
 
 QIcon icon(const QString &name, const QColor &color, int size)
 {
-    return QIcon(iconPixmap(name, color, size));
+    QIcon icon(iconPixmap(name, color, size));
+    // A scaled display would otherwise stretch the small pixmap.
+    if (qApp->devicePixelRatio() > 1.0) {
+        QPixmap large = iconPixmap(name, color, size * 2);
+        large.setDevicePixelRatio(2.0);
+        icon.addPixmap(large);
+    }
+    return icon;
 }
 
 QString initials(const QString &key)

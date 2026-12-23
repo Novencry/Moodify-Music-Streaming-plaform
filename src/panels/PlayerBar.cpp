@@ -38,6 +38,7 @@ namespace {
 constexpr int kFrameBorder = 1;
 constexpr int kBarMargin = 7;
 constexpr int kPlayButtonSize = 40;
+constexpr int kIconSize = 20; // the size Theme draws these icons for
 constexpr int kProgressRowHeight = 18;
 constexpr int kCenterSpacing = 2;
 constexpr int kCenterHeight = kPlayButtonSize + kCenterSpacing + kProgressRowHeight;
@@ -146,7 +147,7 @@ PlayerBar::PlayerBar(moodify::AppContext &context, QWidget *parent)
     textColumn->addStretch(1);
     leftLayout->addLayout(textColumn);
 
-    m_like = makeButton(QStringLiteral("heart"), QStringLiteral("Save to Liked Songs"), 16);
+    m_like = makeButton(QStringLiteral("heart"), QStringLiteral("Save to Liked Songs"), kIconSize);
     leftLayout->addWidget(m_like);
     leftLayout->addStretch(1); // the heart stays beside the title
     root->addWidget(left, 3);
@@ -162,11 +163,11 @@ PlayerBar::PlayerBar(moodify::AppContext &context, QWidget *parent)
     controls->setSpacing(10);
     controls->addStretch(1);
 
-    m_shuffle = makeButton(QStringLiteral("shuffle"), QStringLiteral("Enable shuffle"), 16);
+    m_shuffle = makeButton(QStringLiteral("shuffle"), QStringLiteral("Enable shuffle"), kIconSize);
     m_shuffle->setCheckable(true);
     controls->addWidget(m_shuffle);
 
-    QToolButton *previous = makeButton(QStringLiteral("prev"), QStringLiteral("Previous"), 20);
+    QToolButton *previous = makeButton(QStringLiteral("prev"), QStringLiteral("Previous"), kIconSize);
     controls->addWidget(previous);
 
 
@@ -175,16 +176,16 @@ PlayerBar::PlayerBar(moodify::AppContext &context, QWidget *parent)
     m_playPause->setObjectName(QStringLiteral("PlayButton"));
     m_playPause->setFixedSize(kPlayButtonSize, kPlayButtonSize);
     m_playPause->setCursor(Qt::PointingHandCursor);
-    m_playPause->setIcon(Theme::icon(QStringLiteral("play"), Theme::playGlyph(), 22));
-    m_playPause->setIconSize(QSize(22, 22));
+    m_playPause->setIcon(Theme::icon(QStringLiteral("play"), Theme::playGlyph(), 24));
+    m_playPause->setIconSize(QSize(24, 24));
     m_playPause->setAccessibleName(QStringLiteral("Play or pause"));
     
     controls->addWidget(m_playPause);
 
-    QToolButton *next = makeButton(QStringLiteral("next"), QStringLiteral("Next"), 20);
+    QToolButton *next = makeButton(QStringLiteral("next"), QStringLiteral("Next"), kIconSize);
     controls->addWidget(next);
 
-    m_repeat = makeButton(QStringLiteral("repeat"), QStringLiteral("Loop this song"), 16);
+    m_repeat = makeButton(QStringLiteral("repeat"), QStringLiteral("Loop this song"), kIconSize);
     m_repeat->setCheckable(true);
     controls->addWidget(m_repeat);
     controls->addStretch(1);
@@ -222,21 +223,21 @@ PlayerBar::PlayerBar(moodify::AppContext &context, QWidget *parent)
     rightLayout->setSpacing(2);
     rightLayout->addStretch(1);
 
-    QToolButton *nowPlaying = makeButton(QStringLiteral("music"), QStringLiteral("Now playing view"), 17);
-    QToolButton *lyrics = makeButton(QStringLiteral("mic"), QStringLiteral("Lyrics"), 17);
+    QToolButton *nowPlaying = makeButton(QStringLiteral("music"), QStringLiteral("Now playing view"), kIconSize);
+    QToolButton *lyrics = makeButton(QStringLiteral("mic"), QStringLiteral("Lyrics"), kIconSize);
     lyrics->setCheckable(true);
     m_lyricsButton = lyrics;
-    QToolButton *queue = makeButton(QStringLiteral("queue"), QStringLiteral("Queue"), 17);
+    QToolButton *queue = makeButton(QStringLiteral("queue"), QStringLiteral("Queue"), kIconSize);
 
     // Shown only while the Discord bot plays a song or playlist for you.
-    m_discordButton = makeButton(QStringLiteral("share"), tr("Playing in Discord"), 17);
+    m_discordButton = makeButton(QStringLiteral("share"), tr("Playing in Discord"), kIconSize);
     m_discordButton->setVisible(false);
 
-    QToolButton *together = makeButton(QStringLiteral("friends"), QStringLiteral("Together session"), 17);
+    QToolButton *together = makeButton(QStringLiteral("friends"), QStringLiteral("Together session"), kIconSize);
     together->setCheckable(true);
     m_togetherButton = together;
 
-    m_mute = makeButton(QStringLiteral("volume"), QStringLiteral("Mute"), 17);
+    m_mute = makeButton(QStringLiteral("volume"), QStringLiteral("Mute"), kIconSize);
     m_volume = new QSlider(Qt::Horizontal, right);
     m_volume->setObjectName(QStringLiteral("VolumeSlider"));
     m_volume->setRange(0, 100);
@@ -250,14 +251,14 @@ PlayerBar::PlayerBar(moodify::AppContext &context, QWidget *parent)
     m_volume->installEventFilter(this);
     m_volume->setToolTip(tr("Volume (scroll for fine steps, double-click for 40%)"));
 
-    QToolButton *equalizer = makeButton(QStringLiteral("sliders"), QStringLiteral("Equalizer"), 17);
+    QToolButton *equalizer = makeButton(QStringLiteral("sliders"), QStringLiteral("Equalizer"), kIconSize);
     equalizer->setCheckable(true);
     m_eqButton = equalizer;
 
-    QToolButton *fullscreen = makeButton(QStringLiteral("fullscreen"), QStringLiteral("Fullscreen"), 17);
+    QToolButton *fullscreen = makeButton(QStringLiteral("fullscreen"), QStringLiteral("Fullscreen"), kIconSize);
 
     QToolButton *miniPlayer =
-        makeButton(QStringLiteral("pip"), QStringLiteral("Mini-player"), 17);
+        makeButton(QStringLiteral("pip"), QStringLiteral("Mini-player"), kIconSize);
     miniPlayer->setCheckable(true);
     m_miniButton = miniPlayer;
 
@@ -452,7 +453,7 @@ void PlayerBar::setEqualizerActive(bool active)
     m_eqButton->setChecked(active);
     m_eqButton->setIcon(Theme::icon(QStringLiteral("sliders"),
                                     active ? Theme::green() : barInk(),
-                                    17));
+                                    kIconSize));
     m_eqButton->setToolTip(active ? QStringLiteral("Equalizer (on)")
                                   : QStringLiteral("Equalizer"));
 }
@@ -463,7 +464,7 @@ void PlayerBar::setMiniPlayerActive(bool active)
         return;
     m_miniButton->setChecked(active);
     m_miniButton->setIcon(Theme::icon(QStringLiteral("pip"),
-                                      active ? Theme::green() : barInk(), 17));
+                                      active ? Theme::green() : barInk(), kIconSize));
     m_miniButton->setToolTip(active ? QStringLiteral("Close mini-player")
                                     : QStringLiteral("Mini-player"));
 }
@@ -482,7 +483,7 @@ void PlayerBar::setLyricsActive(bool active)
     m_lyricsButton->setChecked(active);
     m_lyricsButton->setIcon(Theme::icon(QStringLiteral("mic"),
                                         active ? Theme::green() : barInk(),
-                                        17));
+                                        kIconSize));
     m_lyricsButton->setToolTip(active ? QStringLiteral("Close lyrics")
                                      : QStringLiteral("Lyrics"));
 }
@@ -494,7 +495,7 @@ void PlayerBar::setTogetherActive(bool active)
     m_togetherButton->setChecked(active);
     m_togetherButton->setIcon(Theme::icon(QStringLiteral("friends"),
                                           active ? Theme::green() : barInk(),
-                                          17));
+                                          kIconSize));
     m_togetherButton->setToolTip(active ? QStringLiteral("Together session (active)")
                                         : QStringLiteral("Together session"));
 }
@@ -631,7 +632,7 @@ void PlayerBar::updatePlayback(bool playing)
 {
     m_playing = playing;
     m_playPause->setIcon(Theme::icon(playing ? QStringLiteral("pause") : QStringLiteral("play"),
-                                     Theme::playGlyph(), 22));
+                                     Theme::playGlyph(), 24));
     m_playPause->setToolTip(playing ? QStringLiteral("Pause") : QStringLiteral("Play"));
     // The shadow stays on during playback: it is what makes the glass
     // bar read as floating above the backdrop (Android's floating bars
@@ -785,7 +786,7 @@ void PlayerBar::updateLiked()
     const bool liked = m_context.playerController.hasTrack()
         && m_context.playerController.isLiked(m_context.playerController.currentTrack());
     m_like->setIcon(Theme::icon(liked ? QStringLiteral("heart-filled") : QStringLiteral("heart"),
-                               liked ? Theme::green() : QColor(255, 255, 255, 175), 16));
+                               liked ? Theme::green() : QColor(255, 255, 255, 175), kIconSize));
     m_like->setToolTip(liked ? QStringLiteral("Remove from Liked Songs")
                              : QStringLiteral("Save to Liked Songs"));
 }
@@ -794,7 +795,7 @@ void PlayerBar::updateShuffle(bool enabled)
 {
     m_shuffle->setChecked(enabled);
     m_shuffle->setIcon(Theme::icon(QStringLiteral("shuffle"),
-                                   enabled ? Theme::green() : barInk(), 16));
+                                   enabled ? Theme::green() : barInk(), kIconSize));
     m_shuffle->setToolTip(enabled ? QStringLiteral("Disable shuffle")
                                   : QStringLiteral("Enable shuffle"));
 }
@@ -804,7 +805,7 @@ void PlayerBar::updateRepeat(int mode)
     m_repeat->setChecked(mode != 0);
     m_repeat->setIcon(Theme::icon(mode == 2 ? QStringLiteral("repeat-one")
                                            : QStringLiteral("repeat"),
-                                 mode != 0 ? Theme::green() : barInk(), 16));
+                                 mode != 0 ? Theme::green() : barInk(), kIconSize));
     m_repeat->setToolTip(mode == 0 ? QStringLiteral("Loop this song")
                                   : mode == 1 ? QStringLiteral("Repeat all")
                                               : QStringLiteral("Repeat one"));
@@ -816,6 +817,6 @@ void PlayerBar::updateVolume(int volume, bool muted)
     m_volume->setValue(volume);
     m_mute->setIcon(Theme::icon(muted || volume == 0 ? QStringLiteral("mute")
                                                     : QStringLiteral("volume"),
-                               barInk(), 17));
+                               barInk(), kIconSize));
     m_mute->setToolTip(muted ? QStringLiteral("Unmute") : QStringLiteral("Mute"));
 }
