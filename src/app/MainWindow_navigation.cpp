@@ -213,6 +213,19 @@ void MainWindow::openAlbum(const QString &albumTitle)
     beginAlbumFetch();
 }
 
+void MainWindow::openDeezerAlbum(const QString &albumTitle, const QString &artist,
+                                 const QString &deezerId)
+{
+    clearPendingAlbum();
+    m_pendingAlbumTitle = albumTitle;
+    m_pendingAlbumArtist = artist;
+    m_pendingAlbumNavigate = true;
+    // Stage 1 is the Deezer stage: a failure falls through to the same
+    // Spotify / album-client search chain as openAlbum.
+    m_pendingAlbumStage = 1;
+    m_context.backend.deezerAlbumClient()->fetchAlbumById(deezerId, albumTitle, artist);
+}
+
 void MainWindow::beginAlbumFetch()
 {
     SpotifyClient *spotify = m_context.backend.spotify();
@@ -270,22 +283,26 @@ void MainWindow::clearPendingAlbum()
 
 void MainWindow::openArtist(const QString &artistName)
 {
+    if (const QString name = artistName.simplified(); !name.isEmpty())
+        m_homePage->recordPlace({QStringLiteral("artist"), name, name, {}, {}});
     if (const ArtistInfo *artist = m_context.sampleData.artistByName(artistName)) {
         navigateTo(new ArtistPage(m_context, *artist, {}, this));
         return;
     }
 
 
+    // The page loads its own top tracks, releases and bio (Deezer and
+    // Wikipedia); tracks already seen in search only fill it meanwhile.
     const QVector<Track> tracks = m_context.trackRegistry.tracksByArtist(artistName);
-    if (tracks.isEmpty())
+    if (artistName.trimmed().isEmpty())
         return;
     ArtistInfo info;
     info.name = artistName;
-    info.bio = QStringLiteral("Artist found in your search results.");
     info.monthlyListeners = 0;
     info.verified = false;
-    info.color1 = tracks.first().color1.isValid() ? tracks.first().color1 : QColor("#1DB954");
-    info.color2 = tracks.first().color2.isValid() ? tracks.first().color2 : QColor("#14532D");
+    const bool colored = !tracks.isEmpty() && tracks.first().color1.isValid();
+    info.color1 = colored ? tracks.first().color1 : QColor("#1DB954");
+    info.color2 = colored ? tracks.first().color2 : QColor("#14532D");
     navigateTo(new ArtistPage(m_context, info, tracks, this));
 }
 
@@ -301,6 +318,7 @@ void MainWindow::openLocalPlaylist(int playlistId)
     }
     if (!found)
         return;
+    m_homePage->recordPlace({QStringLiteral("local"), QString::number(playlistId), found->name, {}, {}});
 
     PlaylistInfo info;
     info.id = playlistId;
@@ -336,6 +354,7 @@ void MainWindow::openLikedSongs()
     // authenticated is what made local likes appear to disappear.
     PlaylistInfo liked;
     liked.title = tr("Liked Songs");
+    m_homePage->recordPlace({QStringLiteral("liked"), {}, liked.title, QStringLiteral("Liked Songs"), {}});
     liked.description = tr("Songs you've liked on this device.");
     liked.creator = tr("You");
     liked.isPublic = false;

@@ -42,6 +42,11 @@ DiscordBotClient::DiscordBotClient(QNetworkAccessManager *network, QObject *pare
                     settings.value(kChannelNameKey).toString()};
 }
 
+bool DiscordBotClient::isEnabled()
+{
+    return QSettings().value(QLatin1String(kDeveloperModeKey), false).toBool();
+}
+
 bool DiscordBotClient::isValidAddress(const QString &address)
 {
     const QUrl url(address.trimmed(), QUrl::StrictMode);
@@ -152,6 +157,8 @@ void DiscordBotClient::setReachability(Reachability reachability)
 
 void DiscordBotClient::checkStatus()
 {
+    if (!isEnabled())
+        return;
     if (!isPaired()) {
         setReachability(Reachability::Unpaired);
         return;
@@ -373,10 +380,9 @@ QJsonObject DiscordBotClient::mePlayPayload(const QVector<Track> &tracks, int st
                                             const QJsonObject &announceChannels, const QColor &announceColor,
                                             bool shuffle)
 {
-    constexpr int kMaxTracks = 200; // the bot's limit
     QJsonArray list;
     for (const Track &track : tracks) {
-        if (list.size() >= kMaxTracks)
+        if (list.size() >= kMaxPlayTracks)
             break;
         QString spotifyMatch;
         if (track.source == TrackSource::Spotify)
@@ -419,7 +425,10 @@ void DiscordBotClient::playForMe(const QVector<Track> &tracks, int startIndex, b
     if (tracks.isEmpty() || !isPaired())
         return;
     post(QStringLiteral("/me/play"), mePlayPayload(tracks, startIndex, announceChannels(), announceColor(), shuffle),
-         [this](const QJsonObject &body) { emit meStateChanged(parseMeState(body)); },
+         [this](const QJsonObject &body) {
+             emit mePlayStarted();
+             emit meStateChanged(parseMeState(body));
+         },
          [this](const QString &message) { emit mePlayFailed(message); });
 }
 

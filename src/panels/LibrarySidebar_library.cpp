@@ -67,31 +67,33 @@ void LibrarySidebar::reloadLocalPlaylists()
             appendPlaylist(playlist);
     }
 
-    // Downloaded pinned entry: count + offline-only indicator, refreshed
-    // here because downloads record/remove through LocalLibrary (which
-    // emits libraryChanged) and settings changes call refreshLibraryItems().
+    // Refreshed here because downloads and subscriptions change through
+    // LocalLibrary (which emits libraryChanged) and settings changes call
+    // refreshLibraryItems().
     removeSavedItemsOfKind(QStringLiteral("downloaded"));
-    {
-        ItemData item;
-        item.title = QStringLiteral("Downloaded");
-        const int downloadedCount = m_context.localLibrary.downloads().size();
-        item.subtitle = tr("%n downloaded track(s)", nullptr, downloadedCount);
-        if (QSettings().value(QStringLiteral("moodify/offlineOnly"), false).toBool())
-            item.subtitle += QStringLiteral(" • Offline only");
-        item.coverKey = QStringLiteral("Downloaded");
-        item.color1 = QColor("#2563EB");
-        item.color2 = QColor("#172554");
-        item.kind = QStringLiteral("downloaded");
-        item.pinned = true;
-        int insertAt = 1;
-        for (int i = 0; i < m_items.size(); ++i) {
-            if (m_items.at(i).kind == QLatin1String("liked")) {
-                insertAt = i + 1;
-                break;
-            }
-        }
-        m_items.insert(qMin(insertAt, m_items.size()), item);
-    }
+    removeSavedItemsOfKind(QStringLiteral("podcasts"));
+    ItemData downloaded;
+    downloaded.title = QStringLiteral("Downloaded");
+    const int downloadedCount = m_context.localLibrary.downloads().size();
+    downloaded.subtitle = tr("%n downloaded track(s)", nullptr, downloadedCount);
+    if (QSettings().value(QStringLiteral("moodify/offlineOnly"), false).toBool())
+        downloaded.subtitle += QStringLiteral(" • Offline only");
+    downloaded.coverKey = QStringLiteral("Downloaded");
+    downloaded.color1 = QColor("#2563EB");
+    downloaded.color2 = QColor("#172554");
+    downloaded.kind = QStringLiteral("downloaded");
+    downloaded.isEmpty = downloadedCount == 0;
+    m_items.append(downloaded);
+
+    ItemData podcasts;
+    podcasts.title = QStringLiteral("Podcasts");
+    podcasts.subtitle = QStringLiteral("RSS subscriptions");
+    podcasts.coverKey = QStringLiteral("Podcasts");
+    podcasts.color1 = QColor("#7C3AED");
+    podcasts.color2 = QColor("#2E1065");
+    podcasts.kind = QStringLiteral("podcasts");
+    podcasts.isEmpty = m_context.localLibrary.podcastSubscriptions().isEmpty();
+    m_items.append(podcasts);
     rebuildList();
 }
 
@@ -276,7 +278,7 @@ void LibrarySidebar::setCollapsed(bool collapsed)
         setMinimumWidth(72);
         setMaximumWidth(72);
     } else {
-        setMinimumWidth(220);
+        setMinimumWidth(kMinWidth);
         setMaximumWidth(420);
     }
 

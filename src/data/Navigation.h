@@ -17,6 +17,9 @@ public:
 signals:
     void openArtistRequested(const QString &artist);
     void openAlbumRequested(const QString &album);
+    // A release from an artist page's discography, by its Deezer id.
+    void openDeezerAlbumRequested(const QString &album, const QString &artist,
+                                  const QString &deezerId);
     void openPlaylistRequested(int playlistId);
     // User-owned playlists (local library / connected accounts).
     void openLocalPlaylistRequested(int playlistId);

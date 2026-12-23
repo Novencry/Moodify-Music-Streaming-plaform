@@ -3,15 +3,87 @@
 #include "BotInstaller.h"
 #include "DiscordRemote.h"
 
+#include "SecureTokenStore.h"
+
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QNetworkRequest>
 #include <QSignalSpy>
+#include <QRegularExpression>
+#include <QSettings>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include <algorithm>
+#include <memory>
+#include <utility>
+
 using namespace moodify;
+
+// Answers like bot/src/api.js for one play.
+class FakeBot
+{
+public:
+    QVector<std::pair<QString, QJsonObject>> requests;
+    int trackCount = 0;
+
+    bool listen()
+    {
+        QObject::connect(&m_server, &QTcpServer::newConnection, &m_server, [this] {
+            while (QTcpSocket *socket = m_server.nextPendingConnection()) {
+                auto buffer = std::make_shared<QByteArray>();
+                QObject::connect(socket, &QTcpSocket::readyRead, socket, [this, socket, buffer] {
+                    buffer->append(socket->readAll());
+                    handle(socket, *buffer);
+                });
+            }
+        });
+        return m_server.listen(QHostAddress::LocalHost);
+    }
+    int port() const { return m_server.serverPort(); }
+
+private:
+    void handle(QTcpSocket *socket, QByteArray &buffer)
+    {
+        const qsizetype split = buffer.indexOf("\r\n\r\n");
+        if (split < 0)
+            return;
+        static const QRegularExpression length(QStringLiteral("content-length: *(\\d+)"),
+                                               QRegularExpression::CaseInsensitiveOption);
+        const QString head = QString::fromLatin1(buffer.left(split));
+        const qsizetype size = length.match(head).captured(1).toLongLong();
+        if (buffer.size() < split + 4 + size)
+            return;
+        const QString path = head.section(QLatin1Char(' '), 1, 1);
+        const QJsonObject body = QJsonDocument::fromJson(buffer.mid(split + 4, size)).object();
+        buffer.remove(0, split + 4 + size);
+        requests.append({path, body});
+
+        if (path == QLatin1String("/me/play")) {
+            m_tracks = body.value(QStringLiteral("tracks")).toArray();
+            trackCount = int(m_tracks.size());
+            m_index = body.value(QStringLiteral("startIndex")).toInt();
+        } else if (path == QLatin1String("/me/jump")) {
+            m_index = body.value(QStringLiteral("trackIndex")).toInt();
+        } else if (path == QLatin1String("/me/stop")) {
+            m_tracks = {};
+        }
+        const QJsonObject reply{{QStringLiteral("active"), !m_tracks.isEmpty()},
+                                {QStringLiteral("trackIndex"), m_index},
+                                {QStringLiteral("track"), m_tracks.at(m_index).toObject()}};
+        const QByteArray json = QJsonDocument(reply).toJson(QJsonDocument::Compact);
+        socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                      + QByteArray::number(json.size()) + "\r\n\r\n" + json);
+    }
+
+    QTcpServer m_server;
+    QJsonArray m_tracks;
+    int m_index = 0;
+};
 
 class TestDiscordBotClient : public QObject
 {
@@ -259,6 +331,122 @@ private slots:
         picked.title = QStringLiteral("Not here");
         QCOMPARE(DiscordRemote::indexOf(list, picked), -1);
         QCOMPARE(DiscordRemote::indexOf({}, picked), -1);
+    }
+
+    void playWindowKeepsThePickedSong()
+    {
+        QCOMPARE(DiscordRemote::playWindow(3, 2, false), (QVector<int>{0, 1, 2}));
+        // A long list starts at the pick and runs on in order.
+        const QVector<int> middle = DiscordRemote::playWindow(500, 249, false);
+        QCOMPARE(middle.size(), 200);
+        QCOMPARE(middle.first(), 249);
+        QCOMPARE(middle.last(), 448);
+        const QVector<int> end = DiscordRemote::playWindow(500, 349, false);
+        QCOMPARE(end.first(), 300);
+        QCOMPARE(end.last(), 499);
+        QCOMPARE(end.indexOf(349), 49);
+        const QVector<int> shuffled = DiscordRemote::playWindow(500, 349, true);
+        QCOMPARE(shuffled.size(), 200);
+        QVERIFY(shuffled.contains(349));
+        QVERIFY(std::is_sorted(shuffled.begin(), shuffled.end()));
+        QCOMPARE(QSet<int>(shuffled.begin(), shuffled.end()).size(), 200);
+    }
+
+    // The remote against a stand-in bot over HTTP: what each click asks for.
+    void clickedSongsPlayByTheirNumber()
+    {
+        QCoreApplication::setOrganizationName(QStringLiteral("MoodifyDiscordBotTest"));
+        QSettings().clear();
+        QSettings().setValue(QLatin1String(DiscordBotClient::kDeveloperModeKey), true);
+        FakeBot bot;
+        QVERIFY(bot.listen());
+        const QString tokenKey = QStringLiteral("moodify/discordBot/pairingToken");
+        SecureTokenStore::writeSecret(tokenKey, QStringLiteral("test"));
+        QNetworkAccessManager network;
+        DiscordBotClient client(&network);
+        SecureTokenStore::removeSecret(tokenKey);
+        QVERIFY(client.setAddress(QStringLiteral("http://127.0.0.1:%1").arg(bot.port())));
+        DiscordRemote remote(&client);
+
+        const auto numbered = [](const QString &name, int count) {
+            QVector<Track> list(count);
+            for (int i = 0; i < count; ++i) {
+                list[i].title = QStringLiteral("%1 %2").arg(name).arg(i + 1);
+                list[i].artist = QStringLiteral("Band");
+            }
+            return list;
+        };
+        const auto startTitle = [&bot] {
+            const QJsonObject body = bot.requests.last().second;
+            return body.value(QStringLiteral("tracks")).toArray()
+                .at(body.value(QStringLiteral("startIndex")).toInt()).toObject()
+                .value(QStringLiteral("title")).toString();
+        };
+        const auto paths = [&bot] {
+            QStringList list;
+            for (const auto &request : bot.requests) {
+                if (request.first.startsWith(QLatin1String("/me/")) && request.first != QLatin1String("/me/state"))
+                    list.append(request.first);
+            }
+            return list;
+        };
+
+        // Two clicks while the bot is still being reached: the last one plays.
+        const QVector<Track> longList = numbered(QStringLiteral("Long"), 500);
+        remote.playFrom(longList.at(4), longList, false, 4);
+        remote.playFrom(longList.at(349), longList, false, 349);
+        QTRY_VERIFY(remote.isActive());
+        QCOMPARE(paths(), QStringList{QStringLiteral("/me/play")});
+        QCOMPARE(remote.currentTrack().title, QStringLiteral("Long 350"));
+
+        // Same list, song already sent: a jump. Not sent: the list again.
+        bot.requests.clear();
+        remote.playFrom(longList.at(399), longList, false, 399);
+        QTRY_COMPARE(remote.currentTrack().title, QStringLiteral("Long 400"));
+        QCOMPARE(paths(), QStringList{QStringLiteral("/me/jump")});
+        bot.requests.clear();
+        remote.playFrom(longList.at(2), longList, false, 2);
+        QTRY_COMPARE(remote.currentTrack().title, QStringLiteral("Long 3"));
+        QCOMPARE(paths(), QStringList{QStringLiteral("/me/play")});
+
+        // A song that is also in the playing list, picked in another
+        // playlist: that playlist's order counts.
+        QVector<Track> other = numbered(QStringLiteral("Other"), 3);
+        other[1] = longList.at(2);
+        bot.requests.clear();
+        remote.playFrom(other.at(1), other, false, 1);
+        QTRY_COMPARE(bot.trackCount, 3);
+        QCOMPARE(paths(), QStringList{QStringLiteral("/me/play")});
+        QCOMPARE(startTitle(), QStringLiteral("Long 3"));
+        QTRY_COMPARE(remote.state().trackIndex, 1);
+
+        // The second copy of a repeated song.
+        QVector<Track> repeated = numbered(QStringLiteral("Twice"), 4);
+        repeated[3] = repeated.at(0);
+        remote.playFrom(repeated.at(3), repeated, false, 3);
+        QTRY_COMPARE(bot.trackCount, 4);
+        QTRY_COMPARE(remote.state().trackIndex, 3);
+
+        // Developer mode turned off: the play ends, and nothing starts one.
+        const auto setDeveloperMode = [](bool on) {
+            QSettings().setValue(QLatin1String(DiscordBotClient::kDeveloperModeKey), on);
+        };
+        setDeveloperMode(false);
+        remote.shutDown();
+        QTRY_VERIFY(!remote.isActive());
+        bot.requests.clear();
+        remote.playFrom(other.at(1), other, false, 1);
+        QTest::qWait(50);
+        QCOMPARE(paths(), QStringList());
+
+        // Turned off while the bot is joining: it is told to stop.
+        setDeveloperMode(true);
+        remote.playFrom(other.at(1), other, false, 1);
+        QTRY_VERIFY(paths().contains(QStringLiteral("/me/play")));
+        setDeveloperMode(false);
+        remote.shutDown();
+        QTRY_VERIFY(paths().contains(QStringLiteral("/me/stop")));
+        QTRY_VERIFY(!remote.isActive());
     }
 
     void remoteMirrorsTheBotForViews()

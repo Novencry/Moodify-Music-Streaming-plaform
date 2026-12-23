@@ -10,7 +10,9 @@
 #include <QProcess>
 #include <QRandomGenerator>
 #include <QTimer>
+#include <algorithm>
 #include <memory>
+#include <utility>
 
 #ifdef Q_OS_WIN
 #ifndef NOMINMAX
@@ -38,7 +40,19 @@ DiscordRemote::DiscordRemote(DiscordBotClient *bot, QObject *parent)
     m_poll->setInterval(kPollMs);
     connect(m_poll, &QTimer::timeout, m_bot, &DiscordBotClient::fetchMeState);
     connect(m_bot, &DiscordBotClient::meStateChanged, this, &DiscordRemote::applyState);
+    connect(m_bot, &DiscordBotClient::mePlayStarted, this, [this] {
+        --m_playsInFlight;
+        if (!DiscordBotClient::isEnabled()) {
+            m_bot->sendMeCommand(QStringLiteral("stop"));
+            return;
+        }
+        // Shuffle was toggled while the bot was still joining.
+        if (m_playsInFlight == 0 && m_shuffleWanted != m_request.shuffle)
+            m_bot->setMeShuffle(m_shuffleWanted);
+    });
     connect(m_bot, &DiscordBotClient::mePlayFailed, this, [this](const QString &message) {
+        if (--m_playsInFlight > 0)
+            return; // replaced by a newer pick, which has its own answer
         qInfo().noquote() << "Discord bot: play failed:" << message;
         m_starting = false;
         emit notice(message);
@@ -54,30 +68,70 @@ DiscordRemote::~DiscordRemote()
 
 bool DiscordRemote::isAvailable()
 {
+    if (!DiscordBotClient::isEnabled())
+        return false;
     const QString botDir = DiscordBotSetup::configuredBotDir();
     return DiscordBotSetup::isBotDir(botDir) && DiscordBotSetup::hasBotToken(botDir);
 }
 
 void DiscordRemote::play(const QVector<Track> &tracks, int startIndex, bool shuffle)
 {
-    if (tracks.isEmpty() || m_starting)
+    if (tracks.isEmpty() || !DiscordBotClient::isEnabled())
         return;
     if (startIndex < 0)
         startIndex = shuffle ? int(QRandomGenerator::global()->bounded(tracks.size())) : 0;
-    startIndex = qBound(0, startIndex, int(tracks.size()) - 1);
+    m_request = {tracks, qBound(0, startIndex, int(tracks.size()) - 1), shuffle};
+    m_shuffleWanted = shuffle;
+    if (m_launching)
+        return; // the bot is starting: it gets this pick instead
     m_starting = true;
+    m_launching = true;
     emit stateChanged();
-    ensureRunning([this, tracks, startIndex, shuffle](bool ok) {
-        if (!ok) {
+    ensureRunning([this](bool ok) {
+        m_launching = false;
+        if (!ok || !DiscordBotClient::isEnabled()) {
             m_starting = false;
             emit stateChanged();
             return;
         }
         emit notice(tr("Joining your voice channel..."));
-        qInfo().noquote() << "Discord bot: asking it to play" << tracks.size() << "track(s)";
-        m_tracks = tracks;
-        m_bot->playForMe(tracks, startIndex, shuffle);
+        sendRequest();
     });
+}
+
+void DiscordRemote::sendRequest()
+{
+    m_window = playWindow(int(m_request.tracks.size()), m_request.startIndex, m_request.shuffle);
+    m_tracks.clear();
+    for (const int index : std::as_const(m_window))
+        m_tracks.append(m_request.tracks.at(index));
+    qInfo().noquote() << "Discord bot: asking it to play" << m_tracks.size() << "of"
+                      << m_request.tracks.size() << "track(s) from #" << m_request.startIndex + 1
+                      << (m_request.shuffle ? "shuffled" : "in order");
+    ++m_playsInFlight;
+    m_bot->playForMe(m_tracks, int(m_window.indexOf(m_request.startIndex)), m_request.shuffle);
+}
+
+QVector<int> DiscordRemote::playWindow(int total, int startIndex, bool shuffle)
+{
+    constexpr int kMax = DiscordBotClient::kMaxPlayTracks;
+    QVector<int> window;
+    if (total <= kMax || !shuffle) {
+        const int first = qBound(0, startIndex, qMax(0, total - kMax));
+        const int from = total <= kMax ? 0 : first;
+        for (int i = from; i < total && window.size() < kMax; ++i)
+            window.append(i);
+        return window;
+    }
+    for (int i = 0; i < total; ++i) {
+        if (i != startIndex)
+            window.append(i);
+    }
+    std::shuffle(window.begin(), window.end(), *QRandomGenerator::global());
+    window.resize(kMax - 1);
+    window.append(startIndex);
+    std::sort(window.begin(), window.end());
+    return window;
 }
 
 Track DiscordRemote::currentTrack() const
@@ -123,19 +177,22 @@ int DiscordRemote::indexOf(const QVector<Track> &tracks, const Track &track)
     return -1;
 }
 
-void DiscordRemote::playFrom(const Track &track, const QVector<Track> &context, bool shuffle)
+void DiscordRemote::playFrom(const Track &track, const QVector<Track> &context, bool shuffle,
+                             int contextIndex)
 {
-    if (m_state.active) {
-        if (const int index = indexOf(m_tracks, track); index >= 0) {
-            m_bot->meJump(index);
-            return;
-        }
-    }
     QVector<Track> list = context.isEmpty() ? QVector<Track>{track} : context;
-    int start = indexOf(list, track);
+    int start = contextIndex >= 0 && contextIndex < context.size() ? contextIndex
+                                                                   : indexOf(list, track);
     if (start < 0) {
         list.prepend(track);
         start = 0;
+    }
+    if (m_state.active && !m_launching && m_playsInFlight == 0 && m_state.shuffle == shuffle
+        && list == m_request.tracks) {
+        if (const int sent = int(m_window.indexOf(start)); sent >= 0) {
+            m_bot->meJump(sent);
+            return;
+        }
     }
     play(list, start, shuffle);
 }
@@ -147,7 +204,8 @@ int DiscordRemote::durationMilliseconds() const
 
 void DiscordRemote::setShuffle(bool on)
 {
-    if (m_state.active && m_state.shuffle != on)
+    m_shuffleWanted = on;
+    if (m_state.active && m_playsInFlight == 0 && m_state.shuffle != on)
         m_bot->setMeShuffle(on);
 }
 
@@ -173,6 +231,13 @@ void DiscordRemote::stop()
 {
     if (m_state.active)
         m_bot->sendMeCommand(QStringLiteral("stop"));
+}
+
+void DiscordRemote::shutDown()
+{
+    stop();
+    m_starting = false; // songs play here again; the late answer stops the bot
+    emit stateChanged();
 }
 
 void DiscordRemote::ensureRunning(const std::function<void(bool ok)> &done)
@@ -267,11 +332,13 @@ void DiscordRemote::pairWithLocalBot(const QString &botDir, const std::function<
 
 void DiscordRemote::applyState(const DiscordBotClient::MeState &state)
 {
+    if (!state.active && m_playsInFlight > 0)
+        return; // between two plays, not the end of one
     const bool wasActive = m_state.active;
     const bool wasPaused = m_state.paused;
     m_state = state;
     m_positionClock.start();
-    if (state.active)
+    if (m_playsInFlight == 0 && !m_launching)
         m_starting = false;
     if (state.active && !m_poll->isActive())
         m_poll->start();

@@ -8,6 +8,12 @@
 
 #include <QColor>
 #include <QEnterEvent>
+#include <QFrame>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QParallelAnimationGroup>
+#include <QPropertyAnimation>
+#include <QToolButton>
 #include <QFont>
 #include <QFontMetrics>
 #include <QMouseEvent>
@@ -37,7 +43,8 @@ enum LibraryRole {
     KindRole,
     IdRole,
     RemoteIdRole,
-    FolderIdRole
+    FolderIdRole,
+    KeyRole
 };
 
 class LibraryDelegate : public QStyledItemDelegate

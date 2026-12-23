@@ -191,9 +191,12 @@ add_library(moodify_core STATIC
     src/widgets/WaveLoader.cpp
     src/widgets/WaveLoader.h
     src/widgets/ElideLabel.h
+    src/widgets/TwoLineText.h
     src/widgets/WrapLabel.h
 
     # Shell panels
+    src/panels/LibraryOrder.cpp
+    src/panels/LibraryOrder.h
     src/panels/LibrarySidebar.cpp
     src/panels/LibrarySidebar.h
     src/panels/LibrarySidebar_p.h
@@ -215,6 +218,7 @@ add_library(moodify_core STATIC
     src/pages/FullscreenPlayer.h
     src/pages/HomePage.cpp
     src/pages/HomePage.h
+    src/pages/HomePage_recent.cpp
     src/pages/LyricsPage.cpp
     src/pages/LyricsPage.h
     src/pages/LyricsPage_p.h
@@ -285,6 +289,8 @@ add_library(moodify_core STATIC
     src/services/CountryChartsManager.h
     src/services/DeezerAlbumClient.cpp
     src/services/DeezerAlbumClient.h
+    src/services/DeezerArtistClient.cpp
+    src/services/DeezerArtistClient.h
     src/services/DiscordRichPresence.cpp
     src/services/DiscordRichPresence.h
     src/services/TogetherClient.cpp
@@ -345,8 +351,14 @@ add_library(moodify_core STATIC
     src/services/ShortcutSettings.h
     src/services/NotificationService.cpp
     src/services/NotificationService.h
+    src/services/ArtistCatalog.cpp
+    src/services/ArtistCatalog.h
     src/services/PersonalMixes.cpp
     src/services/PersonalMixes.h
+    src/services/RecentPlaces.cpp
+    src/services/RecentPlaces.h
+    src/services/TopMixes.cpp
+    src/services/TopMixes.h
     src/services/DjSession.cpp
     src/services/DjSession.h
     src/services/PodcastClient.cpp

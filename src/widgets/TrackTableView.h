@@ -25,9 +25,9 @@ public:
     bool keyboardFocused() const { return m_keyboardFocus && hasFocus(); }
 
 signals:
-    void trackActivated(const Track &track);
+    void trackActivated(const Track &track, int row);
     void likeRequested(const Track &track);
-    void menuRequested(const Track &track, const QPoint &globalPosition);
+    void menuRequested(const Track &track, const QPoint &globalPosition, int row);
 
 protected:
     void resizeEvent(QResizeEvent *event) override;

@@ -232,6 +232,23 @@ QVector<DjSet> buildDjSets(const DjSessionInputs &inputs, int maxSets, int track
     return result;
 }
 
+QVector<Track> buildDjMix(const DjSessionInputs &inputs, const QVector<Track> &suggested,
+                          QRandomGenerator &random, int limit)
+{
+    constexpr int kThemes = 8;
+    constexpr int kTracksPerTheme = 10;
+    QVector<Track> mix;
+    Pool pool;
+    pool.prefs = &inputs.personal.prefs;
+    for (const DjSet &set : buildDjSets(inputs, kThemes, kTracksPerTheme))
+        mix += pool.take(set.tracks, int(set.tracks.size()));
+    mix += pool.take(suggested, int(suggested.size()));
+    std::shuffle(mix.begin(), mix.end(), random);
+    if (mix.size() > limit)
+        mix.resize(limit);
+    return mix;
+}
+
 QString djSetIntro(const DjSet &set, const PersonalizationInputs &inputs,
                    const QDateTime &localNow)
 {

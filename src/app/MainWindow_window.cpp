@@ -172,10 +172,8 @@ void MainWindow::regenerateBackdrop()
         painter.end();
     }
 
-    // Backdrop generation on the global thread pool (was QtConcurrent,
-    // the only reason Qt6::Concurrent was linked).
-    QThreadPool::globalInstance()->start([source, target, paintSize, dpr, generation, sourceKey,
-                                          this]() {
+    m_backdropPool.start([source, target, paintSize, dpr, generation, sourceKey,
+                          this]() {
         const QImage tiny = source.scaled(24, 24, Qt::KeepAspectRatioByExpanding,
                                           Qt::SmoothTransformation);
         const QImage full = tiny.scaled(target, Qt::IgnoreAspectRatio,

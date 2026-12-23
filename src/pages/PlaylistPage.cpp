@@ -687,7 +687,7 @@ void PlaylistPage::setup(const QString &badge, const QString &title, const QStri
         if (!controller->shuffleEnabled())
             controller->toggleShuffle();
         const int index = QRandomGenerator::global()->bounded(m_tracks.size());
-        controller->playTrack(m_tracks.at(index), m_tracks);
+        controller->playTrack(m_tracks.at(index), m_tracks, index);
     });
     m_saveButton = saveButton;
     connect(saveButton, &QPushButton::clicked, this, [this] { toggleLibrarySave(); });
@@ -706,13 +706,13 @@ void PlaylistPage::setup(const QString &badge, const QString &title, const QStri
     connect(&m_context.savedLibrary, &SavedLibrary::libraryChanged, this,
             [this] { refreshSaveButton(); });
     refreshSaveButton();
-    connect(m_table, &TrackTableView::trackActivated, this, [this](const Track &track) {
-        m_context.playerController.playTrack(track, m_tracks);
+    connect(m_table, &TrackTableView::trackActivated, this, [this](const Track &track, int row) {
+        m_context.playerController.playTrack(track, m_tracks, row);
     });
     connect(m_table, &TrackTableView::likeRequested, player, &PlayerController::toggleLike);
     connect(m_table, &TrackTableView::menuRequested, this, [this](const Track &track,
-                                                                 const QPoint &position) {
-        TrackMenus::show(m_context, m_table, track, position, -1, m_localPlaylistId);
+                                                                 const QPoint &position, int row) {
+        TrackMenus::show(m_context, m_table, track, position, -1, m_localPlaylistId, m_tracks, row);
     });
     connect(player, &PlayerController::likedSongsChanged, m_table->viewport(),
             qOverload<>(&QWidget::update));

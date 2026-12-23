@@ -213,6 +213,8 @@ private slots:
         QCOMPARE(queue.size(), 1);
 
         QCOMPARE(queue.locateTrack(b, {a, b, c}), 1); // context adopted
+        QCOMPARE(queue.locateTrack(a, {a, b, a}, 2), 2); // the copy that was picked
+        QCOMPARE(queue.locateTrack(b, {a, b, c}, 7), 1); // a stale row falls back to the song
         QCOMPARE(queue.size(), 3);
         QCOMPARE(queue.locateTrack(c, {}), 2);
     }

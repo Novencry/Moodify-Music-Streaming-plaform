@@ -36,11 +36,13 @@
 #include <QSettings>
 #include <QRandomGenerator>
 #include <QScrollArea>
+#include <QStandardPaths>
 #include <QSet>
 #include <QVBoxLayout>
 
 namespace {
 constexpr int kContentSideMargins = 48;
+constexpr int kGridSpacing = 8;
 
 } // namespace
 
@@ -107,15 +109,14 @@ HomePage::HomePage(moodify::AppContext &context, QWidget *parent)
     contentLayout->setContentsMargins(kContentSideMargins / 2, 8, kContentSideMargins / 2, 24);
     contentLayout->setSpacing(26);
 
-    // Home shows only real data: shuffled Quick Picks (recent + chart),
-    // the user's recent listening, and the live Top 50 chart.
-    // Personalized rows lead: what to play next for *you* first, then
-    // recent listening, quick picks, smart playlists, and the chart.
-    contentLayout->addWidget(
-        makePersonalizedRow(QStringLiteral("Made for you"), &m_mixesSection, &m_mixesRow));
-    contentLayout->addWidget(makeReleaseRadarRow());
+    // Home shows only real data. Where the user has been leads (playlists
+    // and artists, then songs), followed by the mixes made from it.
+    contentLayout->addWidget(makeCardGrid(QString(), m_placesGrid));
     contentLayout->addWidget(makeLiveRecentRow());
-    contentLayout->addWidget(makeQuickPicks());
+    contentLayout->addWidget(
+        makePersonalizedRow(QStringLiteral("Your top mixes"), &m_mixesSection, &m_mixesRow));
+    contentLayout->addWidget(makeReleaseRadarRow());
+    contentLayout->addWidget(makeCardGrid(QStringLiteral("Quick picks"), m_quickPicksGrid));
     contentLayout->addWidget(makePersonalizedRow(QStringLiteral("Smart playlists"), &m_smartSection,
                                                  &m_smartRow));
     contentLayout->addWidget(makeCountryTopRow());
@@ -129,6 +130,19 @@ HomePage::HomePage(moodify::AppContext &context, QWidget *parent)
     contentLayout->addStretch(1);
     scroll->setWidget(content);
     root->addWidget(scroll, 1);
+
+    m_artists = new moodify::ArtistCatalog(
+        m_context.backend.network(),
+        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+            + QStringLiteral("/artist-catalog.json"),
+        this);
+    connect(m_artists, &moodify::ArtistCatalog::updated, this, [this] {
+        for (const moodify::ArtistFacts &facts : m_artists->facts())
+            m_context.trackRegistry.remember(facts.related);
+        refreshPlaces();
+        refreshTopMixes(moodify::gatherPersonalizationInputs(m_context));
+    });
+    connect(&m_context.localLibrary, &moodify::LocalLibrary::libraryChanged, this, &HomePage::refreshPlaces);
 
     // Release Radar follows both live new-release notifications and the
     // followed/saved artist sets.
@@ -235,6 +249,7 @@ HomePage::HomePage(moodify::AppContext &context, QWidget *parent)
                 });
     }
     refreshReleaseRadar();
+    refreshPlaces();
     refreshPersonalizedSections();
     updateSectionVisibility();
 }
@@ -245,44 +260,66 @@ void HomePage::showEvent(QShowEvent *event)
     refreshPersonalizedSections();
 }
 
-QWidget *HomePage::makeQuickPicks()
+QWidget *HomePage::makeCardGrid(const QString &title, CardGrid &grid)
 {
     auto *section = new QWidget(this);
     auto *layout = new QVBoxLayout(section);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(12);
 
-    auto *title = new QLabel(QStringLiteral("Quick picks"), section);
-    title->setObjectName(QStringLiteral("SectionTitle"));
-    layout->addWidget(title);
+    if (!title.isEmpty()) {
+        auto *heading = new QLabel(title, section);
+        heading->setObjectName(QStringLiteral("SectionTitle"));
+        layout->addWidget(heading);
+    }
 
-    m_quickPicksGrid = new QGridLayout;
-    m_quickPicksGrid->setContentsMargins(0, 0, 0, 0);
-    m_quickPicksGrid->setHorizontalSpacing(8);
-    m_quickPicksGrid->setVerticalSpacing(8);
-    layout->addLayout(m_quickPicksGrid);
+    grid.layout = new QGridLayout;
+    grid.layout->setContentsMargins(0, 0, 0, 0);
+    grid.layout->setHorizontalSpacing(kGridSpacing);
+    grid.layout->setVerticalSpacing(kGridSpacing);
+    layout->addLayout(grid.layout);
 
     section->hide();
-    m_quickPicksSection = section;
+    grid.section = section;
     m_sections.append({section, QStringLiteral("music")});
     return section;
 }
 
-void HomePage::refreshQuickPicks()
+void HomePage::clearCards(CardGrid &grid)
 {
-    if (!m_quickPicksGrid || !m_quickPicksSection)
-        return;
+    for (QWidget *card : std::as_const(grid.cards)) {
+        grid.layout->removeWidget(card);
+        discardCard(card);
+    }
+    grid.cards.clear();
+}
 
-    while (QLayoutItem *item = m_quickPicksGrid->takeAt(0)) {
-        if (QWidget *widget = item->widget()) {
-            // Deferred: a clicked card may still be inside its own
-            // mouseReleaseEvent stack when a rebuild runs.
-            widget->hide();
-            widget->deleteLater();
-        }
+void HomePage::clearRow(QHBoxLayout *row)
+{
+    while (QLayoutItem *item = row->takeAt(0)) {
+        if (QWidget *card = item->widget())
+            discardCard(card);
         delete item;
     }
-    m_quickPickCards.clear();
+}
+
+void HomePage::discardCard(QWidget *card)
+{
+    // Hiding the focused card would hand the focus to the next one, and
+    // the page would scroll there on its own.
+    card->clearFocus();
+    card->hide();
+    // Deferred: a clicked card may still be inside its own
+    // mouseReleaseEvent stack when a rebuild runs.
+    card->deleteLater();
+}
+
+void HomePage::refreshQuickPicks()
+{
+    if (!m_quickPicksGrid.section)
+        return;
+
+    clearCards(m_quickPicksGrid);
 
     // Pool = recently played + Top 50 chart tracks (de-duplicated), shown
     // in random order like Spotify's Quick picks. Refreshed whenever the
@@ -335,40 +372,38 @@ void HomePage::refreshQuickPicks()
         card.representative = track;
         card.kind = CardData::Song;
 
-        auto *cardWidget = new QuickPickCard(m_context, m_quickPicksSection);
+        auto *cardWidget = new QuickPickCard(m_context, m_quickPicksGrid.section);
         cardWidget->setData(card);
         connect(cardWidget, &QuickPickCard::activated, this, [this, card] { playCard(m_context, card); });
         connect(cardWidget, &QuickPickCard::playRequested, this, [this, card] { playCard(m_context, card); });
-        m_quickPickCards.append(cardWidget);
+        m_quickPicksGrid.cards.append(cardWidget);
     }
-    placeQuickPicks();
+    placeCards(m_quickPicksGrid);
 
-    setSectionHasContent(m_quickPicksSection, shown > 0);
+    setSectionHasContent(m_quickPicksGrid.section, shown > 0);
 }
 
-void HomePage::placeQuickPicks()
+void HomePage::placeCards(const CardGrid &grid)
 {
-    for (QWidget *card : std::as_const(m_quickPickCards))
-        m_quickPicksGrid->removeWidget(card);
-    for (int i = 0; i < m_quickPickCards.size(); ++i)
-        m_quickPicksGrid->addWidget(m_quickPickCards.at(i), i / m_quickPickColumns,
-                                    i % m_quickPickColumns);
+    for (QWidget *card : grid.cards)
+        grid.layout->removeWidget(card);
+    for (int i = 0; i < grid.cards.size(); ++i)
+        grid.layout->addWidget(grid.cards.at(i), i / m_gridColumns, i % m_gridColumns);
     for (int column = 0; column < 4; ++column)
-        m_quickPicksGrid->setColumnStretch(column, column < m_quickPickColumns ? 1 : 0);
+        grid.layout->setColumnStretch(column, column < m_gridColumns ? 1 : 0);
 }
 
 void HomePage::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
-    const int spacing = m_quickPicksGrid ? m_quickPicksGrid->horizontalSpacing() : 0;
-    const int fourWide = 4 * QuickPickCard::kMinWidth + 3 * spacing + kContentSideMargins
+    const int fourWide = 4 * QuickPickCard::kMinWidth + 3 * kGridSpacing + kContentSideMargins
                          + style()->pixelMetric(QStyle::PM_ScrollBarExtent);
     const int columns = width() >= fourWide ? 4 : 2;
-    if (columns == m_quickPickColumns)
+    if (columns == m_gridColumns)
         return;
-    m_quickPickColumns = columns;
-    if (m_quickPicksGrid)
-        placeQuickPicks();
+    m_gridColumns = columns;
+    placeCards(m_placesGrid);
+    placeCards(m_quickPicksGrid);
 }
 
 QWidget *HomePage::makeLiveRecentRow()
@@ -378,7 +413,7 @@ QWidget *HomePage::makeLiveRecentRow()
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(10);
 
-    auto *title = new QLabel(QStringLiteral("Recently played"), section);
+    auto *title = new QLabel(QStringLiteral("Jump back in"), section);
     title->setObjectName(QStringLiteral("SectionTitle"));
     layout->addWidget(title);
 
@@ -408,13 +443,7 @@ void HomePage::setRecentTracks(const QVector<Track> &tracks)
     if (!m_liveRecentRow || !m_liveRecentSection)
         return;
 
-    while (QLayoutItem *item = m_liveRecentRow->takeAt(0)) {
-        if (QWidget *widget = item->widget()) {
-            widget->hide();
-            widget->deleteLater();
-        }
-        delete item;
-    }
+    clearRow(m_liveRecentRow);
 
     const moodify::RadioPreferences tastePrefs = tastePreferences();
     int shown = 0;
@@ -444,6 +473,7 @@ void HomePage::setRecentTracks(const QVector<Track> &tracks)
     }
     m_liveRecentRow->addStretch(1);
     setSectionHasContent(m_liveRecentSection, shown > 0);
+    refreshPlaces();
     refreshQuickPicks();
 }
 
@@ -485,13 +515,7 @@ void HomePage::setChartTracks(const QList<moodify::ChartTrack> &tracks,
     if (!m_countryRow || !m_countrySection)
         return;
 
-    while (QLayoutItem *item = m_countryRow->takeAt(0)) {
-        if (QWidget *widget = item->widget()) {
-            widget->hide();
-            widget->deleteLater();
-        }
-        delete item;
-    }
+    clearRow(m_countryRow);
 
     if (m_countryTitle) {
         const QString label = country.trimmed().isEmpty()
@@ -607,13 +631,7 @@ void HomePage::refreshReleaseRadar()
     const QVector<moodify::ReleaseRadarItem> items = moodify::buildReleaseRadar(
         m_context.savedLibrary.artists(), m_context.savedLibrary.albums(), candidates);
 
-    while (QLayoutItem *layoutItem = m_radarRow->takeAt(0)) {
-        if (QWidget *widget = layoutItem->widget()) {
-            widget->hide();
-            widget->deleteLater();
-        }
-        delete layoutItem;
-    }
+    clearRow(m_radarRow);
 
     for (const moodify::ReleaseRadarItem &item : items) {
         Track representative;
@@ -715,11 +733,7 @@ void HomePage::refreshPersonalizedSections()
     const bool discoverStale = !storedDiscover
         || moodify::personalMixIsStale(storedDiscover->kind, storedDiscover->generatedAt, now);
 
-    struct RenderItem {
-        QString name;
-        QVector<Track> tracks;
-    };
-    QVector<RenderItem> mixes;
+    m_generatedMixes.clear();
     const auto resolveGenerated = [&](const moodify::GeneratedPlaylist &generated) {
         const moodify::SmartPlaylist *existing = findStored(generated.name, generated.kind);
         if (existing && !moodify::personalMixIsStale(generated.kind, existing->generatedAt, now))
@@ -728,11 +742,12 @@ void HomePage::refreshPersonalizedSections()
                                                  generated.tracks, now);
         return generated.tracks;
     };
-    mixes.append({QStringLiteral("Discover Weekly"),
-                  resolveGenerated(moodify::buildDiscoverWeekly(inputs))});
-    mixes.append({QStringLiteral("Daily Mix"), resolveGenerated(moodify::buildDailyMix(inputs))});
-    mixes.append({moodify::daylistName(hour),
-                  resolveGenerated(moodify::buildDaylist(inputs, hour))});
+    m_generatedMixes.append({QStringLiteral("Discover Weekly"),
+                             resolveGenerated(moodify::buildDiscoverWeekly(inputs))});
+    m_generatedMixes.append(
+        {QStringLiteral("Daily Mix"), resolveGenerated(moodify::buildDailyMix(inputs))});
+    m_generatedMixes.append({moodify::daylistName(hour),
+                             resolveGenerated(moodify::buildDaylist(inputs, hour))});
 
     struct Preset {
         QString name;
@@ -743,7 +758,7 @@ void HomePage::refreshPersonalizedSections()
         {QStringLiteral("Rediscover Forgotten Favorites"), {30, 14, 0, false}},
         {QStringLiteral("Liked & Rarely Played"), {0, 30, 0, true}},
     };
-    QVector<RenderItem> smart;
+    QVector<NamedMix> smart;
     for (const Preset &preset : presets) {
         moodify::GeneratedPlaylist generated;
         generated.name = preset.name;
@@ -754,16 +769,10 @@ void HomePage::refreshPersonalizedSections()
     }
 
     const auto renderRow = [this](QWidget *section, QHBoxLayout *row,
-                                  const QVector<RenderItem> &items) {
-        while (QLayoutItem *layoutItem = row->takeAt(0)) {
-            if (QWidget *widget = layoutItem->widget()) {
-                widget->hide();
-                widget->deleteLater();
-            }
-            delete layoutItem;
-        }
+                                  const QVector<NamedMix> &items) {
+        clearRow(row);
         int shown = 0;
-        for (const RenderItem &item : items) {
+        for (const NamedMix &item : items) {
             if (item.tracks.isEmpty())
                 continue;
             Track representative = item.tracks.first();
@@ -796,7 +805,7 @@ void HomePage::refreshPersonalizedSections()
         setSectionHasContent(section, shown > 0);
     };
 
-    renderRow(m_mixesSection, m_mixesRow, mixes);
+    refreshTopMixes(inputs);
     renderRow(m_smartSection, m_smartRow, smart);
     m_personalizedBuilt = true;
 

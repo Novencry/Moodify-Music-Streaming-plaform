@@ -423,8 +423,8 @@ Redirect URI: http://127.0.0.1:8888/callback</translation>
         </message>
         <message>
             <location filename="../src/pages/SettingsPage.cpp" line="497" />
-            <source>Show advanced settings such as local server URLs, API keys and client IDs</source>
-            <translation>Ipakita ang advanced nga mga setting sama sa local server URLs, API keys ug client IDs</translation>
+            <source>Show the Discord bot and advanced settings such as local server URLs, API keys and client IDs</source>
+            <translation>Ipakita ang Discord bot ug advanced nga mga setting sama sa local server URLs, API keys ug client IDs</translation>
         </message>
         <message>
             <location filename="../src/pages/SettingsPage.cpp" line="507" />

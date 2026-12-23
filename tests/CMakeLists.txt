@@ -114,6 +114,9 @@ moodify_add_test(dspengine SOURCES tst_dspengine.cpp)
 # old-format file compatibility (AppData redirected via test mode).
 moodify_add_test(spotifymatches SOURCES tst_spotifymatches.cpp)
 
+# Artist page data: Deezer artist/top/albums parsing and Wikipedia page pick.
+moodify_add_test(deezerartist SOURCES tst_deezerartist.cpp)
+
 # Search page Artists row: channel-name cleaning and artist derivation.
 moodify_add_test(searchartists SOURCES tst_searchartists.cpp)
 
@@ -186,3 +189,9 @@ moodify_add_test(discordauth SOURCES tst_discordauth.cpp)
 # Updater-managed tool copies: %LOCALAPPDATA%\Moodify\tools wins in both
 # the yt-dlp and FFmpeg resolvers (env/PATH/legacy copies stay behind it).
 moodify_add_test(bundledtools SOURCES tst_bundledtools.cpp)
+
+# Library sidebar and side panels in the real MainWindow (offscreen).
+moodify_add_test(librarysidebar SOURCES tst_librarysidebar.cpp OFFSCREEN SQLITE)
+
+# The Discord bot is reachable in developer mode only (real Settings and menus).
+moodify_add_test(developermode SOURCES tst_developermode.cpp OFFSCREEN SQLITE)

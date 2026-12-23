@@ -1,6 +1,8 @@
 #include "LocalLibrary.h"
 #include "PersonalMixes.h"
 #include "RecommendationClient.h"
+#include "TopMixes.h"
+#include "ArtistCatalog.h"
 #include "WrappedStats.h"
 
 #include <QJsonDocument>
@@ -195,6 +197,65 @@ private slots:
         QCOMPARE(songs.first().durationSec, 203);
         QCOMPARE(songs.first().genre, QStringLiteral("Pop"));
         QVERIFY(songs.first().artworkUrl.contains(QStringLiteral("600x600bb.jpg")));
+    }
+
+    void leadArtistOfACredit()
+    {
+        QCOMPARE(leadArtist(QStringLiteral("Dave,\u00a0Central Cee")), QStringLiteral("Dave"));
+        QCOMPARE(leadArtist(QStringLiteral("Tyler, The Creator")), QStringLiteral("Tyler, The Creator"));
+        QCOMPARE(leadArtist(QStringLiteral("Tyler, The Creator, Kali Uchis")), QStringLiteral("Tyler, The Creator"));
+        QCOMPARE(leadArtist(QStringLiteral("Laufey")), QStringLiteral("Laufey"));
+    }
+
+    void topMixesFollowListening()
+    {
+        PersonalizationInputs inputs;
+        QHash<QString, ArtistFacts> facts;
+        const QStringList artists{QStringLiteral("Drake"), QStringLiteral("SZA"), QStringLiteral("Future"),
+                                  QStringLiteral("Kehlani")};
+        for (int a = 0; a < artists.size(); ++a) {
+            const QString &artist = artists.at(a);
+            for (int i = 0; i < 6; ++i)
+                inputs.topTracks30d.append(
+                    topOf(makeTrack(QStringLiteral("%1 %2").arg(artist).arg(i), artist), 10 - a, 900, kNow));
+            ArtistFacts &fact = facts[artistKey(artist)];
+            fact.genre = a % 2 ? QStringLiteral("R&B/Soul") : QStringLiteral("Hip-Hop/Rap");
+            for (int i = 0; i < 6; ++i)
+                fact.related.append(makeTrack(QStringLiteral("Near %1 %2").arg(artist).arg(i),
+                                              QStringLiteral("Similar %1").arg(i)));
+        }
+        inputs.catalogTracks = {makeTrack(QStringLiteral("Demo"), QStringLiteral("Drake"))};
+        inputs.prefs.hiddenTrackKeys.insert(QStringLiteral("Drake|Drake 0"));
+
+        const QVector<TopMix> mixes = buildTopMixes(inputs, facts, 2);
+        QStringList titles;
+        for (const TopMix &mix : mixes)
+            titles.append(mix.title);
+        QCOMPARE(titles, (QStringList{QStringLiteral("Drake Mix"), QStringLiteral("SZA Mix"),
+                                      QStringLiteral("Hip Hop Mix"), QStringLiteral("R&B Mix")}));
+        // A genre mix shows an artist who is not on a cover yet.
+        QCOMPARE(mixes.at(2).artist, QStringLiteral("Future"));
+
+        const QVector<Track> drake = mixes.first().tracks;
+        QCOMPARE(drake.first().artist, QStringLiteral("Drake"));
+        QVERIFY(drake.at(1).artist != QStringLiteral("Drake"));
+        QVERIFY(containsKey(drake, QStringLiteral("Similar 0|Near Drake 0")));
+        QVERIFY(!containsKey(drake, QStringLiteral("Drake|Drake 0"))); // hidden by the listener
+        for (const TopMix &mix : mixes)
+            QVERIFY(!containsKey(mix.tracks, QStringLiteral("Drake|Demo")));
+        QVERIFY(mixArtistsLine(drake, QStringLiteral("Drake")).endsWith(QStringLiteral(" and more")));
+        QVERIFY(!mixArtistsLine(drake, QStringLiteral("Drake")).contains(QStringLiteral("Drake")));
+
+        // Nothing known and nothing looked up: no mixes rather than thin ones.
+        QVERIFY(buildTopMixes({}, {}).isEmpty());
+    }
+
+    void artistGenreComesFromTheExactArtist()
+    {
+        const QByteArray reply = R"({"results":[{"artistName":"Drake Bell","primaryGenreName":"Pop"},
+            {"artistName":"drake","primaryGenreName":"Hip-Hop/Rap"}]})";
+        QCOMPARE(ArtistCatalog::parseGenre(reply, QStringLiteral("Drake")), QStringLiteral("Hip-Hop/Rap"));
+        QCOMPARE(ArtistCatalog::parseGenre(reply, QStringLiteral("SZA")), QString());
     }
 
     void wrappedAggregatesGenres()

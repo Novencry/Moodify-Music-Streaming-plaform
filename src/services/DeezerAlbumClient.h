@@ -24,6 +24,10 @@ public:
     explicit DeezerAlbumClient(QNetworkAccessManager *network, QObject *parent = nullptr);
 
     void fetchAlbumTracks(const QString &albumTitle, const QString &artistHint);
+    // Same result signals, for a release whose Deezer id is known (the
+    // artist page's discography): no title search, so no wrong edition.
+    void fetchAlbumById(const QString &albumId, const QString &albumTitle,
+                        const QString &artistHint);
 
     // Free, keyless track search (/search/track) — a fallback source
     // for pages that have no Spotify results. Results carry no audio
@@ -44,6 +48,9 @@ signals:
     void trackSearchFailed(const QString &error);
 
 private:
+    // Resets per-fetch state and cancels the running fetch; returns the
+    // new fetch's generation.
+    quint64 beginFetch(const QString &albumTitle, const QString &artistHint);
     void requestSearch(const QString &term, quint64 generation);
     void onSearchReply(QNetworkReply *reply);
     void onAlbumReply(QNetworkReply *reply);

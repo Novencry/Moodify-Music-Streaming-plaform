@@ -469,11 +469,11 @@ bool PlayerController::isLiked(const Track &track) const
     return m_liked.contains(trackKey(track));
 }
 
-void PlayerController::playTrack(const Track &track, const QVector<Track> &context)
+void PlayerController::playTrack(const Track &track, const QVector<Track> &context, int contextIndex)
 {
-    if (m_playInterceptor && m_playInterceptor(track, context))
+    if (m_playInterceptor && m_playInterceptor(track, context, contextIndex))
         return;
-    const int index = m_playback.locateTrack(track, context);
+    const int index = m_playback.locateTrack(track, context, contextIndex);
     qInfo() << "Play track" << track.title << "index" << index;
     m_playback.setCurrentIndex(index);
 

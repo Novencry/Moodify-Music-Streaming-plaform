@@ -5,6 +5,8 @@
 #include "CardActions.h"
 #include "CardFactory.h"
 #include "CoverWidget.h"
+#include "DeezerAlbumClient.h"
+#include "DeezerArtistClient.h"
 #include "MediaCardWidget.h"
 #include "Navigation.h"
 #include "PlayerController.h"
@@ -79,6 +81,13 @@ public:
     }
 
     const QPixmap &bannerPixmap() const { return m_banner; }
+
+    // Shown under the name when there is no monthly-listener figure.
+    void setStats(const QString &stats)
+    {
+        m_stats = stats;
+        update();
+    }
 
 private:
 
@@ -280,6 +289,9 @@ protected:
             }
             painter.drawText(QRect(left, listenersY, width() - 48, 20),
                              Qt::AlignLeft | Qt::AlignVCenter, m_listenersCache);
+        } else if (!m_stats.isEmpty()) {
+            painter.drawText(QRect(left, listenersY, width() - 48, 20),
+                             Qt::AlignLeft | Qt::AlignVCenter, m_stats);
         }
     }
 
@@ -296,7 +308,29 @@ private:
     QString m_nameCache;
     int m_nameCacheWidth = -1;
     QString m_listenersCache;
+    QString m_stats;
 };
+
+QString releaseTypeName(moodify::ArtistRelease::Type type)
+{
+    switch (type) {
+    case moodify::ArtistRelease::Single:
+        return ArtistPage::tr("Single");
+    case moodify::ArtistRelease::Ep:
+        return ArtistPage::tr("EP");
+    case moodify::ArtistRelease::Compilation:
+        return ArtistPage::tr("Compilation");
+    case moodify::ArtistRelease::Album:
+        break;
+    }
+    return ArtistPage::tr("Album");
+}
+
+QColor seededColor(const QString &key, int divisor, int saturation, int value)
+{
+    const uint seed = uint(qHash(key));
+    return QColor::fromHsv(int((seed / uint(divisor)) % 360), saturation, value);
+}
 
 class ClickableFrame : public QFrame
 {
@@ -361,6 +395,7 @@ ArtistPage::ArtistPage(moodify::AppContext &context, const ArtistInfo &artist,
                 m_aboutAvatar->setCover(pixmap);
         });
     contentLayout->addWidget(banner);
+    m_banner = banner;
 
     auto *actions = new QWidget(content);
     auto *actionLayout = new QHBoxLayout(actions);
@@ -398,16 +433,19 @@ ArtistPage::ArtistPage(moodify::AppContext &context, const ArtistInfo &artist,
     auto *popularTitle = new QLabel(QStringLiteral("Popular"), popular);
     popularTitle->setObjectName(QStringLiteral("SectionTitle"));
     popularLayout->addWidget(popularTitle);
-    for (int i = 0; i < qMin(5, m_artistTracks.size()); ++i) {
-        const Track track = m_artistTracks.at(i);
-        auto *row = new TrackRowWidget(m_context, popular);
-        row->setTrack(track, i + 1, true, true);
-        connect(row, &TrackRowWidget::playRequested, this, [this](const Track &selected) {
-            m_context.playerController.playTrack(selected, m_artistTracks);
-        });
-        popularLayout->addWidget(row);
-    }
+    m_popularRows = new QVBoxLayout;
+    m_popularRows->setSpacing(4);
+    popularLayout->addLayout(m_popularRows);
+    m_seeMore = new QPushButton(popular);
+    m_seeMore->setObjectName(QStringLiteral("TextButton"));
+    m_seeMore->setCursor(Qt::PointingHandCursor);
+    connect(m_seeMore, &QPushButton::clicked, this, [this] {
+        m_popularExpanded = !m_popularExpanded;
+        rebuildPopular();
+    });
+    popularLayout->addWidget(m_seeMore, 0, Qt::AlignLeft);
     contentLayout->addWidget(popular);
+    rebuildPopular();
 
 
     auto *discography = new QWidget(content);
@@ -447,6 +485,22 @@ ArtistPage::ArtistPage(moodify::AppContext &context, const ArtistInfo &artist,
     discoLayout->addWidget(m_gridContainer);
     contentLayout->addWidget(discography);
 
+    m_relatedSection = new QWidget(content);
+    auto *relatedLayout = new QVBoxLayout(m_relatedSection);
+    relatedLayout->setContentsMargins(24, 10, 24, 16);
+    relatedLayout->setSpacing(12);
+    auto *relatedTitle = new QLabel(tr("Fans also like"), m_relatedSection);
+    relatedTitle->setObjectName(QStringLiteral("SectionTitle"));
+    relatedLayout->addWidget(relatedTitle);
+    auto *relatedGrid = new QWidget(m_relatedSection);
+    m_relatedGrid = new QGridLayout(relatedGrid);
+    m_relatedGrid->setContentsMargins(0, 4, 0, 0);
+    m_relatedGrid->setHorizontalSpacing(12);
+    m_relatedGrid->setVerticalSpacing(12);
+    relatedLayout->addWidget(relatedGrid);
+    m_relatedSection->hide();
+    contentLayout->addWidget(m_relatedSection);
+
 
     auto *aboutWrapper = new QWidget(content);
     auto *aboutWrapperLayout = new QHBoxLayout(aboutWrapper);
@@ -469,10 +523,14 @@ ArtistPage::ArtistPage(moodify::AppContext &context, const ArtistInfo &artist,
     aboutText->setSpacing(4);
     auto *aboutTitle = new QLabel(QStringLiteral("About"), about);
     aboutTitle->setFont(Theme::font(17, QFont::Bold));
-    auto *bio = new QLabel(m_artist.bio, about);
+    auto *bio = new QLabel(m_artist.bio.isEmpty() ? tr("No biography available.") : m_artist.bio,
+                           about);
     bio->setObjectName(QStringLiteral("MutedLabel"));
+    // Wikipedia text: never let it be read as markup.
+    bio->setTextFormat(Qt::PlainText);
     bio->setWordWrap(true);
     bio->setMaximumWidth(720);
+    m_bio = bio;
     auto *readMore = new QLabel(QStringLiteral("Read more"), about);
     readMore->setObjectName(QStringLiteral("AccentLink"));
     aboutText->addWidget(aboutTitle);
@@ -522,6 +580,101 @@ ArtistPage::ArtistPage(moodify::AppContext &context, const ArtistInfo &artist,
     moreButton->setPopupMode(QToolButton::InstantPopup);
 
     rebuildDiscography(0);
+
+    // Sample-data artists are complete already; everyone else is filled
+    // from Deezer (top tracks, releases, related) and Wikipedia (bio).
+    if (m_context.sampleData.artistByName(m_artist.name))
+        return;
+    auto *client = new DeezerArtistClient(m_context.backend.network(), this);
+    connect(client, &DeezerArtistClient::artistFound, this, [this](qint64 fans) {
+        if (fans > 0 && m_artist.monthlyListeners <= 0)
+            static_cast<ArtistBanner *>(m_banner)->setStats(
+                tr("%1 fans").arg(QLocale(QLocale::English).toString(fans)));
+    });
+    connect(client, &DeezerArtistClient::topTracksLoaded, this,
+            [this](const QVector<Track> &tracks) {
+                m_context.trackRegistry.remember(tracks);
+                m_artistTracks = tracks;
+                rebuildPopular();
+            });
+    connect(client, &DeezerArtistClient::releasesLoaded, this,
+            [this](const QVector<ArtistRelease> &releases) {
+                m_releases = releases;
+                rebuildDiscography(m_filter);
+            });
+    connect(client, &DeezerArtistClient::relatedLoaded, this, &ArtistPage::showRelated);
+    connect(client, &DeezerArtistClient::bioLoaded, this, [this](const QString &bio) {
+        m_artist.bio = bio;
+        m_bio->setText(bio);
+    });
+    client->fetch(m_artist.name);
+}
+
+void ArtistPage::rebuildPopular()
+{
+    while (QLayoutItem *item = m_popularRows->takeAt(0)) {
+        delete item->widget();
+        delete item;
+    }
+    const int shown = qMin(m_popularExpanded ? 10 : 5, int(m_artistTracks.size()));
+    for (int i = 0; i < shown; ++i) {
+        const Track &track = m_artistTracks.at(i);
+        auto *row = new TrackRowWidget(m_context, m_popularRows->parentWidget());
+        // Only sample data carries play counts; elsewhere the length.
+        row->setTrack(track, i + 1, true, track.playCount > 0);
+        connect(row, &TrackRowWidget::playRequested, this, [this](const Track &selected) {
+            m_context.playerController.playTrack(selected, m_artistTracks);
+        });
+        m_popularRows->addWidget(row);
+    }
+    m_seeMore->setVisible(m_artistTracks.size() > 5);
+    m_seeMore->setText(m_popularExpanded ? tr("Show less") : tr("See more"));
+}
+
+void ArtistPage::showRelated(const QVector<RelatedArtist> &artists)
+{
+    QWidget *grid = m_relatedGrid->parentWidget();
+    for (int i = 0; i < qMin(8, int(artists.size())); ++i) {
+        const RelatedArtist &artist = artists.at(i);
+        CardData data;
+        data.title = artist.name;
+        data.subtitle = tr("Artist");
+        data.kind = CardData::Artist;
+        data.circular = true;
+        data.coverKey = QStringLiteral("deezer-artist:") + artist.name;
+        data.color1 = seededColor(data.coverKey, 1, 150, 190);
+        data.color2 = seededColor(data.coverKey, 7, 170, 110);
+        // No title: the card is the artist, not a song (see MediaCardWidget).
+        data.representative.artist = artist.name;
+        data.representative.coverKey = data.coverKey;
+        data.representative.artworkUrl = artist.pictureUrl;
+        auto *card = new MediaCardWidget(m_context, grid);
+        card->setData(data);
+        connect(card, &MediaCardWidget::activated, this, [this, data] { openCard(m_context, data); });
+        connect(card, &MediaCardWidget::playRequested, this, [this, name = artist.name] {
+            m_context.playerController.startRadioForArtist(name);
+        });
+        m_relatedGrid->addWidget(card, i / 4, i % 4);
+    }
+    for (int column = 0; column < 4; ++column)
+        m_relatedGrid->setColumnStretch(column, 1);
+    m_relatedSection->show();
+}
+
+void ArtistPage::playRelease(const ArtistRelease &release)
+{
+    if (!m_releaseTracks) {
+        m_releaseTracks = new DeezerAlbumClient(m_context.backend.network(), this);
+        connect(m_releaseTracks, &DeezerAlbumClient::albumTracksLoaded, this,
+                [this](const QString &title, const QString &, const QVector<Track> &tracks) {
+                    if (title != m_releaseToPlay || tracks.isEmpty())
+                        return;
+                    m_context.trackRegistry.remember(tracks);
+                    m_context.playerController.playTrack(tracks.first(), tracks);
+                });
+    }
+    m_releaseToPlay = release.title;
+    m_releaseTracks->fetchAlbumById(release.deezerId, release.title, m_artist.name);
 }
 
 void ArtistPage::rebuildDiscography(int filter)
@@ -532,6 +685,61 @@ void ArtistPage::rebuildDiscography(int filter)
         if (QWidget *widget = item->widget())
             delete widget;
         delete item;
+    }
+    m_filter = filter;
+
+    if (!m_releases.isEmpty()) {
+        QVector<ArtistRelease> shown;
+        if (filter == 0) {
+            shown = DeezerArtistClient::popularReleases(m_releases, 8);
+        } else {
+            for (const ArtistRelease &release : std::as_const(m_releases)) {
+                const bool album = release.type == ArtistRelease::Album;
+                const bool single = release.type == ArtistRelease::Single
+                    || release.type == ArtistRelease::Ep;
+                if ((filter == 1 && album) || (filter == 2 && single))
+                    shown.append(release);
+            }
+        }
+        if (shown.size() > 40)
+            shown.resize(40);
+        const QString newestId = m_releases.first().deezerId;
+        for (int i = 0; i < shown.size(); ++i) {
+            const ArtistRelease release = shown.at(i);
+            CardData data;
+            data.title = release.title;
+            const QString when = release.deezerId == newestId ? tr("Latest Release")
+                                 : release.year() > 0       ? QString::number(release.year())
+                                                            : QString();
+            data.subtitle = when.isEmpty()
+                                ? releaseTypeName(release.type)
+                                : QStringLiteral("%1 • %2").arg(when, releaseTypeName(release.type));
+            data.kind = CardData::Album;
+            data.coverKey = QStringLiteral("deezer-album:") + release.deezerId;
+            data.color1 = seededColor(data.coverKey, 1, 150, 190);
+            data.color2 = seededColor(data.coverKey, 7, 170, 110);
+            data.representative.artist = m_artist.name;
+            data.representative.album = release.title;
+            data.representative.coverKey = data.coverKey;
+            data.representative.artworkUrl = release.coverUrl;
+            auto *card = new MediaCardWidget(m_context, m_gridContainer);
+            card->setData(data);
+            connect(card, &MediaCardWidget::activated, this, [this, release] {
+                emit m_context.navigation.openDeezerAlbumRequested(release.title, m_artist.name,
+                                                                   release.deezerId);
+            });
+            connect(card, &MediaCardWidget::playRequested, this,
+                    [this, release] { playRelease(release); });
+            m_grid->addWidget(card, i / 4, i % 4);
+        }
+        if (shown.isEmpty()) {
+            auto *empty = new QLabel(tr("No releases yet."), m_gridContainer);
+            empty->setObjectName(QStringLiteral("MutedLabel"));
+            m_grid->addWidget(empty, 0, 0);
+        }
+        for (int column = 0; column < 4; ++column)
+            m_grid->setColumnStretch(column, 1);
+        return;
     }
 
 

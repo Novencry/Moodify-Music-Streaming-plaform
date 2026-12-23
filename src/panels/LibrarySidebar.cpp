@@ -40,15 +40,22 @@
 #include <QScreen>
 #include <QScrollBar>
 #include <QPushButton>
+#include <QSettings>
+#include <QSignalBlocker>
 #include <QSplitter>
 #include <QStyledItemDelegate>
 #include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <utility>
 
 using namespace moodify;
 using namespace moodify::detail;
+
+namespace {
+const QString kSortKey = QStringLiteral("moodify/library/sort");
+}
 
 LibrarySidebar::LibrarySidebar(moodify::AppContext &context, QWidget *parent)
     : QFrame(parent)
@@ -58,7 +65,7 @@ LibrarySidebar::LibrarySidebar(moodify::AppContext &context, QWidget *parent)
     // Required for the QSS sanded-glass background to paint at all.
     setAttribute(Qt::WA_StyledBackground);
     // (sanded-glass background comes from the app stylesheet)
-    setMinimumWidth(220);
+    setMinimumWidth(kMinWidth);
     setMaximumWidth(420);
     setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
 
@@ -138,7 +145,9 @@ LibrarySidebar::LibrarySidebar(moodify::AppContext &context, QWidget *parent)
     m_search->setClearButtonEnabled(true);
     m_sort = new QComboBox(m_content);
     m_sort->addItems({QStringLiteral("Recents"), QStringLiteral("Recently Added"),
-                      QStringLiteral("Alphabetical")});
+                      QStringLiteral("Alphabetical"), tr("Custom")});
+    m_sort->setCurrentIndex(
+        qBound(0, QSettings().value(kSortKey).toInt(), m_sort->count() - 1));
     m_sort->setFixedWidth(112);
     searchRow->addWidget(m_search, 1);
     searchRow->addWidget(m_sort);
@@ -151,6 +160,13 @@ LibrarySidebar::LibrarySidebar(moodify::AppContext &context, QWidget *parent)
     m_list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     m_list->setFrameShape(QFrame::NoFrame);
     m_list->setSpacing(0);
+    m_list->setDragDropMode(QAbstractItemView::InternalMove);
+    m_list->setDefaultDropAction(Qt::MoveAction);
+    m_list->setDragDropOverwriteMode(false);
+    connect(m_list->model(), &QAbstractItemModel::rowsMoved, this,
+            [this](const QModelIndex &, int start, int, const QModelIndex &, int row) {
+                onRowMoved(row > start ? row - 1 : row);
+            });
     contentLayout->addWidget(m_list, 1);
 
     // Footer create row (reference-style "+ Create playlist").
@@ -207,7 +223,10 @@ LibrarySidebar::LibrarySidebar(moodify::AppContext &context, QWidget *parent)
         showCreateMenu(railAdd);
     });
     connect(m_search, &QLineEdit::textChanged, this, &LibrarySidebar::rebuildList);
-    connect(m_sort, &QComboBox::currentIndexChanged, this, &LibrarySidebar::rebuildList);
+    connect(m_sort, &QComboBox::currentIndexChanged, this, [this](int mode) {
+        QSettings().setValue(kSortKey, mode);
+        rebuildList();
+    });
     // Folders rename inline in the row (same as playlist titles in the
     // playlist header): double-click a folder to edit its name.
     connect(m_list, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem *item) {
@@ -221,6 +240,12 @@ LibrarySidebar::LibrarySidebar(moodify::AppContext &context, QWidget *parent)
             emit openLikedSongsRequested();
         else if (kind == QLatin1String("downloaded"))
             emit openDownloadedRequested();
+        else if (kind == QLatin1String("dj-mix")) {
+            // The second click of a double-click is not another mix.
+            if (!m_djMixClock.isValid() || m_djMixClock.elapsed() > QApplication::doubleClickInterval())
+                emit playDjMixRequested();
+            m_djMixClock.start();
+        }
         else if (kind == QLatin1String("podcasts"))
             emit openPodcastsRequested();
         else if (kind == QLatin1String("spotify-liked"))
@@ -343,16 +368,9 @@ void LibrarySidebar::populateItems()
     m_items.append({QStringLiteral("Liked Songs"), QStringLiteral("Playlist"),
                     QStringLiteral("Liked Songs"), QColor("#1DB954"), QColor("#14532D"),
                     QStringLiteral("liked"), -1, true, false});
-    // Placeholder subtitle; reloadLocalPlaylists() (called right after
-    // populateItems() in the ctor, and on every library change) fills in
-    // the real downloaded count and offline indicator.
-    m_items.append({QStringLiteral("Downloaded"), QStringLiteral("Downloaded"),
-                    QStringLiteral("Downloaded"), QColor("#2563EB"), QColor("#172554"),
-                    QStringLiteral("downloaded"), -1, true, false});
-    m_items.append({QStringLiteral("Podcasts"), QStringLiteral("RSS subscriptions"),
-                    QStringLiteral("Podcasts"), QColor("#7C3AED"), QColor("#2E1065"),
-                    QStringLiteral("podcasts"), -1, true, false});
-
+    m_items.append({tr("DJ Mix"), tr("New suggestions every time"),
+                    QStringLiteral("DJ Mix"), QColor("#DB2777"), QColor("#4C1D95"),
+                    QStringLiteral("dj-mix"), -1, true, false});
 }
 
 void LibrarySidebar::relayoutChips()
@@ -512,13 +530,28 @@ void LibrarySidebar::contextMenuEvent(QContextMenuEvent *event)
     if (m_list)
         item = m_list->itemAt(m_list->viewport()->mapFrom(this, event->pos()));
 
-    if (item && item->data(KindRole) == QLatin1String("local-folder")) {
+    if (!item) {
+        QFrame::contextMenuEvent(event);
+        return;
+    }
+    const QString key = item->data(KeyRole).toString();
+    const bool pinned = item->data(PinRole).toBool();
+    const auto addPinAction = [this, key, pinned](QMenu &menu) {
+        QAction *action = menu.addAction(pinned ? tr("Unpin") : tr("Pin to top"));
+        connect(action, &QAction::triggered, this, [this, key, pinned] {
+            m_order.setPinned(key, !pinned);
+            rebuildListInPlace();
+        });
+    };
+
+    if (item->data(KindRole) == QLatin1String("local-folder")) {
         const int folderId = item->data(FolderIdRole).toInt();
         const bool expanded = m_expandedFolders.contains(folderId);
 
         QMenu menu(this);
         QAction *toggleAction = menu.addAction(expanded ? QStringLiteral("Collapse folder")
                                                          : QStringLiteral("Expand folder"));
+        addPinAction(menu);
         menu.addSeparator();
         QAction *deleteAction = menu.addAction(tr("Delete folder"));
 
@@ -539,13 +572,14 @@ void LibrarySidebar::contextMenuEvent(QContextMenuEvent *event)
         return;
     }
 
-    if (item && item->data(KindRole) == QLatin1String("local-playlist")) {
+    if (item->data(KindRole) == QLatin1String("local-playlist")) {
         const int playlistId = item->data(RemoteIdRole).toString().toInt();
 
         // Renaming lives only in the playlist header (inline editor);
         // there is intentionally no rename action here.
         QMenu menu(this);
         QAction *openAction = menu.addAction(tr("Open"));
+        addPinAction(menu);
 
         QMenu *moveMenu = menu.addMenu(tr("Move to folder"));
         QAction *noneAction = moveMenu->addAction(tr("None"));
@@ -591,7 +625,10 @@ void LibrarySidebar::contextMenuEvent(QContextMenuEvent *event)
         return;
     }
 
-    QFrame::contextMenuEvent(event);
+    QMenu menu(this);
+    addPinAction(menu);
+    menu.exec(event->globalPos());
+    event->accept();
 }
 
 void LibrarySidebar::applyFilterState()
@@ -617,6 +654,7 @@ void LibrarySidebar::rebuildList()
 
 
         kinds << QStringLiteral("playlist") << QStringLiteral("liked")
+              << QStringLiteral("dj-mix")
               << QStringLiteral("spotify-liked") << QStringLiteral("spotify")
               << QStringLiteral("youtube-liked")
               << QStringLiteral("saved-playlist") << QStringLiteral("local-playlist")
@@ -626,15 +664,17 @@ void LibrarySidebar::rebuildList()
     if (m_albumsChip->isChecked())
         kinds << QStringLiteral("album") << QStringLiteral("saved-album");
     if (m_podcastsChip->isChecked())
-        kinds << QStringLiteral("podcast");
+        kinds << QStringLiteral("podcasts");
 
     const QString search = m_search ? m_search->text().trimmed() : QString();
     QVector<ItemData> filtered;
-    for (const ItemData &item : m_items) {
+    for (const ItemData &item : pinnedItems()) {
         if (!kinds.isEmpty() && !kinds.contains(item.kind))
             continue;
-        if (item.kind == QLatin1String("local-playlist") && item.folderId > 0
-            && search.isEmpty() && !m_expandedFolders.contains(item.folderId))
+        // Nothing in there yet: only shown when asked for.
+        if (item.isEmpty && !item.pinned && kinds.isEmpty() && search.isEmpty())
+            continue;
+        if (item.isInFolder() && search.isEmpty() && !m_expandedFolders.contains(item.folderId))
             continue;
         if (!search.isEmpty()
             && !item.title.contains(search, Qt::CaseInsensitive)
@@ -643,58 +683,8 @@ void LibrarySidebar::rebuildList()
         filtered.append(item);
     }
 
-    // Folder children stay directly after their folder: only top-level
-    // entries (including children whose folder is filtered out) are sorted.
-    QSet<int> shownFolders;
-    for (const ItemData &item : filtered) {
-        if (item.kind == QLatin1String("local-folder"))
-            shownFolders.insert(item.folderId);
-    }
-    QVector<ItemData> topLevel;
-    QHash<int, QVector<ItemData>> folderChildren;
-    for (const ItemData &item : filtered) {
-        if (item.kind == QLatin1String("local-playlist") && shownFolders.contains(item.folderId))
-            folderChildren[item.folderId].append(item);
-        else
-            topLevel.append(item);
-    }
-
-    const int sortIndex = m_sort ? m_sort->currentIndex() : 0;
-    const auto byTitle = [](const ItemData &a, const ItemData &b) {
-        return a.title.localeAwareCompare(b.title) < 0;
-    };
-    std::stable_sort(topLevel.begin(), topLevel.end(),
-                     [sortIndex, &byTitle](const ItemData &a, const ItemData &b) {
-        if (a.pinned != b.pinned)
-            return a.pinned;
-        if (sortIndex == 2)
-            return byTitle(a, b);
-        return false;
-    });
-    if (sortIndex == 1) {
-        QVector<ItemData> pinned;
-        QVector<ItemData> rest;
-        for (const ItemData &item : topLevel)
-            (item.pinned ? pinned : rest).append(item);
-        std::reverse(rest.begin(), rest.end());
-        topLevel = pinned + rest;
-    }
-
-    filtered.clear();
-    for (const ItemData &item : topLevel) {
-        filtered.append(item);
-        if (item.kind != QLatin1String("local-folder"))
-            continue;
-        QVector<ItemData> children = folderChildren.value(item.folderId);
-        if (sortIndex == 2)
-            std::stable_sort(children.begin(), children.end(), byTitle);
-        else if (sortIndex == 1)
-            std::reverse(children.begin(), children.end());
-        filtered += children;
-    }
-
     m_list->clear();
-    for (const ItemData &item : filtered) {
+    for (const ItemData &item : arranged(filtered)) {
         auto *listItem = new QListWidgetItem(m_list);
         listItem->setData(TitleRole, item.title);
         listItem->setData(SubtitleRole, item.subtitle);
@@ -706,9 +696,122 @@ void LibrarySidebar::rebuildList()
         listItem->setData(KindRole, item.kind);
         listItem->setData(IdRole, item.id);
         listItem->setData(RemoteIdRole, item.remoteId);
-        listItem->setData(FolderIdRole, item.folderId);
+        listItem->setData(FolderIdRole,
+                          item.isInFolder() || item.kind == QLatin1String("local-folder") ? item.folderId : 0);
+        listItem->setData(KeyRole, item.key());
         listItem->setSizeHint(QSize(0, 56));
-        listItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+        listItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDragEnabled);
     }
 }
 
+QString LibrarySidebar::ItemData::key() const
+{
+    if (!remoteId.isEmpty())
+        return kind + QLatin1Char(':') + remoteId;
+    // Saved albums and artists have no id; the built-in entries are one of a kind.
+    if (kind.startsWith(QLatin1String("saved-")))
+        return kind + QLatin1Char(':') + title;
+    return kind;
+}
+
+bool LibrarySidebar::ItemData::isInFolder() const
+{
+    return kind == QLatin1String("local-playlist") && folderId > 0 && !pinned;
+}
+
+QVector<LibrarySidebar::ItemData> LibrarySidebar::pinnedItems() const
+{
+    QVector<ItemData> items = m_items;
+    for (ItemData &item : items)
+        item.pinned = m_order.isPinned(item.key(), item.pinned);
+    return items;
+}
+
+QVector<LibrarySidebar::ItemData> LibrarySidebar::arranged(const QVector<ItemData> &items) const
+{
+    // Folder children stay directly after their folder: only top-level
+    // entries (including children whose folder is filtered out) are sorted.
+    QSet<int> folders;
+    for (const ItemData &item : items) {
+        if (item.kind == QLatin1String("local-folder"))
+            folders.insert(item.folderId);
+    }
+    QVector<ItemData> topLevel;
+    QHash<int, QVector<ItemData>> folderChildren;
+    for (const ItemData &item : items) {
+        if (item.isInFolder() && folders.contains(item.folderId))
+            folderChildren[item.folderId].append(item);
+        else
+            topLevel.append(item);
+    }
+
+    const auto sortItems = [this](QVector<ItemData> &list) {
+        switch (m_sort->currentIndex()) {
+        case RecentlyAddedSort:
+            std::reverse(list.begin(), list.end());
+            // Pins keep their own order.
+            std::reverse(std::stable_partition(list.begin(), list.end(),
+                                               [](const ItemData &item) { return !item.pinned; }),
+                         list.end());
+            break;
+        case AlphabeticalSort:
+            std::stable_sort(list.begin(), list.end(), [](const ItemData &a, const ItemData &b) {
+                return a.title.localeAwareCompare(b.title) < 0;
+            });
+            break;
+        case CustomSort:
+            std::stable_sort(list.begin(), list.end(), [this](const ItemData &a, const ItemData &b) {
+                return m_order.rank(a.key()) < m_order.rank(b.key());
+            });
+            break;
+        default:
+            break;
+        }
+        const auto rest = std::stable_partition(list.begin(), list.end(),
+                                                [](const ItemData &item) { return item.pinned; });
+        if (m_sort->currentIndex() != CustomSort)
+            std::stable_partition(rest, list.end(), [](const ItemData &item) {
+                return item.kind != QLatin1String("downloaded") && item.kind != QLatin1String("podcasts");
+            });
+    };
+    sortItems(topLevel);
+
+    QVector<ItemData> result;
+    for (const ItemData &item : std::as_const(topLevel)) {
+        result.append(item);
+        if (item.kind != QLatin1String("local-folder"))
+            continue;
+        QVector<ItemData> children = folderChildren.value(item.folderId);
+        sortItems(children);
+        result += children;
+    }
+    return result;
+}
+
+void LibrarySidebar::onRowMoved(int row)
+{
+    const QString key = m_list->item(row)->data(KeyRole).toString();
+    const QString previousKey = row > 0 ? m_list->item(row - 1)->data(KeyRole).toString() : QString();
+    QStringList shown;
+    for (const ItemData &item : arranged(pinnedItems()))
+        shown.append(item.key());
+    m_order.move(shown, key, previousKey);
+
+    // After the drop has finished: the view still holds the moved row.
+    QTimer::singleShot(0, this, [this] {
+        if (m_sort->currentIndex() != CustomSort) {
+            const QSignalBlocker blocker(m_sort);
+            m_sort->setCurrentIndex(CustomSort);
+            QSettings().setValue(kSortKey, int(CustomSort));
+        }
+        rebuildListInPlace();
+    });
+}
+
+void LibrarySidebar::rebuildListInPlace()
+{
+    const int scroll = m_list->verticalScrollBar()->value();
+    rebuildList();
+    m_list->doItemsLayout();
+    m_list->verticalScrollBar()->setValue(scroll);
+}

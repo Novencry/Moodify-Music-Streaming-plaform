@@ -8,6 +8,7 @@
 
 class QEnterEvent;
 class QContextMenuEvent;
+class QPainter;
 class QVariantAnimation;
 namespace moodify {
 struct AppContext;
@@ -30,6 +31,9 @@ struct CardData {
     // liked songs). Empty = legacy sample-data routing via id/kind.
     QString externalKind;
     QString externalId;
+    // Mix cards: the title sits on a band of this color across the cover
+    // and the subtitle gets two lines below it.
+    QColor band;
 };
 
 
@@ -64,6 +68,7 @@ protected:
 private:
     QRect coverRect() const;
     QRect playButtonRect() const;
+    void paintBand(QPainter &painter, const QRect &cover) const;
     void animateHover(bool hovered);
     void animatePress(bool pressed);
     void resetPress();

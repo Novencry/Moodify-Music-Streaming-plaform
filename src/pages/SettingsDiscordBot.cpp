@@ -127,7 +127,7 @@ void SettingsPage::showEvent(QShowEvent *event)
 void SettingsPage::addDiscordBotSection(QWidget *columnWidget)
 {
     DiscordBotClient *bot = m_context.backend.discordBot();
-    addSection(tr("Discord voice bot"));
+    addSection(tr("Discord voice bot"), true);
 
     // Bot folder: the Settings choice, a repo checkout next to the build, or
     // the copy installed below.
@@ -685,5 +685,11 @@ void SettingsPage::addDiscordBotSection(QWidget *columnWidget)
         addRow(tr("Now playing messages"),
                tr("When the bot starts a song, it posts \"Started playing\" in the channel you pick for the server you are in"),
                control, QStringLiteral("discord bot now playing message text channel announce"));
+    }
+
+    // Every row above, also ones added later, needs developer mode.
+    for (Row &settingsRow : m_rows) {
+        if (settingsRow.section == int(m_sections.size()) - 1)
+            settingsRow.developerOnly = true;
     }
 }

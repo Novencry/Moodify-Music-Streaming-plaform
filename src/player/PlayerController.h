@@ -64,11 +64,14 @@ public:
     // Gets the first say on every song the user picks (playTrack): when it
     // returns true it has taken the song elsewhere (the Discord bot) and
     // nothing plays here.
-    using PlayInterceptor = std::function<bool(const Track &track, const QVector<Track> &context)>;
+    using PlayInterceptor =
+        std::function<bool(const Track &track, const QVector<Track> &context, int contextIndex)>;
     void setPlayInterceptor(PlayInterceptor interceptor) { m_playInterceptor = std::move(interceptor); }
 
 public slots:
-    void playTrack(const Track &track, const QVector<Track> &context = {});
+    // contextIndex: the row picked in `context`, for a list that has the
+    // same track more than once; -1 finds the first.
+    void playTrack(const Track &track, const QVector<Track> &context = {}, int contextIndex = -1);
     void playTrackAtPosition(const Track &track, const QVector<Track> &context, int positionMs);
     void togglePlay();
     void next();

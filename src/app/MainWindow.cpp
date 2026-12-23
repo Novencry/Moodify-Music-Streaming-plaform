@@ -103,6 +103,13 @@ using namespace moodify;
 namespace {
 constexpr int kCompactMinWidth = 640;
 constexpr int kMinHeight = 680;
+constexpr int kRootMargin = 8;
+constexpr int kSplitterHandle = 8;
+// What the narrowest window leaves for the page beside an open library. Set
+// explicitly: the pages' own minimum is wider, and QSplitter pushes panels
+// out of the window when their minimums do not fit.
+constexpr int kCenterMinWidth =
+    kCompactMinWidth - 2 * kRootMargin - LibrarySidebar::kMinWidth - kSplitterHandle;
 
 QPointer<MainWindow> &currentWindow()
 {
@@ -294,7 +301,7 @@ void MainWindow::setupUi()
     setCentralWidget(central);
 
     auto *root = new QVBoxLayout(central);
-    root->setContentsMargins(8, 8, 8, 8);
+    root->setContentsMargins(kRootMargin, kRootMargin, kRootMargin, kRootMargin);
     root->setSpacing(8);
 
     m_titleBar = new TitleBar(central);
@@ -302,7 +309,7 @@ void MainWindow::setupUi()
     markUi("TitleBar");
 
     m_splitter = new QSplitter(Qt::Horizontal, central);
-    m_splitter->setHandleWidth(8);
+    m_splitter->setHandleWidth(kSplitterHandle);
     m_splitter->setChildrenCollapsible(false);
 
     m_sidebar = new LibrarySidebar(m_context, m_splitter);
@@ -311,6 +318,7 @@ void MainWindow::setupUi()
     auto *centerCard = new QFrame(m_splitter);
     m_centerCard = centerCard;
     centerCard->setObjectName(QStringLiteral("ContentCard"));
+    centerCard->setMinimumWidth(kCenterMinWidth);
     centerCard->setAttribute(Qt::WA_StyledBackground);
     // (sanded-glass background comes from the app stylesheet)
     auto *centerLayout = new QVBoxLayout(centerCard);
@@ -489,14 +497,7 @@ void MainWindow::startDjSession()
 
     m_djInputs = moodify::gatherPersonalizationInputs(m_context);
     m_djThemeSkips = loadDjThemeSkips();
-    moodify::DjSessionInputs sessionInputs;
-    sessionInputs.personal = m_djInputs;
-    sessionInputs.themeSkips = m_djThemeSkips;
-    if (m_countryCharts) {
-        sessionInputs.chartTracks = chartTracksAsTracks(m_countryCharts->tracks());
-        sessionInputs.chartCountry = m_countryCharts->country();
-    }
-    m_djSets = moodify::buildDjSets(sessionInputs);
+    m_djSets = moodify::buildDjSets(djSessionInputs());
     if (m_djSets.isEmpty()) {
         emit m_context.playerController.noticeShown(
             tr("DJ: play some songs first so I can learn your taste"));
@@ -531,6 +532,45 @@ void MainWindow::startDjSession()
     requestDjAiDataset();
 }
 
+moodify::DjSessionInputs MainWindow::djSessionInputs() const
+{
+    moodify::DjSessionInputs inputs;
+    inputs.personal = m_djInputs;
+    inputs.themeSkips = m_djThemeSkips;
+    if (m_countryCharts) {
+        inputs.chartTracks = chartTracksAsTracks(m_countryCharts->tracks());
+        inputs.chartCountry = m_countryCharts->country();
+    }
+    return inputs;
+}
+
+void MainWindow::playDjMix()
+{
+    stopDjSession();
+    m_djInputs = moodify::gatherPersonalizationInputs(m_context);
+    m_djThemeSkips = loadDjThemeSkips();
+    moodify::DjSessionInputs inputs = djSessionInputs();
+    // The built-in demo catalog is not a suggestion; the stored mixes fall
+    // back to it while there is little listening to go by.
+    inputs.personal.catalogTracks.clear();
+    const QVector<Track> demo = m_context.sampleData.tracks();
+    QVector<Track> suggested;
+    for (const moodify::SmartPlaylist &playlist : m_context.localLibrary.smartPlaylists()) {
+        if (playlist.kind == QLatin1String("discover-weekly") || playlist.kind == QLatin1String("daily-mix"))
+            suggested += playlist.tracks;
+    }
+    suggested.removeIf([&demo](const Track &track) { return demo.contains(track); });
+    const QVector<Track> mix =
+        moodify::buildDjMix(inputs, suggested, *QRandomGenerator::global());
+    if (mix.isEmpty()) {
+        emit m_context.playerController.noticeShown(
+            tr("DJ: play some songs first so I can learn your taste"));
+        return;
+    }
+    emit m_context.navigation.openTracksRequested(tr("DJ Mix"), mix);
+    m_context.playerController.playTrack(mix.first(), mix, 0);
+}
+
 void MainWindow::stopDjSession()
 {
     if (!m_djSessionActive)
@@ -559,14 +599,8 @@ void MainWindow::stopDjSession()
 void MainWindow::buildMoreDjSets()
 {
     m_djInputs = moodify::gatherPersonalizationInputs(m_context);
-    moodify::DjSessionInputs sessionInputs;
-    sessionInputs.personal = m_djInputs;
-    sessionInputs.themeSkips = m_djThemeSkips;
+    moodify::DjSessionInputs sessionInputs = djSessionInputs();
     sessionInputs.excludeKeys = m_djUsedKeys;
-    if (m_countryCharts) {
-        sessionInputs.chartTracks = chartTracksAsTracks(m_countryCharts->tracks());
-        sessionInputs.chartCountry = m_countryCharts->country();
-    }
     for (const moodify::DjSet &set : moodify::buildDjSets(sessionInputs)) {
         for (const Track &track : set.tracks)
             m_djUsedKeys.insert(trackKey(track));
@@ -1456,6 +1490,7 @@ void MainWindow::connectSignals()
     connect(m_sidebar, &LibrarySidebar::openPlaylistRequested, this, &MainWindow::openPlaylist);
     connect(m_sidebar, &LibrarySidebar::openLikedSongsRequested, this,
             &MainWindow::openLikedSongs);
+    connect(m_sidebar, &LibrarySidebar::playDjMixRequested, this, &MainWindow::playDjMix);
     connect(m_sidebar, &LibrarySidebar::openDownloadedRequested, this,
             &MainWindow::openDownloaded);
     connect(m_sidebar, &LibrarySidebar::openPodcastsRequested, this,
@@ -1479,6 +1514,7 @@ void MainWindow::connectSignals()
     Navigation *navigation = &m_context.navigation;
     connect(navigation, &Navigation::openArtistRequested, this, &MainWindow::openArtist);
     connect(navigation, &Navigation::openAlbumRequested, this, &MainWindow::openAlbum);
+    connect(navigation, &Navigation::openDeezerAlbumRequested, this, &MainWindow::openDeezerAlbum);
     connect(navigation, &Navigation::openPlaylistRequested, this, &MainWindow::openPlaylist);
     connect(navigation, &Navigation::openLyricsRequested, this, &MainWindow::openLyrics);
     connect(navigation, &Navigation::openProfileRequested, this, &MainWindow::openProfile);
@@ -1582,6 +1618,13 @@ void MainWindow::connectSignals()
                 auto *page = new PlaylistPage(m_context, info, this);
                 page->setLibraryKey(QStringLiteral("spotify"), playlistId, info.title);
                 navigateTo(page);
+                QString cover;
+                for (const RemotePlaylist &playlist : std::as_const(m_spotifyPlaylists)) {
+                    if (playlist.id == playlistId)
+                        cover = playlist.imageUrl;
+                }
+                m_homePage->recordPlace(
+                    {QStringLiteral("spotify"), playlistId, info.title, info.title, cover});
             });
 
     connect(spotify, &SpotifyClient::savedTracksLoaded, this,
@@ -1604,6 +1647,8 @@ void MainWindow::connectSignals()
                                    ? liked.tracks.first().color2
                                    : Theme::accent().darker(150);
                 navigateTo(new PlaylistPage(m_context, liked, this));
+                m_homePage->recordPlace(
+                    {QStringLiteral("spotify-liked"), {}, liked.title, liked.title, {}});
             });
 
     connect(spotify, &SpotifyClient::profileLoaded, this, [this](const SpotifyProfile &profile) {
@@ -1804,10 +1849,11 @@ void MainWindow::connectSignals()
         // A song picked anywhere in Moodify during a Discord play goes to
         // the bot (same list: it jumps there) instead of playing here too.
         m_context.playerController.setPlayInterceptor(
-            [this, remote](const Track &track, const QVector<Track> &context) {
-                if (!remote->isActive())
+            [this, remote](const Track &track, const QVector<Track> &context, int contextIndex) {
+                if (!remote->isActive() && !remote->isStarting())
                     return false;
-                remote->playFrom(track, context, m_context.playerController.shuffleEnabled());
+                remote->playFrom(track, context, m_context.playerController.shuffleEnabled(),
+                                 contextIndex);
                 return true;
             });
         // The shuffle button (bar, fullscreen, media keys) also shuffles

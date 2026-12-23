@@ -159,7 +159,7 @@ void RecommendationClient::onArtistSearchReply(QNetworkReply *reply, const QStri
         failSource(generation, tr("Artist not found on Deezer: %1").arg(artist));
         return;
     }
-    const QUrl url(QStringLiteral("https://api.deezer.com/radio/%1/tracks?limit=25").arg(artistId));
+    const QUrl url(QStringLiteral("https://api.deezer.com/artist/%1/radio?limit=25").arg(artistId));
     ++m_pending; // radio request replaces the search slot
     QNetworkReply *radioReply = m_network->get(jsonRequest(url));
     connect(radioReply, &QNetworkReply::finished, this,

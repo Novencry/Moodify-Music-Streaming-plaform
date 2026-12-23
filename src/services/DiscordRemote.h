@@ -25,10 +25,12 @@ public:
     explicit DiscordRemote(DiscordBotClient *bot, QObject *parent = nullptr);
     ~DiscordRemote() override;
 
-    // A bot folder is set up and a bot token is saved.
+    // Developer mode is on, a bot folder is set up and a bot token is saved.
     static bool isAvailable();
     bool isActive() const { return m_state.active; }
     bool isStarting() const { return m_starting; }
+    // Developer mode was turned off: ends a play, also one still starting.
+    void shutDown();
     DiscordBotClient::MeState state() const { return m_state; }
     // The track the bot is on, from the list this Moodify sent it (cover,
     // duration, ids); title and artist only when the list does not match.
@@ -45,9 +47,16 @@ public:
     void play(const QVector<Track> &tracks, int startIndex = 0, bool shuffle = false);
     // Shuffles (or unshuffles) what is left of the active play.
     void setShuffle(bool on);
-    // A song picked in Moodify during a Discord play: the bot jumps to it
-    // when it is in the list it plays, otherwise plays `context` from it.
-    void playFrom(const Track &track, const QVector<Track> &context, bool shuffle);
+    // Plays `context` from the picked song: at `contextIndex`, or where the
+    // song is first found. When the bot already plays that same list it
+    // jumps there, keeping the play's history.
+    void playFrom(const Track &track, const QVector<Track> &context, bool shuffle,
+                  int contextIndex = -1);
+    // The part of a `total`-long list sent to the bot, which takes at most
+    // DiscordBotClient::kMaxPlayTracks: positions in the list, ascending,
+    // always with startIndex. In order: the songs from startIndex on, plus
+    // earlier ones when they fit. Shuffled: a random pick of the whole list.
+    static QVector<int> playWindow(int total, int startIndex, bool shuffle);
     // Where `track` is in `tracks` (same id and source, else same title
     // and artist), or -1.
     static int indexOf(const QVector<Track> &tracks, const Track &track);
@@ -68,6 +77,12 @@ signals:
     void notice(const QString &text);
 
 private:
+    struct Request {
+        QVector<Track> tracks;
+        int startIndex = 0;
+        bool shuffle = false;
+    };
+    void sendRequest();
     void ensureRunning(const std::function<void(bool ok)> &done);
     void startBot(const std::function<void(bool ok)> &done);
     void pairWithLocalBot(const QString &botDir, const std::function<void(bool ok)> &done);
@@ -77,10 +92,16 @@ private:
     DiscordBotClient *m_bot = nullptr;
     QTimer *m_poll = nullptr;
     DiscordBotClient::MeState m_state;
-    QVector<Track> m_tracks;
+    Request m_request; // the latest play asked for
+    // Positions in m_request.tracks of the tracks the bot was sent.
+    QVector<int> m_window;
+    QVector<Track> m_tracks; // the tracks the bot was sent
     Track m_shownTrack;
     QElapsedTimer m_positionClock;
     bool m_starting = false;
+    bool m_shuffleWanted = false;
+    bool m_launching = false; // ensureRunning() in progress
+    int m_playsInFlight = 0; // playForMe() calls not answered yet
     bool m_keepingAwake = false;
 };
 

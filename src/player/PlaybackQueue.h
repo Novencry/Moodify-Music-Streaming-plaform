@@ -58,8 +58,9 @@ public:
     // PlayerController::playTrack setup: adopt `context` as the queue
     // when non-empty, then locate `track` in it (appending it when it is
     // not already present). Returns the track's index; the caller sets it
-    // current. Does not touch navigation history.
-    int locateTrack(const Track &track, const QVector<Track> &context);
+    // current. Does not touch navigation history. `contextIndex` names the
+    // copy of a track that is in `context` more than once.
+    int locateTrack(const Track &track, const QVector<Track> &context, int contextIndex = -1);
 
     // PlayerController::setQueue: replace the queue while keeping the
     // currently loaded track current. When nothing is loaded the queue is

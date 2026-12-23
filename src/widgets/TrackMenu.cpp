@@ -143,7 +143,8 @@ void addDiscordBotMenu(QMenu *menu, DiscordBotClient *bot, const Track &track)
 }
 
 void show(moodify::AppContext &context, QWidget *parent, const Track &track,
-          const QPoint &globalPosition, int queueIndex, int localPlaylistId)
+          const QPoint &globalPosition, int queueIndex, int localPlaylistId,
+          const QVector<Track> &list, int row)
 {
     auto *menu = new QMenu(parent);
     menu->setAttribute(Qt::WA_DeleteOnClose);
@@ -180,12 +181,12 @@ void show(moodify::AppContext &context, QWidget *parent, const Track &track,
     if (DiscordRemote *remote = context.backend.discordRemote(); remote && DiscordRemote::isAvailable()) {
         QAction *playInDiscord = menu->addAction(Theme::icon(QStringLiteral("share"), Theme::muted(), 16),
                                                  QCoreApplication::translate("TrackMenu", "Play in Discord"));
-        QObject::connect(playInDiscord, &QAction::triggered, menu, [remote, track] {
-            remote->play({track});
+        QObject::connect(playInDiscord, &QAction::triggered, menu, [&context, remote, track, list, row] {
+            remote->playFrom(track, list, context.playerController.shuffleEnabled(), row);
         });
     }
     // Picking a specific channel stays available once paired.
-    if (DiscordBotClient *bot = context.backend.discordBot(); bot && bot->isPaired())
+    if (DiscordBotClient *bot = context.backend.discordBot(); bot && bot->isPaired() && DiscordBotClient::isEnabled())
         addDiscordBotMenu(menu, bot, track);
 
     if (localPlaylistId >= 0) {

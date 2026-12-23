@@ -16,10 +16,12 @@ int PlaybackQueue::indexOfTrack(const Track &track) const
     return -1;
 }
 
-int PlaybackQueue::locateTrack(const Track &track, const QVector<Track> &context)
+int PlaybackQueue::locateTrack(const Track &track, const QVector<Track> &context, int contextIndex)
 {
     if (!context.isEmpty())
         m_queue = context;
+    if (contextIndex >= 0 && contextIndex < context.size() && context.at(contextIndex) == track)
+        return contextIndex;
 
     int index = indexOfTrack(track);
     if (index < 0) {

@@ -1,0 +1,397 @@
+#include "AppContext.h"
+#include "ArtworkCache.h"
+#include "Backend.h"
+#include "HomePage.h"
+#include "LibraryOrder.h"
+#include "LibrarySidebar.h"
+#include "LibrarySidebar_p.h"
+#include "LocalLibrary.h"
+#include "MainWindow.h"
+#include "Navigation.h"
+#include "NowPlayingPanel.h"
+#include "PlayerController.h"
+#include "PlaylistPage.h"
+#include "QuickPickCard.h"
+#include "SampleData.h"
+#include "SavedLibrary.h"
+#include "TrackRegistry.h"
+#include "UserProfile.h"
+
+#include <QContextMenuEvent>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMenu>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QSettings>
+#include <QSplitter>
+#include <QSplitterHandle>
+#include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QtTest>
+
+#include <algorithm>
+#include <memory>
+
+using namespace moodify;
+
+class TestLibrarySidebar : public QObject
+{
+    Q_OBJECT
+
+    QTemporaryDir m_dir;
+    std::unique_ptr<LocalLibrary> m_library;
+    std::unique_ptr<UserProfile> m_profile;
+    std::unique_ptr<AppContext> m_context;
+
+    static void drag(QSplitterHandle *handle, int dx)
+    {
+        const QPoint from = handle->rect().center();
+        QTest::mousePress(handle, Qt::LeftButton, {}, from);
+        for (int i = 1; i <= 10; ++i) {
+            const QPoint to = handle->mapFromGlobal(handle->mapToGlobal(from)) + QPoint(dx / 10, 0);
+            QTest::mouseMove(handle, to);
+            QCoreApplication::processEvents();
+        }
+        QTest::mouseRelease(handle, Qt::LeftButton, {}, from);
+        QCoreApplication::processEvents();
+    }
+
+    // Every shown panel lies inside the splitter and none overlap.
+    static QString layoutProblem(const QSplitter *splitter)
+    {
+        int right = 0;
+        for (int i = 0; i < splitter->count(); ++i) {
+            const QWidget *panel = splitter->widget(i);
+            if (!panel->isVisible())
+                continue;
+            if (panel->x() < right || panel->geometry().right() >= splitter->width())
+                return QStringLiteral("panel %1 spans %2..%3 in a %4 px splitter")
+                    .arg(i).arg(panel->x()).arg(panel->geometry().right()).arg(splitter->width());
+            right = panel->geometry().right() + 1;
+        }
+        return {};
+    }
+
+    static QListWidget *list(LibrarySidebar &sidebar) { return sidebar.findChild<QListWidget *>(); }
+
+    static QStringList titles(LibrarySidebar &sidebar)
+    {
+        QStringList result;
+        for (int row = 0; row < list(sidebar)->count(); ++row)
+            result.append(list(sidebar)->item(row)->data(detail::TitleRole).toString());
+        return result;
+    }
+
+    // What a drop does to the list's model.
+    static void dropBefore(LibrarySidebar &sidebar, const QString &title, const QString &beforeTitle)
+    {
+        const QStringList now = titles(sidebar);
+        QVERIFY(now.contains(title) && now.contains(beforeTitle));
+        QVERIFY(list(sidebar)->model()->moveRow({}, int(now.indexOf(title)), {},
+                                                int(now.indexOf(beforeTitle))));
+        QCoreApplication::processEvents();
+        QTest::qWait(10);
+    }
+
+    // Right-clicks the entry and picks the pin action.
+    static void togglePin(LibrarySidebar &sidebar, const QString &title)
+    {
+        QListWidget *view = list(sidebar);
+        QListWidgetItem *item = view->item(int(titles(sidebar).indexOf(title)));
+        QVERIFY(item);
+        view->scrollToItem(item);
+        const QPoint at = view->viewport()->mapTo(&sidebar, view->visualItemRect(item).center());
+        bool picked = false;
+        QTimer::singleShot(0, &sidebar, [&picked] {
+            auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            if (!menu)
+                return;
+            for (QAction *action : menu->actions()) {
+                if (action->text() == QLatin1String("Pin to top") || action->text() == QLatin1String("Unpin")) {
+                    action->trigger();
+                    picked = true;
+                }
+            }
+            menu->close();
+        });
+        QContextMenuEvent event(QContextMenuEvent::Mouse, at, sidebar.mapToGlobal(at));
+        QCoreApplication::sendEvent(&sidebar, &event);
+        QVERIFY(picked);
+    }
+
+private slots:
+    void initTestCase()
+    {
+        QVERIFY(m_dir.isValid());
+        QCoreApplication::setOrganizationName(QStringLiteral("MoodifySidebarTest"));
+        QCoreApplication::setApplicationName(QStringLiteral("tst_librarysidebar"));
+        QStandardPaths::setTestModeEnabled(true);
+        QSettings settings;
+        settings.clear();
+        settings.setValue(QStringLiteral("moodify/ai/enabled"), false);
+        settings.sync();
+        m_library = std::make_unique<LocalLibrary>(m_dir.path() + QStringLiteral("/moodify.db"));
+        m_profile = std::make_unique<UserProfile>(m_dir.path() + QStringLiteral("/profile.json"));
+        m_context.reset(new AppContext{
+            *Backend::instance(), *PlayerController::instance(), *Navigation::instance(),
+            *ArtworkCache::instance(), *TrackRegistry::instance(), SampleData::instance(),
+            *SavedLibrary::instance(), *m_library, *m_profile});
+    }
+
+    void init()
+    {
+        QSettings settings;
+        settings.remove(QStringLiteral("moodify/library"));
+        settings.remove(QStringLiteral("moodify/home"));
+        for (const LocalPlaylist &playlist : m_library->playlists())
+            m_library->deletePlaylist(playlist.id);
+        for (const LocalFolder &folder : m_library->folders())
+            m_library->deleteFolder(folder.id);
+    }
+
+    void panelsStayInsideAThinWindow()
+    {
+        MainWindow window(*m_context);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto *splitter = window.findChild<QSplitter *>();
+        auto *sidebar = window.findChild<LibrarySidebar *>();
+        auto *panel = window.findChild<NowPlayingPanel *>();
+        const auto check = [&](const char *step) {
+            const QString problem = layoutProblem(splitter);
+            QVERIFY2(problem.isEmpty(),
+                     qPrintable(QStringLiteral("%1 px, %2: %3").arg(window.width()).arg(step, problem)));
+        };
+        for (const int width : {1440, 1090, 1080, 1000, 700, 680, 640}) {
+            window.resize(width, 800);
+            QTest::qWait(30);
+            check("resized");
+            sidebar->setCollapsed(false);
+            QCoreApplication::processEvents();
+            check("library open");
+            for (const int dx : {200, -300, 120}) {
+                drag(splitter->handle(1), dx);
+                check("library dragged");
+            }
+            panel->show();
+            QCoreApplication::processEvents();
+            for (const int dx : {-200, 300, -80}) {
+                drag(splitter->handle(2), dx);
+                check("now playing dragged");
+            }
+            if (width < kWideLayoutWidth)
+                panel->hide();
+        }
+    }
+
+    void playlistsKeepTheirDraggedOrder()
+    {
+        for (const char *name : {"Alpha", "Bravo", "Charlie"})
+            m_library->createPlaylist(QString::fromLatin1(name));
+        {
+            LibrarySidebar sidebar(*m_context);
+            sidebar.resize(300, 800);
+            sidebar.show();
+            dropBefore(sidebar, QStringLiteral("Charlie"), QStringLiteral("Alpha"));
+            QCOMPARE(titles(sidebar).mid(2),
+                     (QStringList{QStringLiteral("Charlie"), QStringLiteral("Alpha"), QStringLiteral("Bravo")}));
+            // Moving while a search hides the rest leaves the rest alone.
+            auto *search = sidebar.findChild<QLineEdit *>(QStringLiteral("SidebarSearch"));
+            search->setText(QStringLiteral("l")); // Charlie, Alpha, not Bravo
+            dropBefore(sidebar, QStringLiteral("Alpha"), QStringLiteral("Charlie"));
+            search->clear();
+        }
+        m_library->createPlaylist(QStringLiteral("Delta"));
+        LibrarySidebar reopened(*m_context);
+        QCOMPARE(titles(reopened).mid(2),
+                 (QStringList{QStringLiteral("Alpha"), QStringLiteral("Charlie"), QStringLiteral("Bravo"),
+                              QStringLiteral("Delta")}));
+    }
+
+    void pinnedPlaylistsStayOnTop()
+    {
+        const int folder = m_library->createFolder(QStringLiteral("Folder"));
+        m_library->createPlaylist(QStringLiteral("Loose"));
+        const int filed = m_library->createPlaylist(QStringLiteral("Filed"));
+        QVERIFY(m_library->setPlaylistFolder(filed, folder));
+        {
+            LibrarySidebar sidebar(*m_context);
+            sidebar.resize(300, 800);
+            sidebar.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&sidebar));
+            QVERIFY(!titles(sidebar).contains(QStringLiteral("Filed"))); // folder closed
+            // Dropping the last entry first does not put it above the pins.
+            dropBefore(sidebar, QStringLiteral("Loose"), titles(sidebar).first());
+            QCOMPARE(titles(sidebar).indexOf(QStringLiteral("Loose")), 2);
+            togglePin(sidebar, QStringLiteral("Loose"));
+            QCOMPARE(titles(sidebar).indexOf(QStringLiteral("Loose")), 0);
+            togglePin(sidebar, QStringLiteral("DJ Mix"));
+            QVERIFY(titles(sidebar).indexOf(QStringLiteral("DJ Mix")) >= 2);
+        }
+        LibrarySidebar reopened(*m_context);
+        QCOMPARE(titles(reopened).first(), QStringLiteral("Loose"));
+        QVERIFY(titles(reopened).indexOf(QStringLiteral("DJ Mix")) >= 2);
+    }
+
+    void podcastsAndDownloadsStayOutOfTheWay()
+    {
+        m_library->createPlaylist(QStringLiteral("Alpha"));
+        const QString podcasts = QStringLiteral("Podcasts"), downloaded = QStringLiteral("Downloaded");
+        LibrarySidebar sidebar(*m_context);
+        QVERIFY(!titles(sidebar).contains(podcasts));
+        QVERIFY(!titles(sidebar).contains(downloaded));
+
+        // The filter still leads to Podcasts, to subscribe to the first one.
+        QPushButton *chip = nullptr;
+        for (QPushButton *button : sidebar.findChildren<QPushButton *>()) {
+            if (button->text() == podcasts)
+                chip = button;
+        }
+        QVERIFY(chip);
+        chip->click();
+        QCOMPARE(titles(sidebar), QStringList{podcasts});
+        chip->click();
+
+        // With content they show up, last and not pinned.
+        const QString feed = QStringLiteral("https://example.com/feed.xml");
+        QVERIFY(m_library->addPodcastSubscription(feed, QStringLiteral("Show"), {}));
+        QCOMPARE(titles(sidebar).last(), podcasts);
+        QVERIFY(m_library->removePodcastSubscription(feed));
+        QVERIFY(!titles(sidebar).contains(podcasts));
+    }
+
+    void homeTilesShowWhereTheUserHasBeen()
+    {
+        const int alpha = m_library->createPlaylist(QStringLiteral("Alpha"));
+        m_library->createPlaylist(QStringLiteral("Bravo"));
+        const auto tiles = [](const MainWindow &window) {
+            QStringList names;
+            for (const QuickPickCard *card : window.findChildren<QuickPickCard *>()) {
+                if (!card->isHidden())
+                    names.append(card->accessibleName());
+            }
+            return names;
+        };
+        {
+            MainWindow window(*m_context);
+            emit m_context->navigation.openLocalPlaylistRequested(alpha);
+            emit m_context->navigation.openArtistRequested(QStringLiteral("Some Artist"));
+            QCOMPARE(tiles(window).mid(0, 3), (QStringList{QStringLiteral("Some Artist"), QStringLiteral("Alpha"),
+                                                           QStringLiteral("Bravo")}));
+        }
+        MainWindow reopened(*m_context);
+        QCOMPARE(tiles(reopened).mid(0, 2), (QStringList{QStringLiteral("Some Artist"), QStringLiteral("Alpha")}));
+        QVERIFY(m_library->deletePlaylist(alpha));
+        QVERIFY(!tiles(reopened).contains(QStringLiteral("Alpha")));
+    }
+
+    void homeDoesNotScrollWhenTilesChange()
+    {
+        const int alpha = m_library->createPlaylist(QStringLiteral("Alpha"));
+        QVector<Track> discover;
+        for (int i = 0; i < 12; ++i) {
+            Track track;
+            track.id = QStringLiteral("d%1").arg(i);
+            track.title = QStringLiteral("Song %1").arg(i);
+            track.artist = QStringLiteral("Artist %1").arg(i);
+            discover.append(track);
+        }
+        QVERIFY(m_library->saveSmartPlaylist(QStringLiteral("Discover Weekly"), QStringLiteral("discover-weekly"),
+                                             {}, discover, QDateTime::currentSecsSinceEpoch()));
+        MainWindow window(*m_context);
+        window.resize(1000, 640);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        window.activateWindow();
+        auto *home = window.findChild<HomePage *>();
+        QScrollBar *bar = nullptr;
+        for (QScrollArea *area : home->findChildren<QScrollArea *>()) {
+            if (area->parentWidget() == home)
+                bar = area->verticalScrollBar();
+        }
+        QVERIFY(bar);
+        QTRY_VERIFY(bar->maximum() > 0);
+        for (QuickPickCard *tile : home->findChildren<QuickPickCard *>()) {
+            if (tile->isVisible() && tile->accessibleName() == QLatin1String("Alpha"))
+                tile->setFocus();
+        }
+        QVERIFY(qobject_cast<QuickPickCard *>(QApplication::focusWidget()));
+        bar->setValue(0);
+        QVERIFY(m_library->renamePlaylist(alpha, QStringLiteral("Renamed")));
+        QTest::qWait(400); // a smooth scroll would have run by now
+        QCOMPARE(bar->value(), 0);
+        QVERIFY(!qobject_cast<QuickPickCard *>(QApplication::focusWidget()));
+    }
+
+    void missingEntriesKeepTheirPlace()
+    {
+        LibraryOrder order;
+        const QString a = QStringLiteral("a"), b = QStringLiteral("b"), c = QStringLiteral("c"),
+                      remote = QStringLiteral("spotify:x");
+        order.move({a, remote, b, c}, c, a); // a c remote b
+        order.move({a, c, b}, b, QString()); // Spotify is disconnected now
+        QVERIFY(order.rank(b) < order.rank(a));
+        QVERIFY(order.rank(a) < order.rank(c));
+        QCOMPARE(order.rank(remote), order.rank(c) + 1);
+        QCOMPARE(LibraryOrder().rank(remote), order.rank(remote));
+    }
+
+    void djMixPlaysSuggestions()
+    {
+        MainWindow window(*m_context);
+        window.resize(1300, 900);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVector<Track> suggested;
+        for (int i = 0; i < 30; ++i) {
+            Track track;
+            track.source = TrackSource::YouTube;
+            track.id = QStringLiteral("mix%1").arg(i);
+            track.title = QStringLiteral("Suggested %1").arg(i);
+            track.artist = QStringLiteral("Artist %1").arg(i);
+            track.durationSec = 200;
+            suggested.append(track);
+        }
+        QVERIFY(m_library->saveSmartPlaylist(QStringLiteral("Discover Weekly"), QStringLiteral("discover-weekly"),
+                                             {}, suggested, QDateTime::currentSecsSinceEpoch()));
+
+        // Taken by the interceptor, as a Discord play would: no audio here.
+        QVector<Track> played;
+        PlayerController &controller = m_context->playerController;
+        controller.setPlayInterceptor([&played](const Track &track, const QVector<Track> &context, int index) {
+            played = context.at(index) == track ? context : QVector<Track>{};
+            return true;
+        });
+        auto *sidebar = window.findChild<LibrarySidebar *>();
+        QListWidget *view = list(*sidebar);
+        const auto click = [&] {
+            QListWidgetItem *item = view->item(int(titles(*sidebar).indexOf(QStringLiteral("DJ Mix"))));
+            QVERIFY(item);
+            QTest::mouseClick(view->viewport(), Qt::LeftButton, {}, view->visualItemRect(item).center());
+        };
+        click();
+        const QVector<Track> first = played;
+        QTest::qWait(QApplication::doubleClickInterval() + 50);
+        click();
+        controller.setPlayInterceptor({});
+
+        const auto suggestedIn = [&suggested](const QVector<Track> &mix) {
+            return std::count_if(mix.begin(), mix.end(),
+                                 [&](const Track &track) { return suggested.contains(track); });
+        };
+        // The rest of the 50 are chart hits, when a chart has loaded.
+        QVERIFY(suggestedIn(first) >= 20);
+        QVERIFY(suggestedIn(played) >= 20);
+        for (const Track &track : m_context->sampleData.tracks())
+            QVERIFY2(!first.contains(track), qPrintable(track.title));
+        QVERIFY2(first != played, "a second click is a new order");
+        const QList<PlaylistPage *> pages = window.findChildren<PlaylistPage *>();
+        QVERIFY(std::any_of(pages.begin(), pages.end(),
+                            [](const PlaylistPage *page) { return page->isVisible(); }));
+    }
+};
+
+QTEST_MAIN(TestLibrarySidebar)
+#include "tst_librarysidebar.moc"

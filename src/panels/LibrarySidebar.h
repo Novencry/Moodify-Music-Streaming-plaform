@@ -2,9 +2,11 @@
 
 #include "Backend.h"
 #include "CountryChartsManager.h"
+#include "LibraryOrder.h"
 #include "SavedLibrary.h"
 
 #include <QColor>
+#include <QElapsedTimer>
 #include <QFrame>
 #include <QPointer>
 #include <QSet>
@@ -29,6 +31,8 @@ class LibrarySidebar : public QFrame
 {
     Q_OBJECT
 public:
+    static constexpr int kMinWidth = 220;
+
     explicit LibrarySidebar(moodify::AppContext &context, QWidget *parent = nullptr);
 
     bool isCollapsed() const { return m_collapsed; }
@@ -57,6 +61,7 @@ signals:
     void openAlbumRequested(int albumId);
     void openLikedSongsRequested();
     void openDownloadedRequested();
+    void playDjMixRequested();
     void openPodcastsRequested();
     void openSpotifyLikedSongsRequested();
     void openSpotifyPlaylistRequested(const QString &playlistId);
@@ -79,6 +84,12 @@ private:
         bool circular = false;
         QString remoteId;
         int folderId = 0; // parent local folder for local-playlist items
+        bool isEmpty = false; // Downloaded or Podcasts without any content
+
+        // Names the entry across restarts (LibraryOrder).
+        QString key() const;
+        // Shown under its folder; a pinned playlist is lifted out of it.
+        bool isInFolder() const;
     };
 
     void populateItems();
@@ -95,7 +106,14 @@ private:
     void startFolderRename(int folderId);
     void showCreateMenu(QWidget *anchor);
     void removeSavedItemsOfKind(const QString &kind);
+    enum SortMode { RecentsSort, RecentlyAddedSort, AlphabeticalSort, CustomSort };
     void rebuildList();
+    void rebuildListInPlace(); // keeps the scroll position
+    // m_items with the user's pins applied.
+    QVector<ItemData> pinnedItems() const;
+    // Sorted by the chosen mode: pinned first, folder contents after their folder.
+    QVector<ItemData> arranged(const QVector<ItemData> &items) const;
+    void onRowMoved(int row);
     void applyFilterState();
     void relayoutChips();
     QString activeKindFilter() const;
@@ -119,6 +137,8 @@ protected:
     int m_chipsColumns = 0;
 
     QVector<ItemData> m_items;
+    moodify::LibraryOrder m_order;
+    QElapsedTimer m_djMixClock;
     bool m_collapsed = false;
     bool m_youtubeAvailable = false;
     bool m_spotifyLikedAvailable = false;

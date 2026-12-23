@@ -11,7 +11,7 @@
 namespace moodify {
 
 // Keyless real-catalog recommendations for Discover Weekly: Deezer
-// artist radio (search artist -> /radio/{id}/tracks) and iTunes Search
+// artist radio (search artist -> /artist/{id}/radio) and iTunes Search
 // by genre — both return real, resolvable songs instead of the demo
 // catalog. Results are handed back as Tracks (YouTube-sourced ids with
 // deezer_/itunes_ prefixes; playback resolves them by title/artist as

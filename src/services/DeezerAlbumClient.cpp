@@ -113,6 +113,38 @@ DeezerAlbumClient::DeezerAlbumClient(QNetworkAccessManager *network, QObject *pa
 
 void DeezerAlbumClient::fetchAlbumTracks(const QString &albumTitle, const QString &artistHint)
 {
+    const quint64 generation = beginFetch(albumTitle, artistHint);
+    if (!m_network) {
+        fail(QStringLiteral("Network manager unavailable."));
+        return;
+    }
+
+    const QString term = (artistHint + QLatin1Char(' ') + albumTitle).trimmed();
+    requestSearch(term, generation);
+}
+
+void DeezerAlbumClient::fetchAlbumById(const QString &albumId, const QString &albumTitle,
+                                       const QString &artistHint)
+{
+    const quint64 generation = beginFetch(albumTitle, artistHint);
+    if (!m_network) {
+        fail(QStringLiteral("Network manager unavailable."));
+        return;
+    }
+    m_albumId = albumId;
+    QNetworkReply *reply = m_network->get(makeRequest(QUrl(kApiBase + QStringLiteral("/album/") + albumId)));
+    m_currentReply = reply;
+    connect(reply, &QNetworkReply::finished, this, [this, reply, generation] {
+        if (m_currentReply == reply)
+            m_currentReply = nullptr;
+        if (generation == m_generation)
+            onAlbumReply(reply);
+        reply->deleteLater();
+    });
+}
+
+quint64 DeezerAlbumClient::beginFetch(const QString &albumTitle, const QString &artistHint)
+{
     m_albumTitle = albumTitle;
     m_artistHint = artistHint;
     m_albumId.clear();
@@ -129,14 +161,7 @@ void DeezerAlbumClient::fetchAlbumTracks(const QString &albumTitle, const QStrin
         reply->abort();
         reply->deleteLater();
     }
-
-    if (!m_network) {
-        fail(QStringLiteral("Network manager unavailable."));
-        return;
-    }
-
-    const QString term = (artistHint + QLatin1Char(' ') + albumTitle).trimmed();
-    requestSearch(term, generation);
+    return generation;
 }
 
 void DeezerAlbumClient::requestSearch(const QString &term, quint64 generation)

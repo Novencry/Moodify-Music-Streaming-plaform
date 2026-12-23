@@ -5,6 +5,7 @@
 #include "ArtworkCache.h"
 #include "Theme.h"
 #include "TrackMenu.h"
+#include "TwoLineText.h"
 
 #include <QContextMenuEvent>
 #include <QEnterEvent>
@@ -149,12 +150,17 @@ void QuickPickCard::paintEvent(QPaintEvent *)
     const int textWidth = width() - textX - int(12 + hover * 52);
     painter.setFont(Theme::font(14, QFont::DemiBold));
     painter.setPen(Theme::text());
-    painter.drawText(QRect(textX, 12, textWidth, 20), Qt::AlignLeft | Qt::AlignVCenter,
-                     painter.fontMetrics().elidedText(m_data.title, Qt::ElideRight, textWidth));
-    painter.setFont(Theme::font(12));
-    painter.setPen(Theme::muted());
-    painter.drawText(QRect(textX, 35, textWidth, 18), Qt::AlignLeft | Qt::AlignVCenter,
-                     painter.fontMetrics().elidedText(m_data.subtitle, Qt::ElideRight, textWidth));
+    if (m_data.subtitle.isEmpty()) {
+        // A playlist or artist tile: the title alone, on up to two lines.
+        drawTwoLines(painter, QRect(textX, 0, textWidth, height()), Qt::AlignVCenter, m_data.title);
+    } else {
+        painter.drawText(QRect(textX, 12, textWidth, 20), Qt::AlignLeft | Qt::AlignVCenter,
+                         painter.fontMetrics().elidedText(m_data.title, Qt::ElideRight, textWidth));
+        painter.setFont(Theme::font(12));
+        painter.setPen(Theme::muted());
+        painter.drawText(QRect(textX, 35, textWidth, 18), Qt::AlignLeft | Qt::AlignVCenter,
+                         painter.fontMetrics().elidedText(m_data.subtitle, Qt::ElideRight, textWidth));
+    }
 
     if (hover > 0.01) {
         const QRect fullButton = playButtonRect();

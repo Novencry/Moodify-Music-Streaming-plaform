@@ -198,7 +198,7 @@ void TrackTableView::keyPressEvent(QKeyEvent *event)
     if (key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Space) {
         const QModelIndex current = currentIndex();
         if (current.isValid() && !event->isAutoRepeat())
-            emit trackActivated(m_model->trackAt(current.row()));
+            emit trackActivated(m_model->trackAt(current.row()), current.row());
         return;
     }
     m_keyboardFocus = true;
@@ -261,11 +261,11 @@ void TrackTableView::mousePressEvent(QMouseEvent *event)
             return;
         }
         if (TrackDelegate::menuRect(cell).contains(event->pos())) {
-            emit menuRequested(m_model->trackAt(row), viewport()->mapToGlobal(event->pos()));
+            emit menuRequested(m_model->trackAt(row), viewport()->mapToGlobal(event->pos()), row);
             return;
         }
         if (index.column() == TrackTableModel::IndexColumn) {
-            emit trackActivated(m_model->trackAt(row));
+            emit trackActivated(m_model->trackAt(row), row);
             return;
         }
     }
@@ -276,7 +276,7 @@ void TrackTableView::mouseDoubleClickEvent(QMouseEvent *event)
 {
     const QModelIndex index = indexAt(event->pos());
     if (index.isValid()) {
-        emit trackActivated(m_model->trackAt(index.row()));
+        emit trackActivated(m_model->trackAt(index.row()), index.row());
         return;
     }
     QTableView::mouseDoubleClickEvent(event);
@@ -289,13 +289,14 @@ void TrackTableView::contextMenuEvent(QContextMenuEvent *event)
         if (current.isValid()) {
             const QRect cell = visualRect(current);
             emit menuRequested(m_model->trackAt(current.row()),
-                               viewport()->mapToGlobal(QPoint(cell.left() + 60, cell.center().y())));
+                               viewport()->mapToGlobal(QPoint(cell.left() + 60, cell.center().y())),
+                               current.row());
             return;
         }
     }
     const QModelIndex index = indexAt(event->pos());
     if (index.isValid()) {
-        emit menuRequested(m_model->trackAt(index.row()), event->globalPos());
+        emit menuRequested(m_model->trackAt(index.row()), event->globalPos(), index.row());
         return;
     }
     QTableView::contextMenuEvent(event);

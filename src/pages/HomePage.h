@@ -1,9 +1,11 @@
 #pragma once
 
+#include "ArtistCatalog.h"
 #include "CountryChartsManager.h"
 #include "MediaCardWidget.h"
 #include "PersonalMixes.h"
 #include "RadioBuilder.h"
+#include "RecentPlaces.h"
 
 #include <QVector>
 #include <QWidget>
@@ -28,6 +30,9 @@ public:
 
     void setRecentTracks(const QVector<Track> &tracks);
 
+    // Puts a playlist or artist the user went to first in the top tiles.
+    void recordPlace(const moodify::RecentPlace &place);
+
 
     // Top 50 chart (rank order) as album cards; country is a display name
     // or 2-letter code used for the section heading.
@@ -51,10 +56,24 @@ private:
         bool hasContent = false;
     };
 
-    QWidget *makeQuickPicks();
+    // Cards in four columns when they fit at their minimum width, else two.
+    struct CardGrid {
+        QWidget *section = nullptr;
+        QGridLayout *layout = nullptr;
+        QVector<QWidget *> cards;
+    };
+    QWidget *makeCardGrid(const QString &title, CardGrid &grid);
+    void clearCards(CardGrid &grid);
+    static void clearRow(QHBoxLayout *row);
+    static void discardCard(QWidget *card);
+    void placeCards(const CardGrid &grid);
     void refreshQuickPicks();
-    // Four columns when they fit at the cards' minimum width, else two.
-    void placeQuickPicks();
+    // The top tiles: recent playlists and artists, without a heading.
+    void refreshPlaces();
+    QVector<CardData> placeCardsData();
+    CardData artistTile(const QString &name);
+    void refreshTopMixes(const moodify::PersonalizationInputs &inputs);
+    void addMixCard(const QString &title, const QString &artist, const QVector<Track> &tracks);
     QWidget *makeLiveRecentRow();
     QWidget *makeCountryTopRow();
     QWidget *makeReleaseRadarRow();
@@ -74,10 +93,17 @@ private:
     QVector<Section> m_sections;
     QString m_filter = QStringLiteral("All");
     QLabel *m_emptyLabel = nullptr;
-    QWidget *m_quickPicksSection = nullptr;
-    QGridLayout *m_quickPicksGrid = nullptr;
-    QVector<QWidget *> m_quickPickCards;
-    int m_quickPickColumns = 4;
+    CardGrid m_placesGrid;
+    CardGrid m_quickPicksGrid;
+    int m_gridColumns = 4;
+    moodify::RecentPlaces m_places;
+    moodify::ArtistCatalog *m_artists = nullptr;
+    // Discover Weekly, Daily Mix and the daylist, shown after the top mixes.
+    struct NamedMix {
+        QString name;
+        QVector<Track> tracks;
+    };
+    QVector<NamedMix> m_generatedMixes;
     QVector<Track> m_recentTracks;
     QList<moodify::ChartTrack> m_chartTracks;
     QVector<Track> m_chartPlayList;

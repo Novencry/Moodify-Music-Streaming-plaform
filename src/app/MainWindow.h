@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QMainWindow>
+#include <QThreadPool>
 #include <QAbstractNativeEventFilter>
 #include <QHash>
 #include <QPoint>
@@ -99,6 +100,8 @@ private:
     void openHome();
     void openPlaylist(int playlistId);
     void openAlbum(const QString &albumTitle);
+    void openDeezerAlbum(const QString &albumTitle, const QString &artist,
+                         const QString &deezerId);
 
 
     void beginAlbumFetch();
@@ -138,6 +141,9 @@ private:
     // Spotify-style DJ session: thematic sets with spoken intros.
     // toggleDjSession() starts it or hard-resets to the next set.
     void toggleDjSession();
+    // The library's "DJ Mix": plays a new shuffled mix of suggestions.
+    void playDjMix();
+    moodify::DjSessionInputs djSessionInputs() const;
     void startDjSession();
     void stopDjSession();
     void advanceDjSet();
@@ -234,6 +240,8 @@ private:
     QPixmap m_backdrop;
     QTimer *m_backdropTimer = nullptr;
     quint64 m_backdropGeneration = 0;
+    // Its destructor waits for a render that still points at the window.
+    QThreadPool m_backdropPool;
     QString m_backdropSourceKey;
     QSize m_backdropForSize;
     QGraphicsOpacityEffect *m_pageFade = nullptr;

@@ -6,6 +6,7 @@
 #include "Navigation.h"
 #include "Theme.h"
 #include "TrackMenu.h"
+#include "TwoLineText.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -186,6 +187,8 @@ void MediaCardWidget::paintEvent(QPaintEvent *)
     painter.setClipPath(clip);
     const int zoom = int(6 * hover);
     painter.drawPixmap(cover.adjusted(-zoom, -zoom, zoom, zoom), artwork);
+    if (m_data.band.isValid())
+        paintBand(painter, cover);
     painter.restore();
 
     if (hover > 0.01) {
@@ -207,6 +210,14 @@ void MediaCardWidget::paintEvent(QPaintEvent *)
     }
 
     const int textWidth = width() - 24;
+    if (m_data.band.isValid()) {
+        painter.setFont(Theme::font(12));
+        painter.setPen(Theme::muted());
+        drawTwoLines(painter, QRect(12, cover.bottom() + 12, textWidth, 2 * painter.fontMetrics().lineSpacing()),
+                     Qt::AlignTop, m_data.subtitle);
+        CardKeyboard::paintFocusRing(this, painter, Theme::kMediaRadius);
+        return;
+    }
     QFont titleFont = Theme::font(14, QFont::DemiBold);
     painter.setFont(titleFont);
     painter.setPen(Theme::text());
@@ -228,6 +239,21 @@ void MediaCardWidget::paintEvent(QPaintEvent *)
     painter.drawText(QRect(12, titleY + 20, textWidth, 18),
                      m_data.circular ? Qt::AlignHCenter : Qt::AlignLeft, subtitle);
     CardKeyboard::paintFocusRing(this, painter, Theme::kMediaRadius);
+}
+
+void MediaCardWidget::paintBand(QPainter &painter, const QRect &cover) const
+{
+    constexpr int kHeight = 24;
+    constexpr int kTab = 6;
+    const QRect strip(cover.left(), cover.bottom() - 14 - kHeight, cover.width(), kHeight);
+    painter.fillRect(QRect(strip.topLeft(), QSize(kTab, kHeight)), m_data.band);
+    const QRect bar = strip.adjusted(2 * kTab, 0, 0, 0);
+    painter.fillRect(bar, m_data.band);
+    painter.setFont(Theme::font(13, QFont::Bold));
+    painter.setPen(Qt::black);
+    const QRect text = bar.adjusted(6, 0, -4, 0);
+    painter.drawText(text, Qt::AlignLeft | Qt::AlignVCenter,
+                     painter.fontMetrics().elidedText(m_data.title, Qt::ElideRight, text.width()));
 }
 
 void MediaCardWidget::enterEvent(QEnterEvent *event)

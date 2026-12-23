@@ -4,6 +4,8 @@
 #include "AiClient.h"
 #include "Backend.h"
 #include "DiagnosticsReporter.h"
+#include "DiscordRemote.h"
+#include "DiscordBotClient.h"
 #include "DiscordRichPresence.h"
 #include "LocalFileImporter.h"
 #include "LocalLibrary.h"
@@ -651,14 +653,18 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
     addSection(tr("Developer"));
     auto *developerToggle = addToggleRow(
         tr("Developer mode"),
-        tr("Show advanced settings such as local server URLs, API keys and client IDs"),
+        tr("Show the Discord bot and advanced settings such as local server URLs, API keys and client IDs"),
         false,
-        QStringLiteral("developer mode advanced dev api key client id server url lyrica jamendo discord"),
-        QStringLiteral("moodify/settings/developerMode"));
+        QStringLiteral("developer mode advanced dev api key client id server url lyrica jamendo discord voice bot"),
+        QString::fromLatin1(moodify::DiscordBotClient::kDeveloperModeKey));
     m_developerMode = developerToggle->isChecked();
     connect(developerToggle, &ToggleSwitch::toggled, this, [this](bool on) {
         m_developerMode = on;
         filterRows(m_search->text());
+        if (on)
+            m_context.backend.discordBot()->checkStatus();
+        else if (auto *remote = m_context.backend.discordRemote())
+            remote->shutDown();
     });
 
     addSection(tr("Lyrics (Lyrica)"), true);

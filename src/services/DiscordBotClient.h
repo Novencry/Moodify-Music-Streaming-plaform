@@ -69,7 +69,14 @@ public:
         int durationMs = 0;
     };
 
+    // The bot refuses a longer list (MAX_PLAY_TRACKS in bot/src/validate.js).
+    static constexpr int kMaxPlayTracks = 200;
     static constexpr const char *kDefaultAddress = "http://127.0.0.1:7837";
+
+    // The bot is a developer-mode feature: without it no menu, setting or
+    // request leads to the bot (Settings, Developer mode).
+    static constexpr const char *kDeveloperModeKey = "moodify/settings/developerMode";
+    static bool isEnabled();
 
     explicit DiscordBotClient(QNetworkAccessManager *network, QObject *parent = nullptr);
 
@@ -144,6 +151,9 @@ signals:
     // One-line outcome of a command, for the status bar.
     void statusMessage(const QString &message);
     void meStateChanged(const moodify::DiscordBotClient::MeState &state);
+    // Every playForMe() is answered by one of these two; mePlayStarted
+    // comes just before its meStateChanged.
+    void mePlayStarted();
     void mePlayFailed(const QString &message);
 
 private:
