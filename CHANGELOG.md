@@ -14,6 +14,63 @@ This file has two parts:
 
 # Our changes (`azu` fork, not in upstream)
 
+## [Unreleased: azu-minimal]
+
+On the `azu-minimal` branch only, on top of everything in the next section.
+Not pushed. The Minimal theme needs Developer mode; the rest applies to
+every theme.
+
+### Added
+- **Minimal theme** (Settings, Developer mode): modelled on the Spotify
+  desktop page. A black window with three dark panels, tight corners, covers
+  without glow, a white play button, Home beside the search, and green only
+  for what is on. Colors do not change with the song. It replaces the theme
+  mode while it is on; your theme comes back when it, or Developer mode, is
+  turned off.
+- **Style check for em dashes**: the build fails on a new one in the app's
+  source.
+
+### Changed
+- **Now playing panel**: a large cover, the song with its heart, About the
+  artist with photo, fans, Follow and a short biography, Credits with a
+  Follow button per artist, and the next song. The Now playing / Queue
+  switch is gone: the player bar's Queue button and "Open queue" show the
+  queue, and the same button or its X leads back.
+- **Player bar**: the heart sits beside the song title.
+- **Settings that cannot do anything are off**: pop-ups while announcements
+  are off, silent notifications while pop-ups are off, the lyrics server's
+  options while it is off, and Send crash reports in a build with no address
+  to send them to (it says so).
+- **Romanize lyrics** moved to the Lyrics section of Settings.
+- **Plainer wording** in Settings, the DJ's lines and messages, without em
+  dashes, in every language.
+
+### Removed
+- **Smart playlists row on Home** (On Repeat This Week, Rediscover
+  Forgotten Favorites, Liked & Rarely Played): "Your top mixes" covers it.
+
+### Fixed
+- **Font size** did nothing. It now changes text across the app, rows and
+  cards grow with it, and the window stays on Settings. Fullscreen, lyrics
+  and the mini player have some sizes of their own that may not follow.
+- **Sleep timer** came back at every start. It turns itself off after it ran.
+- **ListenBrainz** showed a wrong token as connected. It is now refused, and
+  a failed connection says so.
+- **Check now** said nothing about a found update while announcements were
+  off.
+- **Theme**: the setting and the title bar button could disagree, and
+  choosing Dynamic ignored the current song.
+- **Keyboard shortcuts**: recording one could run it, and two actions could
+  share the same keys. Keys now move to the action you gave them to last.
+- **Translate lyrics** in Settings and on the Lyrics page show the same
+  state, and the cache size is read again when Settings opens.
+- **Player bar icons** were blurry. They are drawn on whole pixels and stay
+  sharp on scaled displays.
+- **Search box in Minimal**: the open search and its list share one outline
+  and color.
+- **Search filters** were cut off in a narrow window. They wrap onto a
+  second line.
+
 ## [Unreleased]
 
 Pushed to `azu` on 2026-12-23, on top of upstream 3.7.1; not released.
@@ -21,12 +78,6 @@ Items marked "(upstream x.y.z)" fix a problem that came in with that
 upstream release.
 
 ### Added
-- **Minimal theme** (branch `azu-minimal`; Settings, Developer mode):
-  modelled on the Spotify desktop page. A black window with three dark
-  panels, tight corners, covers without glow, a white play button, Home
-  beside the search, and green only for what is on. Colors do not change
-  with the song. It replaces the theme mode while it is on; your theme comes
-  back when it, or Developer mode, is turned off.
 - **Home follows your listening**: tiles of the playlists and artists you
   went to last, then "Jump back in", then "Your top mixes" (a mix per top
   artist and per genre you play, with Discover Weekly, Daily Mix and the
@@ -133,25 +184,6 @@ upstream release.
   by hand need `DISCORD_BOT_TOKEN` set.
 
 ### Changed
-- **Settings that did nothing now work**: Font size changes the whole app
-  (and rows grow with it); the sleep timer turns itself off after it ran
-  instead of coming back at every start; a wrong ListenBrainz token is
-  refused; "Check now" always shows a found update; the Theme setting and
-  the title bar button follow each other and color from the current song;
-  recording a shortcut no longer runs it, and keys can only belong to one
-  action. Controls that depend on another one, or that this build cannot
-  use (crash reports), are off and say why. Romanize lyrics moved to Lyrics.
-- **Search filters** wrap onto a second line instead of being cut off.
-- **Plainer wording**: no more em dashes in the app's texts, the DJ's lines
-  or the code comments; the build now fails on a new one.
-- **Now playing panel** (branch `azu-minimal`): a large cover, the song with
-  its heart, About the artist with photo, fans, Follow and a short
-  biography, Credits with a Follow button per artist, and the next song.
-  The Now playing / Queue switch is gone: the player bar's Queue button and
-  "Open queue" show the queue, and the same button or its X leads back.
-- **Player bar**: the heart sits beside the song title.
-- **Player bar icons** are redrawn to sit on whole pixels, so they are sharp
-  instead of blurry, and stay sharp on scaled displays.
 - **The Discord bot needs Developer mode** (Settings, Developer; off by
   default). While it is off there is no bot section in Settings, no "Play in
   Discord" in the song and playlist menus, and nothing contacts or starts the
@@ -209,8 +241,6 @@ upstream release.
   fragments may not be glued together.
 
 ### Removed
-- **Smart playlists row on Home** (On Repeat This Week, Rediscover
-  Forgotten Favorites, Liked & Rarely Played): "Your top mixes" covers it.
 - **DJ button on Home**, with the spoken DJ session it started. A session
   left open by an earlier version is not resumed. DJ Mix in the library and
   the "DJ announcements" setting stay.

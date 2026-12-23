@@ -161,6 +161,14 @@ Newest first, in two groups. Full detail, split into Added, Changed and Fixed, i
 
 **Our changes (`azu`, not in upstream):**
 
+## 2026-12-23: Minimal theme and a Settings audit (branch `azu-minimal`, not pushed)
+- **Minimal theme:** black, flat and quiet, modelled on the Spotify desktop page (Settings, Developer mode).
+- **Now playing panel:** cover, About the artist, Credits and the next song; the queue opens from the player bar.
+- **Settings:** every control traced to what it does. Font size, sleep timer, ListenBrainz token check, "Check now", theme and shortcuts fixed; controls that cannot do anything are off.
+- **Fixes:** sharp player bar icons, search filters that wrap, no more em dashes in the app.
+- **Removed:** the Smart playlists row on Home.
+- **Checked:** 40/40 app tests, 109/109 bot tests, screenshots at 100% and 150% font size. **Not tested by hand:** sign-ins, bot buttons, sound.
+
 ## 2026-12-23: new Home, artist pages, DJ Mix, library order; Discord bot behind Developer mode
 - **Home:** tiles of your last playlists and artists, "Jump back in", then "Your top mixes" per artist and genre.
 - **Artist pages:** top songs, releases, similar artists and a biography for any artist.
