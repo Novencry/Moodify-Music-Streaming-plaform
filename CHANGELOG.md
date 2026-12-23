@@ -16,11 +16,35 @@ This file has two parts:
 
 ## [Unreleased]
 
-Pushed to `azu` on 2026-12-14, on top of upstream 3.7.1; not released.
+Pushed to `azu` on 2026-12-23, on top of upstream 3.7.1; not released.
 Items marked "(upstream x.y.z)" fix a problem that came in with that
 upstream release.
 
 ### Added
+- **Home follows your listening**: tiles of the playlists and artists you
+  went to last, then "Jump back in", then "Your top mixes" (a mix per top
+  artist and per genre you play, with Discover Weekly, Daily Mix and the
+  daylist after them). Photos and related songs come from Deezer, genres
+  from Apple; both are kept for a week.
+- **Tidier library**: Podcasts and Downloaded are no longer pinned, and only
+  show once there is something in them (the Podcasts filter always leads
+  to Podcasts).
+- **Artist pages for every artist**: top songs, popular releases with a
+  filter (albums, singles, EPs, compilations), "Fans also like", fan count
+  (Deezer) and a biography (Wikipedia). A release opens by its exact Deezer
+  id, so it is never another edition. Artists open even when none of their
+  songs were seen in search.
+- **DJ Mix in the library**: click it to play up to 50 suggested songs (DJ
+  themes, Discover Weekly, Daily Mix, chart hits) in random order; every
+  click makes a new mix. It plays on Discord during a Discord play.
+- **Arrange the library**: drag entries into any order (the sort switches to
+  Custom) and right-click to pin or unpin; both survive a restart.
+- **Discord plays the song you clicked by its number**: "Play in Discord" on
+  a playlist song plays the playlist from that song on, in order unless
+  shuffle is on. Fixed: songs past #200, songs that are also in the playlist
+  already playing, repeated songs, and clicks while the bot is joining.
+- **Thin window**: dragging the library or Now playing divider no longer
+  pushes the panels out of the window.
 - **Discord play follows Moodify's controls**: shuffle applies to Play in
   Discord (a playlist starts on a random song) and toggling it mid-play
   reshuffles only what is left; picking a song while the bot plays sends it
@@ -76,6 +100,12 @@ upstream release.
   show English for these until translated.
 
 ### Changed
+- **The Discord bot needs Developer mode** (Settings, Developer; off by
+  default). While it is off there is no bot section in Settings, no "Play in
+  Discord" in the song and playlist menus, and nothing contacts or starts the
+  bot. Turning it off ends a running Discord play. A bot that is already set
+  up keeps its token, pairing and channels and is back when Developer mode is
+  turned on. "Show music in Discord" (your status) is not affected.
 - **Discord bot 0.3.0**: an installed copy shows "Update bot" in Settings.
   The bot searches "Artist - Song audio", logs timed steps, and a play
   that cannot start logs why before the bot exits. Keep yt-dlp current
@@ -125,6 +155,13 @@ upstream release.
   fragments may not be glued together.
 
 ### Fixed
+- **Songs YouTube's search does not find** ("Lil Tjay - Sex Sounds"): when
+  a search comes back empty, playback and mp3 downloads try again with one
+  title word left out, then with the year, and only accept a video whose
+  title has every word of the song's title.
+- **Discover Weekly** never got artist radio songs (wrong Deezer address).
+- **Home** scrolled by itself when its cards were rebuilt.
+- **Rare crash** when the window closed while its backdrop was being drawn.
 - **Discord bot played the wrong song**: it picked the first YouTube result
   of about the right length, so "Open Hearts" could play a TV medley that
   opens with "Baptized In Fear". It now searches "Artist - Song audio" and

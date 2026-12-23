@@ -165,6 +165,14 @@ Newest first, in two groups. Full detail, split into Added, Changed and Fixed, i
 
 **Our changes (`azu`, not in upstream):**
 
+## 2026-12-23: new Home, artist pages, DJ Mix, library order; Discord bot behind Developer mode
+- **Home:** tiles of your last playlists and artists, "Jump back in", then "Your top mixes" per artist and genre.
+- **Artist pages:** top songs, releases, similar artists and a biography for any artist.
+- **Library:** DJ Mix, drag to reorder, pin to top; Podcasts and Downloaded only show when they hold something.
+- **Discord bot:** "Play in Discord" plays the song you clicked and carries on in playlist order. The bot now needs Developer mode (Settings, Developer).
+- **Fixes:** thin windows, songs YouTube's search does not find, Discover Weekly's artist radio.
+- **Checked:** 40/40 app tests, 109/109 bot tests, screenshots of Home. **Not tested by hand:** the bot in a real voice channel.
+
 ## 2026-12-13: Discord bot follows you, installs from Moodify; on 3.7.1; pushed
 - **Play in Discord, follow me:** right-click a song or a Your Library playlist. Moodify starts the bot, the bot joins the voice channel you are in (it knows you as the Discord application's owner), follows you between channels while the song continues, takes play/pause/next/previous from the player bar (which shows a Discord icon with Stop), keeps the PC awake, and exits when the play ends, after 15 s without you in voice, after 1 minute paused, or when Moodify closes.
 - **Install bot:** the bot ships inside Moodify.exe; Settings installs it to `%LOCALAPPDATA%\Moodify` with a private Node.js 24 (checksum-pinned) and Moodify's own yt-dlp and FFmpeg. Update and Remove bot too. The bot token is stored encrypted, never in plain text.

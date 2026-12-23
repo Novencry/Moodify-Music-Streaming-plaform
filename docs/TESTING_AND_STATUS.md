@@ -57,7 +57,8 @@ by automated tests or code review only.
 
 ## 3. Settings layout fix
 
-1. Settings, search `discord`.
+1. Settings, turn on **Developer mode** (the Discord bot is hidden without
+   it, also in the song and playlist menus), then search `discord`.
    - **Pass:** under "Discord voice bot", the **Bot folder** and **Set up
      the bot** rows read across the full width, with their fields and
      buttons underneath.

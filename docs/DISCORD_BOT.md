@@ -210,7 +210,8 @@ stack and keeps the bot token entirely out of the app.
 The bot is dormant unless you start it. There is no service, autostart,
 scheduled task or startup entry.
 
-In Moodify, Settings > Discord voice bot walks through it:
+In Moodify, turn on Settings > Developer mode; Settings > Discord voice
+bot then walks through it:
 
 1. Bot folder: found next to the build (the repo's `bot/`), or browse to it.
 2. "Open Developer Portal", create an application and a bot. Paste the
