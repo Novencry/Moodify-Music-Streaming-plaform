@@ -964,6 +964,14 @@ SettingsPage *MainWindow::ensureSettingsPage()
             // session state live in the context singletons).
             QTimer::singleShot(0, this, [this] { recreateMainWindow(); });
         });
+        connect(m_settingsPage, &SettingsPage::minimalThemeChanged, this, [this] {
+            if (const Track track = shownTrack(); !track.title.isEmpty())
+                Theme::applyTrackTheme(track);
+            else
+                Theme::applyIdleTheme();
+            regenerateBackdrop();
+            update();
+        });
         connect(m_settingsPage, &SettingsPage::settingsChanged, this, [this] {
             applyAnnouncementsEnabled();
             if (m_sidebar)

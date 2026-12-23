@@ -78,7 +78,10 @@ void SegmentedTrack::paintEvent(QPaintEvent *event)
     QPainterPath track;
     track.addRoundedRect(rect, rect.height() / 2.0, rect.height() / 2.0);
 
-    if (Theme::onSandedGlass(this)) {
+    if (Theme::minimal()) {
+        painter.fillPath(track, Theme::card());
+        painter.setPen(Qt::NoPen);
+    } else if (Theme::onSandedGlass(this)) {
         QLinearGradient fill(rect.topLeft(), rect.bottomLeft());
         fill.setColorAt(0.0, QColor(255, 255, 255, 120));
         fill.setColorAt(1.0, QColor(255, 255, 255, 60));
@@ -100,7 +103,10 @@ void SegmentedTrack::paintEvent(QPaintEvent *event)
         fill.setColorAt(0.5, QColor(244, 246, 249, 196));
         fill.setColorAt(1.0, QColor(222, 227, 234, 182));
         painter.setPen(Qt::NoPen);
-        painter.fillPath(pillPath, fill);
+        if (Theme::minimal())
+            painter.fillPath(pillPath, Theme::text());
+        else
+            painter.fillPath(pillPath, fill);
     }
 }
 

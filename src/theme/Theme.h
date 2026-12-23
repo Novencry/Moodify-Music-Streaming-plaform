@@ -69,6 +69,16 @@ ThemeMode cycleThemeMode();
 // High-contrast palette (part of ThemeMode::HighContrast): opaque black
 // surfaces with white text for maximum legibility.
 bool highContrast();
+// The Minimal theme (Settings, under Developer mode; off without it). While
+// on it replaces the theme mode, which is kept and returns when it is off.
+bool minimal();
+// Persists the choice. Turning it off leaves the track theme to the caller
+// (applyTrackTheme / applyIdleTheme).
+void setMinimal(bool on);
+// Reads the saved choice; call once before the first stylesheet.
+void loadMinimal();
+// Row highlight of the Minimal theme: nothing at rest.
+QColor minimalRowFill(bool hovered, bool selected);
 // UI font scaling (Settings -> Display): scales Theme::font() pixel
 // sizes. Persisted by callers under moodify/fontScale.
 // (Re)installs the UI translator for a language code ("" = follow the

@@ -112,12 +112,14 @@ public:
         titleRow->setSpacing(8);
 
         m_titleLabel = new QLabel(title, this);
+        m_titleLabel->setObjectName(QStringLiteral("PageTitle"));
         m_titleLabel->setFont(Theme::font(34, QFont::Black));
         m_titleLabel->setWordWrap(true);
         m_titleLabel->installEventFilter(this);
         titleRow->addWidget(m_titleLabel);
 
         m_titleEditor = new QLineEdit(title, this);
+        m_titleEditor->setObjectName(QStringLiteral("PageTitle"));
         m_titleEditor->setFont(Theme::font(34, QFont::Black));
         m_titleEditor->setStyleSheet(
             QStringLiteral("QLineEdit { background: transparent; border: none; color: #FFFFFF; }"));
@@ -214,6 +216,8 @@ protected:
 
     void paintEvent(QPaintEvent *) override
     {
+        if (Theme::minimal())
+            return; // no header artwork: the sharp cover stands alone
         // The header background is baked into an offscreen pixmap
         // (including the bottom fade) and blended over the card.
         // Baking matters: erasing (DestinationOut) directly on the
@@ -593,7 +597,7 @@ void PlaylistPage::setup(const QString &badge, const QString &title, const QStri
 
     auto *playButton = new QPushButton(QStringLiteral("Play"), toolbar);
     playButton->setObjectName(QStringLiteral("GreenPill"));
-    playButton->setIcon(Theme::icon(QStringLiteral("play"), Qt::black, 16));
+    playButton->setIcon(Theme::icon(QStringLiteral("play"), Theme::minimal() ? Qt::white : Qt::black, 16));
     playButton->setIconSize(QSize(16, 16));
     playButton->setCursor(Qt::PointingHandCursor);
     playButton->setFixedHeight(44);

@@ -91,6 +91,10 @@ void MainWindow::resizeEvent(QResizeEvent *event)
 void MainWindow::paintEvent(QPaintEvent *event)
 {
     QPainter painter(this);
+    if (Theme::minimal()) {
+        painter.fillRect(rect(), Theme::background());
+        return;
+    }
     // Fast scaling while a resize drag is in flight; smooth again once settled.
     painter.setRenderHint(QPainter::SmoothPixmapTransform, !m_resizing);
     if (!m_backdrop.isNull() && !m_backdropOld.isNull() && m_backdropFadeProgress < 1.0) {
@@ -129,7 +133,7 @@ Track MainWindow::shownTrack() const
 
 void MainWindow::regenerateBackdrop()
 {
-    if (width() <= 0 || height() <= 0)
+    if (width() <= 0 || height() <= 0 || Theme::minimal())
         return;
 
     QString sourceKey;

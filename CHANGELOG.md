@@ -21,6 +21,11 @@ Items marked "(upstream x.y.z)" fix a problem that came in with that
 upstream release.
 
 ### Added
+- **Minimal theme** (branch `azu-minimal`; Settings, Developer mode): a
+  flat charcoal look with no glass, glow, outlines or gradients, one soft
+  sage accent that does not change with the song, larger page titles, and
+  cover art as the only strong color. It replaces the theme mode while it is
+  on; your theme comes back when it, or Developer mode, is turned off.
 - **Home follows your listening**: tiles of the playlists and artists you
   went to last, then "Jump back in", then "Your top mixes" (a mix per top
   artist and per genre you play, with Discover Weekly, Daily Mix and the

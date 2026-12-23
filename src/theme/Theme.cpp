@@ -2,6 +2,7 @@
 #include "Theme_p.h"
 
 #include "ArtworkCache.h"
+#include "DiscordBotClient.h"
 #include "Track.h"
 
 #include <cmath>
@@ -127,9 +128,11 @@ private:
 namespace Theme {
 // iTunes/Apple-style default accent; replaced by the dynamic artwork
 // accent in setAccent() as soon as a track plays.
-static QColor s_accent = QColor(0xFA, 0x2D, 0x48);
+static constexpr QColor kDefaultAccent{0xFA, 0x2D, 0x48};
+static QColor s_accent = kDefaultAccent;
 static bool s_darkMode = false;
 static bool s_highContrast = false;
+static bool s_minimal = false;
 static qreal s_fontScale = 1.0;
 static ThemeMode s_themeMode = ThemeMode::Dynamic;
 static bool s_themeModeLoaded = false;
@@ -203,6 +206,13 @@ static QColor vibrantFromImage(const QImage &image)
 // with a single stylesheet reparse instead of two).
 void recomputePalette(const QColor &accent)
 {
+    if (s_minimal) {
+        s_surface = detail::kMinimalRaised;
+        s_content = detail::kMinimalSheetColor;
+        s_card = detail::kMinimalRaised;
+        s_hover = detail::kMinimalHover;
+        return;
+    }
     if (s_highContrast) {
         // Opaque blacks: translucent glass over artwork fails contrast goals.
         s_surface = QColor(0, 0, 0, 255);
@@ -228,12 +238,12 @@ void recomputePalette(const QColor &accent)
 QColor green() { return s_accent; }
 QColor accent() { return s_accent; }
 QColor accentBright() { return s_accent.lighter(118); }
-QColor background() { return s_highContrast ? QColor(0, 0, 0) : QColor(0x12, 0x12, 0x1A); }
+QColor background() { return s_minimal ? detail::kMinimalBase : s_highContrast ? QColor(0, 0, 0) : QColor(0x12, 0x12, 0x1A); }
 QColor surface() { return s_surface; }
 QColor card() { return s_card; }
 QColor hover() { return s_hover; }
-QColor muted() { return s_highContrast ? QColor(0xE8, 0xE8, 0xE8) : s_muted; }
-QColor text() { return s_highContrast ? QColor(0xFF, 0xFF, 0xFF) : s_text; }
+QColor muted() { return s_minimal ? detail::kMinimalMuted : s_highContrast ? QColor(0xE8, 0xE8, 0xE8) : s_muted; }
+QColor text() { return s_minimal ? detail::kMinimalText : s_highContrast ? QColor(0xFF, 0xFF, 0xFF) : s_text; }
 
 bool onSandedGlass(const QWidget *widget)
 {
@@ -302,7 +312,7 @@ static void applyStyleSheet()
 
 void setAccent(const QColor &accent)
 {
-    if (!accent.isValid())
+    if (!accent.isValid() || s_minimal)
         return;
     // Every palette color derives deterministically from the accent, so
     // re-applying the same one (trackChanged + artworkReady both call
@@ -319,6 +329,7 @@ bool darkMode() { return s_darkMode; }
 
 void setDarkMode(bool dark)
 {
+    dark = dark || s_minimal;
     if (s_darkMode == dark)
         return;
     s_darkMode = dark;
@@ -353,7 +364,7 @@ ThemeMode themeMode()
         const int saved = QSettings().value(QStringLiteral("moodify/themeMode"), 0).toInt();
         if (saved >= 0 && saved <= 3)
             s_themeMode = static_cast<ThemeMode>(saved);
-        s_highContrast = s_themeMode == ThemeMode::HighContrast;
+        s_highContrast = s_themeMode == ThemeMode::HighContrast && !s_minimal;
         if (s_highContrast)
             recomputePalette(s_accent);
     }
@@ -370,7 +381,7 @@ void setThemeMode(ThemeMode mode)
     s_haveLastArtworkKey = false;
     const bool wasHighContrast = s_highContrast;
     const bool wasDark = s_darkMode;
-    s_highContrast = mode == ThemeMode::HighContrast;
+    s_highContrast = mode == ThemeMode::HighContrast && !s_minimal;
     if (mode == ThemeMode::Dark || mode == ThemeMode::HighContrast)
         setDarkMode(true);
     else if (mode == ThemeMode::Light)
@@ -382,6 +393,47 @@ void setThemeMode(ThemeMode mode)
         if (s_darkMode == wasDark)
             applyStyleSheet();
     }
+}
+
+namespace {
+const QString kMinimalKey = QStringLiteral("moodify/settings/minimalTheme");
+
+void applyMinimal(bool on)
+{
+    s_minimal = on;
+    s_highContrast = themeMode() == ThemeMode::HighContrast && !on;
+    s_haveLastArtworkKey = false;
+    s_accent = on ? detail::kMinimalAccent : kDefaultAccent;
+    s_darkMode = on || themeMode() != ThemeMode::Light;
+    recomputePalette(s_accent);
+}
+} // namespace
+
+bool minimal()
+{
+    return s_minimal;
+}
+
+void loadMinimal()
+{
+    const QSettings settings;
+    if (settings.value(QLatin1String(moodify::DiscordBotClient::kDeveloperModeKey), false).toBool()
+        && settings.value(kMinimalKey, false).toBool())
+        applyMinimal(true);
+}
+
+void setMinimal(bool on)
+{
+    QSettings().setValue(kMinimalKey, on);
+    if (on == s_minimal)
+        return;
+    applyMinimal(on);
+    applyStyleSheet();
+}
+
+QColor minimalRowFill(bool hovered, bool selected)
+{
+    return QColor(255, 255, 255, selected ? 22 : hovered ? 13 : 0);
 }
 
 bool highContrast()
@@ -432,6 +484,8 @@ ThemeMode cycleThemeMode()
 
 void applyTrackTheme(const Track &track)
 {
+    if (s_minimal)
+        return; // the same for every song
     // Called from both trackChanged and artworkReady for the same
     // track: skip the analysis entirely on the duplicate call.
     const QString artworkKey = ArtworkCache::keyFor(track);

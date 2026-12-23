@@ -81,7 +81,11 @@ void TrackRowWidget::paintEvent(QPaintEvent *)
     // with a specular top edge (reference-style track rows).
     {
         const QRect pill = QRect(rect()).adjusted(2, 2, -2, -2);
-        if (sanded) {
+        if (Theme::minimal()) {
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(QColor(255, 255, 255, int(13 * hover)));
+            painter.drawRoundedRect(QRectF(pill), 12, 12);
+        } else if (sanded) {
             painter.setBrush(QColor(255, 255, 255, int(125 + 45 * hover)));
             painter.setPen(QColor(0, 0, 0, 26));
             painter.drawRoundedRect(QRectF(pill), 20, 20);

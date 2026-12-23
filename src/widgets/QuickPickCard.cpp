@@ -125,10 +125,14 @@ void QuickPickCard::paintEvent(QPaintEvent *)
     QPainterPath cardShape;
     cardShape.addRoundedRect(QRectF(rect()).adjusted(0, 0, -1, -1), 16, 16);
     painter.setPen(Qt::NoPen);
-    painter.fillPath(cardShape, glass);
-    painter.setPen(QColor(255, 255, 255, 26));
-    painter.drawLine(rect().left() + 10, rect().top() + 1, rect().right() - 10,
-                     rect().top() + 1);
+    if (Theme::minimal()) {
+        painter.fillPath(cardShape, baseColor);
+    } else {
+        painter.fillPath(cardShape, glass);
+        painter.setPen(QColor(255, 255, 255, 26));
+        painter.drawLine(rect().left() + 10, rect().top() + 1, rect().right() - 10,
+                         rect().top() + 1);
+    }
     painter.setPen(Qt::NoPen);
 
     const QRect cover(0, 0, height(), height());

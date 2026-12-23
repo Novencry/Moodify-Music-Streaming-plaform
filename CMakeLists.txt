@@ -141,6 +141,7 @@ add_library(moodify_core STATIC
     src/theme/Theme_p.h
     src/theme/Theme_artwork.cpp
     src/theme/Theme_icons.cpp
+    src/theme/Theme_minimal.cpp
     src/theme/Theme_style.cpp
 
     # Reusable widgets

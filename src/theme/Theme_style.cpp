@@ -130,6 +130,14 @@ QLabel#Badge {
     font-weight: 700;
     color: #EDEDF2;
 }
+QLabel#NotificationBadge {
+    background-color: #1DB954;
+    color: #FFFFFF;
+    border-radius: 8px;
+    font-size: 9px;
+    font-weight: 700;
+    padding: 1px 5px;
+}
 QLineEdit {
     background-color: rgba(255, 255, 255, 24);
     border: 1px solid rgba(255, 255, 255, 34);
@@ -819,6 +827,8 @@ QString styleSheet()
                " border-color: #FFFFFF; background: rgba(255, 255, 255, 16); }"
                "QFrame#EqCard QToolButton#IconButton:hover {"
                " background-color: rgba(255, 255, 255, 24); }");
+    if (minimal())
+        qss += detail::minimalStyleSheet();
     // Qt drops a whole gradient whose stops are comma separated, with no warning.
     Q_ASSERT_X(!qss.contains(QRegularExpression(QStringLiteral("stop:\\s*[0-9.]+\\s*,"))),
                "Theme::styleSheet", "write gradient stops as \"stop:0 color\", without a comma");

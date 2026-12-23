@@ -112,10 +112,16 @@ void BrowseTile::paintEvent(QPaintEvent *)
     QLinearGradient glass(QPointF(0, 0), QPointF(0, height()));
     glass.setColorAt(0.0, gradTop);
     glass.setColorAt(1.0, gradBottom);
-    painter.fillPath(tile, glass);
-    painter.setPen(QColor(255, 255, 255, 46));
-    painter.drawLine(rect().left() + 10, rect().top() + 1, rect().right() - 10,
-                     rect().top() + 1);
+    if (Theme::minimal()) {
+        // The genre colour stays as a hint, quiet enough for a grid of them.
+        painter.fillPath(tile, QColor::fromHsv(qMax(0, fillColor.hue()), qMin(70, fillColor.saturation()),
+                                               int(58 + 10 * hover)));
+    } else {
+        painter.fillPath(tile, glass);
+        painter.setPen(QColor(255, 255, 255, 46));
+        painter.drawLine(rect().left() + 10, rect().top() + 1, rect().right() - 10,
+                         rect().top() + 1);
+    }
     painter.setPen(Qt::NoPen);
 
 

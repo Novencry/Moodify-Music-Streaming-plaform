@@ -144,12 +144,18 @@ void MediaCardWidget::paintEvent(QPaintEvent *)
     QLinearGradient glass(rect().topLeft(), rect().bottomLeft());
     glass.setColorAt(0.0, topColor);
     glass.setColorAt(1.0, baseColor);
+    const bool minimal = Theme::minimal();
     painter.setPen(Qt::NoPen);
-    painter.setBrush(glass);
+    if (minimal)
+        painter.setBrush(QColor(255, 255, 255, int(13 * hover)));
+    else
+        painter.setBrush(glass);
     painter.drawRoundedRect(QRectF(rect()).adjusted(0, 0, -1, -1), 16, 16);
-    painter.setPen(QColor(255, 255, 255, 26));
-    painter.drawLine(rect().left() + 10, rect().top() + 1, rect().right() - 10,
-                     rect().top() + 1);
+    if (!minimal) {
+        painter.setPen(QColor(255, 255, 255, 26));
+        painter.drawLine(rect().left() + 10, rect().top() + 1, rect().right() - 10,
+                         rect().top() + 1);
+    }
     painter.setPen(Qt::NoPen);
 
     const QRect cover = coverRect();
@@ -164,7 +170,7 @@ void MediaCardWidget::paintEvent(QPaintEvent *)
     // primary @0.28, spot @0.38): a soft halo of the artwork's own
     // blurred colors peeking out from behind the cover does the same
     // job here (the 32px bucket upscaled smoothly is the blur).
-    {
+    if (!minimal) {
         const QPixmap glow = Theme::cover(m_data.coverKey, m_data.color1, m_data.color2, 32);
         const QRect glowRect = cover.adjusted(-7, -7, 7, 7);
         QPainterPath glowClip;

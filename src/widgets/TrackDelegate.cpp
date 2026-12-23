@@ -88,8 +88,12 @@ void TrackDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
             fill = Theme::green();
             fill.setAlpha(dark ? 78 : 55);
         }
+        // Minimal: the playing row is marked by its accent title only.
+        const bool minimal = Theme::minimal();
+        if (minimal)
+            fill = Theme::minimalRowFill(hovered, selected);
         painter->fillPath(path, fill);
-        painter->setPen(dark ? QColor(255, 255, 255, 30) : QColor(0, 0, 0, 24));
+        painter->setPen(minimal ? QPen(Qt::NoPen) : dark ? QColor(255, 255, 255, 30) : QColor(0, 0, 0, 24));
         painter->drawPath(path);
         painter->setPen(Qt::NoPen);
         if (view && view->keyboardFocused() && view->currentIndex().row() == index.row())

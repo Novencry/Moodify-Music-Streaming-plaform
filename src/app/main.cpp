@@ -536,6 +536,7 @@ int main(int argc, char *argv[])
 
     Theme::setFontScale(
         qBound(0.8, QSettings().value(QStringLiteral("moodify/fontScale"), 1.0).toDouble(), 1.6));
+    Theme::loadMinimal();
     if (Theme::themeMode() == Theme::ThemeMode::HighContrast)
         Theme::setDarkMode(true);
     Q_INIT_RESOURCE(resources);

@@ -74,7 +74,10 @@ public:
             // Dark-mode sidebar: faint white-glass pills instead.
             QPainterPath path;
             path.addRoundedRect(QRectF(pill), 16, 16);
-            if (Theme::darkMode()) {
+            if (Theme::minimal()) {
+                painter->fillPath(path, Theme::minimalRowFill(hovered, selected));
+                painter->setPen(Qt::NoPen);
+            } else if (Theme::darkMode()) {
                 painter->fillPath(path, QColor(255, 255, 255, selected ? 64 : 34));
                 painter->setPen(QColor(255, 255, 255, 30));
             } else {

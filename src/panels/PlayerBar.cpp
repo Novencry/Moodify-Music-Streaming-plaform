@@ -102,6 +102,7 @@ PlayerBar::PlayerBar(moodify::AppContext &context, QWidget *parent)
     shadow->setColor(QColor(0, 0, 0, 100));
     setGraphicsEffect(shadow);
     m_shadowEffect = shadow;
+    shadow->setEnabled(!Theme::minimal());
 
     auto *root = new QHBoxLayout(this);
     root->setContentsMargins(12, kBarMargin, 12, kBarMargin);
@@ -527,9 +528,11 @@ bool PlayerBar::event(QEvent *event)
 {
     // The stylesheet is reapplied on every accent/dark-mode change;
     // recolor the transport icons for the new bar surface.
-    if (event->type() == QEvent::StyleChange)
+    if (event->type() == QEvent::StyleChange) {
         refreshBarIcons();
-    else if (event->type() == QEvent::Show)
+        // Without a bar surface the shadow would fall from the text itself.
+        m_shadowEffect->setEnabled(!Theme::minimal());
+    } else if (event->type() == QEvent::Show)
         updateSmoothTimer();
     else if (event->type() == QEvent::Hide)
         m_smoothTimer->stop();

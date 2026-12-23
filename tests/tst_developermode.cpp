@@ -11,6 +11,7 @@
 #include "SavedLibrary.h"
 #include "SettingsPage.h"
 #include "ToggleSwitch.h"
+#include "Theme.h"
 #include "TrackMenu.h"
 #include "TrackRegistry.h"
 #include "UserProfile.h"
@@ -170,6 +171,51 @@ private slots:
         track.title = QStringLiteral("Song");
         remote->play({track});
         QVERIFY(!remote->isStarting());
+    }
+
+    // Minimal is offered under Developer mode only, keeps the theme mode the
+    // user had, and is off again without Developer mode.
+    void minimalThemeNeedsDeveloperMode()
+    {
+        SettingsPage page(*m_context);
+        ToggleSwitch *developer = developerToggle(page);
+        ToggleSwitch *minimal = nullptr;
+        for (ToggleSwitch *toggle : page.findChildren<ToggleSwitch *>()) {
+            if (toggle->accessibleName() == QLatin1String("Minimal theme"))
+                minimal = toggle;
+        }
+        QVERIFY(minimal);
+        QVERIFY(!minimal->isVisibleTo(&page));
+        Theme::setThemeMode(Theme::ThemeMode::Light);
+        const QColor text = Theme::text();
+        const QColor accent = Theme::accent();
+
+        developer->click();
+        QVERIFY(minimal->isVisibleTo(&page));
+        QVERIFY(!Theme::minimal());
+        minimal->click();
+        QVERIFY(Theme::minimal());
+        QVERIFY(Theme::darkMode());
+        QVERIFY(Theme::accent() != accent);
+        Track track;
+        track.title = QStringLiteral("Song");
+        const QColor calm = Theme::accent();
+        Theme::applyTrackTheme(track);
+        QCOMPARE(Theme::accent(), calm); // the same for every song
+
+        developer->click();
+        QVERIFY(!Theme::minimal());
+        QVERIFY(!minimal->isChecked());
+        QVERIFY(!Theme::darkMode());
+        QCOMPARE(Theme::themeMode(), Theme::ThemeMode::Light);
+        QCOMPARE(Theme::text(), text);
+
+        // A saved choice alone does not turn it on at startup.
+        QSettings().setValue(QStringLiteral("moodify/settings/minimalTheme"), true);
+        Theme::loadMinimal();
+        QVERIFY(!Theme::minimal());
+        QSettings().remove(QStringLiteral("moodify/settings/minimalTheme"));
+        Theme::setThemeMode(Theme::ThemeMode::Dynamic);
     }
 };
 

@@ -147,7 +147,7 @@ public:
         const bool current = index.data(QueueCurrentRole).toBool();
         if (option.state & QStyle::State_MouseOver) {
             painter->setPen(Qt::NoPen);
-            painter->setBrush(QColor(0, 0, 0, 10));
+            painter->setBrush(Theme::minimal() ? Theme::minimalRowFill(true, false) : QColor(0, 0, 0, 10));
             painter->drawRoundedRect(QRectF(row), 16, 16);
         }
 

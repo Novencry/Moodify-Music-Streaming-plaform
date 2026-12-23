@@ -402,9 +402,7 @@ TitleBar::TitleBar(QWidget *parent)
     // populated by setNotifications() (hidden while nothing is unread).
     m_notifBadge = new QLabel(m_bell);
     m_notifBadge->setAlignment(Qt::AlignCenter);
-    m_notifBadge->setStyleSheet(
-        QStringLiteral("background-color:#1DB954; color:#FFFFFF; border-radius:8px; "
-                       "font-size:9px; font-weight:700; padding:1px 5px;"));
+    m_notifBadge->setObjectName(QStringLiteral("NotificationBadge"));
     m_notifBadge->setAttribute(Qt::WA_TransparentForMouseEvents);
     m_notifBadge->hide();
 
@@ -828,6 +826,8 @@ void TitleBar::refreshThemeButton()
 {
     if (!m_themeButton)
         return;
+    // The Minimal theme replaces the modes this button cycles through.
+    m_themeButton->setVisible(!Theme::minimal());
     const Theme::ThemeMode mode = Theme::themeMode();
     const char *icon = mode == Theme::ThemeMode::Dark   ? "moon"
                        : mode == Theme::ThemeMode::Light ? "sun"

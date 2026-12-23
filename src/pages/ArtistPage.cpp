@@ -185,7 +185,7 @@ protected:
         const quint64 bannerKey = m_banner.isNull() ? 0 : m_banner.cacheKey();
         if (!m_bgCache.isNull() && m_bgCacheForSize == bucket
             && m_bgCacheBannerKey == bannerKey && m_bgCacheColor1 == m_artist.color1
-            && m_bgCacheColor2 == m_artist.color2)
+            && m_bgCacheColor2 == m_artist.color2 && m_bgCacheMinimal == Theme::minimal())
             return;
 
         QPixmap bg(bucket);
@@ -194,6 +194,8 @@ protected:
         painter.setRenderHint(QPainter::SmoothPixmapTransform);
 
         const bool hasBanner = !m_banner.isNull();
+        if (!hasBanner && Theme::minimal())
+            painter.fillRect(bg.rect(), Theme::card());
         if (hasBanner) {
             const QPixmap scaled = m_banner.scaled(bucket, Qt::KeepAspectRatioByExpanding,
                                                    Qt::SmoothTransformation);
@@ -203,33 +205,43 @@ protected:
             painter.drawPixmap(QRect(QPoint(0, 0), bucket), scaled, source);
         }
 
-        QLinearGradient gradient(0, 0, bucket.width(), bucket.height());
-        QColor top = m_artist.color1.darker(120);
-        QColor mid = mixColor(m_artist.color1, m_artist.color2, 0.45);
-        QColor bottom("#14141C");
-        if (hasBanner) {
-            top.setAlpha(120);
-            mid.setAlpha(150);
-            bottom.setAlpha(242);
-        }
-        gradient.setColorAt(0.0, top);
-        gradient.setColorAt(0.55, mid);
-        gradient.setColorAt(1.0, bottom);
-        painter.fillRect(QRect(QPoint(0, 0), bucket), gradient);
+        if (Theme::minimal()) {
+            // The photo, only shaded enough for the name to read on it.
+            if (hasBanner) {
+                QLinearGradient shade(0, 0, 0, bucket.height());
+                shade.setColorAt(0.0, QColor(18, 18, 20, 90));
+                shade.setColorAt(1.0, QColor(18, 18, 20, 225));
+                painter.fillRect(bg.rect(), shade);
+            }
+        } else {
+            QLinearGradient gradient(0, 0, bucket.width(), bucket.height());
+            QColor top = m_artist.color1.darker(120);
+            QColor mid = mixColor(m_artist.color1, m_artist.color2, 0.45);
+            QColor bottom("#14141C");
+            if (hasBanner) {
+                top.setAlpha(120);
+                mid.setAlpha(150);
+                bottom.setAlpha(242);
+            }
+            gradient.setColorAt(0.0, top);
+            gradient.setColorAt(0.55, mid);
+            gradient.setColorAt(1.0, bottom);
+            painter.fillRect(QRect(QPoint(0, 0), bucket), gradient);
 
-        QRadialGradient glow(QPointF(bucket.width() * 0.78, bucket.height() * 0.15),
-                             bucket.width() * 0.5);
-        glow.setColorAt(0.0, QColor(m_artist.color2.red(), m_artist.color2.green(),
-                                    m_artist.color2.blue(), hasBanner ? 55 : 110));
-        glow.setColorAt(1.0, QColor(0, 0, 0, 0));
-        painter.fillRect(QRect(QPoint(0, 0), bucket), glow);
+            QRadialGradient glow(QPointF(bucket.width() * 0.78, bucket.height() * 0.15),
+                                 bucket.width() * 0.5);
+            glow.setColorAt(0.0, QColor(m_artist.color2.red(), m_artist.color2.green(),
+                                        m_artist.color2.blue(), hasBanner ? 55 : 110));
+            glow.setColorAt(1.0, QColor(0, 0, 0, 0));
+            painter.fillRect(QRect(QPoint(0, 0), bucket), glow);
 
-        if (!hasBanner) {
-            painter.setFont(Theme::font(170, QFont::Black));
-            painter.setPen(QColor(255, 255, 255, 18));
-            painter.drawText(QRect(QPoint(0, 0), bucket).adjusted(0, -30, -30, 0),
-                             Qt::AlignRight | Qt::AlignVCenter,
-                             Theme::initials(m_artist.name));
+            if (!hasBanner) {
+                painter.setFont(Theme::font(170, QFont::Black));
+                painter.setPen(QColor(255, 255, 255, 18));
+                painter.drawText(QRect(QPoint(0, 0), bucket).adjusted(0, -30, -30, 0),
+                                 Qt::AlignRight | Qt::AlignVCenter,
+                                 Theme::initials(m_artist.name));
+            }
         }
         painter.end();
 
@@ -238,6 +250,7 @@ protected:
         m_bgCacheBannerKey = bannerKey;
         m_bgCacheColor1 = m_artist.color1;
         m_bgCacheColor2 = m_artist.color2;
+        m_bgCacheMinimal = Theme::minimal();
     }
 
     void paintEvent(QPaintEvent *) override
@@ -305,6 +318,7 @@ private:
     quint64 m_bgCacheBannerKey = 0;
     QColor m_bgCacheColor1;
     QColor m_bgCacheColor2;
+    bool m_bgCacheMinimal = false;
     QString m_nameCache;
     int m_nameCacheWidth = -1;
     QString m_listenersCache;
@@ -405,7 +419,7 @@ ArtistPage::ArtistPage(moodify::AppContext &context, const ArtistInfo &artist,
     auto *playButton = new QPushButton(actions);
     playButton->setFixedSize(56, 56);
     playButton->setCursor(Qt::PointingHandCursor);
-    playButton->setIcon(Theme::icon(QStringLiteral("play"), Qt::black, 24));
+    playButton->setIcon(Theme::icon(QStringLiteral("play"), Theme::minimal() ? Qt::white : Qt::black, 24));
     playButton->setIconSize(QSize(24, 24));
     playButton->setObjectName(QStringLiteral("HeroPlay"));
 

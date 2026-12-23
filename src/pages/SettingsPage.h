@@ -28,6 +28,7 @@ signals:
     // Display/social toggles whose effect lives outside this page
     // (now-playing panel behavior, announcements, Discord sharing,
     // profile sections) re-read their QSettings value on this.
+    void minimalThemeChanged();
     void settingsChanged();
     // UI language changed (translator already reinstalled live); the
     // main window recreates itself so every widget retranslates.

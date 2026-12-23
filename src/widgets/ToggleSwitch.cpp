@@ -99,7 +99,7 @@ void ToggleSwitch::paintEvent(QPaintEvent *)
 
     painter.setPen(Qt::NoPen);
     if (isEnabled()) {
-        QColor top = track.lighter(112);
+        QColor top = Theme::minimal() ? track : track.lighter(112);
         QLinearGradient glass(QPointF(0, 0), QPointF(0, h));
         glass.setColorAt(0.0, top);
         glass.setColorAt(1.0, track);

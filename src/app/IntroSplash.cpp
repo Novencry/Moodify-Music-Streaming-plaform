@@ -130,6 +130,10 @@ void IntroSplash::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
 
+    if (Theme::minimal()) {
+        painter.fillRect(rect(), Theme::background());
+        return;
+    }
     // Same accent mesh as the idle main-window backdrop, so the
     // intro reads as part of the app rather than a separate card.
     // The splash is an opaque child of the window, which already

@@ -14,10 +14,13 @@
 #include "QuickPickCard.h"
 #include "SampleData.h"
 #include "SavedLibrary.h"
+#include "Theme.h"
+#include "ToggleSwitch.h"
 #include "TrackRegistry.h"
 #include "UserProfile.h"
 
 #include <QContextMenuEvent>
+#include <QDir>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
@@ -390,6 +393,42 @@ private slots:
         const QList<PlaylistPage *> pages = window.findChildren<PlaylistPage *>();
         QVERIFY(std::any_of(pages.begin(), pages.end(),
                             [](const PlaylistPage *page) { return page->isVisible(); }));
+    }
+
+    // Switched in the open window: flat while on, the backdrop back when off.
+    void minimalThemeSwitchesLive()
+    {
+        QSettings settings;
+        settings.setValue(QStringLiteral("moodify/settings/developerMode"), true);
+        // Settings would otherwise pick up the bot folder beside this build.
+        const QString bot = m_dir.path() + QStringLiteral("/bot");
+        QVERIFY(QDir().mkpath(bot + QStringLiteral("/src")));
+        for (const QString &name : {QStringLiteral("/src/index.js"), QStringLiteral("/package.json")}) {
+            QFile file(bot + name);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        settings.setValue(QStringLiteral("moodify/discordBot/folder"), bot);
+        settings.sync();
+
+        MainWindow window(*m_context);
+        window.resize(1200, 800);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        emit m_context->navigation.openSettingsRequested();
+        ToggleSwitch *minimal = nullptr;
+        for (ToggleSwitch *toggle : window.findChildren<ToggleSwitch *>()) {
+            if (toggle->accessibleName() == QLatin1String("Minimal theme"))
+                minimal = toggle;
+        }
+        QVERIFY(minimal);
+        const auto edge = [&window] { return window.grab().toImage().pixelColor(3, 3); };
+        QTRY_VERIFY(edge() != Theme::background());
+        minimal->click();
+        QCOMPARE(edge(), Theme::background());
+        minimal->click();
+        QVERIFY(!Theme::minimal());
+        QTRY_VERIFY(edge() != Theme::background());
+        settings.remove(QStringLiteral("moodify/settings/developerMode"));
     }
 };
 

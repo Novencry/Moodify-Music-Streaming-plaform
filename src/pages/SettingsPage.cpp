@@ -151,6 +151,7 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
     m_column->setSpacing(0);
 
     auto *title = new QLabel(tr("Settings"), columnWidget);
+    title->setObjectName(QStringLiteral("PageTitle"));
     title->setFont(Theme::font(32, QFont::Black));
     m_column->addWidget(title);
     m_column->addSpacing(14);
@@ -655,6 +656,12 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
 
     addSection(tr("Developer"));
     const int developerSection = int(m_sections.size()) - 1;
+    auto *minimalToggle = new ToggleSwitch(columnWidget);
+    minimalToggle->setChecked(Theme::minimal());
+    connect(minimalToggle, &ToggleSwitch::toggled, this, [this](bool on) {
+        Theme::setMinimal(on);
+        emit minimalThemeChanged();
+    });
     auto *developerToggle = addToggleRow(
         tr("Developer mode"),
         tr("Show the Discord bot and advanced settings such as local server URLs, API keys and client IDs"),
@@ -662,7 +669,13 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
         QStringLiteral("developer mode advanced dev api key client id server url lyrica jamendo discord voice bot"),
         QString::fromLatin1(moodify::DiscordBotClient::kDeveloperModeKey));
     m_developerMode = developerToggle->isChecked();
-    connect(developerToggle, &ToggleSwitch::toggled, this, [this, scroll, developerToggle](bool on) {
+    addRow(tr("Minimal theme"),
+           tr("A flat, quiet look: no glass or glow, one soft accent, and cover art as the only color"),
+           minimalToggle, QStringLiteral("minimal theme flat clean simple look design"), true);
+    connect(developerToggle, &ToggleSwitch::toggled, this,
+            [this, scroll, developerToggle, minimalToggle](bool on) {
+        if (!on)
+            minimalToggle->setChecked(false);
         m_developerMode = on;
         filterRows(m_search->text());
         if (on) {
@@ -1150,6 +1163,9 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
         addRow(tr("Theme"),
                tr("High contrast uses opaque black surfaces with white text"),
                themeCombo, QStringLiteral("theme dark light high contrast accessibility"));
+        themeCombo->setEnabled(!Theme::minimal());
+        connect(this, &SettingsPage::minimalThemeChanged, themeCombo,
+                [themeCombo] { themeCombo->setEnabled(!Theme::minimal()); });
     }
     {
         static const QVector<qreal> kFontScales = {1.0, 1.1, 1.25, 1.5, 0.85};
