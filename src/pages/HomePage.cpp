@@ -80,16 +80,6 @@ HomePage::HomePage(moodify::AppContext &context, QWidget *parent)
     filterLayout->addWidget(m_podcastsButton);
     filterLayout->addStretch(1);
 
-    m_djButton = new QPushButton(tr("DJ"), filterBar);
-    m_djButton->setObjectName(QStringLiteral("OutlinePill"));
-    m_djButton->setIcon(Theme::icon(QStringLiteral("mic"), Theme::green(), 16));
-    m_djButton->setCursor(Qt::PointingHandCursor);
-    m_djButton->setCheckable(true);
-    m_djButton->setAccessibleName(QStringLiteral("DJ announcements"));
-    m_djButton->setToolTip(tr("DJ session: thematic sets with spoken intros — click again to skip to the next set"));
-    filterLayout->addWidget(m_djButton);
-    connect(m_djButton, &QPushButton::clicked, this, [this] { emit djButtonClicked(); });
-
     root->addWidget(filterBar);
 
     connect(group, &QButtonGroup::idClicked, this, [this](int id) {
@@ -866,14 +856,6 @@ void HomePage::refreshPersonalizedSections()
         m_discoverFetchInFlight = true;
         m_context.backend.recommendations()->fetchRecommendations(seedArtists, seedGenres,
                                                                   int(now));
-    }
-}
-
-void HomePage::setDjActive(bool active)
-{
-    if (m_djButton) {
-        const QSignalBlocker blocker(m_djButton);
-        m_djButton->setChecked(active);
     }
 }
 

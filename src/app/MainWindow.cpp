@@ -246,7 +246,6 @@ MainWindow::MainWindow(moodify::AppContext &context, QWidget *parent)
                 m_homePage->setChartTracks(tracks, m_countryCharts->country());
                 m_sidebar->setChartTracks(tracks);
             });
-    connect(m_homePage, &HomePage::djButtonClicked, this, [this] { toggleDjSession(); });
     markPhase("country charts attach");
     m_sidebar->setSavedAlbums(m_context.savedLibrary.albums());
     m_sidebar->setSavedArtists(m_context.savedLibrary.artists());
@@ -256,7 +255,8 @@ MainWindow::MainWindow(moodify::AppContext &context, QWidget *parent)
     navigateTo(m_homePage);
     restoreSpotifySession();
     restoreUiState();
-    restoreDjSession();
+    // A session saved by an earlier version has no button to leave it.
+    QSettings().remove(QStringLiteral("moodify/djSession"));
     updateBackdrop();
     markPhase("navigate + restore + backdrop");
 
@@ -460,24 +460,6 @@ QJsonObject djTrackToJson(const Track &track)
     return object;
 }
 
-Track djTrackFromJson(const QJsonObject &object)
-{
-    Track track;
-    track.id = object.value(QStringLiteral("id")).toString();
-    track.title = object.value(QStringLiteral("title")).toString();
-    track.artist = object.value(QStringLiteral("artist")).toString();
-    track.album = object.value(QStringLiteral("album")).toString();
-    track.albumId = object.value(QStringLiteral("albumId")).toString();
-    track.genre = object.value(QStringLiteral("genre")).toString();
-    track.durationSec = object.value(QStringLiteral("durationSec")).toInt();
-    track.artworkUrl = object.value(QStringLiteral("artworkUrl")).toString();
-    track.localFile = object.value(QStringLiteral("localFile")).toString();
-    track.year = object.value(QStringLiteral("year")).toInt();
-    track.source = static_cast<TrackSource>(object.value(QStringLiteral("source")).toInt());
-    ensureDisplayData(track);
-    return track;
-}
-
 } // namespace
 
 void MainWindow::toggleDjSession()
@@ -501,8 +483,6 @@ void MainWindow::startDjSession()
     if (m_djSets.isEmpty()) {
         emit m_context.playerController.noticeShown(
             tr("DJ: play some songs first so I can learn your taste"));
-        if (m_homePage)
-            m_homePage->setDjActive(false); // the checkable button toggled itself on click
         return;
     }
 
@@ -521,8 +501,6 @@ void MainWindow::startDjSession()
             allTracks.append(track);
         }
     }
-    if (m_homePage)
-        m_homePage->setDjActive(true);
     m_context.playerController.playTrack(allTracks.first(), allTracks);
     persistDjSession();
     speakDjIntro(m_djSets.first());
@@ -591,8 +569,6 @@ void MainWindow::stopDjSession()
         if (!m_context.playerController.shuffleEnabled())
             m_context.playerController.toggleShuffle();
     }
-    if (m_homePage)
-        m_homePage->setDjActive(false);
     persistDjSession();
 }
 
@@ -648,8 +624,6 @@ void MainWindow::advanceDjSet()
     }
     controller->setQueue(newQueue);
     m_djSetIndex = nextIndex;
-    if (m_homePage)
-        m_homePage->setDjActive(true); // the click unchecked the button; session continues
     controller->playTrack(m_djSets.at(nextIndex).tracks.first(), newQueue);
     persistDjSession();
     speakDjIntro(m_djSets.at(nextIndex));
@@ -955,47 +929,6 @@ void MainWindow::persistDjSession()
     QSettings().setValue(QStringLiteral("moodify/djSession"),
                          QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact)));
     QSettings().sync();
-}
-
-void MainWindow::restoreDjSession()
-{
-    const QJsonObject root = QJsonDocument::fromJson(
-        QSettings().value(QStringLiteral("moodify/djSession")).toString().toUtf8())
-                                 .object();
-    if (!root.value(QStringLiteral("active")).toBool())
-        return;
-
-    QVector<moodify::DjSet> sets;
-    for (const QJsonValue &setValue : root.value(QStringLiteral("sets")).toArray()) {
-        const QJsonObject setObject = setValue.toObject();
-        moodify::DjSet set;
-        set.name = setObject.value(QStringLiteral("name")).toString();
-        set.reasonTag = setObject.value(QStringLiteral("reasonTag")).toString();
-        for (const QJsonValue &trackValue : setObject.value(QStringLiteral("tracks")).toArray()) {
-            const Track track = djTrackFromJson(trackValue.toObject());
-            if (!track.title.isEmpty())
-                set.tracks.append(track);
-        }
-        if (!set.tracks.isEmpty())
-            sets.append(set);
-    }
-    if (sets.isEmpty())
-        return;
-
-    m_djSets = sets;
-    m_djSetIndex = qBound(0, root.value(QStringLiteral("setIndex")).toInt(), sets.size() - 1);
-    m_djUsedKeys.clear();
-    for (const QJsonValue &keyValue : root.value(QStringLiteral("usedKeys")).toArray())
-        m_djUsedKeys.insert(keyValue.toString());
-    for (const moodify::DjSet &set : sets) {
-        for (const Track &track : set.tracks)
-            m_djUsedKeys.insert(trackKey(track));
-    }
-    m_djThemeSkips = loadDjThemeSkips();
-    m_djInputs = moodify::gatherPersonalizationInputs(m_context);
-    m_djSessionActive = true;
-    if (m_homePage)
-        m_homePage->setDjActive(true);
 }
 
 PodcastsPage *MainWindow::ensurePodcastsPage()

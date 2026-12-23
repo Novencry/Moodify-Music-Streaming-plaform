@@ -98,6 +98,33 @@ upstream release.
 - **Translations**: the track menu, the newer Settings rows and the
   radio search title are translatable, with Spanish done. Other languages
   show English for these until translated.
+- **Install the Discord bot from Moodify**: the bot ships inside
+  Moodify.exe (source only, about 130 KB). Settings > Install bot unpacks
+  it to `%LOCALAPPDATA%\Moodify\bot`, downloads a private Node.js 24
+  (checked against its published SHA-256) and the bot's libraries, and
+  points the bot at Moodify's own yt-dlp and ffmpeg. Update bot replaces
+  only the bot's files; Remove bot deletes it, its token and its Node.js.
+  Nothing is installed system-wide. Not yet run for real.
+- **Skip silence at the start of songs** (Settings > Playback, on by
+  default): songs downloaded from YouTube start at the first sound,
+  skipping 0.15 to 3 s of near-digital silence; quiet intros, long silent
+  intros, your own files, podcasts and radio are never touched.
+- **Play in Discord, follow me**: right-click a song or a Your Library
+  playlist and choose Play in Discord. Moodify starts the bot, the bot joins
+  the voice channel you are in (it knows you as the owner of the Discord
+  application, or by the user ID in Settings), follows you when you change
+  channels while the song continues, and exits when the play ends, after
+  15 s without you in voice, after 1 minute paused, or when Moodify closes.
+  While it plays, the player bar's play/pause, previous and next control the
+  bot, it shows the bot's song and a Discord icon with Stop, local playback
+  pauses, and the PC stays awake. The server list in Settings is now
+  optional. Not yet tried with real Discord.
+- **Discord bot token**: Settings asks for the bot token first and fills
+  in the Application ID from it. The token is stored encrypted (Windows
+  DPAPI) in `bot\data\bot-token.protected` instead of plain text in
+  `bot\.env`, and is passed to the bot when Moodify starts it; a token
+  already in `.env` moves over the first time Settings opens. Bots started
+  by hand need `DISCORD_BOT_TOKEN` set.
 
 ### Changed
 - **The Discord bot needs Developer mode** (Settings, Developer; off by
@@ -155,6 +182,11 @@ upstream release.
   `tr()`; dialogs may not only report a success; `%n ...(s)` plurals need
   English forms in `translations/moodify_en.ts`; translated sentence
   fragments may not be glued together.
+
+### Removed
+- **DJ button on Home**, with the spoken DJ session it started. A session
+  left open by an earlier version is not resumed. DJ Mix in the library and
+  the "DJ announcements" setting stay.
 
 ### Fixed
 - **Songs YouTube's search does not find** ("Lil Tjay - Sex Sounds"): when
@@ -226,33 +258,6 @@ upstream release.
   the file is owner-only; a failed pairing keeps its reason on screen; the
   track menu offers Play in Discord whenever paired instead of a stale
   "Bot offline"; start/stop errors are whole translatable sentences.
-- **Install the Discord bot from Moodify**: the bot ships inside
-  Moodify.exe (source only, about 130 KB). Settings > Install bot unpacks
-  it to `%LOCALAPPDATA%\Moodify\bot`, downloads a private Node.js 24
-  (checked against its published SHA-256) and the bot's libraries, and
-  points the bot at Moodify's own yt-dlp and ffmpeg. Update bot replaces
-  only the bot's files; Remove bot deletes it, its token and its Node.js.
-  Nothing is installed system-wide. Not yet run for real.
-- **Skip silence at the start of songs** (Settings > Playback, on by
-  default): songs downloaded from YouTube start at the first sound,
-  skipping 0.15 to 3 s of near-digital silence; quiet intros, long silent
-  intros, your own files, podcasts and radio are never touched.
-- **Play in Discord, follow me**: right-click a song or a Your Library
-  playlist and choose Play in Discord. Moodify starts the bot, the bot joins
-  the voice channel you are in (it knows you as the owner of the Discord
-  application, or by the user ID in Settings), follows you when you change
-  channels while the song continues, and exits when the play ends, after
-  15 s without you in voice, after 1 minute paused, or when Moodify closes.
-  While it plays, the player bar's play/pause, previous and next control the
-  bot, it shows the bot's song and a Discord icon with Stop, local playback
-  pauses, and the PC stays awake. The server list in Settings is now
-  optional. Not yet tried with real Discord.
-- **Discord bot token**: Settings asks for the bot token first and fills
-  in the Application ID from it. The token is stored encrypted (Windows
-  DPAPI) in `bot\data\bot-token.protected` instead of plain text in
-  `bot\.env`, and is passed to the bot when Moodify starts it; a token
-  already in `.env` moves over the first time Settings opens. Bots started
-  by hand need `DISCORD_BOT_TOKEN` set.
 - **Discord bot**: a second start on a taken port exits with one clear
   line instead of a stack trace; overlapping song starts no longer play
   over each other or leave processes behind; wrong pairing codes are rate

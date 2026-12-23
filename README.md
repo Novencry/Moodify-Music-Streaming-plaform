@@ -46,13 +46,9 @@ required for most features.
   the highest streamed quality. **Local tag editing** for MP3/FLAC files.
 - **Accessibility**: font scaling, a high-contrast theme, screen-reader
   announcements, and a customizable keyboard-shortcuts editor.
-- **DJ session (Spotify-style, local)**: press the DJ button for a
-  session built as short thematic sets — On repeat, Throwbacks, artist
-  deep dives, New discoveries, Liked rewind, time-of-day vibe — each
-  opened by a spoken intro grounded in your listening stats. Press DJ
-  again to hard-reset to the next set (the theme earns a skip; themes
-  skipped three times drop out). Spoken via the OS voice when built
-  with `MOODIFY_TTS`, with the line shown as status text otherwise.
+- **DJ Mix**: an entry in Your Library that plays up to 50 songs picked
+  from your listening (favorites, throwbacks, deep dives, new finds,
+  chart hits) in a new random order on every click.
 - **Free Spotify-style plumbing, no paid services**: yt-dlp streams
   the best audio your quality setting allows into the local cache
   (the next three queued tracks prefetch silently), and Automatic
@@ -168,10 +164,18 @@ Newest first, in two groups. Full detail, split into Added, Changed and Fixed, i
 ## 2026-12-23: new Home, artist pages, DJ Mix, library order; Discord bot behind Developer mode
 - **Home:** tiles of your last playlists and artists, "Jump back in", then "Your top mixes" per artist and genre.
 - **Artist pages:** top songs, releases, similar artists and a biography for any artist.
+- **Removed:** the DJ button on Home and its spoken session; DJ Mix in the library stays.
+- **Settings:** Developer mode comes last, with everything it unlocks below it.
 - **Library:** DJ Mix, drag to reorder, pin to top; Podcasts and Downloaded only show when they hold something.
 - **Discord bot:** "Play in Discord" plays the song you clicked and carries on in playlist order. The bot now needs Developer mode (Settings, Developer).
 - **Fixes:** thin windows, songs YouTube's search does not find, Discover Weekly's artist radio.
 - **Checked:** 40/40 app tests, 109/109 bot tests, screenshots of Home. **Not tested by hand:** the bot in a real voice channel.
+
+## 2026-12-14: Discord bot 0.3.0, Discord play follows Moodify
+- **Right song, right cover:** the bot searches "Artist - Song audio" and prefers results named after the song, so it no longer plays medleys or live cuts; the player bar shows the bot's cover.
+- **Moodify's controls apply:** shuffle, and picking another song while the bot plays; the Now playing panel, lyrics, progress, fullscreen, mini player and backdrop follow the bot's song.
+- **Now playing messages:** the bot can post each song it starts in a text channel you pick per server.
+- **Logs:** timed steps, and why a play did not start.
 
 ## 2026-12-13: Discord bot follows you, installs from Moodify; on 3.7.1; pushed
 - **Play in Discord, follow me:** right-click a song or a Your Library playlist. Moodify starts the bot, the bot joins the voice channel you are in (it knows you as the Discord application's owner), follows you between channels while the song continues, takes play/pause/next/previous from the player bar (which shows a Discord icon with Stop), keeps the PC awake, and exits when the play ends, after 15 s without you in voice, after 1 minute paused, or when Moodify closes.

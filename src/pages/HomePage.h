@@ -40,10 +40,8 @@ public:
 
     // Reflects DJ-session state on the top-bar DJ button (checked while
     // a session is playing; clicking it starts/skips sets).
-    void setDjActive(bool active);
 
 signals:
-    void djButtonClicked();
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
@@ -129,5 +127,4 @@ private:
     QPushButton *m_allButton = nullptr;
     QPushButton *m_musicButton = nullptr;
     QPushButton *m_podcastsButton = nullptr;
-    QPushButton *m_djButton = nullptr;
 };
