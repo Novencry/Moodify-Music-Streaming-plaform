@@ -18,7 +18,7 @@ ToggleSwitch::ToggleSwitch(QWidget *parent)
     m_animation = new QPropertyAnimation(this, "knobPosition", this);
     m_animation->setDuration(210);
     // Small spring overshoot: the knob clicks into place and settles
-    // back a hair — the "snap" in the switch's feel.
+    // back a hair; the "snap" in the switch's feel.
     m_animation->setEasingCurve(Theme::easeSnap());
     connect(this, &QAbstractButton::toggled, this, &ToggleSwitch::animateTo);
 }

@@ -96,10 +96,10 @@ QSet<QString> topArtistKeys(const QVector<TopArtist> &artists)
 // --- Local recommendation signals (no paid services) -------------------
 // Three free, on-device signals complement the rule-based scoring:
 //   * audio-feature profile: loudness/brightness/tempo the listener's
-//     favorites share, matched against locally analyzed tracks — this
+//     favorites share, matched against locally analyzed tracks, this
 //     is the cold-start path for songs with zero plays;
 //   * history co-occurrence: tracks repeatedly played next to anchors
-//     (recent favorites / liked songs) — a tiny local collaborative
+//     (recent favorites / liked songs), a tiny local collaborative
 //     filter over the user's own sequence history;
 //   * text tokens: artist/genre/album/title words from favorites,
 //     matched against candidates (a poor-man's text embedding).

@@ -1,5 +1,9 @@
 #include "LyricsPage.h"
 
+#include "AppContext.h"
+#include "Backend.h"
+#include "LyricaClient.h"
+
 #include "Theme.h"
 
 #include <QGraphicsOpacityEffect>
@@ -18,6 +22,7 @@
 void LyricsPage::showEvent(QShowEvent *event)
 {
     QWidget::showEvent(event);
+    m_translateButton->setChecked(m_context.backend.lyrica()->translate()); // also in Settings
     updateWordTimer();
     updateBlobTimer();
     pokeChrome();

@@ -14,7 +14,7 @@ namespace moodify {
 
 // Live radio stations from radio-browser.info (no key, no account):
 // station name search returning directly playable stream URLs. A
-// station arrives as a Track in the Jamendo shape — source YouTube
+// station arrives as a Track in the Jamendo shape, source YouTube
 // (the enum has only YouTube/Spotify) with the stream URL in
 // localFile, id "radiobrowser:<stationuuid>", durationSec 0 (live).
 // Pure parser is split out for unit tests.

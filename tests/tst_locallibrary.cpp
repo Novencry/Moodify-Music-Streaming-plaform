@@ -177,7 +177,7 @@ private slots:
 
         QVERIFY(library.setLiked(track, true));
         QVERIFY(library.isLiked(track));
-        // Liking again is idempotent — still exactly one row.
+        // Liking again is idempotent, still exactly one row.
         QVERIFY(library.setLiked(track, true));
         QCOMPARE(library.likedTracks().size(), 1);
         QCOMPARE(library.likedTracks().first().title, QStringLiteral("Liked"));

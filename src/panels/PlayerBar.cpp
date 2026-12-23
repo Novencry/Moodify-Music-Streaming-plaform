@@ -137,11 +137,11 @@ PlayerBar::PlayerBar(moodify::AppContext &context, QWidget *parent)
     textColumn->addStretch(1);
     m_title = new ElideLabel(left);
     m_title->setFont(Theme::font(13, QFont::DemiBold));
-    m_title->setFixedHeight(18);
+    m_title->setFixedHeight(Theme::scaled(18));
     m_artist = new ElideLabel(left);
     m_artist->setObjectName(QStringLiteral("MutedLabel"));
     m_artist->setFont(Theme::font(11));
-    m_artist->setFixedHeight(16);
+    m_artist->setFixedHeight(Theme::scaled(16));
     textColumn->addWidget(m_title);
     textColumn->addWidget(m_artist);
     textColumn->addStretch(1);
@@ -196,7 +196,7 @@ PlayerBar::PlayerBar(moodify::AppContext &context, QWidget *parent)
     progressRow->setSpacing(8);
     m_elapsed = new QLabel(QStringLiteral("0:00"), center);
     m_elapsed->setObjectName(QStringLiteral("SmallMuted"));
-    m_elapsed->setFixedSize(38, 16);
+    m_elapsed->setFixedSize(Theme::scaled(38), kProgressRowHeight);
     m_elapsed->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     m_progress = new QSlider(Qt::Horizontal, center);
     m_progress->setRange(0, 0);
@@ -209,7 +209,7 @@ PlayerBar::PlayerBar(moodify::AppContext &context, QWidget *parent)
     m_progress->installEventFilter(this);
     m_remaining = new QLabel(QStringLiteral("-0:00"), center);
     m_remaining->setObjectName(QStringLiteral("SmallMuted"));
-    m_remaining->setFixedSize(44, 16);
+    m_remaining->setFixedSize(Theme::scaled(44), kProgressRowHeight);
     progressRow->addWidget(m_elapsed);
     progressRow->addWidget(m_progress, 1);
     progressRow->addWidget(m_remaining);

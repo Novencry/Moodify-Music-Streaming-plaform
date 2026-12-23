@@ -42,7 +42,7 @@ private:
     QLineEdit *m_urlEdit = nullptr;
     QListWidget *m_subscriptionsList = nullptr;
     // Episodes render as track-table rows (cover thumb, title/show,
-    // date, duration) — the same compact list as playlist pages.
+    // date, duration); the same compact list as playlist pages.
     TrackTableView *m_episodesView = nullptr;
     QCheckBox *m_autoDownloadBox = nullptr;
     QLabel *m_episodesTitle = nullptr;

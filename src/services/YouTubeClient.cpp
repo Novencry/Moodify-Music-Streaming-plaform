@@ -137,7 +137,7 @@ void YouTubeClient::clearCredentials() {
     SecureTokenStore::removeSecret(QStringLiteral("youtube/accessToken"));
     SecureTokenStore::removeSecret(QStringLiteral("youtube/refreshToken"));
 
-    emit authStatus(tr("YouTube credentials cleared — paste your Client ID and secret again to reconnect."));
+    emit authStatus(tr("YouTube credentials cleared. Paste your Client ID and secret again to reconnect."));
 }
 
 void YouTubeClient::beginAuth() {
@@ -149,7 +149,7 @@ void YouTubeClient::beginAuth() {
     // Format-check before opening the browser: Google's authorize
     // page only says "401 invalid_client / OAuth client not found"
     // for a wrong Client ID, and a swapped ID/secret pair (a common
-    // paste mistake — the secret starts "GOCSPX-", the ID ends
+    // paste mistake; the secret starts "GOCSPX-", the ID ends
     // ".apps.googleusercontent.com") can never succeed. Clear the
     // stored pair so the next Connect re-prompts, instead of looping
     // on Google's error page (Connect only prompts when empty).
@@ -166,10 +166,10 @@ void YouTubeClient::beginAuth() {
             SecureTokenStore::removeSecret(QStringLiteral("youtube/clientSecret"));
             emit authFailed(
                 swapped
-                    ? tr("YouTube credentials cleared — Client ID and Secret look "
+                    ? tr("YouTube credentials cleared: Client ID and Secret look "
                          "swapped (ID ends .apps.googleusercontent.com, Secret "
                          "starts GOCSPX-).")
-                    : tr("Invalid YouTube Client ID — cleared (must end "
+                    : tr("Invalid YouTube Client ID, cleared (must end "
                          ".apps.googleusercontent.com; create a Desktop OAuth "
                          "client in Google Cloud Console)."));
             return;

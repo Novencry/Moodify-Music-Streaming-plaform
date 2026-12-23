@@ -1,11 +1,11 @@
-# LRCLIB Lyrics — example `.arch` module
+# LRCLIB Lyrics: example `.arch` module
 
 A working lyrics provider module in the Android `.arch` format that
 also loads on PC (ArchModuleManager). It demonstrates the portable
 dialect: CommonJS exports, `fetch()` host API, `(song, context)`
 signatures, and promise chains instead of `async`/`await` syntax
 (Qt's QJSEngine parser rejects async syntax; Android's QuickJS
-accepts both styles — see `src/services/ArchModuleManager.cpp`).
+accepts both styles; see `src/services/ArchModuleManager.cpp`).
 
 ## Build the package
 

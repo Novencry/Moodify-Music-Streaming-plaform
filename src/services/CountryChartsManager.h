@@ -32,7 +32,7 @@ struct ChartTrack
 
 // One row of the search-bar dropdown: a history entry, a remote text
 // suggestion, or a recommended item (song/artist/album) returned by
-// YouTube Music's get_search_suggestions endpoint — the PC port of
+// YouTube Music's get_search_suggestions endpoint; the PC port of
 // Android's OnlineSearchSuggestionViewModel rows. `text` is the main
 // line, `subtext` the muted second line (songs/artists/albums),
 // `queryText` the bar text an activation installs for the non-song
@@ -63,7 +63,7 @@ struct SuggestionEntry
 //     (and the permanent opacity effect used for its fade-in worked
 //     only on the very first show).
 // The popup shows on focus/click into the empty bar (full history),
-// and — Android parity (OnlineSearchSuggestionViewModel) — stays up
+// and, Android parity (OnlineSearchSuggestionViewModel), stays up
 // while typing: matching history (at most three), then remote text
 // suggestions and recommended songs/artists/albums from YouTube
 // Music's get_search_suggestions endpoint, fetched debounced and
@@ -214,7 +214,7 @@ private:
     // Set on Hide, cleared at the end of the same event-loop turn. The
     // press that dismissed the popup (clicking back into the bar) is
     // delivered later in that same turn and must be consumed so it
-    // doesn't reopen instantly — but only that press: a later click
+    // doesn't reopen instantly, but only that press: a later click
     // opens immediately. (The previous 700 ms cooldown ate the first
     // reopen click, forcing a double-click.)
     bool m_dismissedThisTurn = false;
@@ -222,7 +222,7 @@ private:
     // check scheduled by that same press observes and clears it.
     bool m_togglePressConsumed = false;
     // Incremented on every Hide. Deferred opens capture the count at
-    // schedule time and abort if a dismissal intervened — covers the
+    // schedule time and abort if a dismissal intervened; covers the
     // ordering where the toggle press reaches the bar (and schedules
     // an open) BEFORE Qt auto-hides the popup for that same press.
     quint64 m_dismissCount = 0;

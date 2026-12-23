@@ -145,7 +145,7 @@ private:
     // m_applyGeneration identifies the latest applied rebuild (a
     // deferred section batch from an older apply is discarded), and
     // m_prepDirty records "providers finished again while a prep was
-    // in flight — rerun once it lands" instead of queueing unbounded
+    // in flight; rerun once it lands" instead of queueing unbounded
     // duplicate preparations.
     quint64 m_queryGeneration = 0;
     quint64 m_prepGeneration = 0;

@@ -252,7 +252,7 @@ BackupResult BackupService::stageRestore(const QString &zipPath)
         if (!found)
             return failure(QStringLiteral("Backup is missing %1").arg(name));
         if (!expected.isEmpty() && sha256Hex(found->data) != expected) {
-            return failure(QStringLiteral("Checksum mismatch for %1 — backup is corrupt").arg(name));
+            return failure(QStringLiteral("This backup is damaged (%1 does not match its checksum)").arg(name));
         }
     }
 

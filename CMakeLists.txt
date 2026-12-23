@@ -35,12 +35,12 @@ set(MOODIFY_DIAGNOSTICS_URL "" CACHE STRING "Diagnostics report endpoint URL (em
 # Optional shared secret baked alongside the diagnostics URL: sent as a
 # Bearer header so the receiving shim (e.g. worker/ Cloudflare Worker
 # filing GitHub issues) can reject strangers. Extractable from the
-# binary like the Groq key — treat as a shared, rotatable secret.
+# binary like the Groq key; treat as a shared, rotatable secret.
 set(MOODIFY_DIAGNOSTICS_TOKEN "" CACHE STRING "Diagnostics endpoint shared secret (Bearer header)")
 # Optional baked-in Groq API key for release builds. WARNING: a key
 # compiled into the shipped binary is extractable by anyone with the
 # installer, so this must be a dedicated shared/free-tier key whose
-# quota may be burned by third parties — never a private personal key.
+# quota may be burned by third parties; never a private personal key.
 # Empty (default) = Groq works only with a user-supplied key from
 # Settings. A user's own Settings key always overrides the baked one.
 set(MOODIFY_GROQ_API_KEY "" CACHE STRING "Baked-in Groq API key for release builds (shared key; extractable from binary)")
@@ -193,6 +193,7 @@ add_library(moodify_core STATIC
     src/widgets/WaveLoader.h
     src/widgets/ElideLabel.h
     src/widgets/TwoLineText.h
+    src/widgets/WrapLayout.h
 
     # Shell panels
     src/panels/LibraryOrder.cpp

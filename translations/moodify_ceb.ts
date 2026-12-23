@@ -35,8 +35,8 @@
         </message>
         <message>
             <location filename="../src/pages/SettingsPage.cpp" line="141" />
-            <source>Your Moodify profile — name, photo and bio are stored on this device</source>
-            <translation>Imong Moodify profile — ang ngalan, litrato ug bio gitipigan niining device</translation>
+            <source>Your Moodify name, photo and bio, stored on this device</source>
+            <translation>Imong Moodify profile: ang ngalan, litrato ug bio gitipigan niining device</translation>
         </message>
         <message>
             <location filename="../src/pages/SettingsPage.cpp" line="154" />
@@ -242,8 +242,8 @@ Redirect URI: http://127.0.0.1:8888/callback</translation>
         </message>
         <message>
             <location filename="../src/pages/SettingsPage.cpp" line="324" />
-            <source>10-band equalizer — drag the dots, with presets and a live spectrum</source>
-            <translation>10-band nga equalizer — i-drag ang mga tuldok, naa'y presets ug live nga spectrum</translation>
+            <source>10 bands you drag, with presets and a live spectrum</source>
+            <translation>10-band nga equalizer: i-drag ang mga tuldok, naa'y presets ug live nga spectrum</translation>
         </message>
         <message>
             <location filename="../src/pages/SettingsPage.cpp" line="327" />
@@ -267,7 +267,7 @@ Redirect URI: http://127.0.0.1:8888/callback</translation>
         </message>
         <message>
             <location filename="../src/pages/SettingsPage.cpp" line="367" />
-            <source>Extend your queue with similar songs and blend transitions smoothly</source>
+            <source>Extend your queue with similar songs and blend every change for at least 8 seconds, even with Crossfade off</source>
             <translation>Palugwaya ang imong queue og susamang mga kanta ug isagol ang mga transition nga hapsay</translation>
         </message>
         <message>
@@ -509,8 +509,8 @@ Redirect URI: http://127.0.0.1:8888/callback</translation>
         </message>
         <message>
             <location filename="../src/pages/SettingsPage.cpp" line="603" />
-            <source>Free developer key from jamendo.com — enables Jamendo search results</source>
-            <translation>Libre nga developer key gikan sa jamendo.com — makahimo sa Jamendo search results</translation>
+            <source>Free developer key from jamendo.com. Adds Jamendo songs to search</source>
+            <translation>Libre nga developer key gikan sa jamendo.com: makahimo sa Jamendo search results</translation>
         </message>
         <message>
             <location filename="../src/pages/SettingsPage.cpp" line="606" />
@@ -565,8 +565,8 @@ Redirect URI: http://127.0.0.1:8888/callback</translation>
         </message>
         <message>
             <location filename="../src/pages/SettingsPage.cpp" line="671" />
-            <source>Token not accepted — paste a fresh one from listenbrainz.org/profile</source>
-            <translation>Dili gidawat ang token — pag-paste og bag-o gikan sa listenbrainz.org/profile</translation>
+            <source>Token not accepted. Paste a fresh one from listenbrainz.org/profile</source>
+            <translation>Dili gidawat ang token: pag-paste og bag-o gikan sa listenbrainz.org/profile</translation>
         </message>
         <message>
             <location filename="../src/pages/SettingsPage.cpp" line="673" />
@@ -575,7 +575,7 @@ Redirect URI: http://127.0.0.1:8888/callback</translation>
         </message>
         <message>
             <location filename="../src/pages/SettingsPage.cpp" line="674" />
-            <source>User token from listenbrainz.org → Profile (stored protected, like your other keys)</source>
+            <source>User token from your listenbrainz.org profile page (stored encrypted, like your other keys)</source>
             <translation>User token gikan sa listenbrainz.org → Profile (gitipigan nga protektado, sama sa ubang mga key nimo)</translation>
         </message>
         <message>
@@ -705,7 +705,7 @@ Redirect URI: http://127.0.0.1:8888/callback</translation>
         <message>
             <location filename="../src/pages/SettingsPage.cpp" line="823" />
             <source>Moodify's interface language — takes effect after a restart</source>
-            <translation>Pinulongan sa interface sa Moodify — magamit human sa restart</translation>
+            <translation>Pinulongan sa interface sa Moodify: magamit human sa restart</translation>
         </message>
         <message>
             <location filename="../src/pages/SettingsPage.cpp" line="826" />
@@ -776,7 +776,7 @@ Redirect URI: http://127.0.0.1:8888/callback</translation>
             <translation type="unfinished"></translation>
         </message>
         <message>
-            <source>A short spoken-style intro line for each track (text, or voice when built with speech)</source>
+            <source>A short intro line for each song, read aloud where speech is available</source>
             <translation type="unfinished"></translation>
         </message>
         <message>
@@ -824,7 +824,7 @@ Redirect URI: http://127.0.0.1:8888/callback</translation>
             <translation type="unfinished"></translation>
         </message>
         <message>
-            <source>%1 (%2) — %3</source>
+            <source>%1 (%2): %3</source>
             <translation type="unfinished"></translation>
         </message>
         <message>
@@ -892,7 +892,7 @@ Redirect URI: http://127.0.0.1:8888/callback</translation>
             <translation type="unfinished"></translation>
         </message>
         <message>
-            <source>Free key from console.groq.com — stored with Windows DPAPI, never in plain text</source>
+            <source>Free key from console.groq.com, stored encrypted by Windows</source>
             <translation type="unfinished"></translation>
         </message>
         <message>
@@ -904,7 +904,7 @@ Redirect URI: http://127.0.0.1:8888/callback</translation>
             <translation type="unfinished"></translation>
         </message>
         <message>
-            <source>Moodify&apos;s interface language — applies immediately</source>
+            <source>The language of Moodify&apos;s menus and pages</source>
             <translation type="unfinished"></translation>
         </message>
         <message>
@@ -956,7 +956,7 @@ Redirect URI: http://127.0.0.1:8888/callback</translation>
             <translation type="unfinished"></translation>
         </message>
         <message>
-            <source>Scales interface text — applies immediately</source>
+            <source>Makes all of Moodify's text larger or smaller</source>
             <translation type="unfinished"></translation>
         </message>
         <message>
@@ -1008,7 +1008,7 @@ Redirect URI: http://127.0.0.1:8888/callback</translation>
             <translation type="unfinished"></translation>
         </message>
         <message>
-            <source>One .zip with your library, playlists, likes, taste feedback, settings and listening history — restore it on any PC</source>
+            <source>One .zip with your library, playlists, likes, taste feedback, settings and listening history. Restore it on any PC</source>
             <translation type="unfinished"></translation>
         </message>
         <message>
@@ -1557,7 +1557,7 @@ Ang pag-restart mosira sa Moodify (mohunong ang playback) ug molusad sa installe
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Got it — less like this</source>
+        <source>Got it, less like this</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

@@ -168,7 +168,7 @@ ProfilePage::ProfilePage(moodify::AppContext &context, QWidget *parent)
     artistsScroll->setFrameShape(QFrame::NoFrame);
     artistsScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     artistsScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    artistsScroll->setFixedHeight(246);
+    artistsScroll->setFixedHeight(208 + Theme::scaled(38));
     auto *artistsContainer = new QWidget(artistsScroll);
     m_topArtistsRow = new QHBoxLayout(artistsContainer);
     m_topArtistsRow->setContentsMargins(0, 0, 0, 0);
@@ -194,7 +194,7 @@ ProfilePage::ProfilePage(moodify::AppContext &context, QWidget *parent)
     playlistsScroll->setFrameShape(QFrame::NoFrame);
     playlistsScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     playlistsScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    playlistsScroll->setFixedHeight(246);
+    playlistsScroll->setFixedHeight(208 + Theme::scaled(38));
     auto *playlistsContainer = new QWidget(playlistsScroll);
     m_playlistsRow = new QHBoxLayout(playlistsContainer);
     m_playlistsRow->setContentsMargins(0, 0, 0, 0);
@@ -276,7 +276,7 @@ void ProfilePage::rebuildTopTracks()
     const QVector<TopTrack> tops = stats ? stats->topTracks(5, since) : QVector<TopTrack>();
     if (tops.isEmpty()) {
         auto *empty = new QLabel(
-            QStringLiteral("Nothing yet — play some songs and your top tracks "
+            QStringLiteral("Nothing yet. Play some songs and your top tracks "
                            "this month will appear here."),
             m_topTracksLayout->parentWidget());
         empty->setObjectName(QStringLiteral("MutedLabel"));
@@ -327,7 +327,7 @@ void ProfilePage::rebuildPlaylists()
     bool any = false;
     QWidget *container = m_playlistsRow->parentWidget();
 
-    // Liked Songs (local, persistent) — on-device likes only; Spotify
+    // Liked Songs (local, persistent); on-device likes only; Spotify
     // saved tracks are the separate "Spotify Liked Songs" playlist.
     const QVector<Track> liked = m_context.localLibrary.likedTracks();
     {

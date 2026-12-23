@@ -18,6 +18,7 @@
 #   m  a dialog that only reports a success (use PlayerController::noticeShown)
 #   n  tr("%n ...(s)") plural with no English forms in translations/moodify_en.ts
 #   o  translated sentence fragment glued onto other text (translate whole sentences)
+#   p  em dash in text or comments
 
 cmake_policy(SET CMP0057 NEW)
 
@@ -499,6 +500,18 @@ foreach(file IN LISTS lint_files)
         string(APPEND violations
             "  ${rel}:${line}: ${hit}) is a sentence fragment. Translate the whole sentence with %1 placeholders instead of appending pieces.\n")
     endforeach()
+
+    # Rule p: no em dashes. Raw strings are exempt: patterns match them in titles.
+    string(REGEX REPLACE "R\"\\([^\n]*" "" dash_text "${content}")
+    string(FIND "${dash_text}" "—" dash_pos)
+    if(NOT dash_pos EQUAL -1)
+        string(SUBSTRING "${dash_text}" 0 ${dash_pos} dash_before)
+        string(REGEX MATCHALL "\n" dash_lines "${dash_before}")
+        list(LENGTH dash_lines line)
+        math(EXPR line "${line} + 1")
+        string(APPEND violations
+            "  ${rel}:${line}: em dash. Split the sentence, or use a comma, colon or parentheses.\n")
+    endif()
 endforeach()
 
 if(violations)

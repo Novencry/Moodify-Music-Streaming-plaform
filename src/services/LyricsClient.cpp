@@ -443,7 +443,7 @@ void LyricsClient::runStep(const Query &q, int stepIndex) {
 
 namespace {
 
-// "[mm:ss.mmm]" / "<mm:ss.mmm>" — millisecond precision when bracketed
+// "[mm:ss.mmm]" / "<mm:ss.mmm>", millisecond precision when bracketed
 // (word tags), centiseconds are enough for plain LRC lines.
 QString lrcStamp(qint64 timeMs, bool bracketed, bool millis)
 {

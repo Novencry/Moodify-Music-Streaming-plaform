@@ -133,6 +133,17 @@ upstream release.
   by hand need `DISCORD_BOT_TOKEN` set.
 
 ### Changed
+- **Settings that did nothing now work**: Font size changes the whole app
+  (and rows grow with it); the sleep timer turns itself off after it ran
+  instead of coming back at every start; a wrong ListenBrainz token is
+  refused; "Check now" always shows a found update; the Theme setting and
+  the title bar button follow each other and color from the current song;
+  recording a shortcut no longer runs it, and keys can only belong to one
+  action. Controls that depend on another one, or that this build cannot
+  use (crash reports), are off and say why. Romanize lyrics moved to Lyrics.
+- **Search filters** wrap onto a second line instead of being cut off.
+- **Plainer wording**: no more em dashes in the app's texts, the DJ's lines
+  or the code comments; the build now fails on a new one.
 - **Now playing panel** (branch `azu-minimal`): a large cover, the song with
   its heart, About the artist with photo, fans, Follow and a short
   biography, Credits with a Follow button per artist, and the next song.

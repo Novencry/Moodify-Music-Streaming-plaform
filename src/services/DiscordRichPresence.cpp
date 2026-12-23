@@ -77,7 +77,7 @@ QString fitField(const QString &raw, const QString &fallback = QString()) {
 // (DiscordOAuthRepository): Discord only accepts redirect URIs
 // registered in the Developer Portal, and the registered one for
 // this app is the custom-scheme discord-<applicationId> callback
-// Android uses — a loopback redirect is rejected as invalid.
+// Android uses; a loopback redirect is rejected as invalid.
 inline const QString kDiscordAuthorizeUrl = QStringLiteral("https://discord.com/oauth2/authorize");
 inline const QString kDiscordTokenUrl = QStringLiteral("https://discord.com/api/oauth2/token");
 inline const QString kDiscordUserUrl = QStringLiteral("https://discord.com/api/v10/users/@me");
@@ -860,7 +860,7 @@ void DiscordRichPresence::sendActivityNow(bool active, const QString &title, con
         // Layout mirrors Spotify's Discord widget (within generic RPC
         // limits): header "Listening to Moodify" (name), bold song
         // title (details), "by <artist>" (state), album as the artwork
-        // hover text ("on <album>" — RPC has no third visible line),
+        // hover text ("on <album>"; RPC has no third visible line),
         // and a start+end timestamp pair so Discord draws the
         // elapsed/total progress bar.
         QJsonObject activity;

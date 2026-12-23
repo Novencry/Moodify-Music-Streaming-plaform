@@ -8,7 +8,7 @@ namespace moodify {
 
 // Minimal ZIP archive support (stored / no compression) for backup
 // bundles: enough of APPNOTE to write archives any unzip can read and
-// to read back what we wrote — with CRC32 verification and path
+// to read back what we wrote, with CRC32 verification and path
 // traversal rejection on read. No compression keeps this dependency-free
 // (Qt has no zip writer in its core modules).
 struct ZipEntry {

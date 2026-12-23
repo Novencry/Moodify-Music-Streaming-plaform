@@ -38,12 +38,12 @@ void Player::watchdogTick()
     const qint64 dur = duration();
 
     // Near the natural end the position legitimately stops advancing
-    // while EndOfMedia is imminent — but only briefly. The hidden-window
+    // while EndOfMedia is imminent, but only briefly. The hidden-window
     // FFmpeg backend can wedge exactly there (position pinned at the
     // duration, EndOfMedia never emitted), which previously waited
     // forever: music stopped at every loop/autoplay transition. Give
     // EndOfMedia a bounded grace (4 ticks; it normally arrives within
-    // one), then synthesize the track end — the controller's handler
+    // one), then synthesize the track end; the controller's handler
     // advances, wraps Repeat-All, or replays for Repeat-One.
     if (dur > 0 && pos >= dur - 3000) {
         if (pos == m_endTickPosMs)

@@ -105,7 +105,7 @@ public:
     {
         setCursor(Qt::PointingHandCursor);
         setMouseTracking(true);
-        setFixedHeight(subtitle.isEmpty() && trailing.isEmpty() ? 42 : 54);
+        setFixedHeight(subtitle.isEmpty() && trailing.isEmpty() ? Theme::scaled(42) : Theme::scaled(54));
         setAccessibleName(title);
         m_icon = Theme::iconPixmap(iconName, iconColor, 17);
     }
@@ -140,19 +140,19 @@ protected:
         const int textX = badgeRect.right() + 10;
         const int trailingReserve = m_trailing.isEmpty() ? 12 : 66;
         const int textW = qMax(10, width() - textX - trailingReserve);
-        const int titleY = m_subtitle.isEmpty() && m_trailing.isEmpty() ? height() / 2 - 9
-                                                                        : height() / 2 - 15;
+        const int titleY = m_subtitle.isEmpty() && m_trailing.isEmpty() ? height() / 2 - Theme::scaled(9)
+                                                                        : height() / 2 - Theme::scaled(15);
 
         const QFont titleFont = Theme::font(13, QFont::DemiBold);
         painter.setFont(titleFont);
         painter.setPen(dark ? Theme::text() : QColor(0x1D, 0x1D, 0x1F));
-        painter.drawText(QRect(textX, titleY, textW, 18), Qt::AlignLeft | Qt::AlignVCenter,
+        painter.drawText(QRect(textX, titleY, textW, Theme::scaled(18)), Qt::AlignLeft | Qt::AlignVCenter,
                          QFontMetrics(titleFont).elidedText(m_title, Qt::ElideRight, textW));
 
         if (!m_subtitle.isEmpty()) {
             painter.setFont(Theme::font(12));
             painter.setPen(dark ? Theme::muted() : QColor(0x55, 0x56, 0x5E));
-            painter.drawText(QRect(textX, height() / 2 + 3, textW, 16),
+            painter.drawText(QRect(textX, height() / 2 + Theme::scaled(3), textW, Theme::scaled(16)),
                              Qt::AlignLeft | Qt::AlignVCenter,
                              painter.fontMetrics().elidedText(m_subtitle, Qt::ElideRight,
                                                              textW));
@@ -161,7 +161,7 @@ protected:
         if (!m_trailing.isEmpty()) {
             painter.setFont(Theme::font(11));
             painter.setPen(dark ? Theme::muted() : QColor(0x55, 0x56, 0x5E));
-            painter.drawText(QRect(width() - 66, titleY + 1, 54, 16),
+            painter.drawText(QRect(width() - 12 - Theme::scaled(54), titleY + 1, Theme::scaled(54), Theme::scaled(16)),
                              Qt::AlignRight | Qt::AlignVCenter, m_trailing);
         }
 
@@ -566,7 +566,7 @@ void TitleBar::buildProfileMenu()
 
     // Dropdown toggle: clicking the anchor while its popover is open
     // closes it (the press also closes a Qt::Popup first and then
-    // delivers clicked, which would reopen it — suppress that within
+    // delivers clicked, which would reopen it; suppress that within
     // 300 ms of a close from the same anchor). Same guard as the
     // sidebar's create popover.
     if (m_openPopup) {
@@ -632,7 +632,7 @@ void TitleBar::buildProfileMenu()
     popup->resize(248, 480);
     popup->layout()->activate();
     const int popupHeight = popup->layout()->sizeHint().height();
-    popup->setFixedSize(248, popupHeight);
+    popup->setFixedSize(Theme::scaled(248), popupHeight);
 
     showGlassPopup(profile, popup);
 }
@@ -797,7 +797,7 @@ void TitleBar::buildNotificationsMenu()
     popup->resize(368, 600);
     popup->layout()->activate();
     const int popupHeight = popup->layout()->sizeHint().height();
-    popup->setFixedSize(368, popupHeight);
+    popup->setFixedSize(Theme::scaled(368), popupHeight);
 
     showGlassPopup(m_bell, popup);
 }
@@ -836,11 +836,11 @@ void TitleBar::refreshThemeButton()
                        : mode == Theme::ThemeMode::Light ? "sun"
                                                           : "contrast";
     m_themeButton->setIcon(Theme::icon(QLatin1String(icon), Theme::text(), 16));
-    m_themeButton->setToolTip(mode == Theme::ThemeMode::Dark
-                                  ? QStringLiteral("Theme: Pure Dark — click for Light")
-                              : mode == Theme::ThemeMode::Light
-                                  ? QStringLiteral("Theme: Light — click for Dynamic (auto from artwork)")
-                                  : QStringLiteral("Theme: Dynamic (auto from artwork) — click for Pure Dark"));
+    m_themeButton->setToolTip(mode == Theme::ThemeMode::Dark    ? tr("Theme: Dark. Click for Light")
+                              : mode == Theme::ThemeMode::Light ? tr("Theme: Light. Click for High contrast")
+                              : mode == Theme::ThemeMode::HighContrast
+                                  ? tr("Theme: High contrast. Click for Dynamic")
+                                  : tr("Theme: Dynamic (follows artwork). Click for Dark"));
 }
 
 

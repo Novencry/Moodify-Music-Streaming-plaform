@@ -54,7 +54,7 @@ void LyricsPage::updateActiveLine(int positionMs)
 
     if (!m_hasTiming) {
         // Untimed lyrics have no real gaps to detect (their
-        // timestamps are fabricated evenly) — never show a loader.
+        // timestamps are fabricated evenly); never show a loader.
         if (m_inInterlude && m_interludeLoader) {
             m_layout->removeWidget(m_interludeLoader);
             m_interludeLoader->hide();
@@ -287,7 +287,7 @@ void LyricsPage::applyLineStyle(int index)
     // Android lyrics depth cue: full strength on the active line, then
     // a distance fade toward ~0.10 alpha with a matching blur ramp
     // (d1=2, d2=5, far=12 there; compressed here for desktop text sizes
-    // — see LyricLine::setBlurRadius for how the soft focus is faked).
+    // see LyricLine::setBlurRadius for how the soft focus is faked).
     int alpha = 150;
     qreal blurRadius = 0.0;
     if (m_activeLine >= 0) {

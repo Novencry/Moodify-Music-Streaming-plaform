@@ -164,7 +164,7 @@ public:
     QStringList tasteFeedbackKeys(TasteFeedbackKind kind) const;
     // Same keys as a set. (Constructing a QSet directly from
     // tasteFeedbackKeys(...).begin()/.end() on separate temporaries is
-    // UB — iterators from different containers never compare equal.)
+    // UB, iterators from different containers never compare equal.)
     QSet<QString> tasteFeedbackKeySet(TasteFeedbackKind kind) const;
 
     // Locally computed audio features per track key (cold-start signal

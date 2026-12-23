@@ -87,7 +87,7 @@ LyricsPage::LyricsPage(moodify::AppContext &context, QWidget *parent, bool embed
 
     // Translate toggle (Lyrica): asks the server for same-timing
     // translated lines; the target language lives in
-    // Settings → Developer → Lyrics. Refetches Lyrica only — the
+    // Settings → Developer → Lyrics. Refetches Lyrica only; the
     // fallback providers' result stays as the safety net.
     m_translateButton = new QToolButton(m_header);
     m_translateButton->setText(tr("Translate"));
@@ -95,7 +95,7 @@ LyricsPage::LyricsPage(moodify::AppContext &context, QWidget *parent, bool embed
     m_translateButton->setCursor(Qt::PointingHandCursor);
     m_translateButton->setFixedHeight(36);
     m_translateButton->setToolTip(QStringLiteral(
-        "Translate lyrics with your Lyrica server (Settings → Developer → Lyrics)"));
+        "Translate lyrics with your Lyrica server (set up in Settings, Developer mode)"));
     {
         LyricaClient *lyrica = m_context.backend.lyrica();
         m_translateButton->setChecked(lyrica && lyrica->translate());
@@ -450,7 +450,7 @@ int LyricsPage::estimatedPositionMs() const
 // Providers such as SimpMusic/BetterLyrics/LrcRed return TTML with
 // per-word timings, and some LRC sources embed <mm:ss.xx> word tags.
 // Both used to be stripped to plain text, leaving the karaoke fill to
-// creep linearly toward the next line's start — visibly behind the
+// creep linearly toward the next line's start; visibly behind the
 // vocals. These helpers recover the per-word start times so the fill
 // can follow the actual words.
 

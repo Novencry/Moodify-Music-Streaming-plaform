@@ -117,10 +117,11 @@ PlayerController::PlayerController(QObject *parent)
     m_sleepTimer.setSingleShot(true);
     connect(&m_sleepTimer, &QTimer::timeout, this, [this] {
         m_sleepTimerMinutes = 0;
+        QSettings().setValue(QStringLiteral("moodify/settings/sleepTimer"), 0); // or it returns on restart
         emit sleepTimerChanged(0);
         if (m_playing)
             togglePlay();
-        emit noticeShown(tr("Sleep timer finished — playback paused"));
+        emit noticeShown(tr("Sleep timer finished. Playback paused"));
     });
     // Restore the Settings sleep-timer choice (index-persisted). The
     // countdown arms on the next playback start (see startAudio), not
@@ -200,7 +201,7 @@ PlayerController::PlayerController(QObject *parent)
     connect(m_prefetcher, &YtDlp::audioFailed, this, &PlayerController::onPrefetchAudioFailed);
 
     // Opportunistic cache fill for streamed playback (see m_cacheFiller):
-    // completions are logged only — they must never take over playback.
+    // completions are logged only; they must never take over playback.
     m_cacheFiller = new YtDlp(this);
     connect(m_cacheFiller, &YtDlp::audioReady, this,
             [](const Track &track, const QString &filePath) {
@@ -241,7 +242,7 @@ PlayerController::PlayerController(QObject *parent)
 
     // Playback-session persistence (queue + track + position across
     // restarts). Saves are debounced: position ticks at 4 Hz while
-    // playing, so an already-running save timer is not restarted —
+    // playing, so an already-running save timer is not restarted;
     // the session lands at least every few seconds during playback
     // and synchronously on quit.
     m_sessionSaveTimer.setSingleShot(true);
@@ -377,13 +378,13 @@ Player *PlayerController::ensurePlayer()
         }
         // A streamed source that fails to load/decode (expired URL,
         // codec the backend rejects) falls back to the resumable
-        // download for this track — once per track, so a broken
+        // download for this track, once per track, so a broken
         // download cannot loop back into another stream attempt.
         if (m_currentIsStream && m_streamFallbackKey != trackKey(m_currentTrack)) {
             qWarning() << "Stream playback failed, downloading instead:" << error;
             m_streamFallbackKey = trackKey(m_currentTrack);
             m_currentIsStream = false;
-            emit statusChanged(tr("Stream failed — downloading \"%1\" instead…")
+            emit statusChanged(tr("Stream failed. Downloading \"%1\" instead…")
                                      .arg(m_currentTrack.title));
             m_pendingSeekMs = m_positionMs;
             m_resolver->fetchAudioDownloadOnly(m_currentTrack);
@@ -426,7 +427,7 @@ void PlayerController::applyAudioSettings()
     m_player->setEbuR128(normalize);
 
     // Crossfade. Automix implies it (with a longer blend) so queue
-    // transitions — including its seamlessly extended ones — blend
+    // transitions, including its seamlessly extended ones, blend
     // instead of cutting.
     bool crossfadeEnabled =
         settings.value(QStringLiteral("moodify/settings/crossfade"), false).toBool();
@@ -502,7 +503,7 @@ void PlayerController::scrobbleFinalized(bool completedNaturally, double fractio
     // Same qualification ListeningStats uses for its charts: played to
     // completion (>= 90% counts) or listened for at least 30 seconds.
     // A zero start timestamp means no play was ever recorded (e.g. a
-    // session-restored track that was skipped before first play) —
+    // session-restored track that was skipped before first play);
     // submitting it would timestamp the listen at the epoch.
     if (m_currentStartedAtMs <= 0
         || m_currentTrack.title.trimmed().isEmpty() || m_currentTrack.durationSec <= 0)

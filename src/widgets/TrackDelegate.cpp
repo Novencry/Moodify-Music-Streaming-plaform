@@ -134,16 +134,16 @@ void TrackDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
         const int variantWidth = variant.isEmpty()
             ? 0
             : QFontMetrics(Theme::font(10, QFont::Bold)).horizontalAdvance(variant) + 16;
-        const int badgeWidth = (track.explicitFlag ? 20 : 0)
+        const int badgeWidth = (track.explicitFlag ? Theme::scaled(20) : 0)
             + (variantWidth > 0 ? variantWidth + 6 : 0);
         const QString title = painter->fontMetrics().elidedText(
             track.title, Qt::ElideRight, qMax(20, textWidth - badgeWidth));
-        painter->drawText(QRect(textX, r.top() + 8, textWidth, 19), Qt::AlignLeft | Qt::AlignVCenter,
+        painter->drawText(QRect(textX, r.center().y() - Theme::scaled(19), textWidth, Theme::scaled(19)), Qt::AlignLeft | Qt::AlignVCenter,
                           title);
 
         if (track.explicitFlag) {
             const int x = textX + painter->fontMetrics().horizontalAdvance(title) + 6;
-            const QRect badge(x, r.top() + 11, 14, 14);
+            const QRect badge(x, r.center().y() - Theme::scaled(16), Theme::scaled(14), Theme::scaled(14));
             painter->setPen(Qt::NoPen);
             painter->setBrush(mutedColor);
             painter->drawRoundedRect(badge, 2, 2);
@@ -157,8 +157,8 @@ void TrackDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
         if (!variant.isEmpty()) {
             const int x = textX
                 + QFontMetrics(Theme::font(13, QFont::DemiBold)).horizontalAdvance(title) + 6
-                + (track.explicitFlag ? 20 : 0);
-            const QRect badge(x, r.top() + 11, variantWidth, 14);
+                + (track.explicitFlag ? Theme::scaled(20) : 0);
+            const QRect badge(x, r.center().y() - Theme::scaled(16), variantWidth, Theme::scaled(14));
             QColor fill = Theme::green();
             fill.setAlpha(45);
             painter->setPen(Qt::NoPen);
@@ -171,7 +171,7 @@ void TrackDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
 
         painter->setFont(Theme::font(11));
         painter->setPen(mutedColor);
-        painter->drawText(QRect(textX, r.top() + 28, textWidth, 17),
+        painter->drawText(QRect(textX, r.center().y() + 1, textWidth, Theme::scaled(17)),
                           Qt::AlignLeft | Qt::AlignVCenter,
                           painter->fontMetrics().elidedText(track.artist, Qt::ElideRight, textWidth));
         break;
@@ -213,5 +213,5 @@ QSize TrackDelegate::sizeHint(const QStyleOptionViewItem &option, const QModelIn
 {
     Q_UNUSED(option)
     Q_UNUSED(index)
-    return QSize(0, 56);
+    return QSize(0, Theme::scaled(56));
 }

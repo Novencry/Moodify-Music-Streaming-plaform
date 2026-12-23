@@ -1,5 +1,5 @@
 // LyricsClient precise matching: normalized title/artist identity
-// plus duration must gate candidate acceptance — a synced wrong song
+// plus duration must gate candidate acceptance; a synced wrong song
 // (same title, different artist; cover/live variants) must not win.
 #include <QtTest>
 
@@ -295,7 +295,7 @@ private slots:
     }
 
     // Parallel race: with no synced hit anywhere, the plain fallback
-    // is emitted once every provider has settled — not before.
+    // is emitted once every provider has settled, not before.
     void parallelPlainFallbackAfterAllSettle()
     {
         enableOnlyProviders({"lrclib", "simpmusic"});

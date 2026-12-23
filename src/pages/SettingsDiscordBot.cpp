@@ -121,6 +121,7 @@ QString lastLine(const QString &output)
 void SettingsPage::showEvent(QShowEvent *event)
 {
     QWidget::showEvent(event);
+    refresh();
     m_context.backend.discordBot()->checkStatus();
 }
 

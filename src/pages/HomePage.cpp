@@ -63,7 +63,7 @@ HomePage::HomePage(moodify::AppContext &context, QWidget *parent)
         chip->setProperty("chip", true);
         chip->setCheckable(true);
         chip->setCursor(Qt::PointingHandCursor);
-        chip->setFixedHeight(32);
+        chip->setFixedHeight(Theme::scaled(32));
         return chip;
     };
     m_allButton = makeChip(QStringLiteral("All"));
@@ -410,7 +410,7 @@ QWidget *HomePage::makeLiveRecentRow()
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    scroll->setFixedHeight(246);
+    scroll->setFixedHeight(208 + Theme::scaled(38));
 
     auto *container = new QWidget(scroll);
     m_liveRecentRow = new QHBoxLayout(container);
@@ -481,7 +481,7 @@ QWidget *HomePage::makeCountryTopRow()
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    scroll->setFixedHeight(246);
+    scroll->setFixedHeight(208 + Theme::scaled(38));
 
     auto *container = new QWidget(scroll);
     m_countryRow = new QHBoxLayout(container);
@@ -576,7 +576,7 @@ QWidget *HomePage::makeReleaseRadarRow()
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    scroll->setFixedHeight(246);
+    scroll->setFixedHeight(208 + Theme::scaled(38));
 
     auto *container = new QWidget(scroll);
     m_radarRow = new QHBoxLayout(container);
@@ -668,7 +668,7 @@ QWidget *HomePage::makePersonalizedRow(const QString &titleText, QWidget **secti
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    scroll->setFixedHeight(246);
+    scroll->setFixedHeight(208 + Theme::scaled(38));
 
     auto *container = new QWidget(scroll);
     auto *row = new QHBoxLayout(container);
@@ -830,7 +830,7 @@ QWidget *HomePage::makeCardRow(const QString &titleText, const QVector<CardData>
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    scroll->setFixedHeight(246);
+    scroll->setFixedHeight(208 + Theme::scaled(38));
 
     auto *container = new QWidget(scroll);
     auto *row = new QHBoxLayout(container);

@@ -1126,7 +1126,7 @@ bool extractAndSwap(const Manifest &manifest, const std::wstring &srcExe,
 
     // Run-then-discard entries (VC++ redistributable). Skipped when the
     // runtime is already registered; otherwise given a generous window
-    // and NEVER killed on timeout (detached instead — see runAndWait).
+    // and NEVER killed on timeout (detached instead, see runAndWait).
     for (const FileEntry &entry : manifest.files) {
         if (entry.flags != 1)
             continue;

@@ -13,7 +13,7 @@ class YtDlp;
 // User-controlled offline downloads on top of YtDlp's audio cache:
 // fetches tracks sequentially through its own YtDlp instance and
 // records each completed file in LocalLibrary (surviving the cache's
-// 800 MB rotation cycle — playback re-resolves pruned files by id).
+// 800 MB rotation cycle, playback re-resolves pruned files by id).
 // Owned by Backend (lazy getter, like DiscordRichPresence); the
 // LocalLibrary is injectable for tests.
 class DownloadManager : public QObject

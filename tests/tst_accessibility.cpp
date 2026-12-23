@@ -144,7 +144,7 @@ private slots:
 
     void diagnosticsSnapshotShape()
     {
-        // Always-on reporter: snapshot carries operational facts only —
+        // Always-on reporter: snapshot carries operational facts only;
         // no history/library contents beyond aggregate counts.
         DiagnosticsReporter *reporter = m_context->backend.diagnostics();
         QVERIFY(reporter != nullptr);

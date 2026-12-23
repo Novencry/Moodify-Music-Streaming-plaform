@@ -49,7 +49,7 @@ public:
     // Parse a yt-dlp `--dump-single-json` search payload into tracks.
     // Pure (no QObject, no GUI state, no display-data enrichment):
     // safe to call from thread-pool workers, which is exactly where
-    // search() runs it — the payload for a 60-result search is the
+    // search() runs it; the payload for a 60-result search is the
     // largest JSON parse on the search path. Returns false and fills
     // `error` (untranslated, e.g. the QJsonParseError text) on failure.
     static bool parseSearchJson(const QByteArray &json, QVector<Track> &tracks,
@@ -163,7 +163,7 @@ public:
 
     // Record that the cached file for `videoId` was actually played
     // (not merely prefetched). When every file currently in the cache
-    // has been played, the cache is cleared (best effort — the file
+    // has been played, the cache is cleared (best effort; the file
     // playing right now is locked and stays) and the cycle restarts.
     // The clear itself is deferred one event-loop turn so the file
     // that triggered it is never deleted out from under the player

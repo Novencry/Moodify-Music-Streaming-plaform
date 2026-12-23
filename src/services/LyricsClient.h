@@ -48,7 +48,7 @@ public:
     // unit-tested): normalized title/artist comparison (diacritic- and
     // punctuation-insensitive, "feat."/noise tails stripped) plus
     // duration proximity. matchScore() is higher-is-better;
-    // isPlausibleMatch() is the acceptance gate — a synced wrong song
+    // isPlausibleMatch() is the acceptance gate; a synced wrong song
     // must never beat or pass as the right one.
     static int matchScore(const QString &queryArtist, const QString &queryTitle,
                           const QString &candArtist, const QString &candTitle,

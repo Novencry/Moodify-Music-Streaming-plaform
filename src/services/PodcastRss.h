@@ -25,7 +25,7 @@ struct PodcastFeed {
 // Parses an RSS 2.0 podcast feed (with the usual iTunes extensions:
 // itunes:image, itunes:duration) into a PodcastFeed. Items without an
 // audio enclosure are skipped. Returns false (with `error` set) on
-// malformed XML. Pure and synchronous — unit tested with fixtures.
+// malformed XML. Pure and synchronous, unit tested with fixtures.
 bool parsePodcastRss(const QByteArray &xml, PodcastFeed *out, QString *error = nullptr);
 
 } // namespace moodify

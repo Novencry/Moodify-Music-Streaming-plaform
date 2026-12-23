@@ -233,7 +233,7 @@ void PlayerController::onAutoplaySearchFailed(const QString &error)
 
     m_autoplayPending = false;
     // An early Automix search that failed must not stop the track
-    // that is still playing — the queue simply stays unextended.
+    // that is still playing; the queue simply stays unextended.
     if (m_autoplayEarly && hasTrack() && trackKey(m_currentTrack) == trackKey(m_autoplaySeed)) {
         m_autoplayEarly = false;
         return;

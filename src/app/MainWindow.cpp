@@ -346,7 +346,7 @@ void MainWindow::setupUi()
     });
     // No position slide: m_stack is managed by centerLayout, which
     // reasserts the layout geometry on activation (resize/show), so an
-    // animated "pos" fought the layout — the stack jumped back to its
+    // animated "pos" fought the layout; the stack jumped back to its
     // home spot mid-animation or snapped on the next layout pass, and
     // the cached home pos captured before first layout was stale. The
     // fade alone (fast-start quint settle) reads smoother and never
@@ -958,12 +958,14 @@ SettingsPage *MainWindow::ensureSettingsPage()
                 &MainWindow::openEqualizer);
         connect(m_settingsPage, &SettingsPage::openProfileRequested, this,
                 [this] { openProfile(); });
-        connect(m_settingsPage, &SettingsPage::languageChanged, this, [this] {
+        const auto rebuild = [this] {
             // Deferred so the combo handler returns first; the window
             // is recreated in place (no process restart, playback and
             // session state live in the context singletons).
             QTimer::singleShot(0, this, [this] { recreateMainWindow(); });
-        });
+        };
+        connect(m_settingsPage, &SettingsPage::languageChanged, this, rebuild);
+        connect(m_settingsPage, &SettingsPage::fontScaleChanged, this, rebuild); // rows are sized for their text
         connect(m_settingsPage, &SettingsPage::minimalThemeChanged, this, [this] {
             if (const Track track = shownTrack(); !track.title.isEmpty())
                 Theme::applyTrackTheme(track);
@@ -971,6 +973,10 @@ SettingsPage *MainWindow::ensureSettingsPage()
                 Theme::applyIdleTheme();
             regenerateBackdrop();
             update();
+        });
+        connect(m_settingsPage, &SettingsPage::themeModeChanged, m_titleBar, [this] {
+            m_titleBar->refreshThemeButton();
+            emit m_titleBar->themeModeChanged();
         });
         connect(m_settingsPage, &SettingsPage::settingsChanged, this, [this] {
             applyAnnouncementsEnabled();
@@ -1006,6 +1012,8 @@ EqualizerPage *MainWindow::ensureEqualizerPage()
 void MainWindow::connectSignals()
 {
     connect(m_titleBar, &TitleBar::themeModeChanged, this, [this] {
+        if (m_settingsPage)
+            m_settingsPage->refresh();
         // Cycling back to Dynamic re-derives dark/accent from the
         // current artwork (or the idle backdrop); Dark/Light were applied
         // by setThemeMode.
@@ -1019,7 +1027,7 @@ void MainWindow::connectSignals()
 
     // Auto-update: check GitHub Releases shortly after startup (opt-out
     // in Settings), confirm via UpdateDialog, download the update,
-    // then — only after playback and any yt-dlp helpers are stopped —
+    // then, only after playback and any yt-dlp helpers are stopped,
     // launch it and quit. The preferred asset is the single-file
     // MoodifyUpdater.exe: it closes Moodify natively (no PowerShell),
     // swaps the app files WITHOUT touching/shipping loose ffmpeg.exe/
@@ -1033,7 +1041,8 @@ void MainWindow::connectSignals()
                 // Announcements off = no modal popup; the version is
                 // still recorded as a bell notification (its own
                 // connect below) and resurfaces when re-enabled.
-                if (!QSettings().value(QStringLiteral("moodify/settings/announcements"), true).toBool())
+                if (!updater->requestedByUser()
+                    && !QSettings().value(QStringLiteral("moodify/settings/announcements"), true).toBool())
                     return;
                 // A manual "Check now" from Settings can re-fire this
                 // while a prompt is already up: refresh it, don't stack
@@ -1159,7 +1168,7 @@ void MainWindow::connectSignals()
                 wasConnected
                     ? tr("Signed out of your connected accounts. "
                                      "Your local profile, playlists and listening history stay on this device.")
-                    : tr("You are using a local profile — there is no account to sign out of."));
+                    : tr("You are using a local profile, so there is no account to sign out of."));
         }
     });
 
@@ -1553,7 +1562,7 @@ void MainWindow::connectSignals()
                 for (Track &track : info.tracks)
                     ensureDisplayData(track);
                 // Dynamic header tint from the artwork (first track),
-                // falling back to the live dynamic accent — not fixed green.
+                // falling back to the live dynamic accent, not fixed green.
                 info.color1 = !info.tracks.isEmpty() && info.tracks.first().color1.isValid()
                                   ? info.tracks.first().color1
                                   : Theme::accent();
@@ -1879,7 +1888,7 @@ void MainWindow::activateNotificationItem(const NotificationItem &item)
     case NotificationCategory::AppUpdate:
         // Re-runs the check in connectSignals(), whose prompt offers
         // the download/install flow.
-        m_context.backend.updateChecker()->checkForUpdates();
+        m_context.backend.updateChecker()->checkForUpdates(true);
         break;
     }
 }

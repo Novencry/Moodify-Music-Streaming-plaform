@@ -24,7 +24,7 @@ inline const QString kApiBase = QStringLiteral("https://api.spotify.com/v1");
 
 // Spotify Client IDs are 32 hexadecimal characters. Anything else
 // (a Google OAuth secret "GOCSPX-...", a YouTube client ID, …) can
-// never authorize — Spotify just shows "client_id: Invalid" in the
+// never authorize, Spotify just shows "client_id: Invalid" in the
 // browser, with no way back since Connect only prompts when the
 // stored ID is empty. Validate up front instead.
 inline bool looksLikeSpotifyClientId(const QString &value)

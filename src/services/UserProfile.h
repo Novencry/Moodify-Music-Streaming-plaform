@@ -9,7 +9,7 @@ namespace moodify {
 // Persistent local profile ("profile.json" in the app-data directory):
 // the user's chosen display name / bio / avatar photo, plus the Spotify
 // account name once one is connected. This replaces the old hardcoded
-// demo identity — a fresh install has no name until the user sets one
+// demo identity; a fresh install has no name until the user sets one
 // (or connects Spotify), and everything here survives restarts without
 // any account.
 //

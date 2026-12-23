@@ -31,6 +31,9 @@
 #include "TrackRegistry.h"
 #include "YouTubeClient.h"
 
+#include <QTimer>
+#include <QScrollBar>
+#include <QScrollArea>
 #include <QColor>
 #include <QDebug>
 #include <QSet>
@@ -347,7 +350,7 @@ void MainWindow::openLikedSongs()
 {
     // Local likes only: the tracks persisted in LocalLibrary on this
     // device (heart button / "Save to Liked Songs"), as full Track
-    // records so YouTube/local likes show too — not just catalog
+    // records so YouTube/local likes show too, not just catalog
     // matches. No demo/placeholder liked songs are substituted when the
     // list is empty. Spotify saved tracks live in their own playlist
     // (openSpotifyLikedSongs); routing this entry to Spotify whenever
@@ -455,7 +458,7 @@ void MainWindow::openEqualizer()
     Player *player = m_context.backend.player();
     page->setState(player->eqEnabled(), player->preampDb(), player->eqGains());
     navigateTo(page);
-    // The button's checked state means "EQ on", and a click toggles it —
+    // The button's checked state means "EQ on", and a click toggles it;
     // resync it with the player's actual EQ state.
     m_playerBar->setEqualizerActive(player->eqEnabled());
 }
@@ -549,6 +552,16 @@ void MainWindow::recreateMainWindow()
 
     if (pageClass == QLatin1String("SettingsPage"))
         fresh->openSettings();
+    if (auto *from = m_settingsPage ? m_settingsPage->findChild<QScrollArea *>() : nullptr;
+        from && fresh->m_settingsPage) {
+        // Stay on the row that was just changed.
+        const QScrollBar *bar = from->verticalScrollBar();
+        const double at = bar->value() / double(qMax(1, bar->maximum()));
+        QTimer::singleShot(0, fresh->m_settingsPage, [page = fresh->m_settingsPage, at] {
+            QScrollBar *target = page->findChild<QScrollArea *>()->verticalScrollBar();
+            target->setValue(qRound(at * target->maximum()));
+        });
+    }
     else if (pageClass == QLatin1String("ProfilePage"))
         fresh->openProfile();
     else if (pageClass == QLatin1String("PodcastsPage"))
@@ -602,7 +615,7 @@ void MainWindow::toggleMiniPlayer()
     if (!m_miniPlayer) {
         // Deliberately parentless: a parented top-level is an *owned*
         // window, and Windows/Qt hide owned windows together with
-        // their owner — minimizing Moodify to the tray (hide())
+        // their owner, minimizing Moodify to the tray (hide())
         // would take the mini-player down with it, defeating its
         // purpose. Lifetime is manual (see ~MainWindow).
         m_miniPlayer = new MiniPlayer(m_context);

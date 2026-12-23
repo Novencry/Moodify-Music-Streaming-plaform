@@ -110,7 +110,7 @@ TogetherSession::TogetherSession(QNetworkAccessManager *network, QObject *parent
         m_hostKey = body.value(QStringLiteral("hostKey")).toString();
         m_guestKey = body.value(QStringLiteral("guestKey")).toString();
         const QString wsUrl = body.value(QStringLiteral("wsUrl")).toString();
-        setStatus(tr("Session %1 created — waiting for the host connection").arg(m_code));
+        setStatus(tr("Session %1 created. Waiting for the host connection").arg(m_code));
         emit stateChanged();
         connectSocket(wsUrl, m_hostKey);
     });
@@ -162,7 +162,7 @@ TogetherSession::TogetherSession(QNetworkAccessManager *network, QObject *parent
             if (m_role == Role::Guest) {
                 m_pendingApproval = !approved;
                 if (approved) {
-                    setStatus(tr("Join approved — following the host"));
+                    setStatus(tr("Join approved. Following the host"));
                 } else {
                     emit errorOccurred(tr("The host rejected this join request"));
                     leave();
@@ -323,13 +323,13 @@ void TogetherSession::onWelcome(const QJsonObject &message)
     m_pendingApproval = message.value(QStringLiteral("isPending")).toBool();
     if (role == QLatin1String("HOST")) {
         m_role = Role::Host;
-        setStatus(tr("Hosting session %1 — share the code to invite").arg(m_code));
+        setStatus(tr("Hosting session %1. Share the code to invite").arg(m_code));
         m_positionTimer->start();
         scheduleBroadcast();
     } else {
         m_role = Role::Guest;
         setStatus(m_pendingApproval ? tr("Waiting for the host to approve…")
-                                    : tr("Connected — following the host"));
+                                    : tr("Connected. Following the host"));
     }
     emit stateChanged();
 }

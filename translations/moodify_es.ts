@@ -35,7 +35,7 @@
     </message>
     <message>
         <location filename="../src/pages/SettingsPage.cpp" line="141" />
-        <source>Your Moodify profile — name, photo and bio are stored on this device</source>
+        <source>Your Moodify name, photo and bio, stored on this device</source>
         <translation>Tu perfil de Moodify: el nombre, la foto y la bio se guardan en este dispositivo</translation>
     </message>
     <message>
@@ -241,7 +241,7 @@ Redirect URI: http://127.0.0.1:8888/callback</source>
     </message>
     <message>
         <location filename="../src/pages/SettingsPage.cpp" line="324" />
-        <source>10-band equalizer — drag the dots, with presets and a live spectrum</source>
+        <source>10 bands you drag, with presets and a live spectrum</source>
         <translation>Ecualizador de 10 bandas: arrastra los puntos, con ajustes y espectro en vivo</translation>
     </message>
     <message>
@@ -266,7 +266,7 @@ Redirect URI: http://127.0.0.1:8888/callback</source>
     </message>
     <message>
         <location filename="../src/pages/SettingsPage.cpp" line="367" />
-        <source>Extend your queue with similar songs and blend transitions smoothly</source>
+        <source>Extend your queue with similar songs and blend every change for at least 8 seconds, even with Crossfade off</source>
         <translation>Extiende tu cola con canciones similares y mezcla las transiciones suavemente</translation>
     </message>
     <message>
@@ -508,7 +508,7 @@ Redirect URI: http://127.0.0.1:8888/callback</source>
     </message>
     <message>
         <location filename="../src/pages/SettingsPage.cpp" line="603" />
-        <source>Free developer key from jamendo.com — enables Jamendo search results</source>
+        <source>Free developer key from jamendo.com. Adds Jamendo songs to search</source>
         <translation>Clave gratuita de jamendo.com: activa los resultados de búsqueda de Jamendo</translation>
     </message>
     <message>
@@ -564,7 +564,7 @@ Redirect URI: http://127.0.0.1:8888/callback</source>
     </message>
     <message>
         <location filename="../src/pages/SettingsPage.cpp" line="671" />
-        <source>Token not accepted — paste a fresh one from listenbrainz.org/profile</source>
+        <source>Token not accepted. Paste a fresh one from listenbrainz.org/profile</source>
         <translation>Token no aceptado: pega uno nuevo desde listenbrainz.org/profile</translation>
     </message>
     <message>
@@ -574,7 +574,7 @@ Redirect URI: http://127.0.0.1:8888/callback</source>
     </message>
     <message>
         <location filename="../src/pages/SettingsPage.cpp" line="674" />
-        <source>User token from listenbrainz.org → Profile (stored protected, like your other keys)</source>
+        <source>User token from your listenbrainz.org profile page (stored encrypted, like your other keys)</source>
         <translation>Token de usuario de listenbrainz.org → Profile (guardado protegido, como tus otras claves)</translation>
     </message>
     <message>
@@ -775,7 +775,7 @@ Redirect URI: http://127.0.0.1:8888/callback</source>
         <translation>Anuncios de DJ</translation>
     </message>
     <message>
-        <source>A short spoken-style intro line for each track (text, or voice when built with speech)</source>
+        <source>A short intro line for each song, read aloud where speech is available</source>
         <translation>Una breve introducción al estilo hablado para cada canción (texto, o voz cuando la compilación incluye voz)</translation>
     </message>
     <message>
@@ -823,7 +823,7 @@ Redirect URI: http://127.0.0.1:8888/callback</source>
         <translation>No hay módulos instalados. Importa un módulo .js o coloca una carpeta de módulo en %1</translation>
     </message>
     <message>
-        <source>%1 (%2) — %3</source>
+        <source>%1 (%2): %3</source>
         <translation>%1 (%2), %3</translation>
     </message>
     <message>
@@ -891,7 +891,7 @@ Redirect URI: http://127.0.0.1:8888/callback</source>
         <translation>Clave de API de Groq</translation>
     </message>
     <message>
-        <source>Free key from console.groq.com — stored with Windows DPAPI, never in plain text</source>
+        <source>Free key from console.groq.com, stored encrypted by Windows</source>
         <translation>Clave gratuita de console.groq.com: se guarda con DPAPI de Windows, nunca en texto sin cifrar</translation>
     </message>
     <message>
@@ -903,7 +903,7 @@ Redirect URI: http://127.0.0.1:8888/callback</source>
         <translation>Iniciar sesión con Discord (abre la página de autorización de Discord en tu navegador)</translation>
     </message>
     <message>
-        <source>Moodify&apos;s interface language — applies immediately</source>
+        <source>The language of Moodify&apos;s menus and pages</source>
         <translation>Idioma de la interfaz de Moodify: se aplica de inmediato</translation>
     </message>
     <message>
@@ -955,7 +955,7 @@ Redirect URI: http://127.0.0.1:8888/callback</source>
         <translation>Tamaño de fuente</translation>
     </message>
     <message>
-        <source>Scales interface text — applies immediately</source>
+        <source>Makes all of Moodify's text larger or smaller</source>
         <translation>Escala el texto de la interfaz: se aplica de inmediato</translation>
     </message>
     <message>
@@ -1007,7 +1007,7 @@ Redirect URI: http://127.0.0.1:8888/callback</source>
         <translation>Copia de seguridad de la biblioteca</translation>
     </message>
     <message>
-        <source>One .zip with your library, playlists, likes, taste feedback, settings and listening history — restore it on any PC</source>
+        <source>One .zip with your library, playlists, likes, taste feedback, settings and listening history. Restore it on any PC</source>
         <translation>Un solo .zip con tu biblioteca, playlists, canciones guardadas, comentarios sobre tus gustos, configuración e historial de reproducción: restáuralo en cualquier PC</translation>
     </message>
     <message>
@@ -1552,7 +1552,7 @@ Restarting closes Moodify (playback stops) and launches the installer. Your libr
         <translation>No me gusta quitado</translation>
     </message>
     <message>
-        <source>Got it — less like this</source>
+        <source>Got it, less like this</source>
         <translation>Entendido: menos de esto</translation>
     </message>
     <message>

@@ -58,7 +58,7 @@ protected:
     {
         painter->save();
 
-        // Seamless: no filled band or top border — the labels sit
+        // Seamless: no filled band or top border; the labels sit
         // directly on the card like the rows below (paintEvent below
         // skips the widget's palette background fill entirely), with
         // only a faint hairline underneath.
@@ -122,7 +122,7 @@ TrackTableView::TrackTableView(moodify::AppContext &context, QWidget *parent)
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 
     verticalHeader()->hide();
-    verticalHeader()->setDefaultSectionSize(56);
+    verticalHeader()->setDefaultSectionSize(Theme::scaled(56));
 
     setHorizontalHeader(new TrackHeaderView(this));
 
@@ -153,7 +153,7 @@ void TrackTableView::setTracks(const QVector<Track> &tracks)
 void TrackTableView::setCompact(bool compact)
 {
     m_compact = compact;
-    verticalHeader()->setDefaultSectionSize(compact ? 48 : 56);
+    verticalHeader()->setDefaultSectionSize(Theme::scaled(compact ? 48 : 56));
     updateColumnVisibility();
     viewport()->update();
 }

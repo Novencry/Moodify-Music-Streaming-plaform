@@ -22,7 +22,7 @@ TrackRowWidget::TrackRowWidget(moodify::AppContext &context, QWidget *parent)
     setCursor(Qt::PointingHandCursor);
     setAttribute(Qt::WA_Hover);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    setFixedHeight(56);
+    setFixedHeight(Theme::scaled(56));
 
     m_hoverAnimation = new QVariantAnimation(this);
     m_hoverAnimation->setDuration(170);
@@ -155,11 +155,11 @@ void TrackRowWidget::paintEvent(QPaintEvent *)
     const int titleWidth = qMax(20, textWidth - (badgeWidth > 0 ? badgeWidth + 8 : 0));
     const QString elidedTitle =
         painter.fontMetrics().elidedText(m_track.title, Qt::ElideRight, titleWidth);
-    painter.drawText(QRect(x, 8, titleWidth, 20), Qt::AlignLeft | Qt::AlignVCenter, elidedTitle);
+    painter.drawText(QRect(x, Theme::scaled(8), titleWidth, Theme::scaled(20)), Qt::AlignLeft | Qt::AlignVCenter, elidedTitle);
 
     if (!variant.isEmpty()) {
         const int badgeX = x + painter.fontMetrics().horizontalAdvance(elidedTitle) + 8;
-        const QRect badge(badgeX, 10, badgeWidth, 16);
+        const QRect badge(badgeX, Theme::scaled(10), badgeWidth, Theme::scaled(16));
         QColor badgeFill = Theme::green();
         badgeFill.setAlpha(45);
         painter.setPen(Qt::NoPen);
@@ -171,7 +171,7 @@ void TrackRowWidget::paintEvent(QPaintEvent *)
     }
     painter.setFont(Theme::font(11));
     painter.setPen(mutedColor);
-    painter.drawText(QRect(x, 28, textWidth, 18), Qt::AlignLeft | Qt::AlignVCenter,
+    painter.drawText(QRect(x, Theme::scaled(28), textWidth, Theme::scaled(18)), Qt::AlignLeft | Qt::AlignVCenter,
                      painter.fontMetrics().elidedText(m_track.artist, Qt::ElideRight, textWidth));
 
     if (m_showPlayCount) {
@@ -182,7 +182,7 @@ void TrackRowWidget::paintEvent(QPaintEvent *)
     } else if (showDuration && hover <= 0.01) {
         painter.setFont(Theme::font(11));
         painter.setPen(mutedColor);
-        painter.drawText(QRect(width() - 52, 0, 40, height()), Qt::AlignRight | Qt::AlignVCenter,
+        painter.drawText(QRect(width() - 12 - Theme::scaled(40), 0, Theme::scaled(40), height()), Qt::AlignRight | Qt::AlignVCenter,
                          formatDuration(m_track.durationSec));
     }
 

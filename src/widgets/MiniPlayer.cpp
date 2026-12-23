@@ -155,7 +155,7 @@ void MiniPlayer::updateTrack(const Track &track)
     m_title->setText(track.title.isEmpty() ? QStringLiteral("Nothing playing") : track.title);
     m_artist->setText(track.artist);
     m_cover->setCover(track.coverKey, track.color1, track.color2);
-    setWindowTitle(QStringLiteral("%1 — %2").arg(track.title, track.artist));
+    setWindowTitle(QStringLiteral("%1 • %2").arg(track.title, track.artist));
     refreshGlassBg();
     update();
 }

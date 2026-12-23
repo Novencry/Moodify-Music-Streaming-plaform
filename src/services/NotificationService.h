@@ -49,19 +49,19 @@ QString notificationIdFromLaunchArgument(const QString &argument);
 
 // Builds the bell popover's notifications from public, keyless APIs:
 //
-//   * Top charts  — the iTunes Top Songs RSS feed for the user's
+//   * Top charts ; the iTunes Top Songs RSS feed for the user's
 //     country (https://itunes.apple.com/{code}/rss/topsongs/limit=20/json,
 //     the same feed CountryChartClient/CountryChartsManager read). A new
 //     #1 or a song entering the top 5 it was not seen in before becomes
 //     a notification.
-//   * New releases — the iTunes Search API (entity=album) for each
+//   * New releases; the iTunes Search API (entity=album) for each
 //     followed (saved) artist; albums released in the last 30 days that
 //     were not seen before become notifications. With no followed
 //     artists yet, the Deezer chart albums
 //     (https://api.deezer.com/chart/0/albums, release dates from
 //     /album/{id}) are used instead, so the bell is never empty of real
 //     data on a fresh install.
-//   * App updates — fed by MainWindow from UpdateChecker (GitHub
+//   * App updates, fed by MainWindow from UpdateChecker (GitHub
 //     Releases); see addUpdateNotification().
 //
 // Seen keys and the items themselves persist in QSettings

@@ -34,7 +34,7 @@ using namespace moodify;
 
 namespace {
 
-// dB range of the graph — matches the old dialog's slider range.
+// dB range of the graph; matches the old dialog's slider range.
 constexpr double kMaxGainDb = 12.0;
 
 QString formatDb(double db)
@@ -851,7 +851,7 @@ EqualizerPage::EqualizerPage(moodify::AppContext &context, QWidget *parent)
     root->addWidget(title);
 
     auto *subtitle = new QLabel(
-        tr("10-band DSP — drag the dots to shape your sound"), this);
+        tr("10-band equalizer. Drag the dots to shape your sound"), this);
     subtitle->setFont(Theme::font(13));
     subtitle->setObjectName(QStringLiteral("SmallMuted"));
     root->addWidget(subtitle);

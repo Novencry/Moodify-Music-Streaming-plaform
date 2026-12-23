@@ -268,31 +268,31 @@ QString djGreeting(const QDateTime &localNow, const QString &profileName)
     QStringList variants;
     if (hour >= 5 && hour < 12) {
         variants = weekend
-            ? QStringList{QStringLiteral("Good morning%1 — slow %2 morning"),
-                          QStringLiteral("Good morning%1 — easy %2")}
+            ? QStringList{QStringLiteral("Good morning%1. Slow %2 morning"),
+                          QStringLiteral("Good morning%1. Easy %2")}
             : QStringList{QStringLiteral("Good morning%1"),
-                          QStringLiteral("Good morning%1 — fresh start to %2"),
+                          QStringLiteral("Good morning%1. Fresh start to %2"),
                           QStringLiteral("Good morning%1, ready for %2?")};
     } else if (hour >= 12 && hour < 17) {
         variants = weekend
             ? QStringList{QStringLiteral("Good afternoon%1"),
-                          QStringLiteral("Good afternoon%1 — lazy %2 afternoon")}
+                          QStringLiteral("Good afternoon%1. Lazy %2 afternoon")}
             : QStringList{QStringLiteral("Good afternoon%1"),
-                          QStringLiteral("Good afternoon%1 — hope %2 is treating you well")};
+                          QStringLiteral("Good afternoon%1. Hope %2 is treating you well")};
     } else if (hour >= 17 && hour < 22) {
         if (dow == Qt::Friday)
-            variants = {QStringLiteral("Good evening%1 — happy Friday")};
+            variants = {QStringLiteral("Good evening%1. Happy Friday")};
         else if (dow == Qt::Saturday)
-            variants = {QStringLiteral("Good evening%1 — happy Saturday")};
+            variants = {QStringLiteral("Good evening%1. Happy Saturday")};
         else if (dow == Qt::Sunday)
-            variants = {QStringLiteral("Good evening%1 — Sunday night, week reset mode")};
+            variants = {QStringLiteral("Good evening%1. Sunday night, week reset mode")};
         else
             variants = {QStringLiteral("Good evening%1"),
-                        QStringLiteral("Good evening%1 — winding down on %2")};
+                        QStringLiteral("Good evening%1. Winding down on %2")};
     } else {
         variants = {QStringLiteral("Up late tonight%1"),
                     QStringLiteral("Burning the midnight oil%1"),
-                    QStringLiteral("Still up%1 — %2 night owl hours")};
+                    QStringLiteral("Still up%1. %2 night owl hours")};
     }
     const uint pick = qHash(date.toJulianDay() * 31 + hour / 6) % uint(variants.size());
     return variants.at(int(pick)).arg(withName, dayName);
@@ -311,17 +311,17 @@ QString djLineFor(const Track &track, const QVector<TopTrack> &topTracks,
     // A personal-stats callout when the track is a proven favorite.
     for (const TopTrack &entry : topTracks) {
         if (trackKey(entry.track) == trackKey(track) && entry.plays > 0) {
-            return QStringLiteral("%1 — next up, %2, one of your most played (%3 plays).")
+            return QStringLiteral("%1. Next up, %2, one of your most played (%3 plays).")
                 .arg(greeting, who)
                 .arg(QLocale::system().toString(entry.plays));
         }
     }
 
     const QStringList intros = {
-        QStringLiteral("%1 — here's %2."),
+        QStringLiteral("%1. Here's %2."),
         QStringLiteral("%1. Coming up: %2."),
         QStringLiteral("%1, and now %2."),
-        QStringLiteral("%1 — let's hear %2."),
+        QStringLiteral("%1. Let's hear %2."),
     };
     const uint pick = qHash(track.title + track.artist) % uint(intros.size());
     return intros.at(int(pick)).arg(greeting, who);

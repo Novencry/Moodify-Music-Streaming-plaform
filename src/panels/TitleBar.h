@@ -20,6 +20,7 @@ class TitleBar : public QWidget
     Q_OBJECT
 public:
     explicit TitleBar(QWidget *parent = nullptr);
+    void refreshThemeButton();
 
     QLineEdit *searchEdit() const { return m_search; }
     void setBackEnabled(bool enabled);
@@ -65,7 +66,6 @@ private:
     void showGlassPopup(QToolButton *anchor, QWidget *popup);
     void updateNotificationBadge(bool animatePop);
     void updateMaximizeIcon();
-    void refreshThemeButton();
     void placeHomeButton();
 
     QLineEdit *m_search = nullptr;

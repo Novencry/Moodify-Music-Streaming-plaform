@@ -20,7 +20,7 @@ void SpotifyClient::cancelSearch() {
     ++m_podcastGeneration;
     if (m_searchReply) {
         // Disconnect first: abort() makes finished() fire later, and
-        // that lambda captures the raw reply — without the disconnect
+        // that lambda captures the raw reply; without the disconnect
         // it would call reply->deleteLater() a second time (and read
         // the reply) after our deferred deletion may already have
         // destroyed it. This was the search-crash fault signature

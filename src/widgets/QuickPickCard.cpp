@@ -25,7 +25,7 @@ QuickPickCard::QuickPickCard(moodify::AppContext &context, QWidget *parent)
     CardKeyboard::enable(this);
     setAttribute(Qt::WA_Hover);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    setFixedHeight(64);
+    setFixedHeight(Theme::scaled(64));
 
     m_hoverAnimation = new QVariantAnimation(this);
     m_hoverAnimation->setDuration(190);
@@ -158,11 +158,11 @@ void QuickPickCard::paintEvent(QPaintEvent *)
         // A playlist or artist tile: the title alone, on up to two lines.
         drawTwoLines(painter, QRect(textX, 0, textWidth, height()), Qt::AlignVCenter, m_data.title);
     } else {
-        painter.drawText(QRect(textX, 12, textWidth, 20), Qt::AlignLeft | Qt::AlignVCenter,
+        painter.drawText(QRect(textX, Theme::scaled(12), textWidth, Theme::scaled(20)), Qt::AlignLeft | Qt::AlignVCenter,
                          painter.fontMetrics().elidedText(m_data.title, Qt::ElideRight, textWidth));
         painter.setFont(Theme::font(12));
         painter.setPen(Theme::muted());
-        painter.drawText(QRect(textX, 35, textWidth, 18), Qt::AlignLeft | Qt::AlignVCenter,
+        painter.drawText(QRect(textX, Theme::scaled(35), textWidth, Theme::scaled(18)), Qt::AlignLeft | Qt::AlignVCenter,
                          painter.fontMetrics().elidedText(m_data.subtitle, Qt::ElideRight, textWidth));
     }
 

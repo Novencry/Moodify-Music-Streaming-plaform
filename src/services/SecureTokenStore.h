@@ -12,7 +12,7 @@ namespace moodify {
 // machine, no UI prompt), base64-encoded behind a versioned prefix:
 //
 //   "dpapi1:<base64>"   DPAPI-protected (Windows)
-//   "plain1:<base64>"   fallback when DPAPI is unavailable — same wire
+//   "plain1:<base64>"   fallback when DPAPI is unavailable, same wire
 //                       shape, but NOT encrypted; only used off Windows
 //                       or if CryptProtectData unexpectedly fails, so a
 //                       token is never lost to a crypto error.

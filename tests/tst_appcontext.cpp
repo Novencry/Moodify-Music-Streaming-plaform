@@ -22,8 +22,8 @@ using namespace moodify;
 
 // Smoke test for the AppContext injection seam: the migrated widget tree
 // (pages/panels/widgets) takes its services from the bundle instead of
-// calling ::instance(). This builds a bundle exactly like main() does —
-// except LocalLibrary and UserProfile, which point at temporary files —
+// calling ::instance(). This builds a bundle exactly like main() does,
+// except LocalLibrary and UserProfile, which point at temporary files,
 // and verifies that two migrated pages render data that only exists in
 // those injected instances. Everything the bundle points at the
 // singletons for goes through QStandardPaths test mode (set in

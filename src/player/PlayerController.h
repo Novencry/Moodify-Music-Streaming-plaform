@@ -187,7 +187,7 @@ private:
 
 
     // Submits the outgoing play to ListenBrainz when it qualifies
-    // (>= 30 s listened or completed) — call before finalizeCurrent.
+    // (>= 30 s listened or completed), call before finalizeCurrent.
     void scrobbleFinalized(bool completedNaturally, double fractionPlayed);
     void maybeAutoplayNext();
     void maybeStartEarlyAutomix();

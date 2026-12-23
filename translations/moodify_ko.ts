@@ -36,7 +36,7 @@
     </message>
     <message>
         <location filename="../src/pages/SettingsPage.cpp" line="141"/>
-        <source>Your Moodify profile — name, photo and bio are stored on this device</source>
+        <source>Your Moodify name, photo and bio, stored on this device</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -242,7 +242,7 @@ Redirect URI: http://127.0.0.1:8888/callback</source>
     </message>
     <message>
         <location filename="../src/pages/SettingsPage.cpp" line="324"/>
-        <source>10-band equalizer — drag the dots, with presets and a live spectrum</source>
+        <source>10 bands you drag, with presets and a live spectrum</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -267,7 +267,7 @@ Redirect URI: http://127.0.0.1:8888/callback</source>
     </message>
     <message>
         <location filename="../src/pages/SettingsPage.cpp" line="367"/>
-        <source>Extend your queue with similar songs and blend transitions smoothly</source>
+        <source>Extend your queue with similar songs and blend every change for at least 8 seconds, even with Crossfade off</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -509,7 +509,7 @@ Redirect URI: http://127.0.0.1:8888/callback</source>
     </message>
     <message>
         <location filename="../src/pages/SettingsPage.cpp" line="603"/>
-        <source>Free developer key from jamendo.com — enables Jamendo search results</source>
+        <source>Free developer key from jamendo.com. Adds Jamendo songs to search</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -565,7 +565,7 @@ Redirect URI: http://127.0.0.1:8888/callback</source>
     </message>
     <message>
         <location filename="../src/pages/SettingsPage.cpp" line="671"/>
-        <source>Token not accepted — paste a fresh one from listenbrainz.org/profile</source>
+        <source>Token not accepted. Paste a fresh one from listenbrainz.org/profile</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -575,7 +575,7 @@ Redirect URI: http://127.0.0.1:8888/callback</source>
     </message>
     <message>
         <location filename="../src/pages/SettingsPage.cpp" line="674"/>
-        <source>User token from listenbrainz.org → Profile (stored protected, like your other keys)</source>
+        <source>User token from your listenbrainz.org profile page (stored encrypted, like your other keys)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -772,7 +772,7 @@ Redirect URI: http://127.0.0.1:8888/callback</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>A short spoken-style intro line for each track (text, or voice when built with speech)</source>
+        <source>A short intro line for each song, read aloud where speech is available</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -820,7 +820,7 @@ Redirect URI: http://127.0.0.1:8888/callback</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>%1 (%2) — %3</source>
+        <source>%1 (%2): %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -888,7 +888,7 @@ Redirect URI: http://127.0.0.1:8888/callback</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Free key from console.groq.com — stored with Windows DPAPI, never in plain text</source>
+        <source>Free key from console.groq.com, stored encrypted by Windows</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -900,7 +900,7 @@ Redirect URI: http://127.0.0.1:8888/callback</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Moodify&apos;s interface language — applies immediately</source>
+        <source>The language of Moodify&apos;s menus and pages</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -952,7 +952,7 @@ Redirect URI: http://127.0.0.1:8888/callback</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Scales interface text — applies immediately</source>
+        <source>Makes all of Moodify's text larger or smaller</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1004,7 +1004,7 @@ Redirect URI: http://127.0.0.1:8888/callback</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>One .zip with your library, playlists, likes, taste feedback, settings and listening history — restore it on any PC</source>
+        <source>One .zip with your library, playlists, likes, taste feedback, settings and listening history. Restore it on any PC</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1548,7 +1548,7 @@ Restarting closes Moodify (playback stops) and launches the installer. Your libr
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Got it — less like this</source>
+        <source>Got it, less like this</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

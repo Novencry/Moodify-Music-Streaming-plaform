@@ -484,6 +484,11 @@ qreal fontScale()
     return s_fontScale;
 }
 
+int scaled(int px)
+{
+    return s_fontScale > 1.0 ? qRound(px * s_fontScale) : px;
+}
+
 ThemeMode cycleThemeMode()
 {
     const ThemeMode current = themeMode();

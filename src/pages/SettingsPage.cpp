@@ -55,6 +55,8 @@
 #include <QTextStream>
 #include <QVBoxLayout>
 
+#include <memory>
+
 #include <functional>
 
 
@@ -72,41 +74,13 @@ void bindCombo(QComboBox *combo, const QString &key)
                      [key](int value) { QSettings().setValue(key, value); });
 }
 
-// Live font-scale application: Theme::font() baked the old scale into
-// every explicitly-set widget font at construction, so rescale those by
-// the ratio (pixelSize > 0 marks Theme::font()-set fonts; default-font
-// widgets follow the application font, which the caller resets). New
-// widgets construct at the exact new scale, so any rounding drift here
-// is one-shot and corrected by the next construction.
-void applyFontScaleLive(qreal oldScale, qreal newScale)
-{
-    if (qAbs(oldScale - newScale) < 0.001 || oldScale <= 0)
-        return;
-    const qreal ratio = newScale / oldScale;
-    const std::function<void(QWidget *)> walk = [&walk, ratio](QWidget *widget) {
-        const QFont font = widget->font();
-        if (font.pixelSize() > 0) {
-            QFont adjusted = font;
-            adjusted.setPixelSize(qMax(6, qRound(font.pixelSize() * ratio)));
-            widget->setFont(adjusted);
-        }
-        if (widget->style())
-            widget->style()->polish(widget);
-        widget->update();
-        for (QWidget *child : widget->findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly))
-            walk(child);
-    };
-    for (QWidget *top : QApplication::topLevelWidgets())
-        walk(top);
-}
-
 void bindToggle(ToggleSwitch *toggle, const QString &key)
 {
     QSettings settings;
     // Persist the default on first sight: the toggle's initial state
     // IS the intended default, and writing it makes the stored
     // setting match what consumers read (their own defaults can only
-    // diverge for absent keys — toggle-on-but-actually-off).
+    // diverge for absent keys, toggle-on-but-actually-off).
     if (!settings.contains(key))
         settings.setValue(key, toggle->isChecked());
     toggle->setChecked(settings.value(key, toggle->isChecked()).toBool());
@@ -197,7 +171,7 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
     accountLayout->addWidget(accountName);
     accountLayout->addWidget(manage);
     addRow(tr("Account"),
-           tr("Your Moodify profile — name, photo and bio are stored on this device"),
+           tr("Your Moodify name, photo and bio, stored on this device"),
            accountControl, QStringLiteral("profile account name edit local spotify"));
 
     SpotifyClient *spotify = m_context.backend.spotify();
@@ -362,7 +336,7 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
            volumeLevel, QStringLiteral("quiet normal loud"));
 
     // Normalize/volume-level are live: apply to the player as soon as
-    // they change (bind* above persists first — connects run in order).
+    // they change (bind* above persists first, connects run in order).
     // The level only matters while normalization is on.
     // Loudness normalization runs in the ffmpeg DSP pipeline; without
     // ffmpeg the player ignores it, so the controls are disabled
@@ -390,7 +364,7 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
     connect(equalizerButton, &QPushButton::clicked, this,
             [this] { emit openEqualizerRequested(); });
     addRow(tr("Equalizer"),
-           tr("10-band equalizer — drag the dots, with presets and a live spectrum"), equalizerButton,
+           tr("10 bands you drag, with presets and a live spectrum"), equalizerButton,
            QStringLiteral("equalizer eq bass treble frequency spectrum"));
 
     addSection(tr("Playback"));
@@ -420,7 +394,7 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
     bindToggle(crossfadeToggle, QStringLiteral("moodify/settings/crossfade"));
     bindSlider(crossfadeSlider, QStringLiteral("moodify/settings/crossfadeSeconds"));
     // bindSlider may have restored a persisted value the label/slider
-    // enabled-state don't know about yet — sync both explicitly.
+    // enabled-state don't know about yet, sync both explicitly.
     crossfadeValue->setText(QStringLiteral("%1s").arg(crossfadeSlider->value()));
     crossfadeSlider->setEnabled(crossfadeToggle->isChecked());
     crossfadeValue->setEnabled(crossfadeToggle->isChecked());
@@ -451,7 +425,7 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
 
     auto *automixToggle = addToggleRow(
         tr("Automix"),
-        tr("Extend your queue with similar songs and blend transitions smoothly"),
+        tr("Extend your queue with similar songs and blend every change for at least 8 seconds, even with Crossfade off"),
         false, QStringLiteral("mix transition seamless queue extend"),
         QStringLiteral("moodify/settings/automix"));
     connect(automixToggle, &ToggleSwitch::toggled, this,
@@ -462,7 +436,7 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
                  QStringLiteral("moodify/settings/autoplay"));
     auto *djToggle = addToggleRow(
         tr("DJ announcements"),
-        tr("A short spoken-style intro line for each track (text, or voice when built with speech)"),
+        tr("A short intro line for each song, read aloud where speech is available"),
         false, QStringLiteral("dj narration announce voice speech intro"),
         QStringLiteral("moodify/settings/djAnnouncements"));
     // Turning this off must also stop an active DJ session (MainWindow
@@ -488,6 +462,12 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
                 [this](int index) {
                     m_context.playerController.setSleepTimerMinutes(
                         kSleepMinutes[qBound(0, index, 5)]);
+                });
+        // It counts down once, then is off again.
+        connect(&m_context.playerController, &PlayerController::sleepTimerChanged, sleepTimer,
+                [sleepTimer](int minutes) {
+                    if (minutes == 0)
+                        sleepTimer->setCurrentIndex(0);
                 });
         addRow(tr("Sleep timer"),
                tr("Pause playback automatically after this long"),
@@ -518,6 +498,7 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
                         return;
                     importButton->setEnabled(false);
                     importStatus->setText(tr("Scanning…"));
+                    importStatus->repaint(); // the import below blocks
                     const QVector<Track> tracks = LocalFileImporter::importFolder(folder);
                     LocalLibrary *library = &m_context.localLibrary;
                     int playlistId = -1;
@@ -572,6 +553,7 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
                           .arg(QString::number(bytes / (1024.0 * 1024.0), 'f', 1)));
         };
         refreshCacheSize();
+        m_refreshers.append(refreshCacheSize);
         connect(clearButton, &QPushButton::clicked, this,
                 [this, refreshCacheSize] {
                     if (!ModalDialog::confirm(
@@ -695,7 +677,7 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
     });
 
     addSection(tr("Lyrics (Lyrica)"), true);
-    addToggleRow(tr("Use Lyrica server"),
+    auto *lyricaToggle = addToggleRow(tr("Use Lyrica server"),
                  tr("Synced lyrics from your local Lyrica server, with the built-in providers as fallback"), true,
                  QStringLiteral("lyrica lyrics server synced local"),
                  QStringLiteral("moodify/lyrica/enabled"), true);
@@ -764,11 +746,34 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
                 QSettings().setValue(QStringLiteral("moodify/lyrica/language"), code);
                 m_context.backend.lyrica()->setTargetLanguage(code);
             });
-    lyricaLanguage->setEnabled(translateToggle->isChecked());
-    connect(translateToggle, &ToggleSwitch::toggled, lyricaLanguage, &QWidget::setEnabled);
     addRow(tr("Lyrics translation language"),
            tr("Target language for translated lyrics"),
            lyricaLanguage, QStringLiteral("lyrica translate language target"), true);
+
+    auto *romanizeToggle = addToggleRow(
+        tr("Romanize lyrics"),
+        tr("Write Japanese/Korean/Chinese lyrics in Latin letters (romaji/hangul latinization)"),
+        false, QStringLiteral("lyrica romanize romaji transliterate"),
+        QStringLiteral("moodify/lyrica/romanize"), true);
+    connect(romanizeToggle, &ToggleSwitch::toggled, this, [this](bool on) {
+        m_context.backend.lyrica()->setRomanize(on);
+    });
+
+    // All of this is asked of the Lyrica server, so it needs the server on.
+    const auto refreshLyrica = [lyricaToggle, lyricaUrlEdit, lyricaKeyEdit, translateToggle, lyricaLanguage,
+                                romanizeToggle] {
+        const bool on = lyricaToggle->isChecked();
+        for (QWidget *control : std::initializer_list<QWidget *>{lyricaUrlEdit, lyricaKeyEdit, translateToggle,
+                                                                 romanizeToggle})
+            control->setEnabled(on);
+        lyricaLanguage->setEnabled(on && translateToggle->isChecked());
+    };
+    refreshLyrica();
+    connect(lyricaToggle, &ToggleSwitch::toggled, this, refreshLyrica);
+    connect(translateToggle, &ToggleSwitch::toggled, this, refreshLyrica);
+    m_refreshers.append([this, translateToggle] { // the Lyrics page has the same switch
+        translateToggle->setChecked(m_context.backend.lyrica()->translate());
+    });
 
 #ifdef MOODIFY_ARCH_MODULES
     // .arch JS modules (Android parity): folder/JS providers for
@@ -789,7 +794,7 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
             }
             QStringList lines;
             for (const auto &module : modules) {
-                lines.append(tr("%1 (%2) — %3")
+                lines.append(tr("%1 (%2): %3")
                                  .arg(module.name,
                                       module.version,
                                       module.loaded ? tr("loaded") : module.loadError));
@@ -826,15 +831,6 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
     }
 #endif
 
-    auto *romanizeToggle = addToggleRow(
-        tr("Romanize lyrics"),
-        tr("Write Japanese/Korean/Chinese lyrics in Latin letters (romaji/hangul latinization)"),
-        false, QStringLiteral("lyrica romanize romaji transliterate"),
-        QStringLiteral("moodify/lyrica/romanize"), true);
-    connect(romanizeToggle, &ToggleSwitch::toggled, this, [this](bool on) {
-        m_context.backend.lyrica()->setRomanize(on);
-    });
-
     addSection(tr("Jamendo (free catalog)"), true);
     auto *jamendoIdEdit = new QLineEdit(columnWidget);
     jamendoIdEdit->setFixedWidth(270);
@@ -846,11 +842,11 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
                              jamendoIdEdit->text().trimmed());
     });
     addRow(tr("Jamendo Client ID"),
-           tr("Free developer key from jamendo.com — enables Jamendo search results"),
+           tr("Free developer key from jamendo.com. Adds Jamendo songs to search"),
            jamendoIdEdit, QStringLiteral("jamendo client id api key free catalog"), true);
 
     // Cloud AI (Groq free tier): DJ intro lines and Discover Weekly
-    // reranking. Cloud-only — there is no local-model endpoint. Every
+    // reranking. Cloud-only; there is no local-model endpoint. Every
     // feature keeps its local logic as fallback. Release builds may
     // ship a shared baked-in key (toggle defaults on then); a personal
     // key entered below always overrides it.
@@ -896,7 +892,7 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
                 m_context.backend.ai()->reloadConfig();
             });
     addRow(tr("Groq API key"),
-           tr("Free key from console.groq.com — stored with Windows DPAPI, never in plain text"),
+           tr("Free key from console.groq.com, stored encrypted by Windows"),
            aiKeyEdit, QStringLiteral("groq api key token free tier"), true);
 
     addSection(tr("Discord Rich Presence"));
@@ -1004,18 +1000,21 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
         scrobbleLayout->addWidget(scrobbleStatus);
         ScrobbleClient *scrobbler = m_context.backend.scrobbler();
         connect(scrobbleTokenEdit, &QLineEdit::editingFinished, this,
-                [scrobbleTokenEdit, scrobbler] {
+                [scrobbleTokenEdit, scrobbleStatus, scrobbler] {
+                    scrobbleStatus->clear();
                     scrobbler->setToken(scrobbleTokenEdit->text().trimmed());
                     scrobbler->validateToken();
                 });
+        connect(scrobbler, &ScrobbleClient::tokenCheckFailed, scrobbleStatus,
+                [scrobbleStatus] { scrobbleStatus->setText(tr("Couldn't reach ListenBrainz to check the token.")); });
         connect(scrobbler, &ScrobbleClient::tokenValid, scrobbleStatus,
                 [scrobbleStatus](bool valid, const QString &userName) {
                     scrobbleStatus->setText(
                         valid ? tr("Connected as %1").arg(userName)
-                              : tr("Token not accepted — paste a fresh one from listenbrainz.org/profile"));
+                              : tr("Token not accepted. Paste a fresh one from listenbrainz.org/profile"));
                 });
         addRow(tr("ListenBrainz token"),
-               tr("User token from listenbrainz.org → Profile (stored protected, like your other keys)"),
+               tr("User token from your listenbrainz.org profile page (stored encrypted, like your other keys)"),
                scrobbleControl, QStringLiteral("listenbrainz token scrobble user token"), true);
     }
 
@@ -1083,7 +1082,7 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
 
         UpdateChecker *updater = m_context.backend.updateChecker();
         connect(checkButton, &QPushButton::clicked, this, [updater] {
-            updater->checkForUpdates();
+            updater->checkForUpdates(true);
         });
         connect(updater, &UpdateChecker::checkStarted, this,
                 [checkButton, updateStatus] {
@@ -1118,7 +1117,7 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
     {
         // UI language: "" = follow Windows. Applied live: the translator
         // is swapped immediately and the main window recreates itself
-        // (see MainWindow) so every widget's strings retranslate —
+        // (see MainWindow) so every widget's strings retranslate,
         // playback state lives in singletons and is unaffected.
         static const QStringList kUiLanguages = {
             QString(), QStringLiteral("en"), QStringLiteral("fil"),
@@ -1147,7 +1146,7 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
                     emit languageChanged();
                 });
         addRow(tr("Language"),
-               tr("Moodify's interface language — applies immediately"),
+               tr("The language of Moodify's menus and pages"),
                languageCombo, QStringLiteral("language locale translation filipino bisaya cebuano spanish indonesian japanese korean"));
     }
     {
@@ -1156,9 +1155,13 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
                               tr("High contrast")});
         themeCombo->setFixedWidth(190);
         themeCombo->setCurrentIndex(int(Theme::themeMode()));
-        connect(themeCombo, &QComboBox::currentIndexChanged, this, [](int index) {
+        connect(themeCombo, &QComboBox::currentIndexChanged, this, [this](int index) {
             Theme::setThemeMode(static_cast<Theme::ThemeMode>(index));
-            Theme::applyIdleTheme();
+            emit themeModeChanged();
+        });
+        m_refreshers.append([themeCombo] { // the title bar switches it too
+            const QSignalBlocker blocker(themeCombo);
+            themeCombo->setCurrentIndex(int(Theme::themeMode()));
         });
         addRow(tr("Theme"),
                tr("High contrast uses opaque black surfaces with white text"),
@@ -1183,14 +1186,14 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
         connect(fontCombo, &QComboBox::currentIndexChanged, this,
                 [this](int index) {
                     const qreal scale = kFontScales.value(index, 1.0);
-                    const qreal oldScale = Theme::fontScale();
                     QSettings().setValue(QStringLiteral("moodify/fontScale"), scale);
                     Theme::setFontScale(scale);
                     qApp->setFont(Theme::font(13));
-                    applyFontScaleLive(oldScale, scale);
+                    qApp->setStyleSheet(Theme::styleSheet()); // its sizes follow the scale
+                    emit fontScaleChanged();
                 });
         addRow(tr("Font size"),
-               tr("Scales interface text — applies immediately"),
+               tr("Makes all of Moodify's text larger or smaller"),
                fontCombo, QStringLiteral("font size larger text zoom accessibility scale"));
     }
     addToggleRow(tr("Show the now-playing panel when you click play"),
@@ -1204,14 +1207,21 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
         QStringLiteral("moodify/settings/announcements"));
     connect(announcementsToggle, &ToggleSwitch::toggled, this,
             [this](bool) { emit settingsChanged(); });
-    addToggleRow(tr("Show notification pop-ups"),
+    auto *popupsToggle = addToggleRow(tr("Show notification pop-ups"),
                  tr("Windows pop-up when a new release, chart hit or update arrives"),
                  true, QStringLiteral("windows toast popup desktop notifications popups"),
                  QStringLiteral("moodify/notifications/popups"));
-    addToggleRow(tr("Silent notifications"),
+    auto *silentToggle = addToggleRow(tr("Silent notifications"),
                  tr("Notification pop-ups appear without a sound (no ping)"), true,
                  QStringLiteral("sound ping silent mute notifications popups"),
                  QStringLiteral("moodify/notifications/silent"));
+    const auto refreshPopups = [announcementsToggle, popupsToggle, silentToggle] {
+        popupsToggle->setEnabled(announcementsToggle->isChecked());
+        silentToggle->setEnabled(announcementsToggle->isChecked() && popupsToggle->isChecked());
+    };
+    refreshPopups();
+    connect(announcementsToggle, &ToggleSwitch::toggled, this, refreshPopups);
+    connect(popupsToggle, &ToggleSwitch::toggled, this, refreshPopups);
 
     addSection(tr("Backup & restore"));
     {
@@ -1255,14 +1265,17 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
         });
         addRow(tr("Library backup"),
                tr("One .zip with your library, playlists, likes, taste feedback, "
-                  "settings and listening history — restore it on any PC"),
+                  "settings and listening history. Restore it on any PC"),
                backupControl, QStringLiteral("backup restore export import zip migrate sync"));
     }
     {
-        addToggleRow(tr("Send crash reports"),
-                     tr("After a crash, send a report on the next launch"), true,
+        const bool canSend = moodify::DiagnosticsReporter::hasEndpoint();
+        auto *crashToggle = addToggleRow(tr("Send crash reports"),
+                     canSend ? tr("After a crash, send a report on the next launch")
+                             : tr("This build has no address to send reports to, so nothing leaves this PC"), true,
                      QStringLiteral("diagnostics telemetry crash report data send privacy"),
                      QString(moodify::DiagnosticsReporter::kSendCrashReportsKey));
+        crashToggle->setEnabled(canSend);
         auto *diagLabel = new QLabel(
             tr("Reports are only sent after Moodify crashed in the previous session. "
                "A report contains the app version, your OS and device facts, aggregate "
@@ -1277,13 +1290,16 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
     }
 
     addSection(tr("Keyboard shortcuts"));
+    const auto shortcutEdits = std::make_shared<QVector<QKeySequenceEdit *>>();
     for (const ShortcutAction &action : shortcutActions()) {
         auto *rowWidget = new QWidget(columnWidget);
         auto *rowLayout = new QHBoxLayout(rowWidget);
         rowLayout->setContentsMargins(0, 0, 0, 0);
         rowLayout->setSpacing(8);
         auto *edit = new QKeySequenceEdit(rowWidget);
+        edit->setMaximumSequenceLength(1); // one key press runs an action
         edit->setKeySequence(shortcutSequenceFor(action.id));
+        shortcutEdits->append(edit);
         edit->setFixedWidth(180);
         auto *resetButton = new QPushButton(tr("Reset"), rowWidget);
         resetButton->setObjectName(QStringLiteral("OutlinePill"));
@@ -1292,9 +1308,15 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
         rowLayout->addWidget(resetButton);
         rowLayout->addStretch(1);
         connect(edit, &QKeySequenceEdit::keySequenceChanged, this,
-                [this, id = action.id](const QKeySequence &sequence) {
+                [edit, shortcutEdits, id = action.id](const QKeySequence &sequence) {
                     setShortcutSequence(id, sequence);
-                    emit settingsChanged();
+                    if (sequence.isEmpty())
+                        return;
+                    // The keys move here from the action that had them.
+                    for (QKeySequenceEdit *other : std::as_const(*shortcutEdits)) {
+                        if (other != edit && other->keySequence() == sequence)
+                            other->clear();
+                    }
                 });
         connect(resetButton, &QPushButton::clicked, edit, [edit, action] {
             edit->setKeySequence(action.defaultSequence);
@@ -1313,6 +1335,12 @@ SettingsPage::SettingsPage(moodify::AppContext &context, QWidget *parent)
     outer->addStretch(1);
     scroll->setWidget(content);
     root->addWidget(scroll);
+}
+
+void SettingsPage::refresh()
+{
+    for (const auto &refresher : std::as_const(m_refreshers))
+        refresher();
 }
 
 void SettingsPage::addSection(const QString &title, bool developerOnly)

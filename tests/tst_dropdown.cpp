@@ -91,7 +91,7 @@ private slots:
         QTest::keyClicks(m_bar, QStringLiteral("a"));
         QCOMPARE(m_bar->text(), QStringLiteral("a"));
         // The popup stays up while typing (Android suggestions
-        // parity) with the history entries containing the query —
+        // parity) with the history entries containing the query,
         // "kundiman" and "after dark" contain 'a', "juice wrld"
         // does not. Remote rows may append later; the matching
         // history rows stay first regardless.
@@ -244,7 +244,7 @@ private slots:
         // A later click reopens it immediately (no double-click).
         // Generous timeout: showPopup() synchronously captures and
         // blurs the backdrop region, which is slow on a loaded or
-        // headless CI machine — the logic under test is that the
+        // headless CI machine; the logic under test is that the
         // reopen is attempted, not capture latency.
         QTest::mouseClick(m_bar, Qt::LeftButton, Qt::NoModifier, center);
         QTRY_VERIFY_WITH_TIMEOUT(m_manager->popup()->isVisible(), 10000);

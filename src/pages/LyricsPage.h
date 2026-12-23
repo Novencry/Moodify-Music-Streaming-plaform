@@ -96,7 +96,7 @@ private:
     QVBoxLayout *m_layout = nullptr;
     QVector<LyricLine *> m_lines;
     QVector<int> m_timestamps;
-    // Per-line word timings as (startMs, charOffset) pairs — parallel to
+    // Per-line word timings as (startMs, charOffset) pairs, parallel to
     // m_lines, empty for lines whose source only carries line timing
     // (plain LRC). Char offsets index into the line's simplified text.
     QVector<QVector<QPair<int, int>>> m_wordTimings;

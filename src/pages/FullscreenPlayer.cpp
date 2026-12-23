@@ -160,7 +160,7 @@ FullscreenPlayer::FullscreenPlayer(moodify::AppContext &context, QWidget *parent
     column->addWidget(m_cover, 0, Qt::AlignHCenter);
     column->addSpacing(32);
 
-    // NOTE: font-size must live in the stylesheet — the app-wide
+    // NOTE: font-size must live in the stylesheet; the app-wide
     // QWidget{font-size:13px} rule overrides setFont() on any widget
     // that carries a stylesheet, which silently shrank these labels.
     m_title = new QLabel(music);

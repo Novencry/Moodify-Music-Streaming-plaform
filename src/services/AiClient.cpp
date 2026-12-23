@@ -7,6 +7,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QRegularExpression>
 #include <QSet>
 #include <QSettings>
 #include <QUrl>
@@ -312,7 +313,7 @@ quint64 AiClient::requestDjLines(const QVector<Track> &tracks, int hourOfDay)
                        "exactly this shape: {\"lines\":[{\"index\":0,\"line\":\"...\"}]}. "
                        "Write one short spoken intro line (under 20 words) per track, "
                        "mentioning the song title and artist. Vary the wording; do not "
-                       "repeat the same template. The time of day is: %1.")
+                       "repeat the same template and do not use dashes. The time of day is: %1.")
             .arg(greetingForHour(hourOfDay));
     const QString user = QStringLiteral("Tracks:\n%1").arg(catalogue.join(QLatin1Char('\n')));
 
@@ -541,7 +542,8 @@ QHash<QString, QString> AiClient::parseDjLines(const QString &content,
         byNormalizedKey.insert(normalizedToken(trackKey(track)), trackKey(track));
 
     const auto acceptLine = [&lines](const QString &key, const QString &rawLine) {
-        const QString line = rawLine.simplified().trimmed();
+        QString line = rawLine.simplified();
+        line.replace(QRegularExpression(QStringLiteral("\\s*\\x{2014}\\s*")), QStringLiteral(", "));
         if (key.isEmpty() || line.isEmpty() || line.size() > 200)
             return;
         lines.insert(key, line);

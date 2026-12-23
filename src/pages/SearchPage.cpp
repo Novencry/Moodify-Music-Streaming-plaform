@@ -17,6 +17,7 @@
 #include "SearchArtists.h"
 #include "SpotifyClient.h"
 #include "Theme.h"
+#include "WrapLayout.h"
 #include "TrackRegistry.h"
 #include "TrackRowWidget.h"
 #include "YtDlp.h"
@@ -65,7 +66,7 @@ QPushButton *makeChip(QWidget *parent, const QString &text)
     chip->setProperty("chip", true);
     chip->setCheckable(true);
     chip->setCursor(Qt::PointingHandCursor);
-    chip->setFixedHeight(32);
+    chip->setFixedHeight(Theme::scaled(32));
     return chip;
 }
 
@@ -103,7 +104,7 @@ SearchPage::SearchPage(moodify::AppContext &context, QWidget *parent)
 
     // Provider completions arrive in bursts; coalesce them into one
     // preparation 120 ms after the last arrival. The preparation
-    // itself (merge/dedup/card data) runs on the thread pool — only
+    // itself (merge/dedup/card data) runs on the thread pool; only
     // widget construction stays on the GUI thread (applyResults).
     m_rebuildTimer = new QTimer(this);
     m_rebuildTimer->setSingleShot(true);
@@ -172,7 +173,7 @@ SearchPage::SearchPage(moodify::AppContext &context, QWidget *parent)
         } else {
             m_context.backend.radioBrowser()->searchStations(m_query, 15);
         }
-        // Deezer needs no key/account, so it always runs — it is the
+        // Deezer needs no key/account, so it always runs; it is the
         // fallback catalog when Spotify is not connected.
         m_deezerQuery = m_query;
         if (const QVector<Track> *cached =
@@ -452,7 +453,7 @@ void SearchPage::buildResultsView()
     layout->setSpacing(0);
 
     auto *chipBar = new QWidget(m_resultsView);
-    auto *chipLayout = new QHBoxLayout(chipBar);
+    auto *chipLayout = new WrapLayout(chipBar);
     chipLayout->setContentsMargins(24, 8, 24, 8);
     chipLayout->setSpacing(8);
     m_filterAll = makeChip(chipBar, QStringLiteral("All"));
@@ -480,9 +481,9 @@ void SearchPage::buildResultsView()
                               m_filterAlbums, m_filterMusicVideos, m_filterCovers,
                               m_filterRemixes, m_filterPodcasts})
         chipLayout->addWidget(chip);
-    chipLayout->addStretch(1);
     m_originalOnlyCheck = new QCheckBox(QStringLiteral("Originals only"), chipBar);
     m_originalOnlyCheck->setCursor(Qt::PointingHandCursor);
+    m_originalOnlyCheck->setFixedHeight(Theme::scaled(32)); // in line with the chips
     m_originalOnlyCheck->setChecked(
         QSettings().value(QStringLiteral("moodify/settings/originalsOnly"), false).toBool());
     m_originalOnlyCheck->setToolTip(QStringLiteral(
@@ -526,7 +527,7 @@ void SearchPage::setQuery(const QString &query)
     const bool changed = trimmed != m_query;
     // Typing with an empty result set (the common case while a search
     // is in flight): the results view only holds the status label, so
-    // retargeting its text is enough — the old code deleted and rebuilt
+    // retargeting its text is enough; the old code deleted and rebuilt
     // the whole results tree on every keystroke.
     const bool showingEmptyState = changed && m_statusLabel && m_resultsView->isVisible()
         && m_remoteTracks.isEmpty() && m_spotifyTracks.isEmpty()
@@ -592,7 +593,7 @@ void SearchPage::setQuery(const QString &query)
         // Query cleared: stop every pending timer and abandon every
         // in-flight provider search. Previously the searches kept
         // running (yt-dlp processes included) and their finishes
-        // could resurrect the just-cleared results — the handlers'
+        // could resurrect the just-cleared results; the handlers'
         // stored-query guards compare "" == "" in this state.
         if (m_historyTimer)
             m_historyTimer->stop();
@@ -847,7 +848,7 @@ void SearchPage::prepareResultsAsync()
     // Snapshot the provider results (QVector copies share storage
     // until modified, so this is cheap) and hand the pure merge /
     // dedup / card-data work to the thread pool. Everything here is
-    // free functions over value types — no widgets, no QSettings.
+    // free functions over value types; no widgets, no QSettings.
     m_prepInFlight = true;
     QThreadPool::globalInstance()->start(
         [this, prepGeneration, queryGeneration, filter, originalsOnly, tasteHidden, tasteBanned,
@@ -1017,7 +1018,7 @@ void SearchPage::applyResults(const PreparedResults &prepared)
         scroll->setFrameShape(QFrame::NoFrame);
         scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-        scroll->setFixedHeight(246);
+        scroll->setFixedHeight(208 + Theme::scaled(38));
         auto *container = new QWidget(scroll);
         auto *row = new QHBoxLayout(container);
         row->setContentsMargins(0, 0, 0, 0);
@@ -1121,7 +1122,7 @@ void SearchPage::applyResults(const PreparedResults &prepared)
                 scroll->setFrameShape(QFrame::NoFrame);
                 scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
                 scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-                scroll->setFixedHeight(246);
+                scroll->setFixedHeight(208 + Theme::scaled(38));
                 auto *container = new QWidget(scroll);
                 auto *row = new QHBoxLayout(container);
                 row->setContentsMargins(0, 0, 0, 0);
@@ -1155,7 +1156,7 @@ void SearchPage::applyResults(const PreparedResults &prepared)
                 });
             };
             if (!m_jamendoTracks.isEmpty())
-                addTrackSection(QStringLiteral("Jamendo — free catalog"), m_jamendoTracks);
+                addTrackSection(QStringLiteral("Jamendo (free catalog)"), m_jamendoTracks);
             if (!m_radioTracks.isEmpty())
                 addTrackSection(tr("Live radio: radio-browser.info"), m_radioTracks);
             if (!m_deezerTracks.isEmpty())
@@ -1249,7 +1250,7 @@ void SearchPage::applyResults(const PreparedResults &prepared)
         // the primary content (and any keystroke already queued)
         // paints/processes first. The stretch spacer must come after
         // them, and the batch is discarded wholesale if a newer
-        // apply (or a cleared query) superseded it meanwhile — its
+        // apply (or a cleared query) superseded it meanwhile; its
         // widgets would otherwise land in the new layout.
         QTimer::singleShot(0, this,
                            [this, applyGeneration, deferredSections, restoreScroll] {

@@ -46,7 +46,7 @@ public:
 signals:
     // Available/Failed: start (or retry) the installer download.
     void downloadRequested();
-    // Downloading: Cancel button or Esc — abort the download and close.
+    // Downloading: Cancel button or Esc; abort the download and close.
     void downloadCancelRequested();
     // Ready: stop playback/helpers, launch the installer, quit the app.
     void installRequested();

@@ -112,12 +112,12 @@ public:
         const QString subtitleText = index.data(SubtitleRole).toString();
         painter->setFont(Theme::font(13, QFont::DemiBold));
         painter->setPen(Theme::panelText(option.widget));
-        painter->drawText(QRect(x, row.center().y() - 17, width, 19),
+        painter->drawText(QRect(x, row.center().y() - Theme::scaled(17), width, Theme::scaled(19)),
                           Qt::AlignLeft | Qt::AlignVCenter,
                           painter->fontMetrics().elidedText(titleText, Qt::ElideRight, width));
         painter->setFont(Theme::font(11));
         painter->setPen(Theme::panelMuted(option.widget));
-        painter->drawText(QRect(x, row.center().y() + 3, width, 16),
+        painter->drawText(QRect(x, row.center().y() + Theme::scaled(3), width, Theme::scaled(16)),
                           Qt::AlignLeft | Qt::AlignVCenter,
                           painter->fontMetrics().elidedText(subtitleText, Qt::ElideRight, width));
 
@@ -134,7 +134,7 @@ public:
     {
         Q_UNUSED(option)
         Q_UNUSED(index)
-        return QSize(0, 56);
+        return QSize(0, Theme::scaled(56));
     }
 
 private:
@@ -155,7 +155,7 @@ public:
     {
         setCursor(Qt::PointingHandCursor);
         setMouseTracking(true);
-        setFixedHeight(subtitle.isEmpty() ? 44 : 52);
+        setFixedHeight(Theme::scaled(subtitle.isEmpty() ? 44 : 52));
         setAccessibleName(title);
         m_icon = Theme::iconPixmap(iconName, iconColor, 17);
     }
@@ -185,7 +185,7 @@ protected:
 
         const int textX = badgeRect.right() + 10;
         const int textW = width() - textX - 12;
-        const int titleY = m_subtitle.isEmpty() ? height() / 2 - 9 : height() / 2 - 15;
+        const int titleY = m_subtitle.isEmpty() ? height() / 2 - Theme::scaled(9) : height() / 2 - Theme::scaled(15);
 
         const QFont titleFont = Theme::font(14, QFont::DemiBold);
         painter.setFont(titleFont);
@@ -194,13 +194,13 @@ protected:
         const QString shownTitle = QFontMetrics(titleFont).elidedText(
             m_title, Qt::ElideRight, qMax(10, textW - badgeReserve));
         const int titleAdvance = QFontMetrics(titleFont).horizontalAdvance(shownTitle);
-        painter.drawText(QRect(textX, titleY, textW, 18), Qt::AlignLeft | Qt::AlignVCenter,
+        painter.drawText(QRect(textX, titleY, textW, Theme::scaled(18)), Qt::AlignLeft | Qt::AlignVCenter,
                          shownTitle);
 
         if (!m_badge.isEmpty()) {
             painter.setFont(Theme::font(10, QFont::Bold));
             const int badgeW = QFontMetrics(painter.font()).horizontalAdvance(m_badge) + 16;
-            const QRect badge(textX + titleAdvance + 8, titleY + 1, badgeW, 18);
+            const QRect badge(textX + titleAdvance + 8, titleY + 1, badgeW, Theme::scaled(18));
             if (badge.right() <= width() - 12) {
                 painter.setPen(Qt::NoPen);
                 painter.setBrush(Theme::green());
@@ -213,7 +213,7 @@ protected:
         if (!m_subtitle.isEmpty()) {
             painter.setFont(Theme::font(12));
             painter.setPen(dark ? Theme::muted() : QColor(0x55, 0x56, 0x5E));
-            painter.drawText(QRect(textX, height() / 2 + 3, textW, 16),
+            painter.drawText(QRect(textX, height() / 2 + Theme::scaled(3), textW, Theme::scaled(16)),
                              Qt::AlignLeft | Qt::AlignVCenter,
                              painter.fontMetrics().elidedText(m_subtitle, Qt::ElideRight, textW));
         }

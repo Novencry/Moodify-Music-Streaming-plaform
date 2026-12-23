@@ -240,7 +240,7 @@ void LyricsClient::tryKuGou(const Query &q, int nextStep) {
                     && !isPlausibleMatch(q.artist, q.title, bestArtist, bestTitle,
                                          q.durationSec, bestDurationSec, false)) {
                     // Named candidates exist but none plausibly match
-                    // this song — try the next provider instead of
+                    // this song; try the next provider instead of
                     // downloading wrong lyrics.
                     runStep(q, nextStep);
                     return;

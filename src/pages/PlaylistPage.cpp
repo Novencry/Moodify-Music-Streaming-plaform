@@ -270,7 +270,7 @@ protected:
 
         // Dynamic tint: blend the artwork colors toward the live dynamic
         // accent (the same color that tints the window backdrop), so the
-        // header follows it as tracks change instead of staying fixed —
+        // header follows it as tracks change instead of staying fixed;
         // e.g. a playlist's hard-coded green becomes the accent's hue.
         const QColor accent = Theme::accent();
         const QColor base = mixColor(m_color1, accent, 0.65);

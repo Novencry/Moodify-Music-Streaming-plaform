@@ -121,7 +121,7 @@ LibrarySidebar::LibrarySidebar(moodify::AppContext &context, QWidget *parent)
         chip->setProperty("chip", true);
         chip->setCheckable(true);
         chip->setCursor(Qt::PointingHandCursor);
-        chip->setFixedHeight(32);
+        chip->setFixedHeight(Theme::scaled(32));
         chip->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         connect(chip, &QPushButton::clicked, this, &LibrarySidebar::applyFilterState);
         m_chips.append(chip);
@@ -148,7 +148,7 @@ LibrarySidebar::LibrarySidebar(moodify::AppContext &context, QWidget *parent)
                       QStringLiteral("Alphabetical"), tr("Custom")});
     m_sort->setCurrentIndex(
         qBound(0, QSettings().value(kSortKey).toInt(), m_sort->count() - 1));
-    m_sort->setFixedWidth(112);
+    m_sort->setFixedWidth(72 + Theme::scaled(40));
     searchRow->addWidget(m_search, 1);
     searchRow->addWidget(m_sort);
     contentLayout->addLayout(searchRow);
@@ -410,7 +410,7 @@ void LibrarySidebar::showCreateMenu(QWidget *anchor)
     // Dropdown toggle: clicking the anchor while its popover is open
     // closes it. A click on the anchor also closes a Qt::Popup window
     // first (press outside) and then delivers `clicked`, which would
-    // immediately reopen it — suppress that reopen within 300 ms of a
+    // immediately reopen it; suppress that reopen within 300 ms of a
     // close triggered from the same anchor.
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     if (m_createPopover) {
@@ -496,7 +496,7 @@ void LibrarySidebar::showCreateMenu(QWidget *anchor)
         popover->layout()->itemAt(popover->layout()->count() - 2);
     const int popoverHeight = lastRow->geometry().bottom() + 1
         + popover->layout()->contentsMargins().bottom() + 4;
-    popover->setFixedSize(300, popoverHeight);
+    popover->setFixedSize(Theme::scaled(300), popoverHeight);
 
     QPoint pos = anchor->mapToGlobal(QPoint(0, anchor->height() + 8));
     // Keep the popover inside the app window (not just on screen), hugging

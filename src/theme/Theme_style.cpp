@@ -800,7 +800,7 @@ QString styleSheet()
     }
 
     // Table header: static white-grey frosted band (not tinted by the
-    // dynamic accent) — specular top edge, fading down into the card,
+    // dynamic accent), specular top edge, fading down into the card,
     // with dark grey labels.
     qss += QStringLiteral(
                "QFrame#ContentCard QHeaderView::section {"
@@ -852,6 +852,19 @@ QString styleSheet()
     // Qt drops a whole gradient whose stops are comma separated, with no warning.
     Q_ASSERT_X(!qss.contains(QRegularExpression(QStringLiteral("stop:\\s*[0-9.]+\\s*,"))),
                "Theme::styleSheet", "write gradient stops as \"stop:0 color\", without a comma");
+    // Widgets take their size from here, not from setFont(): scale it here.
+    if (!qFuzzyCompare(fontScale(), 1.0)) {
+        static const QRegularExpression size(QStringLiteral("font-size:\\s*(\\d+)px"));
+        QString scaled;
+        qsizetype from = 0;
+        for (auto it = size.globalMatch(qss); it.hasNext();) {
+            const QRegularExpressionMatch match = it.next();
+            scaled += qss.mid(from, match.capturedStart() - from)
+                + QStringLiteral("font-size: %1px").arg(qRound(match.captured(1).toInt() * fontScale()));
+            from = match.capturedEnd();
+        }
+        qss = scaled + qss.mid(from);
+    }
     return qss;
 }
 

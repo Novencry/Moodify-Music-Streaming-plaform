@@ -28,7 +28,7 @@ class TestPlaybackQueue : public QObject
 private slots:
     void cycleRepeatOrder()
     {
-        // Persisted values — the on-disk QSettings format depends on them.
+        // Persisted values; the on-disk QSettings format depends on them.
         QCOMPARE(int(RepeatOff), 0);
         QCOMPARE(int(RepeatAll), 1);
         QCOMPARE(int(RepeatOne), 2);

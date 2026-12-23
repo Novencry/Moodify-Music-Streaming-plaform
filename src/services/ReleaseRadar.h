@@ -26,7 +26,7 @@ struct ReleaseRadarItem {
 
 // Builds the Release Radar feed: candidates by followed (saved) artists,
 // excluding albums the user already saved, newest first. Pure and
-// deterministic — NotificationService supplies the network-fetched new
+// deterministic; NotificationService supplies the network-fetched new
 // releases on top of the local catalog candidates.
 QVector<ReleaseRadarItem> buildReleaseRadar(const QStringList &followedArtists,
                                             const QVector<SavedAlbum> &savedAlbums,

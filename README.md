@@ -2,21 +2,21 @@
 
 A Qt 6 / C++20 desktop music player for Windows: YouTube, Spotify, Jamendo
 and Deezer catalogs, local files, lyrics, an FFmpeg DSP chain (10-band EQ,
-loudnorm, crossfade, pitch/spatial), and a local-first library — no account
+loudnorm, crossfade, pitch/spatial), and a local-first library, no account
 required for most features.
 
 **Current release: v3.7.1.** Highlights:
 
 - **Android design parity**: the same visual language as the Android
-  app — Poppins typography, expressive shapes, and real frosted-glass
-  panels/player bar over the blurred-artwork backdrop — with Android
+  app, Poppins typography, expressive shapes, and real frosted-glass
+  panels/player bar over the blurred-artwork backdrop, with Android
   motion timings (1000 ms backdrop crossfade, press-scale cards,
   surface play pills) adapted to desktop sizes.
 - **Live radio in search**: playable stations from Radio Browser
   (radio-browser.info, no key/account) as their own search section.
 - **Search suggestions while typing**: history matches plus remote
   YouTube Music suggestions and recommended songs/artists/albums in
-  the search bar dropdown (Android parity) — pick a song and it plays.
+  the search bar dropdown (Android parity); pick a song and it plays.
 - **Discord sign-in**: optional Discord account connection in Settings
   (same authorization flow as the Android app); Rich Presence keeps
   working over the desktop Discord pipe either way.
@@ -64,9 +64,9 @@ required for most features.
   endpoint); every feature falls back to its local logic when AI is
   off, unconfigured, or rate-limited.
 - **Together listening sessions**: host or join a shared listening
-  room by code from the player bar — host-authoritative queue,
+  room by code from the player bar: host-authoritative queue,
   position and play-state sync, guest control and add-track requests
-  with approvals — and Discord presence advertises the room so
+  with approvals, and Discord presence advertises the room so
   friends can join from Listen Along clicks.
 - **JS modules (`.arch`)**: Android `.arch` provider packages load
   on PC as-is (Settings → Developer → JS modules: install, reload,
@@ -74,7 +74,7 @@ required for most features.
   the yt-dlp stream attempt.
 - **Lyrics.ovh fallback & universal links**: a plain-text
   lyrics.ovh last-resort when every synced provider misses, and
-  “Copy universal link (song.link)” in track menus — a link that
+  “Copy universal link (song.link)” in track menus; a link that
   fans out to the recipient's own streaming service (link-out only).
 
 - **Changelog:** [CHANGELOG.md](CHANGELOG.md) · **Contributing/build:** [CONTRIBUTING.md](CONTRIBUTING.md) · **Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
@@ -94,11 +94,11 @@ required for most features.
 |  |  |
 |---|---|
 | ![Home](screenshots/01-home.png) | ![Playing on Home](screenshots/02-playing-home.png) |
-| *Home — Made for You mixes, library rail, glass player bar* | *Playing — Now Playing panel and frosted player bar* |
+| *Home: Made for You mixes, library rail, glass player bar* | *Playing: Now Playing panel and frosted player bar* |
 | ![Fullscreen player with lyrics](screenshots/03-fullscreen.png) | ![Search suggestions](screenshots/10-search.png) |
-| *Fullscreen player with synced lyrics* | *Search — suggestions while typing* |
+| *Fullscreen player with synced lyrics* | *Search: suggestions while typing* |
 | ![Settings](screenshots/09-settings.png) | ![Mini-player](screenshots/07-miniplayer.png) |
-| *Settings — grouped cards, audio quality* | *Mini-player — picture-in-picture bar* |
+| *Settings: grouped cards, audio quality* | *Mini-player: picture-in-picture bar* |
 
 More captures (dark variants, player-bar close-ups, playlist views)
 live in [`screenshots/`](screenshots/).
@@ -112,16 +112,16 @@ are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ```mermaid
 flowchart TB
-    subgraph UI["Presentation — src/pages · src/panels · src/widgets · src/theme"]
+    subgraph UI["Presentation: src/pages · src/panels · src/widgets · src/theme"]
         MAIN["MainWindow<br/>Home · Search · Library · Player · Lyrics · Settings"]
     end
     CTX["AppContext<br/>composition root built in main()"]
-    subgraph SVC["Services — src/app · src/services · src/data"]
+    subgraph SVC["Services: src/app · src/services · src/data"]
         BC["Backend + PlayerController<br/>orchestration, DJ · mixes · radio"]
         PQ["PlaybackQueue · PlayHistoryStore<br/>queue/shuffle/repeat · history"]
         BC --- PQ
     end
-    subgraph RES["Stream resolution — first hit wins"]
+    subgraph RES["Stream resolution: first hit wins"]
         direction LR
         R1["Local / downloaded file"]
         R2["Audio cache<br/>(resumable, prefetch ×3)"]
@@ -130,7 +130,7 @@ flowchart TB
         R5["yt-dlp download<br/>cache fill"]
         R1 --> R2 --> R3 --> R4 --> R5
     end
-    DSP["Player — Qt Multimedia ⇄ FFmpeg DSP<br/>10-band EQ · loudnorm · crossfade · pitch/spatial<br/>own audio thread"]
+    DSP["Player: Qt Multimedia ⇄ FFmpeg DSP<br/>10-band EQ · loudnorm · crossfade · pitch/spatial<br/>own audio thread"]
     CAT["Catalogs, fetched on demand<br/>YouTube · Spotify metadata/import · Jamendo<br/>Deezer · Radio Browser · iTunes · MusicBrainz"]
     LYR["Lyrics race<br/>YouLyPlus · YouTube subtitles · synced providers<br/>→ lyrics.ovh plain-text fallback"]
     EXT["On demand<br/>Discord presence + sign-in · Together rooms<br/>RSS podcasts · AI (Groq BYOK) · diagnostics relay"]
@@ -146,7 +146,7 @@ flowchart TB
 
 **Playing a song:** the queue hands the track to `PlayerController`,
 the resolver chain above returns a stream or cached file (stream
-URLs are never persisted — they expire), and the player starts it
+URLs are never persisted; they expire), and the player starts it
 immediately, background-filling the cache when enabled. The next
 three queued tracks prefetch silently; a failed song is skipped
 while playing (stopping after five failures in a row). Plays,
@@ -200,10 +200,10 @@ Newest first, in two groups. Full detail, split into Added, Changed and Fixed, i
 
 ## 2026-12-11: direct Spotify downloader for imported playlists
 - **Upstream base:** 3.0.9.
-- **"Download as mp3":** a new item in the song right-click menu for Spotify (and YouTube) songs. It uses the same path the player already walks when a Spotify song starts — read the Spotify page for title and artist, find the YouTube match, run yt-dlp — but saves to a readable file name (`Artist - Title.mp3`) under `Music/Moodify` instead of the opaque playback cache. With ffmpeg available the file is a real mp3 with cover-art and metadata tags embedded, so Explorer previews and car stereos see the song. Without ffmpeg the file lands in its source container (webm/m4a) at the same name. If the mp3 is already on disk the menu item flips to "Show downloaded mp3" and opens the folder instead of downloading again.
+- **"Download as mp3":** a new item in the song right-click menu for Spotify (and YouTube) songs. It uses the same path the player already walks when a Spotify song starts, read the Spotify page for title and artist, find the YouTube match, run yt-dlp, but saves to a readable file name (`Artist - Title.mp3`) under `Music/Moodify` instead of the opaque playback cache. With ffmpeg available the file is a real mp3 with cover-art and metadata tags embedded, so Explorer previews and car stereos see the song. Without ffmpeg the file lands in its source container (webm/m4a) at the same name. If the mp3 is already on disk the menu item flips to "Show downloaded mp3" and opens the folder instead of downloading again.
 - **"Download playlist as mp3":** on the playlist page's "More" menu, queues every song in the view for download, one after the other. The player status line shows "Downloading … 42% (3/10)" while it runs. "Open download folder" sits next to it and opens the current target in Explorer.
 - **Where the files go:** defaults to `Music/Moodify`. Settings → **Storage → Download folder** has a picker to change it (and a Reset button to restore the default). The choice is remembered per profile.
-- **Why it's "direct":** this reuses work the app already did — the resolver's scraped title+artist, its YouTube match cache, its rejection list — so a song you already played once downloads without a second Spotify page fetch or a second YouTube search. Spotify sign-in is not needed (the public page is enough, the same way the Heartthrob worker does it).
+- **Why it's "direct":** this reuses work the app already did, the resolver's scraped title+artist, its YouTube match cache, its rejection list, so a song you already played once downloads without a second Spotify page fetch or a second YouTube search. Spotify sign-in is not needed (the public page is enough, the same way the Heartthrob worker does it).
 - **Not changed:** the playback cache. Streaming and prefetch keep using opaque names in AppData/Cache; these direct downloads are a separate, user-visible pile under Music.
 - **Checked:** build and all 17 test suites green. Not checked in the running app: no song has been downloaded end-to-end from a running build yet (the rebuilt exe is next to the old one you are still using, at `build\Moodify.running-locked.exe`; close your running instance to pick up the new build).
 
@@ -217,11 +217,11 @@ Newest first, in two groups. Full detail, split into Added, Changed and Fixed, i
 - **Lyrics:** distance fade follows Android's ramp toward ~0.10 alpha, distant lines get a soft-focus overdraw blur again, backdrop crossfade 700 ms.
 - **Checked:** release build (StyleLint included) and the accessibility/dropdown/toggletab/appcontext/lyrics suites pass; screenshots of Home (idle + playing), the player bar, fullscreen player with lyrics, and the mini-player verified in-app.
 
-## 2026-12-09: 3.2.1 — EQ power fix; always-on diagnostics
+## 2026-12-09: 3.2.1: EQ power fix; always-on diagnostics
 - **EQ on/off fixed:** turning the equalizer off now actually bypasses it. The DSP mix ignored the power toggle whenever loudnorm kept the pipeline running, so gains kept applying. Regression-tested at the mix-builder level.
-- **Diagnostics reporting:** anonymous crash/performance reports (versions, device/OS facts, startup + crash flags, scrubbed log tail, aggregate counts — no listening history or personal files) are collected automatically and sent to the configured endpoint; Settings shows a permanent disclosure row and there is intentionally no on/off toggle. Reports queue locally when no endpoint is configured yet.
+- **Diagnostics reporting:** anonymous crash/performance reports (versions, device/OS facts, startup + crash flags, scrubbed log tail, aggregate counts; no listening history or personal files) are collected automatically and sent to the configured endpoint; Settings shows a permanent disclosure row and there is intentionally no on/off toggle. Reports queue locally when no endpoint is configured yet.
 
-## 2026-12-09: 3.2.0 — radio, downloads, podcasts, mixes, sharing, accessibility
+## 2026-12-09: 3.2.0: radio, downloads, podcasts, mixes, sharing, accessibility
 - **Radio & Play Next:** "Start radio" for tracks, artists, and albums, plus a first-class "Play next" everywhere; local candidates score instantly, then a follow-up search extends the queue.
 - **Downloads & offline:** per-playlist Download toggle, Downloaded library view, cache management, and an offline-only mode enforced in the resolver.
 - **Podcasts:** RSS subscriptions (paste a feed URL), episode lists, auto-downloads, and per-episode resume positions.
@@ -337,7 +337,7 @@ Newest first, in two groups. Full detail, split into Added, Changed and Fixed, i
 
 ## Current state
 - **Base:** upstream tag `v3.0.9` (from `Novencry/Moodify-Music-Streaming-plaform`), merged into `main`; the changelog below records the `azu` branch work it grew from.
-- **Our work:** everything in the 3.2.x releases above — the feature roadmap (radio, downloads, podcasts, mixes, sharing, accessibility, prompt/DJ), the completed `AppContext` dependency-injection migration for the whole widget tree, and measured startup/perf deferrals. Architecture notes live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+- **Our work:** everything in the 3.2.x releases above; the feature roadmap (radio, downloads, podcasts, mixes, sharing, accessibility, prompt/DJ), the completed `AppContext` dependency-injection migration for the whole widget tree, and measured startup/perf deferrals. Architecture notes live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - **Build checks:**
   - the full build passes with warnings as errors;
   - the style lint (12 rules) passes;
@@ -549,7 +549,7 @@ build\Moodify.exe
   - settings and tokens in the registry and the upstream secure token store;
   - Spotify matches in `spotify-matches.json`;
   - podcast episode downloads in `podcasts/` under the app-data folder.
-- **Diagnostics (always on):** anonymous crash/performance reports — app/OS/Qt versions, device facts, aggregate counts (playlist/like/download counts only), a scrubbed log tail, and a crash flag — are sent automatically so bugs can be fixed from real-world logs. Settings shows a permanent disclosure row; there is intentionally no toggle. Reports queue locally in `diagnostics-outbox/` until an endpoint is configured (`MOODIFY_DIAGNOSTICS_URL` at build time, `MOODIFY_DIAGNOSTICS_ENDPOINT` at run time). No listening history, downloads, or personal files are ever included. Everything else is read-only against Spotify, YouTube, iTunes, Deezer, MusicBrainz, the lyrics sites and Jamendo, plus Discord on your PC.
+- **Diagnostics (always on):** anonymous crash/performance reports, app/OS/Qt versions, device facts, aggregate counts (playlist/like/download counts only), a scrubbed log tail, and a crash flag, are sent automatically so bugs can be fixed from real-world logs. Settings shows a permanent disclosure row; there is intentionally no toggle. Reports queue locally in `diagnostics-outbox/` until an endpoint is configured (`MOODIFY_DIAGNOSTICS_URL` at build time, `MOODIFY_DIAGNOSTICS_ENDPOINT` at run time). No listening history, downloads, or personal files are ever included. Everything else is read-only against Spotify, YouTube, iTunes, Deezer, MusicBrainz, the lyrics sites and Jamendo, plus Discord on your PC.
 
 ---
 

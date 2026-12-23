@@ -31,7 +31,7 @@ namespace {
 // AppUserModelID the Start Menu shortcut carries and the toast
 // notifier is created with. The shortcut's description ("Moodify")
 // is what Windows displays, so the toast is attributed to Moodify
-// (see the no-explicit-AUMID note in main.cpp — that concerns the
+// (see the no-explicit-AUMID note in main.cpp; that concerns the
 // process/taskbar identity, which this does not change).
 constexpr const wchar_t *kAppUserModelId = L"Novencry.Moodify";
 

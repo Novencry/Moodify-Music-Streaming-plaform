@@ -132,13 +132,13 @@ QString YtDlp::audioFormatForQuality(int qualityIndex)
     // really do download smaller/slower streams; the fallbacks keep
     // playback working when a video has nothing in the band.
     switch (qBound(0, qualityIndex, 4)) {
-    case 1: // Low — ~64 kbps, data-saver
+    case 1: // Low, ~64 kbps, data-saver
         return QStringLiteral("bestaudio[abr<=64][ext=m4a]/bestaudio[abr<=64]/bestaudio[abr<=96]/bestaudio/best");
-    case 2: // Normal — ~128 kbps
+    case 2: // Normal, ~128 kbps
         return QStringLiteral("bestaudio[abr<=128][ext=m4a]/bestaudio[abr<=128]/bestaudio/best");
-    case 3: // High — ~192 kbps
+    case 3: // High, ~192 kbps
         return QStringLiteral("bestaudio[abr<=192][ext=m4a]/bestaudio[abr<=192]/bestaudio[ext=m4a]/bestaudio/best");
-    case 4: // Very High — prefer a true high-bitrate m4a where offered
+    case 4: // Very High; prefer a true high-bitrate m4a where offered
         return QStringLiteral("bestaudio[ext=m4a][abr>=192]/bestaudio[ext=m4a]/bestaudio/best");
     default: // Automatic
         return QStringLiteral("bestaudio[ext=m4a]/bestaudio/best");
@@ -247,7 +247,7 @@ void YtDlp::pruneCacheImpl() {
     // prefetched track (audio and video) lands here permanently. It is
     // a cycle with an 800 MiB hard cap: once the cache grows past the
     // cap the whole cache is cleared and refilling starts over (the
-    // same restart happens when every cached song has been played —
+    // same restart happens when every cached song has been played;
     // see notePlayed()). Files locked by a playing track survive the
     // clear (the OS refuses the removal) and simply start the new
     // cycle as its first entries. Called at construction (startup,
@@ -299,7 +299,7 @@ void YtDlp::notePlayed(const QString &videoId)
     // Defer the clear-all evaluation one event-loop turn: callers
     // reach us from the cache-hit/download-finish path right before
     // emitting audioReady, and the player opens the file from that
-    // signal — clearing synchronously here could delete the file it
+    // signal, clearing synchronously here could delete the file it
     // is about to open. One turn later playback has it locked (and
     // locked files survive a clear anyway).
     QTimer::singleShot(0, this, [this, videoId] {
@@ -317,7 +317,7 @@ void YtDlp::notePlayed(const QString &videoId)
             return;
         // Keep the just-played file: QMediaPlayer opens it asynchronously,
         // so one event-loop turn later it may still not hold the file
-        // open — deleting it here made first-ever playback fail with
+        // open; deleting it here made first-ever playback fail with
         // "No such file or directory" on a fresh (single-file) cache.
         // It simply starts the new cycle as its first entry.
         int removed = 0;
@@ -544,7 +544,7 @@ void YtDlp::search(const QString &query, int maxResults) {
 
     // Settled-once guard: errorOccurred(FailedToStart) and finished
     // must not both run (and both deleteLater the same captured
-    // process) — the first one disconnects us and owns the deletion.
+    // process); the first one disconnects us and owns the deletion.
     auto settled = std::make_shared<bool>(false);
     connect(process, &QProcess::errorOccurred, this,
             [this, process, generation, settled](QProcess::ProcessError error) {
@@ -1230,7 +1230,7 @@ void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video
 
     // Hybrid provider chain (Android method): cache -> .arch provider
     // stream -> yt-dlp progressive stream -> full download. Playback
-    // requests only — prefetch and explicit downloads go straight to
+    // requests only, prefetch and explicit downloads go straight to
     // the resumable downloader.
     if (!video && forPlayback && streamWanted && !downloadOnly && tryArchStream(track)) {
         return;
@@ -1435,7 +1435,7 @@ void YtDlp::downloadVideo(const Track &track, const QString &videoId, bool video
     if (video) {
         // Force H.264 (avc1): the unfiltered mp4 selector happily picks
         // AV1/VP9-in-MP4 streams, which Qt's Windows Media Foundation
-        // backend cannot decode — the "music video" then never plays
+        // backend cannot decode; the "music video" then never plays
         // (black surface / load error) even though the download worked.
         // Degrade height before giving up entirely (no playable avc =>
         // yt-dlp fails => caller falls back to audio-only playback).

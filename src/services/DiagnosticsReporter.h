@@ -30,6 +30,7 @@ public:
 
     static constexpr QLatin1String kSendCrashReportsKey{"moodify/diagnostics/sendCrashReports"};
     static bool crashReportsEnabled();
+    static bool hasEndpoint();
 
     QJsonObject collectSnapshot() const;
     QString outboxDirectory() const;

@@ -25,7 +25,7 @@ struct PlaybackSession {
 
 QString defaultPlaybackSessionPath();
 
-// Pure (de)serialization — unit-testable without the player.
+// Pure (de)serialization; unit-testable without the player.
 // Parsing is tolerant: entries with an empty title are skipped (the
 // current index is remapped), the queue is capped, and any missing
 // or malformed field falls back to a safe default.

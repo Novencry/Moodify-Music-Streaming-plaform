@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Theme.h"
 #include "Track.h"
 
 #include <QColor>
@@ -77,7 +78,7 @@ private:
     CardData m_data;
     QPixmap m_coverCache;
     int m_coverCacheSize = -1;
-    QSize m_cardSize = QSize(176, 228);
+    QSize m_cardSize = QSize(176, 228 + Theme::scaled(38) - 38);
     bool m_hover = false;
     qreal m_hoverProgress = 0.0;
     QVariantAnimation *m_hoverAnimation = nullptr;

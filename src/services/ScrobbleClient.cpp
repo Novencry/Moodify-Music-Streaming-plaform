@@ -83,26 +83,33 @@ void ScrobbleClient::submitListen(const Track &track, qint64 listenedAtSecs)
     });
 }
 
+bool ScrobbleClient::tokenAccepted(const QByteArray &reply, QString *userName)
+{
+    const QJsonObject root = QJsonDocument::fromJson(reply).object();
+    *userName = root.value(QStringLiteral("user_name")).toString();
+    return root.value(QStringLiteral("valid")).toBool();
+}
+
 void ScrobbleClient::validateToken()
 {
-    if (!m_net || m_token.isEmpty()) {
-        emit tokenValid(false, {});
+    if (!m_net || m_token.isEmpty())
         return;
-    }
     QNetworkRequest request(QUrl(kApiBase + QStringLiteral("/validate-token")));
     request.setRawHeader("Authorization",
                          QStringLiteral("Token %1").arg(m_token).toUtf8());
     request.setTransferTimeout(12000);
     QNetworkReply *reply = m_net->get(request);
     connect(reply, &QNetworkReply::finished, this, [this, reply] {
-        const bool ok = reply->error() == QNetworkReply::NoError;
-        QString userName;
-        if (ok) {
-            const QJsonObject root = QJsonDocument::fromJson(reply->readAll()).object();
-            userName = root.value(QStringLiteral("user_name")).toString();
-        }
         reply->deleteLater();
-        emit tokenValid(ok, userName);
+        const QByteArray body = reply->readAll();
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (reply->error() != QNetworkReply::NoError && status != 401) {
+            emit tokenCheckFailed();
+            return;
+        }
+        QString userName;
+        const bool valid = tokenAccepted(body, &userName);
+        emit tokenValid(valid, userName);
     });
 }
 

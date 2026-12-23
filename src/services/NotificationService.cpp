@@ -226,7 +226,7 @@ void NotificationService::emitChanged()
 }
 
 // ---------------------------------------------------------------------
-// Persistence (QSettings, JSON strings — same pattern as the items
+// Persistence (QSettings, JSON strings, same pattern as the items
 // PlayHistoryStore/SearchPage use for their JSON blobs)
 // ---------------------------------------------------------------------
 
@@ -490,7 +490,7 @@ void NotificationService::onChartReply(QNetworkReply *reply, quint64 generation)
         item.id = QStringLiteral("chart1:%1").arg(top.key);
         item.category = NotificationCategory::TopChart;
         item.title = tr("#1 in %1").arg(place);
-        item.subtitle = QStringLiteral("%1 — %2").arg(top.title, top.artist);
+        item.subtitle = QStringLiteral("%1 • %2").arg(top.title, top.artist);
         item.target = top.title;
         item.artist = top.artist;
         item.artworkUrl = top.artworkUrl;
@@ -503,7 +503,7 @@ void NotificationService::onChartReply(QNetworkReply *reply, quint64 generation)
         item.id = QStringLiteral("chart1:%1").arg(top.key);
         item.category = NotificationCategory::TopChart;
         item.title = tr("#1 in %1").arg(place);
-        item.subtitle = QStringLiteral("%1 — %2").arg(top.title, top.artist);
+        item.subtitle = QStringLiteral("%1 • %2").arg(top.title, top.artist);
         item.target = top.title;
         item.artist = top.artist;
         item.artworkUrl = top.artworkUrl;
@@ -524,7 +524,7 @@ void NotificationService::onChartReply(QNetworkReply *reply, quint64 generation)
             item.id = QStringLiteral("chart-entry:%1").arg(entry.key);
             item.category = NotificationCategory::TopChart;
             item.title = tr("Entered the Top 5 in %1").arg(place);
-            item.subtitle = QStringLiteral("%1 — %2").arg(entry.title, entry.artist);
+            item.subtitle = QStringLiteral("%1 • %2").arg(entry.title, entry.artist);
             item.target = entry.title;
             item.artist = entry.artist;
             item.artworkUrl = entry.artworkUrl;
@@ -748,7 +748,7 @@ void NotificationService::onDeezerAlbumReply(QNetworkReply *reply, quint64 gener
         item.id = QStringLiteral("deezer-chart:%1").arg(id);
         item.category = NotificationCategory::TopChart;
         item.title = tr("Trending album");
-        item.subtitle = QStringLiteral("%1 — %2").arg(title, artist);
+        item.subtitle = QStringLiteral("%1 • %2").arg(title, artist);
     } else {
         return; // older chart albums below #1 are not news
     }

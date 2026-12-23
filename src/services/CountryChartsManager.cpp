@@ -51,7 +51,7 @@ QPixmap frostedBlurOf(const QPixmap &shot)
     if (shot.isNull())
         return {};
     // Two aggressive downscale passes (~1/32 total): the popup sits
-    // over cards/text, so the blur has to melt shapes completely —
+    // over cards/text, so the blur has to melt shapes completely;
     // a mild blur leaves card edges and lettering readable through
     // the glass, which reads as broken transparency, not frost.
     QImage small = shot.toImage().scaled(qMax(1, shot.width() / 16),
@@ -271,7 +271,7 @@ public:
         // panel into the search bar's window as a plain child
         // overlay. A separate Qt::Popup window steals OS activation
         // on show (WA_ShowWithoutActivating does not prevent it on
-        // Windows), which un-focuses the search bar — its text
+        // Windows), which un-focuses the search bar; its text
         // caret vanishes and typing goes to the popup. As a child
         // overlay nothing here can take activation or focus, so the
         // bar keeps its caret and keyboard at all times.
@@ -478,7 +478,7 @@ CountryChartsManager::~CountryChartsManager()
     if (m_reply) {
         // Synchronous delete, not deleteLater: this destructor runs
         // as part of the parent's child teardown, which destroys
-        // m_network (the reply's parent) right after us — a queued
+        // m_network (the reply's parent) right after us; a queued
         // DeferredDelete for the reply would then fire against
         // freed objects. Disconnect first so the aborted reply's
         // finished() cannot run the parse lambda against this
@@ -589,7 +589,7 @@ void CountryChartsManager::attachToSearchBar(QLineEdit *searchBar)
     // Typing keeps the popup up with Android-style suggestions:
     // matching history rebuilds instantly, remote results merge in
     // when the debounced, generation-guarded fetch lands. Clearing
-    // the text does not reopen a closed popup on its own — a click
+    // the text does not reopen a closed popup on its own; a click
     // or fresh focus does; an open popup just falls back to history.
     connect(m_searchBar, &QLineEdit::textChanged, this,
             [this](const QString &text) {
@@ -665,7 +665,7 @@ bool CountryChartsManager::eventFilter(QObject *watched, QEvent *event)
             // Windows activation of a Qt::Popup can complete AFTER
             // show() returns (the synchronous refocus in showPopup()
             // then sees the bar still focused and does nothing, and
-            // the popup steals keyboard focus a moment later — the
+            // the popup steals keyboard focus a moment later; the
             // bar's text caret disappears). Refocus one turn later
             // so the caret stays visible in the bar.
             QTimer::singleShot(0, this, [this] {
@@ -768,7 +768,7 @@ bool CountryChartsManager::eventFilter(QObject *watched, QEvent *event)
                 // FocusIn came from the very press that toggled the
                 // popup closed, that press handler set
                 // m_togglePressConsumed: skip (and clear) instead of
-                // reopening. Any later focus opens immediately —
+                // reopening. Any later focus opens immediately;
                 // for a non-empty bar showPopup() shows the matching
                 // history/remote rows (or schedules the remote fetch
                 // when there are no local rows yet).
@@ -843,7 +843,7 @@ bool CountryChartsManager::eventFilter(QObject *watched, QEvent *event)
             QTimer::singleShot(0, this, [this] {
                 QWidget *focus = QApplication::focusWidget();
                 // Focus inside the dropdown itself (mouse-activated
-                // popup) is not "leaving" — the bar keeps ownership
+                // popup) is not "leaving"; the bar keeps ownership
                 // of typing via the key forwarding above.
                 const bool inPopup = m_popup
                     && (focus == m_popup || (focus && m_popup->isAncestorOf(focus)));
@@ -854,7 +854,7 @@ bool CountryChartsManager::eventFilter(QObject *watched, QEvent *event)
                 if (inPopup && m_popup && m_popup->isVisible()) {
                     // Focus landed inside the dropdown (popup-window
                     // activation): the bar owns the keyboard, so take
-                    // it straight back — this keeps the bar's text
+                    // it straight back; this keeps the bar's text
                     // caret visible while the dropdown is open and
                     // routes typing to the bar directly.
                     if (m_searchBar && !m_searchBar->hasFocus())
@@ -1015,7 +1015,7 @@ void CountryChartsManager::showPopup()
     // Capture what's behind the popup (before it shows) and blur it
     // for the frosted-glass backdrop. The popup sits flush under the
     // bar inside the bar's window, so grab that window (rendered
-    // locally) rather than the whole desktop screen — see
+    // locally) rather than the whole desktop screen; see
     // frostedBlurOf for why the desktop capture stalled the UI.
     auto *popupWindow = static_cast<SearchHistoryPopup *>(m_popup.data());
     QPixmap backdrop;
@@ -1153,7 +1153,7 @@ void CountryChartsManager::fetchSuggestions(const QString &query)
     retireSuggestionReply();
     const quint64 generation = m_suggestionGeneration;
 
-    // Minimal YouTube Music InnerTube request — the same endpoint and
+    // Minimal YouTube Music InnerTube request; the same endpoint and
     // WEB_REMIX client Android's YouTube.searchSuggestions() uses
     // (POST music/get_search_suggestions). Anonymous: no key, cookie,
     // or visitor data is sent or required.
@@ -1607,8 +1607,8 @@ void CountryChartsManager::rebuildModel()
 void CountryChartsManager::rebuildPopupEntries()
 {
     // Row order mirrors Android's OnlineSearchScreen sections:
-    // matching history first (all history when the bar is empty — the
-    // state the popup originally opened in — otherwise at most three
+    // matching history first (all history when the bar is empty, the
+    // state the popup originally opened in, otherwise at most three
     // matches, Android's MaxMatchingHistory), then the remote text
     // suggestions for the exact current query (deduped, excluding the
     // query itself and anything already in history), then the

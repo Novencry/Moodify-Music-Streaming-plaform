@@ -13,6 +13,7 @@
 #include "NowPlayingPanel.h"
 #include "PlayerBar.h"
 #include "PlayerController.h"
+#include "SettingsPage.h"
 #include "PlaylistPage.h"
 #include "QuickPickCard.h"
 #include "SampleData.h"
@@ -25,7 +26,9 @@
 #include <QContextMenuEvent>
 #include <QDir>
 #include <QLabel>
+#include <QKeySequenceEdit>
 #include <QLineEdit>
+#include <QPointer>
 #include <QListView>
 #include <QListWidget>
 #include <QMenu>
@@ -128,6 +131,19 @@ class TestLibrarySidebar : public QObject
         QContextMenuEvent event(QContextMenuEvent::Mouse, at, sidebar.mapToGlobal(at));
         QCoreApplication::sendEvent(&sidebar, &event);
         QVERIFY(picked);
+    }
+
+private:
+    // Settings would otherwise pick up the bot folder beside this build.
+    void useStandInBotFolder()
+    {
+        const QString bot = m_dir.path() + QStringLiteral("/bot");
+        QVERIFY(QDir().mkpath(bot + QStringLiteral("/src")));
+        for (const QString &name : {QStringLiteral("/src/index.js"), QStringLiteral("/package.json")}) {
+            QFile file(bot + name);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        QSettings().setValue(QStringLiteral("moodify/discordBot/folder"), bot);
     }
 
 private slots:
@@ -497,18 +513,59 @@ private slots:
         QCOMPARE(names("", "Untitled"), QString());
     }
 
+    // Changing the font size rebuilds the window, on Settings, in the new size.
+    void fontSizeRebuildsTheWindow()
+    {
+        useStandInBotFolder();
+        QPointer<MainWindow> window = new MainWindow(*m_context);
+        window->show();
+        emit m_context->navigation.openSettingsRequested();
+        auto *page = window->findChild<SettingsPage *>();
+        QVERIFY(page);
+        const int row = window->findChild<QListWidget *>()->sizeHintForRow(0);
+        Theme::setFontScale(1.5);
+        emit page->fontScaleChanged();
+        QTRY_VERIFY(!window);
+        MainWindow *fresh = nullptr;
+        for (QWidget *top : qApp->topLevelWidgets()) {
+            if (auto *candidate = qobject_cast<MainWindow *>(top))
+                fresh = candidate;
+        }
+        QVERIFY(fresh);
+        auto *shown = fresh->findChild<SettingsPage *>();
+        QVERIFY(shown && shown->isVisible());
+        QCOMPARE(fresh->findChild<QListWidget *>()->sizeHintForRow(0), qRound(row * 1.5));
+        Theme::setFontScale(1.0);
+        delete fresh;
+    }
+
+    // Keys pressed while Settings records a shortcut do not run one.
+    void recordingAShortcutRunsNothing()
+    {
+        MainWindow window(*m_context);
+        window.show();
+        QKeySequenceEdit edit(&window);
+        edit.show();
+        window.activateWindow();
+        edit.setFocus();
+        QTRY_VERIFY(edit.hasFocus());
+        PlayerController &player = m_context->playerController;
+        const bool muted = player.muted();
+        QTest::keyClick(&edit, Qt::Key_M, Qt::ControlModifier);
+        QCOMPARE(player.muted(), muted);
+        QCOMPARE(edit.keySequence(), QKeySequence(Qt::CTRL | Qt::Key_M));
+        edit.hide();
+        window.setFocus();
+        QTest::keyClick(&window, Qt::Key_M, Qt::ControlModifier);
+        QCOMPARE(player.muted(), !muted);
+        player.toggleMute();
+    }
+
     void minimalThemeSwitchesLive()
     {
         QSettings settings;
         settings.setValue(QStringLiteral("moodify/settings/developerMode"), true);
-        // Settings would otherwise pick up the bot folder beside this build.
-        const QString bot = m_dir.path() + QStringLiteral("/bot");
-        QVERIFY(QDir().mkpath(bot + QStringLiteral("/src")));
-        for (const QString &name : {QStringLiteral("/src/index.js"), QStringLiteral("/package.json")}) {
-            QFile file(bot + name);
-            QVERIFY(file.open(QIODevice::WriteOnly));
-        }
-        settings.setValue(QStringLiteral("moodify/discordBot/folder"), bot);
+        useStandInBotFolder();
         settings.sync();
 
         MainWindow window(*m_context);

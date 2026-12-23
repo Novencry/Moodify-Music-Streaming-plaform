@@ -27,7 +27,8 @@ public:
     static QString currentVersion();
     static bool isNewerVersion(const QString &candidate, const QString &current);
 
-    void checkForUpdates();
+    void checkForUpdates(bool requestedByUser = false);
+    bool requestedByUser() const { return m_requestedByUser; }
     void downloadUpdate(const QUrl &url);
     void cancelDownload();
     bool isBusy() const { return m_checkReply || m_downloadReply; }
@@ -53,6 +54,7 @@ private:
     QNetworkReply *m_checkReply = nullptr;
     QNetworkReply *m_downloadReply = nullptr;
     QFile *m_downloadFile = nullptr;
+    bool m_requestedByUser = false;
 };
 
 } // namespace moodify

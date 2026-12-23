@@ -90,7 +90,7 @@ void PlayerController::playNext(const Track &track)
     }
     m_playback.insertNext(track);
     emit queueChanged();
-    emit statusChanged(tr("Play next: %1 — %2").arg(track.title, track.artist));
+    emit statusChanged(tr("Play next: %1 by %2").arg(track.title, track.artist));
 }
 
 void PlayerController::startRadio(const Track &seed)

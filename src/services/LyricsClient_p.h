@@ -86,7 +86,7 @@ inline bool isTimestampedLrc(const QString &text) {
 
 // --- Precise candidate matching -------------------------------------
 // Providers that return a *list* of candidates (LRCLIB search, KuGou)
-// used to pick by synced-ness/duration only, or simply the first hit —
+// used to pick by synced-ness/duration only, or simply the first hit;
 // so a different song with the same title (or a cover) could win and
 // the wrong lyrics were shown for the playing track. Score instead on
 // normalized text identity first, duration second, synced last.
@@ -165,7 +165,7 @@ inline MatchParts scoreLyricsMatch(const QString &queryArtist, const QString &qu
         } else {
             const double dice = tokenDice(matchTokens(qArtist), matchTokens(cArtist));
             // A positively different artist (same-title cover/other
-            // song) is penalized, not merely unrewarded — and vetoed
+            // song) is penalized, not merely unrewarded, and vetoed
             // outright in isPlausibleMatch, since exact title +
             // duration + synced bonus could otherwise outscore it.
             artistContradicted = dice == 0.0;

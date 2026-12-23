@@ -26,8 +26,8 @@ struct TopArtist {
 // Persistent listening history (SQLite, moodify listening-stats.db).
 // Every started track gets a plays row; finalizeCurrent() annotates it
 // with how much was actually listened to. The top-tracks/artist
-// charts count *qualified* plays — listened >= 30 s (or completed),
-// matching the usual streaming definition — over a caller-supplied
+// charts count *qualified* plays, listened >= 30 s (or completed),
+// matching the usual streaming definition, over a caller-supplied
 // time window, so a profile page can show real "top tracks this
 // month" instead of sample picks. Rows recorded before listened_sec
 // existed fall back to completed/not-skipped.

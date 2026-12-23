@@ -3,7 +3,7 @@
 # sources (Track, Player, YtDlp, Theme, ...) are compiled once per
 # configuration instead of once per test executable.
 #
-# No network, no display, no audio device required — each test exe uses a
+# No network, no display, no audio device required; each test exe uses a
 # plain QCoreApplication (tst_dropdown opts into the offscreen platform).
 
 find_package(Qt6 REQUIRED COMPONENTS Test)
@@ -79,12 +79,12 @@ moodify_add_test(ytdlpquality SOURCES tst_ytdlpquality.cpp)
 moodify_add_test(spotifydownloader SOURCES tst_spotifydownloader.cpp)
 
 # Search JSON parsing: the pure YtDlp::parseSearchJson behind the
-# off-thread search path — canned yt-dlp payloads, invalid input,
+# off-thread search path, canned yt-dlp payloads, invalid input,
 # concurrent parses from pool threads, empty-search cancellation.
 moodify_add_test(searchparse SOURCES tst_searchparse.cpp)
 
 # Lyrics precise matching: pure scoring statics on LyricsClient
-# (no network — a null network manager is fine, fetch() is not called).
+# (no network; a null network manager is fine, fetch() is not called).
 moodify_add_test(lyrics SOURCES tst_lyrics.cpp)
 
 # Local file import: filename parsing, folder scan, .m3u round-trip.
@@ -94,7 +94,7 @@ moodify_add_test(localimport SOURCES tst_localimport.cpp)
 # the bar and keeps the popup up with matching history (remote
 # suggestion rows are covered by the pure payload-parser test), click
 # toggles, Escape dismisses for the exact text. Widget-level (QTest
-# synthetic events, offscreen platform — no OS cursor needed).
+# synthetic events, offscreen platform; no OS cursor needed).
 moodify_add_test(dropdown SOURCES tst_dropdown.cpp OFFSCREEN)
 
 # Download-cache cycle: pure helpers behind the 800 MiB cap and the

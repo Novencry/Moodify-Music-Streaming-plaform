@@ -290,7 +290,7 @@ void show(moodify::AppContext &context, QWidget *parent, const Track &track,
     QObject::connect(dislikeAction, &QAction::triggered, menu, [&context, key, disliked] {
         context.localLibrary.setTasteFeedback(TasteFeedbackKind::Dislike, key, !disliked);
         emit context.playerController.noticeShown(
-            disliked ? QCoreApplication::translate("TrackMenu", "Dislike removed") : QCoreApplication::translate("TrackMenu", "Got it — less like this"));
+            disliked ? QCoreApplication::translate("TrackMenu", "Dislike removed") : QCoreApplication::translate("TrackMenu", "Got it, less like this"));
     });
 
     if (!artistKey.isEmpty()) {
@@ -348,7 +348,7 @@ void show(moodify::AppContext &context, QWidget *parent, const Track &track,
         emit context.playerController.noticeShown(QCoreApplication::translate("TrackMenu", "Link copied"));
     });
     // Universal link (song.link/Odesli landing page): one URL that
-    // fans out to the recipient's own streaming service. Link-out only —
+    // fans out to the recipient's own streaming service. Link-out only;
     // the Odesli public API was retired in 2026 (allowlist-only now),
     // so nothing here calls it.
     QAction *universalAction =

@@ -14,7 +14,7 @@ namespace {
 // CSS `ease` timing function: cubic-bezier(0.25, 0.1, 0.25, 1.0).
 // Solves bezierX(t) = x by bisection and returns bezierY(t); the
 // curve is monotonic in x so this converges fast and exactly (the
-// sibling loaders approximate their easings with QEasingCurve —
+// sibling loaders approximate their easings with QEasingCurve;
 // here the source's named easing is cheap enough to do properly).
 qreal cssEase(qreal x)
 {

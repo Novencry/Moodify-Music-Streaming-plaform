@@ -151,7 +151,7 @@ private slots:
         // Friday evening greets the day; only the first name is used.
         const QString friday = djGreeting(QDateTime(QDate(2025, 1, 10), QTime(19, 0)),
                                           QStringLiteral("Ana Reyes"));
-        QVERIFY(friday.contains(QStringLiteral("happy Friday")));
+        QVERIFY(friday.contains(QStringLiteral("Happy Friday")));
         QVERIFY(friday.contains(QStringLiteral("Ana")));
         QVERIFY(!friday.contains(QStringLiteral("Reyes")));
 
@@ -174,7 +174,7 @@ private slots:
         PersonalizationInputs inputs;
         inputs.nowSecs = 1736500000;
         // Demo-catalog-only artist: plenty of catalog tracks, none in
-        // the user's library/history — must not become a deep dive.
+        // the user's library/history, must not become a deep dive.
         for (int i = 0; i < 5; ++i)
             inputs.catalogTracks.append(
                 makeTrack(QStringLiteral("Demo Song %1").arg(i), QStringLiteral("Nova Lane")));

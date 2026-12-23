@@ -1,6 +1,7 @@
 #include "AppContext.h"
 #include "ArtworkCache.h"
 #include "Backend.h"
+#include "DiagnosticsReporter.h"
 #include "DiscordBotClient.h"
 #include "DiscordBotSetup.h"
 #include "DiscordRemote.h"
@@ -9,14 +10,18 @@
 #include "PlayerController.h"
 #include "SampleData.h"
 #include "SavedLibrary.h"
+#include "ScrobbleClient.h"
 #include "SettingsPage.h"
+#include "ShortcutSettings.h"
 #include "ToggleSwitch.h"
 #include "Theme.h"
 #include "TrackMenu.h"
 #include "TrackRegistry.h"
 #include "UserProfile.h"
 
+#include <QComboBox>
 #include <QDir>
+#include <QKeySequenceEdit>
 #include <QLabel>
 #include <QLayout>
 #include <QLineEdit>
@@ -76,6 +81,16 @@ class TestDeveloperMode : public QObject
         return nullptr;
     }
 
+    template<class Control>
+    static Control *control(const SettingsPage &page, const char *name)
+    {
+        for (Control *candidate : page.findChildren<Control *>()) {
+            if (candidate->accessibleName() == QLatin1String(name))
+                return candidate;
+        }
+        return nullptr;
+    }
+
     QStringList discordActions() const
     {
         QWidget parent;
@@ -127,6 +142,92 @@ private slots:
             *Backend::instance(), *PlayerController::instance(), *Navigation::instance(),
             *ArtworkCache::instance(), *TrackRegistry::instance(), SampleData::instance(),
             *SavedLibrary::instance(), *m_library, *m_profile});
+    }
+
+    void fontSizeScalesText()
+    {
+        QLabel label(QStringLiteral("Text"));
+        SettingsPage page(*m_context);
+        auto *size = control<QComboBox>(page, "Font size");
+        QVERIFY(size);
+        qApp->setStyleSheet(Theme::styleSheet());
+        label.ensurePolished();
+        const int normal = label.fontMetrics().height();
+        size->setCurrentIndex(size->findText(QStringLiteral("150%")));
+        label.ensurePolished();
+        QVERIFY(label.fontMetrics().height() > normal * 1.3);
+        size->setCurrentIndex(0);
+        label.ensurePolished();
+        QCOMPARE(label.fontMetrics().height(), normal);
+        qApp->setStyleSheet(QString());
+    }
+
+    void sleepTimerTurnsItselfOff()
+    {
+        SettingsPage page(*m_context);
+        auto *timer = control<QComboBox>(page, "Sleep timer");
+        QVERIFY(timer);
+        timer->setCurrentIndex(2);
+        QCOMPARE(m_context->playerController.sleepTimerMinutes(), 30);
+        emit m_context->playerController.sleepTimerChanged(0); // it ran out
+        QCOMPARE(timer->currentIndex(), 0);
+        QCOMPARE(QSettings().value(QStringLiteral("moodify/settings/sleepTimer")).toInt(), 0);
+    }
+
+    void themeFollowsTheTitleBar()
+    {
+        SettingsPage page(*m_context);
+        auto *theme = control<QComboBox>(page, "Theme");
+        QVERIFY(theme);
+        const Theme::ThemeMode before = Theme::themeMode();
+        Theme::cycleThemeMode();
+        page.refresh();
+        QCOMPARE(theme->currentIndex(), int(Theme::themeMode()));
+        Theme::setThemeMode(before);
+    }
+
+    // Controls that cannot do anything are off instead of looking alive.
+    void dependentControlsAreDisabled()
+    {
+        SettingsPage page(*m_context);
+        auto *lyrica = control<ToggleSwitch>(page, "Use Lyrica server");
+        auto *romanize = control<ToggleSwitch>(page, "Romanize lyrics");
+        QVERIFY(lyrica && romanize && lyrica->isChecked());
+        QVERIFY(romanize->isEnabled());
+        lyrica->click();
+        QVERIFY(!romanize->isEnabled());
+        lyrica->click();
+        QVERIFY(romanize->isEnabled());
+
+        auto *popups = control<ToggleSwitch>(page, "Show notification pop-ups");
+        auto *silent = control<ToggleSwitch>(page, "Silent notifications");
+        QVERIFY(popups && silent);
+        popups->click();
+        QVERIFY(!silent->isEnabled());
+        popups->click();
+        QVERIFY(silent->isEnabled());
+        QCOMPARE(control<ToggleSwitch>(page, "Send crash reports")->isEnabled(), DiagnosticsReporter::hasEndpoint());
+    }
+
+    void shortcutKeysMoveToTheNewAction()
+    {
+        SettingsPage page(*m_context);
+        const QList<QKeySequenceEdit *> edits = page.findChildren<QKeySequenceEdit *>();
+        QVERIFY(edits.size() > 2);
+        const QKeySequence taken = edits.at(0)->keySequence();
+        QCOMPARE(shortcutSequenceFor(QStringLiteral("playPause")), taken);
+        edits.at(1)->setKeySequence(taken);
+        QCOMPARE(shortcutSequenceFor(QStringLiteral("nextTrack")), taken);
+        QVERIFY(shortcutSequenceFor(QStringLiteral("playPause")).isEmpty());
+        QSettings().remove(QStringLiteral("moodify/shortcuts"));
+    }
+
+    void wrongListenBrainzTokenIsRefused()
+    {
+        QString user;
+        QVERIFY(!ScrobbleClient::tokenAccepted(R"({"code":200,"message":"Token invalid.","valid":false})", &user));
+        QVERIFY(ScrobbleClient::tokenAccepted(R"({"code":200,"valid":true,"user_name":"someone"})", &user));
+        QCOMPARE(user, QStringLiteral("someone"));
     }
 
     void botNeedsDeveloperMode()

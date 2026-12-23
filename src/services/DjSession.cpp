@@ -127,7 +127,7 @@ QVector<DjSet> buildDjSets(const DjSessionInputs &inputs, int maxSets, int track
                 {QStringLiteral("Old favorites"), QStringLiteral("throwbacks"), picked});
     }
 
-    // Rising hits: the chart's lower half — climbing/emerging songs
+    // Rising hits: the chart's lower half, climbing/emerging songs
     // below the top 15 that haven't saturated the chart yet.
     if (inputs.chartTracks.size() > 18) {
         const QVector<Track> rising = inputs.chartTracks.mid(15);
@@ -262,28 +262,28 @@ QString djSetIntro(const DjSet &set, const PersonalizationInputs &inputs,
     if (set.reasonTag == QLatin1String("on_repeat")) {
         for (const TopTrack &entry : inputs.topTracks30d) {
             if (trackKey(entry.track) == trackKey(first) && entry.plays > 0)
-                return QStringLiteral("%1 — you've had %2 on repeat, %3 plays and counting. Here's more.")
+                return QStringLiteral("%1. You've had %2 on repeat, %3 plays and counting. Here's more.")
                     .arg(greeting, who)
                     .arg(QLocale::system().toString(entry.plays));
         }
-        return QStringLiteral("%1 — what's been on repeat lately, starting with %2.")
+        return QStringLiteral("%1. What's been on repeat lately, starting with %2.")
             .arg(greeting, who);
     }
     if (set.reasonTag == QLatin1String("throwbacks"))
-        return QStringLiteral("%1 — throwing it back to %2. You loved these once.")
+        return QStringLiteral("%1. Throwing it back to %2. You loved these once.")
             .arg(greeting, who);
     if (set.reasonTag == QLatin1String("artist_deep_dive"))
-        return QStringLiteral("%1 — going deeper on %2, beyond the hits. First up: %3.")
+        return QStringLiteral("%1. Going deeper on %2, beyond the hits. First up: %3.")
             .arg(greeting, set.tracks.first().artist, who);
     if (set.reasonTag == QLatin1String("new_discoveries"))
-        return QStringLiteral("%1 — some fresh finds from artists you love, starting with %2.")
+        return QStringLiteral("%1. Some fresh finds from artists you love, starting with %2.")
             .arg(greeting, who);
     if (set.reasonTag == QLatin1String("rising_hits"))
-        return QStringLiteral("%1 — some rising hits to watch, starting with %2.")
+        return QStringLiteral("%1. Some rising hits to watch, starting with %2.")
             .arg(greeting, who);
     if (set.reasonTag == QLatin1String("liked_rewind"))
-        return QStringLiteral("%1 — rediscovering a liked favorite: %2.").arg(greeting, who);
-    return QStringLiteral("%1 — %2, starting with %3.")
+        return QStringLiteral("%1. Rediscovering a liked favorite: %2.").arg(greeting, who);
+    return QStringLiteral("%1. %2, starting with %3.")
         .arg(greeting, set.name, who);
 }
 
@@ -292,7 +292,7 @@ PersonalizationInputs gatherPersonalizationInputs(AppContext &context)
     PersonalizationInputs inputs;
     inputs.nowSecs = QDateTime::currentDateTime().toSecsSinceEpoch();
     // Greeting personalization; displayName() falls back to the "You"
-    // sentinel when unset, which reads wrong mid-greeting — treat as
+    // sentinel when unset, which reads wrong mid-greeting; treat as
     // no name.
     const QString profileName = context.userProfile.displayName();
     inputs.profileName = profileName == QLatin1String("You") ? QString() : profileName;

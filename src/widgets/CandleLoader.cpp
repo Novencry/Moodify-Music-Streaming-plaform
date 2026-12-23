@@ -46,7 +46,7 @@ constexpr qreal kCandleWidth = 6.0;
 constexpr qreal kGap = 4.0;
 
 // @keyframes fade (source): 0% {opacity 0, scaleY 0}, 10% {1, 1.5},
-// 50% {1, 1.35}, 70% {0, 1.5}, 100% {0, 0} — ease-in-out per segment.
+// 50% {1, 1.35}, 70% {0, 1.5}, 100% {0, 0}, ease-in-out per segment.
 void fadeKeyframes(qreal phase, qreal &opacity, qreal &scaleY)
 {
     struct Frame {

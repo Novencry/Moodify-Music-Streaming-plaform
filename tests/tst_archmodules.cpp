@@ -100,7 +100,7 @@ private slots:
     }
 
     // A JS module placed in the modules dir loads, advertises its
-    // getLyrics capability, and answers through the manager — the
+    // getLyrics capability, and answers through the manager; the
     // Backend/LyricsClient wiring path end to end (no network: the
     // module returns a fixed string).
     void jsModuleLoadsAndAnswersLyrics()

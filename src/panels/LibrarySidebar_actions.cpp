@@ -80,7 +80,7 @@ void LibrarySidebar::createBlendPlaylist()
     if (pool.isEmpty()) {
         ModalDialog::inform(
             this, tr("Blend"),
-            tr("Play some songs first — your blend needs listening "
+            tr("Play some songs first. Your blend needs listening "
                            "history or chart data."));
         return;
     }

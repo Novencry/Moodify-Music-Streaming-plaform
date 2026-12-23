@@ -29,7 +29,7 @@ public:
     void fetchAlbumById(const QString &albumId, const QString &albumTitle,
                         const QString &artistHint);
 
-    // Free, keyless track search (/search/track) — a fallback source
+    // Free, keyless track search (/search/track); a fallback source
     // for pages that have no Spotify results. Results carry no audio
     // URL (the 30 s Deezer preview is deliberately not used); like
     // Spotify tracks they resolve through yt-dlp by search query.

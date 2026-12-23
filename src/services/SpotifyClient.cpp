@@ -98,7 +98,7 @@ void SpotifyClient::clearCredentials() {
     SecureTokenStore::removeSecret(QStringLiteral("spotify/refreshToken"));
 
     emit signedOut();
-    emit authStatus(tr("Spotify credentials cleared — paste your Client ID again to reconnect."));
+    emit authStatus(tr("Spotify credentials cleared. Paste your Client ID again to reconnect."));
 }
 
 void SpotifyClient::beginAuth() {
@@ -118,10 +118,10 @@ void SpotifyClient::beginAuth() {
         QSettings().remove(QStringLiteral("spotify/clientId"));
         emit authFailed(
             googleSecret
-                ? tr("Invalid Spotify Client ID — cleared (that looks like a "
+                ? tr("Invalid Spotify Client ID, cleared (that looks like a "
                      "Google OAuth secret). Paste the ID from "
                      "developer.spotify.com/dashboard.")
-                : tr("Invalid Spotify Client ID — cleared (Spotify IDs are "
+                : tr("Invalid Spotify Client ID, cleared (Spotify IDs are "
                      "32 letters/digits). Paste the ID from "
                      "developer.spotify.com/dashboard."));
         return;

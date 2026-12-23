@@ -100,7 +100,7 @@ void WrappedPage::rebuild()
 
     m_hasData = stats != nullptr;
     if (!m_hasData) {
-        m_layout->addWidget(rowLabel(this, tr("No listening data yet — play some songs first.")));
+        m_layout->addWidget(rowLabel(this, tr("No listening data yet. Play some songs first.")));
         m_layout->addStretch(1);
         return;
     }
@@ -121,7 +121,7 @@ void WrappedPage::rebuild()
         for (int i = 0; i < m_data.topArtists.size() && i < 5; ++i) {
             const moodify::TopArtist &artist = m_data.topArtists.at(i);
             m_layout->addWidget(rowLabel(
-                this, tr("%1. %2 — %3 plays").arg(i + 1).arg(artist.name).arg(artist.plays)));
+                this, tr("%1. %2: %3 plays").arg(i + 1).arg(artist.name).arg(artist.plays)));
         }
     }
 
@@ -130,7 +130,7 @@ void WrappedPage::rebuild()
         for (int i = 0; i < m_data.topTracks.size() && i < 10; ++i) {
             const moodify::TopTrack &entry = m_data.topTracks.at(i);
             m_layout->addWidget(rowLabel(
-                this, tr("%1. %2 — %3 (%4 plays)")
+                this, tr("%1. %2 by %3 (%4 plays)")
                           .arg(i + 1)
                           .arg(entry.track.title, entry.track.artist)
                           .arg(entry.plays)));
@@ -146,7 +146,7 @@ void WrappedPage::rebuild()
     }
 
     if (m_data.topTracks.isEmpty() && m_data.topArtists.isEmpty())
-        m_layout->addWidget(rowLabel(this, tr("Nothing qualified yet this year — plays of 30 seconds or more count here.")));
+        m_layout->addWidget(rowLabel(this, tr("Nothing qualified yet this year. Plays of 30 seconds or more count here.")));
 
     m_layout->addStretch(1);
 }

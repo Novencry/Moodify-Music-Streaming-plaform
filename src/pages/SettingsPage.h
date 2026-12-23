@@ -21,6 +21,8 @@ class SettingsPage : public QWidget
     Q_OBJECT
 public:
     explicit SettingsPage(moodify::AppContext &context, QWidget *parent = nullptr);
+    // Re-reads what can also change outside this page.
+    void refresh();
 
 signals:
     void openEqualizerRequested();
@@ -30,6 +32,8 @@ signals:
     // profile sections) re-read their QSettings value on this.
     void minimalThemeChanged();
     void settingsChanged();
+    void themeModeChanged();
+    void fontScaleChanged();
     // UI language changed (translator already reinstalled live); the
     // main window recreates itself so every widget retranslates.
     void languageChanged();
@@ -67,6 +71,7 @@ private:
     QVector<Row> m_rows;
     QVector<Section> m_sections;
     QLabel *m_noResults = nullptr;
+    QVector<std::function<void()>> m_refreshers;
     std::function<void()> m_restartDiscordBot;
     bool m_developerMode = false;
 };

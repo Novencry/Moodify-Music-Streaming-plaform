@@ -40,7 +40,7 @@ int quantizeCoverSize(int size)
 }
 
 // Center-cropped square variant at `size`, the QImage twin of the
-// scaling artworkFor() does with QPixmap — run here, on the decode
+// scaling artworkFor() does with QPixmap, run here, on the decode
 // worker, so the GUI thread never smooth-scales during paint.
 QImage squareVariant(const QImage &source, int size)
 {

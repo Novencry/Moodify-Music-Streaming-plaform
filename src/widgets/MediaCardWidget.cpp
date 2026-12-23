@@ -96,8 +96,8 @@ void MediaCardWidget::setData(const CardData &data)
 
 void MediaCardWidget::setFixedCardSize(const QSize &size)
 {
-    m_cardSize = size;
-    setFixedSize(size);
+    m_cardSize = size.grownBy({0, 0, 0, Theme::scaled(38) - 38});
+    setFixedSize(m_cardSize);
     updateGeometry();
     update();
 }
@@ -105,7 +105,7 @@ void MediaCardWidget::setFixedCardSize(const QSize &size)
 QRect MediaCardWidget::coverRect() const
 {
     const int margin = 12;
-    const int side = qMin(width() - margin * 2, height() - 82);
+    const int side = qMin(width() - margin * 2, height() - 44 - Theme::scaled(38));
     return QRect(margin, margin, side, side);
 }
 
@@ -229,7 +229,7 @@ void MediaCardWidget::paintEvent(QPaintEvent *)
     painter.setPen(Theme::text());
     const QString title = painter.fontMetrics().elidedText(m_data.title, Qt::ElideRight, textWidth);
     const int titleY = cover.bottom() + (minimal ? 10 : 26);
-    painter.drawText(QRect(12, titleY, textWidth, 20),
+    painter.drawText(QRect(12, titleY, textWidth, Theme::scaled(20)),
                      m_data.circular ? Qt::AlignHCenter : Qt::AlignLeft, title);
 
     painter.setFont(Theme::font(12));
@@ -242,14 +242,14 @@ void MediaCardWidget::paintEvent(QPaintEvent *)
     }
     const QString subtitle = painter.fontMetrics().elidedText(subtitleText, Qt::ElideRight,
                                                              textWidth);
-    painter.drawText(QRect(12, titleY + 20, textWidth, 18),
+    painter.drawText(QRect(12, titleY + Theme::scaled(20), textWidth, Theme::scaled(18)),
                      m_data.circular ? Qt::AlignHCenter : Qt::AlignLeft, subtitle);
     CardKeyboard::paintFocusRing(this, painter, Theme::corner(Theme::kMediaRadius));
 }
 
 void MediaCardWidget::paintBand(QPainter &painter, const QRect &cover) const
 {
-    constexpr int kHeight = 24;
+    const int kHeight = Theme::scaled(24);
     constexpr int kTab = 6;
     const QRect strip(cover.left(), cover.bottom() - 14 - kHeight, cover.width(), kHeight);
     painter.fillRect(QRect(strip.topLeft(), QSize(kTab, kHeight)), m_data.band);

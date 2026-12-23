@@ -16,7 +16,7 @@ class QVariantAnimation;
 //
 // The selection pill is painted here (under the buttons) and *slides*
 // to the newly checked button with a springy easeSnap instead of
-// snapping instantly — SegmentButton reads pillRect() to blend its
+// snapping instantly, SegmentButton reads pillRect() to blend its
 // ink as the pill passes under it.
 class SegmentedTrack : public QFrame
 {

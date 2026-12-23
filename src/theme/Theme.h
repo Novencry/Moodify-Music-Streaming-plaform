@@ -92,6 +92,8 @@ void loadUiLanguage(const QString &code);
 
 void setFontScale(qreal scale);
 qreal fontScale();
+// A height or width that holds text, grown with the font size.
+int scaled(int px);
 
 
 void applyTrackTheme(const Track &track);
@@ -126,7 +128,7 @@ QPixmap coverFor(const Track &track, int size);
 // synchronized), convert with toImage() there, and hand the QImage to
 // this function: creating pixmaps off the UI thread is a crash vector,
 // QImages are safe everywhere. This function only does the multi-pass
-// smoothing, so it is safe — and intended — to run off the UI thread.
+// smoothing, so it is safe, and intended, to run off the UI thread.
 // paintBackdropBlobs() layers three large, slow-drifting radial colour
 // glows (screen-blended, from the track's palette) over a backdrop;
 // `t` is seconds. Callers repaint on a gated timer while visible.

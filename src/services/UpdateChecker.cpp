@@ -66,8 +66,10 @@ QString UpdateChecker::repository() const
                : configured;
 }
 
-void UpdateChecker::checkForUpdates()
+void UpdateChecker::checkForUpdates(bool requestedByUser)
 {
+    // A click during the automatic check turns it into a requested one.
+    m_requestedByUser = requestedByUser || (m_checkReply && m_requestedByUser);
     if (!m_net || m_checkReply)
         return;
 

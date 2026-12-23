@@ -7,7 +7,7 @@
 namespace moodify {
 
 // Repeat modes. The integer values are persisted in QSettings
-// ("moodify/repeat") and are part of the on-disk format — do not
+// ("moodify/repeat") and are part of the on-disk format, do not
 // renumber. The button cycles Off -> One -> All -> Off (see
 // cycleRepeatMode).
 enum RepeatMode { RepeatOff = 0, RepeatAll = 1, RepeatOne = 2 };
@@ -20,7 +20,7 @@ inline RepeatMode cycleRepeatMode(RepeatMode mode)
 }
 
 // Queue order, current position, the shuffle bag, and transport-history
-// state — plus the pure index arithmetic for next/previous/prefetch
+// state; plus the pure index arithmetic for next/previous/prefetch
 // lookahead. Extracted from PlayerController so this logic can be unit
 // tested without Player, YtDlp, or any singleton: construct one, feed it
 // tracks, assert on the indices it picks.

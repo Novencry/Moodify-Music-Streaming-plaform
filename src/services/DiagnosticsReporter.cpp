@@ -143,6 +143,11 @@ bool DiagnosticsReporter::crashReportsEnabled()
     return QSettings().value(kSendCrashReportsKey, true).toBool();
 }
 
+bool DiagnosticsReporter::hasEndpoint()
+{
+    return !diagnosticsEndpoint().isEmpty();
+}
+
 QString DiagnosticsReporter::outboxDirectory() const
 {
     return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)

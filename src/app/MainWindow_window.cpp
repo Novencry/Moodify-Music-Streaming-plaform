@@ -20,6 +20,7 @@
 #include <QLinearGradient>
 #include <QMetaObject>
 #include <QKeyEvent>
+#include <QKeySequenceEdit>
 #include <QLineEdit>
 #include <QMouseEvent>
 #include <QPainter>
@@ -477,7 +478,10 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
                 || qobject_cast<QPlainTextEdit *>(focusWidget));
         const bool modified = (mods & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))
             != Qt::NoModifier;
-        if (!textEntry || modified) {
+        // Settings is recording a shortcut: the keys are its input.
+        const bool recording = qobject_cast<QKeySequenceEdit *>(focusWidget)
+            || (focusWidget && qobject_cast<QKeySequenceEdit *>(focusWidget->parentWidget()));
+        if (!recording && (!textEntry || modified)) {
             for (const moodify::ShortcutAction &action : moodify::shortcutActions()) {
                 if (sequence != moodify::shortcutSequenceFor(action.id))
                     continue;

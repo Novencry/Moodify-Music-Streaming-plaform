@@ -17,7 +17,7 @@ struct AppContext;
 
 // In-window equalizer page: a normal page in the main content stack
 // (like Settings/Lyrics), not a separate dialog window. The graph is in
-// the style of the classic macOS menu-bar equalizers — a smooth curve
+// the style of the classic macOS menu-bar equalizers; a smooth curve
 // through draggable, spectrum-coloured band dots over the live spectrum,
 // with the Moodify glass theme around it.
 class EqualizerPage : public QWidget
