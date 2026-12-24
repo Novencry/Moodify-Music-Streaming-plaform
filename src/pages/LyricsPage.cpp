@@ -837,8 +837,11 @@ void LyricsPage::buildLyrics()
     entrance->setEasingCurve(Theme::easeOutQuint());
     connect(entrance, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
         const qreal t = value.toReal();
+        // Every line must be fully in when t reaches 1, however many there are.
+        constexpr qreal kMaxDelay = 0.7;
         for (int i = 0; i < m_lines.size(); ++i) {
-            const qreal local = qBound(0.0, t * 1.7 - i * 0.02, 1.0);
+            const qreal delay = qMin(i * 0.02, kMaxDelay);
+            const qreal local = qBound(0.0, t * (1.0 + kMaxDelay) - delay, 1.0);
             m_lines.at(i)->setEntrance(local);
         }
     });

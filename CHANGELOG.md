@@ -50,6 +50,8 @@ every theme.
   Forgotten Favorites, Liked & Rarely Played): "Your top mixes" covers it.
 
 ### Fixed
+- **Lyrics** faded away as a song went on: in long lyrics, lines after the
+  35th never came up to full strength, down to a tenth of it from the 85th.
 - **Font size** did nothing. It now changes text across the app, rows and
   cards grow with it, and the window stays on Settings. Fullscreen, lyrics
   and the mini player have some sizes of their own that may not follow.

@@ -6,6 +6,9 @@
 #include "LibrarySidebar.h"
 #include "LibrarySidebar_p.h"
 #include "LocalLibrary.h"
+#include "LyricsClient.h"
+#include "LyricsPage.h"
+#include "LyricsPage_p.h"
 #include "MainWindow.h"
 #include "Navigation.h"
 #include "ArtistAboutCard.h"
@@ -491,6 +494,51 @@ private slots:
                 QCOMPARE(button->icon().availableSizes().value(0), QSize(20, 20));
             }
         }
+    }
+
+    void lyricsStayVisibleInLongSongs()
+    {
+        constexpr int kLines = 120;
+        QString lrc;
+        for (int i = 0; i < kLines; ++i)
+            lrc += QStringLiteral("[%1:%2.00]Same words\n")
+                       .arg(i * 2 / 60, 2, 10, QLatin1Char('0'))
+                       .arg(i * 2 % 60, 2, 10, QLatin1Char('0'));
+        LyricsPage page(*m_context);
+        page.resize(900, 700);
+        page.show();
+        // No song is loaded, so the page waits for lyrics without a name.
+        emit m_context->backend.lyrics()->lyricsReady(QString(), QString(), lrc,
+                                                      LyricsClient::Format::Lrc,
+                                                      QStringLiteral("test"));
+        QTest::qWait(1200); // the lines have finished fading in
+
+        QVector<LyricLine *> lines;
+        for (QWidget *widget : page.findChildren<QWidget *>()) {
+            if (auto *line = dynamic_cast<LyricLine *>(widget))
+                lines.append(line);
+        }
+        QCOMPARE(lines.size(), kLines);
+        const auto drawn = [&lines](int index) {
+            QImage image(lines.at(index)->size(), QImage::Format_RGB32);
+            image.fill(Qt::black);
+            lines.at(index)->render(&image, {}, {}, QWidget::DrawChildren);
+            int brightest = 0;
+            for (int y = 0; y < image.height(); ++y) {
+                for (int x = 0; x < image.width(); ++x)
+                    brightest = qMax(brightest, qGray(image.pixel(x, y)));
+            }
+            return brightest;
+        };
+        // Lines equally far from the sung one look the same, early or late.
+        QVERIFY(drawn(10) > 0);
+        for (const int index : {34, 60, 90, kLines - 1})
+            QCOMPARE(drawn(index), drawn(10));
+
+        // The line being sung is at full strength near the end of the song.
+        emit m_context->playerController.positionMillisecondsChanged(201500, 240000);
+        QTest::qWait(700); // its highlight has settled
+        QCOMPARE(drawn(100), 255);
     }
 
     void creditsNameEveryArtist()
