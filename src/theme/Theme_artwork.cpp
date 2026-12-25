@@ -29,6 +29,17 @@ int quantizeCoverSize(int size)
     return 512;
 }
 
+// White lyrics sit on the backdrop and the glows are screened over it, so
+// both share one brightness limit: the backdrop takes most of it and the
+// glows may add up to the rest.
+constexpr qreal kBackdropLuma = 0.30;
+constexpr qreal kGlowLuma = 0.11;
+
+qreal luma(const QColor &color)
+{
+    return 0.2126 * color.redF() + 0.7152 * color.greenF() + 0.0722 * color.blueF();
+}
+
 }
 
 QPixmap cover(const QString &key, const QColor &color1, const QColor &color2, int requestedSize)
@@ -200,6 +211,17 @@ QImage artworkBackdrop(const QImage &art, const QSize &targetSize)
     vignette.setColorAt(0.55, QColor(0, 0, 0, 0));
     vignette.setColorAt(1.0, QColor(0, 0, 0, 100));
     painter.fillRect(full.rect(), vignette);
+
+    // A white or pastel cover is still light here. Darkening the whole
+    // image by one factor keeps its colors and shapes.
+    qreal brightest = 0.0;
+    const QImage sample = full.scaled(48, 48, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    for (int y = 0; y < sample.height(); ++y) {
+        for (int x = 0; x < sample.width(); ++x)
+            brightest = qMax(brightest, luma(sample.pixelColor(x, y)));
+    }
+    if (brightest > kBackdropLuma)
+        painter.fillRect(full.rect(), QColor::fromRgbF(0, 0, 0, 1.0 - kBackdropLuma / brightest));
     painter.end();
     return full;
 }
@@ -215,8 +237,7 @@ void paintBackdropBlobs(QPainter &painter, const QRectF &rect, const QColor &col
         return;
 
     // Three palette glows drifting on slow, incommensurate sine paths
-    // (ivLyrics colour-gradient background). Screen blending lifts the
-    // artwork without washing the white lyric text out.
+    // (ivLyrics colour-gradient background).
     struct Blob {
         QColor color;
         int alpha;
@@ -239,13 +260,18 @@ void paintBackdropBlobs(QPainter &painter, const QRectF &rect, const QColor &col
          diag * 0.38},
     };
 
+    qreal glowLuma = 0.0;
+    for (const Blob &blob : blobs)
+        glowLuma += luma(blob.color) * blob.alpha / 255.0;
+    const qreal strength = glowLuma > kGlowLuma ? kGlowLuma / glowLuma : 1.0;
+
     painter.save();
     painter.setCompositionMode(QPainter::CompositionMode_Screen);
     painter.setPen(Qt::NoPen);
     for (const Blob &blob : blobs) {
         QRadialGradient glow(blob.center, blob.radius);
         QColor solid = blob.color;
-        solid.setAlpha(blob.alpha);
+        solid.setAlpha(int(blob.alpha * strength));
         QColor transparent = blob.color;
         transparent.setAlpha(0);
         glow.setColorAt(0.0, solid);

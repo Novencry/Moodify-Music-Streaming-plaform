@@ -17,6 +17,7 @@
 
 #include <QDir>
 #include <QJsonObject>
+#include <QPainter>
 #include <QPushButton>
 #include <QSettings>
 #ifdef MOODIFY_TTS
@@ -27,6 +28,7 @@
 #include <QToolButton>
 #include <QtTest>
 
+#include <cmath>
 #include <memory>
 
 using namespace moodify;
@@ -97,6 +99,60 @@ private slots:
         Theme::setThemeMode(Theme::ThemeMode::Dynamic);
         QVERIFY(!Theme::highContrast());
         Theme::applyIdleTheme();
+    }
+
+    // White lyrics must read on the backdrop of any cover, wherever the
+    // drifting glows are.
+    void lyricsBackdropStaysDark_data()
+    {
+        QTest::addColumn<QColor>("top");
+        QTest::addColumn<QColor>("bottom");
+        QTest::newRow("white") << QColor(Qt::white) << QColor(Qt::white);
+        QTest::newRow("white and black") << QColor(Qt::white) << QColor(Qt::black);
+        QTest::newRow("yellow") << QColor(255, 235, 60) << QColor(255, 200, 0);
+        QTest::newRow("green") << QColor(0, 255, 0) << QColor(140, 255, 160);
+        QTest::newRow("red") << QColor(255, 40, 30) << QColor(200, 0, 0);
+        QTest::newRow("dark") << QColor(30, 26, 40) << QColor(12, 12, 14);
+    }
+
+    void lyricsBackdropStaysDark()
+    {
+        QFETCH(QColor, top);
+        QFETCH(QColor, bottom);
+        const auto luminance = [](const QColor &color) {
+            const auto linear = [](double c) {
+                return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
+            };
+            return 0.2126 * linear(color.redF()) + 0.7152 * linear(color.greenF())
+                   + 0.0722 * linear(color.blueF());
+        };
+        QImage cover(320, 320, QImage::Format_ARGB32_Premultiplied);
+        cover.fill(top);
+        {
+            QPainter painter(&cover);
+            painter.fillRect(0, 160, 320, 160, bottom);
+        }
+        const QImage backdrop = Theme::artworkBackdrop(cover, QSize(280, 480));
+        for (const qreal seconds : {0.0, 7.0, 21.0, 48.0, 95.0}) {
+            QImage page = backdrop.convertToFormat(QImage::Format_RGB32);
+            {
+                QPainter painter(&page);
+                Theme::paintBackdropBlobs(painter, page.rect(), top, bottom, seconds);
+            }
+            double brightest = 0.0;
+            for (int y = 0; y < page.height(); y += 4) {
+                for (int x = 0; x < page.width(); x += 4)
+                    brightest = qMax(brightest, luminance(page.pixelColor(x, y)));
+            }
+            const double contrast = 1.05 / (brightest + 0.05);
+            QVERIFY2(contrast >= 4.5,
+                     qPrintable(QStringLiteral("white text at %1 s: %2 to 1").arg(seconds).arg(contrast)));
+        }
+        // Still the cover's color, not a black page.
+        const QColor middle = backdrop.pixelColor(140, 120);
+        QVERIFY(middle.value() > 20);
+        if (top.hsvSaturation() > 150)
+            QVERIFY(qAbs(middle.hsvHue() - top.hsvHue()) < 15);
     }
 
     void shortcutsPersistAndReset()
