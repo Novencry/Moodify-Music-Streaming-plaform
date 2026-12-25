@@ -17,7 +17,7 @@ This file has two parts:
 ## [Unreleased: azu-minimal]
 
 On the `azu-minimal` branch only, on top of everything in the next section.
-Not pushed. The Minimal theme needs Developer mode; the rest applies to
+The Minimal theme needs Developer mode; the rest applies to
 every theme.
 
 ### Added

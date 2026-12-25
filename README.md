@@ -161,7 +161,7 @@ Newest first, in two groups. Full detail, split into Added, Changed and Fixed, i
 
 **Our changes (`azu`, not in upstream):**
 
-## 2026-12-23: Minimal theme and a Settings audit (branch `azu-minimal`, not pushed)
+## 2026-12-25: Minimal theme, a Settings audit and readable lyrics (branch `azu-minimal`)
 - **Minimal theme:** black, flat and quiet, modelled on the Spotify desktop page (Settings, Developer mode).
 - **Now playing panel:** cover, About the artist, Credits and the next song; the queue opens from the player bar.
 - **Settings:** every control traced to what it does. Font size, sleep timer, ListenBrainz token check, "Check now", theme and shortcuts fixed; controls that cannot do anything are off.
