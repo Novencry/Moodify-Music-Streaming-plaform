@@ -631,7 +631,7 @@ private slots:
             QTRY_VERIFY(!cache.artworkImageFor(key(i)).isNull());
         }
         QVERIFY(cache.fullSizeBytes() > 0);
-        QVERIFY(cache.fullSizeBytes() <= 40 * 1024 * 1024);
+        QVERIFY(cache.fullSizeBytes() <= 16 * 1024 * 1024);
         // None went back to a placeholder, and the newest is still whole.
         for (int i = 0; i < kCovers; ++i)
             QVERIFY(cache.artworkImageFor(key(i)).width() >= 160);
@@ -641,7 +641,7 @@ private slots:
         QVERIFY(!cache.artworkFor(key(0), 512).isNull());
         QTRY_VERIFY_WITH_TIMEOUT((cache.artworkFor(key(0), 512),
                                   cache.artworkImageFor(key(0)).width() == 512), 6000);
-        QVERIFY(cache.fullSizeBytes() <= 40 * 1024 * 1024);
+        QVERIFY(cache.fullSizeBytes() <= 16 * 1024 * 1024);
     }
 
     void creditsNameEveryArtist()

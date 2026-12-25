@@ -66,6 +66,7 @@ private:
     void load(const QString &key);
     void setCover(const QString &key, const QPixmap &pixmap);
     void removeScaled(const QString &key, int largerThan);
+    void shrink(const QString &key);
     void shrinkOldCovers();
     void fetch(const QString &key, const QString &url, const QString &requestKey);
     // Persistent disk cache (CacheLocation/artwork, one PNG per

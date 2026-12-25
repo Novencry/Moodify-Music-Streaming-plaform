@@ -166,7 +166,7 @@ Newest first, in two groups. Full detail, split into Added, Changed and Fixed, i
 - **Now playing panel:** cover, About the artist, Credits and the next song; the queue opens from the player bar.
 - **Settings:** every control traced to what it does. Font size, sleep timer, ListenBrainz token check, "Check now", theme and shortcuts fixed; controls that cannot do anything are off.
 - **Fixes:** lyrics that faded away late in long songs, lyrics readable on white covers, no boxes behind lyric lines, sharp player bar icons, search filters that wrap, no more em dashes in the app.
-- **Lighter:** the lyrics background is drawn once and reused, and full-size covers share a 40 MB memory budget.
+- **Lighter:** the lyrics background is drawn once and reused, and full-size covers share a 16 MB memory budget.
 - **Removed:** the Smart playlists row on Home.
 - **Checked:** 40/40 app tests, 109/109 bot tests, screenshots at 100% and 150% font size. **Not tested by hand:** sign-ins, bot buttons, sound.
 

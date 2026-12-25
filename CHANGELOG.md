@@ -45,8 +45,9 @@ every theme.
 - **Less CPU for lyrics**: the moving background is drawn once and reused, ten
   times a second. In a test window fullscreen went from about 110% to 15% of
   one core and the lyrics page from about 25% to 15%, looking the same.
-- **Less memory for covers**: full-size covers share a 40 MB budget. Older ones
-  shrink to card size and load again when shown large.
+- **Less memory for covers**: full-size covers share a 16 MB budget. Older ones
+  shrink to card size and load again when shown large, and a cover no longer
+  keeps a second card-size copy. 200 covers take about 45 MB.
 - **Plainer wording** in Settings, the DJ's lines and messages, without em
   dashes, in every language.
 

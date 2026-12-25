@@ -25,7 +25,9 @@ namespace moodify {
 namespace {
 // Cards ask for this size; anything larger is only for headers and players.
 constexpr int kCardCover = 160;
-constexpr qint64 kFullSizeBudget = 40LL * 1024 * 1024;
+constexpr qint64 kFullSizeBudget = 16LL * 1024 * 1024;
+// Up to here a cover looks no better at full size than at card size.
+constexpr int kBarelyLarger = 192;
 
 int quantizeCoverSize(int size)
 {
@@ -46,7 +48,8 @@ QImage squareVariant(const QImage &source, int size)
     const QImage expanded = source.scaled(size, size, Qt::KeepAspectRatioByExpanding,
                                           Qt::SmoothTransformation);
     QImage square(size, size,
-                  expanded.hasAlphaChannel() ? QImage::Format_ARGB32 : QImage::Format_RGB32);
+                  expanded.hasAlphaChannel() ? QImage::Format_ARGB32_Premultiplied
+                                             : QImage::Format_RGB32);
     square.fill(Qt::transparent);
     QPainter painter(&square);
     painter.drawImage((size - expanded.width()) / 2, (size - expanded.height()) / 2, expanded);
@@ -227,14 +230,18 @@ void ArtworkCache::removeScaled(const QString &key, int largerThan)
     });
 }
 
+// The card-size copy becomes the cover, so the two share their pixels.
+void ArtworkCache::shrink(const QString &key)
+{
+    setCover(key, artworkFor(key, kCardCover));
+    removeScaled(key, kCardCover);
+}
+
 void ArtworkCache::shrinkOldCovers()
 {
     while (m_fullSizeBytes > kFullSizeBudget && m_fullSize.size() > 1) {
         const QString key = m_fullSize.first();
-        setCover(key, m_artwork.value(key).scaled(kCardCover, kCardCover,
-                                                  Qt::KeepAspectRatioByExpanding,
-                                                  Qt::SmoothTransformation));
-        removeScaled(key, kCardCover);
+        shrink(key);
         m_shrunkAtMs.insert(key, QDateTime::currentMSecsSinceEpoch());
         m_requested.remove(key + QLatin1Char('|') + m_urlsByKey.value(key));
     }
@@ -462,6 +469,9 @@ void ArtworkCache::applyDecodedArtwork(const QString &key, const QString &source
     while (m_scaledImages.size() > 600)
         m_scaledImages.remove(m_scaledImages.begin().key());
     qDebug() << "Artwork loaded:" << key << sourceUrl;
+    const int side = qMin(pixmap.width(), pixmap.height());
+    if (side > kCardCover && side <= kBarelyLarger)
+        shrink(key);
     shrinkOldCovers();
     emit artworkReady(key);
 
