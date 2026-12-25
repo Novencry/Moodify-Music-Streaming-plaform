@@ -15,7 +15,7 @@
 #include <QWidget>
 
 namespace {
-constexpr int kGlowIntervalMs = 100;
+constexpr int kGlowIntervalMs = 200;
 // Everything in the picture is soft, so it is drawn small and enlarged.
 constexpr int kReduction = 4;
 constexpr int kCoverSide = 480;

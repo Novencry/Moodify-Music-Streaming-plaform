@@ -5,6 +5,7 @@
 #include <functional>
 
 class QObject;
+class QSlider;
 
 namespace moodify {
 
@@ -24,6 +25,10 @@ void followNowPlaying(AppContext &context, QObject *receiver, const NowPlayingHa
 
 // True while the Discord bot plays for you.
 bool discordPlaying(AppContext &context);
+
+// Moves a progress slider once the position is a visible pixel away. Every
+// setValue() repaints the slider and what is behind it, moved or not.
+void showProgress(QSlider *slider, int positionMs, int durationMs);
 
 // Transport for whichever is playing: the bot during a Discord play, the
 // local player otherwise.

@@ -677,15 +677,9 @@ void PlayerBar::smoothTick()
     if (m_playing)
         predicted += m_positionClock.elapsed();
     predicted = qBound<qint64>(0, predicted, m_durationMs);
-    // This runs at 30 fps: only touch the slider/labels when the shown
-    // value actually changes (paused, or sub-second during play).
-    {
-        const QSignalBlocker blocker(m_progress);
-        if (m_progress->maximum() != int(m_durationMs))
-            m_progress->setRange(0, int(m_durationMs));
-        if (m_progress->value() != int(predicted))
-            m_progress->setValue(int(predicted));
-    }
+    // This runs at 30 fps: only touch the slider/labels when what they
+    // show actually changes.
+    showProgress(m_progress, int(predicted), int(m_durationMs));
     const int seconds = int(predicted / 1000);
     const qint64 remainingMs = qMax<qint64>(0, m_durationMs - predicted);
     const QString elapsedText = formatDuration(seconds);

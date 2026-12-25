@@ -15,6 +15,7 @@
 #include "ArtistAboutCard.h"
 #include "CountryChartsManager.h"
 #include "NowPlayingPanel.h"
+#include "NowPlayingSource.h"
 #include "PlayerBar.h"
 #include "PlayerController.h"
 #include "SettingsPage.h"
@@ -42,6 +43,7 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSettings>
+#include <QSlider>
 #include <QSplitter>
 #include <QSplitterHandle>
 #include <QStandardPaths>
@@ -642,6 +644,41 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT((cache.artworkFor(key(0), 512),
                                   cache.artworkImageFor(key(0)).width() == 512), 6000);
         QVERIFY(cache.fullSizeBytes() <= 16 * 1024 * 1024);
+    }
+
+    // A playing song repaints the progress slider only when it moves.
+    void progressRepaintsOnlyWhenItMoves()
+    {
+        struct Paints : QObject
+        {
+            int count = 0;
+            bool eventFilter(QObject *, QEvent *event) override
+            {
+                count += event->type() == QEvent::Paint;
+                return false;
+            }
+        } paints;
+        QSlider slider(Qt::Horizontal);
+        slider.resize(500, 20);
+        slider.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&slider));
+        const int duration = 250000; // half a second per pixel
+        showProgress(&slider, 10000, duration);
+        QTest::qWait(50);
+        slider.installEventFilter(&paints);
+        for (int ms = 10033; ms < 10400; ms += 33) {
+            showProgress(&slider, ms, duration);
+            QTest::qWait(5);
+        }
+        QCOMPARE(paints.count, 0);
+        QCOMPARE(slider.value(), 10000);
+        showProgress(&slider, 10600, duration);
+        QTRY_COMPARE(paints.count, 1);
+        showProgress(&slider, 9000, duration); // seeking back
+        QCOMPARE(slider.value(), 9000);
+        showProgress(&slider, duration - 1, duration);
+        showProgress(&slider, duration, duration);
+        QCOMPARE(slider.value(), duration);
     }
 
     void creditsNameEveryArtist()

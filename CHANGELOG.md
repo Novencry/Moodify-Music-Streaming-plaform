@@ -42,9 +42,10 @@ every theme.
   options while it is off, and Send crash reports in a build with no address
   to send them to (it says so).
 - **Romanize lyrics** moved to the Lyrics section of Settings.
-- **Less CPU for lyrics**: the moving background is drawn once and reused, ten
-  times a second. In a test window fullscreen went from about 110% to 15% of
-  one core and the lyrics page from about 25% to 15%, looking the same.
+- **Less CPU while playing**: the progress bar redraws only when it moves a
+  pixel instead of 30 times a second, on every page. The moving lyrics
+  background is drawn once and reused, five times a second. In a test window
+  Home settles under 1% of one core and the lyrics page at about 7%.
 - **Less memory for covers**: full-size covers share a 16 MB budget. Older ones
   shrink to card size and load again when shown large, and a cover no longer
   keeps a second card-size copy. 200 covers take about 45 MB.

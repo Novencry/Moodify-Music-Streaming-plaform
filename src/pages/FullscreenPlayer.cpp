@@ -588,13 +588,7 @@ void FullscreenPlayer::smoothTick()
     if (m_playing)
         predicted += m_positionClock.elapsed();
     predicted = qBound<qint64>(0, predicted, m_durationMs);
-    {
-        const QSignalBlocker blocker(m_progress);
-        if (m_progress->maximum() != int(m_durationMs))
-            m_progress->setRange(0, int(m_durationMs));
-        if (m_progress->value() != int(predicted))
-            m_progress->setValue(int(predicted));
-    }
+    showProgress(m_progress, int(predicted), int(m_durationMs));
     // Change-guard the labels like PlayerBar does: setText() forces
     // layout/paint checks even for an identical string, 30x/s.
     const QString elapsedText = formatDuration(int(predicted / 1000));

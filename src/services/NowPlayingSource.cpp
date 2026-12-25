@@ -6,6 +6,8 @@
 #include "PlayerController.h"
 
 #include <QObject>
+#include <QSignalBlocker>
+#include <QSlider>
 #include <QTimer>
 
 namespace moodify {
@@ -99,6 +101,18 @@ void nowPlayingPrevious(AppContext &context)
         context.backend.discordRemote()->previous();
     else
         context.playerController.previous();
+}
+
+void showProgress(QSlider *slider, int positionMs, int durationMs)
+{
+    const QSignalBlocker blocker(slider);
+    if (slider->maximum() != durationMs)
+        slider->setRange(0, durationMs);
+    const int msPerPixel = durationMs / qMax(1, slider->width());
+    if (positionMs != slider->value()
+        && (positionMs == 0 || positionMs == durationMs
+            || qAbs(positionMs - slider->value()) >= msPerPixel))
+        slider->setValue(positionMs);
 }
 
 } // namespace moodify
