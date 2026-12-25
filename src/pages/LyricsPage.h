@@ -133,6 +133,8 @@ private:
     QVariantAnimation *m_bgFadeAnim = nullptr;
     QTimer *m_bgDebounce = nullptr;
     QTimer *m_blobTimer = nullptr;
-    QElapsedTimer m_blobClock;
+    // Moves only together with a full repaint: a child repainting on its
+    // own would otherwise show the glows elsewhere than the page around it.
+    qreal m_blobSeconds = 0.0;
     quint64 m_bgGeneration = 0;
 };

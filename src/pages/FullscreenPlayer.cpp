@@ -281,7 +281,10 @@ FullscreenPlayer::FullscreenPlayer(moodify::AppContext &context, QWidget *parent
     });
     m_blobTimer = new QTimer(this);
     m_blobTimer->setInterval(50);
-    connect(m_blobTimer, &QTimer::timeout, this, [this] { update(); });
+    connect(m_blobTimer, &QTimer::timeout, this, [this] {
+        m_blobSeconds += m_blobTimer->interval() / 1000.0;
+        update();
+    });
     m_bgFadeAnim = new QVariantAnimation(this);
     m_bgFadeAnim->setStartValue(0.0);
     m_bgFadeAnim->setEndValue(1.0);
@@ -576,12 +579,10 @@ void FullscreenPlayer::updateBlobTimer()
 {
     if (!m_blobTimer)
         return;
-    // As on LyricsPage: no 20 fps repaints while paused (blob phase is
-    // clock-based, so playback resumes it seamlessly).
+    // As on LyricsPage: no 20 fps repaints while paused (the
+    // glows continue from where they stopped).
     const bool want = isVisible() && m_playing;
     if (want && !m_blobTimer->isActive()) {
-        if (!m_blobClock.isValid())
-            m_blobClock.start();
         m_blobTimer->start();
     } else if (!want && m_blobTimer->isActive()) {
         m_blobTimer->stop();
@@ -758,10 +759,8 @@ void FullscreenPlayer::paintEvent(QPaintEvent *)
         painter.fillRect(rect(), vignette);
     }
 
-    if (!m_blobClock.isValid())
-        m_blobClock.start();
     Theme::paintBackdropBlobs(painter, rect(), m_track.color1, m_track.color2,
-                              m_blobClock.elapsed() / 1000.0);
+                              m_blobSeconds);
 }
 
 void FullscreenPlayer::resizeEvent(QResizeEvent *event)

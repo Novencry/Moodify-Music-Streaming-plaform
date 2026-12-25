@@ -54,6 +54,8 @@ every theme.
   35th never came up to full strength, down to a tenth of it from the 85th.
 - **Lyrics background** was too light to read on white and pastel covers. It
   now stays dark enough on any cover and keeps its colors, in fullscreen too.
+- **Lyrics** showed a faint box behind each line, mostly while a song was
+  loading or paused. Gone on the lyrics page and in fullscreen.
 - **Font size** did nothing. It now changes text across the app, rows and
   cards grow with it, and the window stays on Settings. Fullscreen, lyrics
   and the mini player have some sizes of their own that may not follow.

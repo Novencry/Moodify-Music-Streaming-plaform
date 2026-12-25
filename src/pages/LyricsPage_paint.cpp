@@ -105,12 +105,10 @@ void LyricsPage::updateBlobTimer()
     if (!m_blobTimer)
         return;
     // Paused playback freezes the backdrop blobs instead of repainting
-    // the whole page at 20 fps for a static backdrop; the blob phase is
-    // clock-based, so resuming continues from the right position.
+    // the whole page at 20 fps for a static backdrop; resuming
+    // continues from where they stopped.
     const bool want = !m_embedded && isVisible() && m_playing;
     if (want && !m_blobTimer->isActive()) {
-        if (!m_blobClock.isValid())
-            m_blobClock.start();
         m_blobTimer->start();
     } else if (!want && m_blobTimer->isActive()) {
         m_blobTimer->stop();
@@ -201,9 +199,7 @@ void LyricsPage::paintEvent(QPaintEvent *event)
         painter.fillRect(rect(), vignette);
     }
 
-    if (!m_blobClock.isValid())
-        m_blobClock.start();
     Theme::paintBackdropBlobs(painter, rect(), m_track.color1, m_track.color2,
-                              m_blobClock.elapsed() / 1000.0);
+                              m_blobSeconds);
 }
 

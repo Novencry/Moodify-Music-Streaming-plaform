@@ -80,7 +80,9 @@ private:
     QVariantAnimation *m_chromeAnim = nullptr;
     QTimer *m_chromeTimer = nullptr;
     QTimer *m_blobTimer = nullptr;
-    QElapsedTimer m_blobClock;
+    // Moves only together with a full repaint: a child repainting on its
+    // own would otherwise show the glows elsewhere than the page around it.
+    qreal m_blobSeconds = 0.0;
     bool m_chromeVisible = true;
     QVector<QWidget *> m_chromeWidgets;
     QVector<QGraphicsOpacityEffect *> m_chromeEffects;

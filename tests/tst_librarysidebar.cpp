@@ -1,6 +1,7 @@
 #include "AppContext.h"
 #include "ArtworkCache.h"
 #include "Backend.h"
+#include "FullscreenPlayer.h"
 #include "HomePage.h"
 #include "LibraryOrder.h"
 #include "LibrarySidebar.h"
@@ -36,6 +37,7 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QPushButton>
+#include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSettings>
@@ -539,6 +541,72 @@ private slots:
         emit m_context->playerController.positionMillisecondsChanged(201500, 240000);
         QTest::qWait(700); // its highlight has settled
         QCOMPARE(drawn(100), 255);
+    }
+
+    // A lyric line repainting on its own must match the page around it;
+    // otherwise its box shows on the backdrop.
+    void lyricLinesLeaveNoBoxes_data()
+    {
+        QTest::addColumn<bool>("fullscreen");
+        QTest::newRow("lyrics page") << false;
+        QTest::newRow("fullscreen") << true;
+    }
+
+    void lyricLinesLeaveNoBoxes()
+    {
+        QFETCH(bool, fullscreen);
+        QSettings().setValue(QStringLiteral("moodify/lyrica/enabled"), false);
+        std::unique_ptr<QWidget> page;
+        if (fullscreen)
+            page = std::make_unique<FullscreenPlayer>(*m_context);
+        else
+            page = std::make_unique<LyricsPage>(*m_context);
+        page->resize(900, 700);
+        page->show();
+        QVERIFY(QTest::qWaitForWindowExposed(page.get()));
+        const auto onScreen = [&page] {
+            QCoreApplication::processEvents();
+            return page->screen()->grabWindow(page->winId()).toImage();
+        };
+        Track track; // no title, so no lyrics are looked up
+        track.color1 = QColor(200, 60, 40);
+        track.color2 = QColor(40, 90, 160);
+        if (fullscreen)
+            emit m_context->playerController.trackChanged(track);
+        else
+            static_cast<LyricsPage *>(page.get())->setTrack(track);
+        emit m_context->backend.lyrics()->lyricsReady(QString(), QString(),
+                                                      QStringLiteral("One\nTwo\nThree"),
+                                                      LyricsClient::Format::Plain,
+                                                      QStringLiteral("test"));
+        QTest::qWait(1500); // backdrop and fades have settled, nothing plays
+        page->update();
+        QVERIFY(!onScreen().isNull());
+        QTest::qWait(2500);
+        QWidget *child = nullptr;
+        for (QWidget *widget : page->findChildren<QWidget *>()) {
+            if (auto *line = dynamic_cast<LyricLine *>(widget); line && line->isVisible())
+                child = line;
+        }
+        QVERIFY(child);
+        child->update();
+        QTest::qWait(50);
+        const QImage lineOnly = onScreen();
+        page->update();
+        const QImage whole = onScreen();
+        QCOMPARE(lineOnly.size(), whole.size());
+        int difference = 0;
+        for (int y = 0; y < whole.height(); ++y) {
+            for (int x = 0; x < whole.width(); ++x) {
+                const QRgb a = lineOnly.pixel(x, y);
+                const QRgb b = whole.pixel(x, y);
+                difference = qMax(difference, qMax(qAbs(qRed(a) - qRed(b)),
+                                                   qMax(qAbs(qGreen(a) - qGreen(b)),
+                                                        qAbs(qBlue(a) - qBlue(b)))));
+            }
+        }
+        QVERIFY2(difference <= 1, qPrintable(QString::number(difference))); // 1 is rounding
+        QSettings().remove(QStringLiteral("moodify/lyrica/enabled"));
     }
 
     void creditsNameEveryArtist()

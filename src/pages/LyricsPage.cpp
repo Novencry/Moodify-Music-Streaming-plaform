@@ -157,7 +157,10 @@ LyricsPage::LyricsPage(moodify::AppContext &context, QWidget *parent, bool embed
     // regeneration debounce, and the track-change crossfade.
     m_blobTimer = new QTimer(this);
     m_blobTimer->setInterval(50);
-    connect(m_blobTimer, &QTimer::timeout, this, [this] { update(); });
+    connect(m_blobTimer, &QTimer::timeout, this, [this] {
+        m_blobSeconds += m_blobTimer->interval() / 1000.0;
+        update();
+    });
     m_bgDebounce = new QTimer(this);
     m_bgDebounce->setSingleShot(true);
     m_bgDebounce->setInterval(120);
