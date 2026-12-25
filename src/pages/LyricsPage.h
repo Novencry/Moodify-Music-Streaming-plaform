@@ -10,6 +10,7 @@
 class CoverWidget;
 class LyricLine;
 class WaveLoaderWidget;
+class LyricsBackdrop;
 class QGraphicsOpacityEffect;
 class QLabel;
 class QMouseEvent;
@@ -69,8 +70,7 @@ private:
     void updateWordTimer();
     // ivLyrics-style immersive backdrop (page mode only; the embedded
     // instance paints over FullscreenPlayer's identical backdrop).
-    void refreshBackground();
-    void updateBlobTimer();
+    void updateBackdropMotion();
     // Floating header that fades away while idle, like ivLyrics'
     // hover-revealed toolbar. pokeChrome() shows it and re-arms the timer.
     void pokeChrome();
@@ -126,15 +126,5 @@ private:
     bool m_inInterlude = false;
     int m_interludeAfter = -1;
 
-    // Backdrop state (unused when embedded).
-    QPixmap m_bgCurrent;
-    QPixmap m_bgPrevious;
-    qreal m_bgFade = 1.0;
-    QVariantAnimation *m_bgFadeAnim = nullptr;
-    QTimer *m_bgDebounce = nullptr;
-    QTimer *m_blobTimer = nullptr;
-    // Moves only together with a full repaint: a child repainting on its
-    // own would otherwise show the glows elsewhere than the page around it.
-    qreal m_blobSeconds = 0.0;
-    quint64 m_bgGeneration = 0;
+    LyricsBackdrop *m_backdrop = nullptr; // null when embedded
 };

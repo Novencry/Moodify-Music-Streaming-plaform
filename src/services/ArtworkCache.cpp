@@ -23,10 +23,9 @@
 
 namespace moodify {
 namespace {
-
-
-
-
+// Cards ask for this size; anything larger is only for headers and players.
+constexpr int kCardCover = 160;
+constexpr qint64 kFullSizeBudget = 40LL * 1024 * 1024;
 
 int quantizeCoverSize(int size)
 {
@@ -179,8 +178,12 @@ void ArtworkCache::requestArtwork(const QString &key, const QString &url)
 
 void ArtworkCache::ensureArtwork(const QString &key)
 {
-    if (key.isEmpty() || m_artwork.contains(key))
-        return;
+    if (!key.isEmpty() && !m_artwork.contains(key))
+        load(key);
+}
+
+void ArtworkCache::load(const QString &key)
+{
     const QString url = m_urlsByKey.value(key);
     if (url.isEmpty())
         return;
@@ -195,6 +198,46 @@ void ArtworkCache::ensureArtwork(const QString &key)
     if (loadFromDisk(key, url, requestKey))
         return;
     fetch(key, url, requestKey);
+}
+
+void ArtworkCache::setCover(const QString &key, const QPixmap &pixmap)
+{
+    const auto bytes = [](const QPixmap &cover) { return qint64(cover.width()) * cover.height() * 4; };
+    if (m_fullSize.removeOne(key))
+        m_fullSizeBytes -= bytes(m_artwork.value(key));
+    if (pixmap.isNull()) {
+        m_artwork.remove(key);
+        return;
+    }
+    m_artwork.insert(key, pixmap);
+    if (qMin(pixmap.width(), pixmap.height()) > kCardCover) {
+        m_fullSize.append(key);
+        m_fullSizeBytes += bytes(pixmap);
+    }
+}
+
+void ArtworkCache::removeScaled(const QString &key, int largerThan)
+{
+    const QString prefix = key + QLatin1Char('|');
+    m_scaled.removeIf([&](const auto &entry) {
+        return entry.key().startsWith(prefix) && entry.value().width() > largerThan;
+    });
+    m_scaledImages.removeIf([&](const auto &entry) {
+        return entry.key().startsWith(prefix) && entry.value().width() > largerThan;
+    });
+}
+
+void ArtworkCache::shrinkOldCovers()
+{
+    while (m_fullSizeBytes > kFullSizeBudget && m_fullSize.size() > 1) {
+        const QString key = m_fullSize.first();
+        setCover(key, m_artwork.value(key).scaled(kCardCover, kCardCover,
+                                                  Qt::KeepAspectRatioByExpanding,
+                                                  Qt::SmoothTransformation));
+        removeScaled(key, kCardCover);
+        m_shrunkAtMs.insert(key, QDateTime::currentMSecsSinceEpoch());
+        m_requested.remove(key + QLatin1Char('|') + m_urlsByKey.value(key));
+    }
 }
 
 void ArtworkCache::fetch(const QString &key, const QString &url, const QString &requestKey)
@@ -272,6 +315,16 @@ QPixmap ArtworkCache::artworkFor(const QString &key, int requestedSize)
     m_accessCounts[key]++;
 
     const int size = quantizeCoverSize(qMax(1, requestedSize));
+    if (size > kCardCover) {
+        if (m_fullSize.removeOne(key)) {
+            m_fullSize.append(key);
+        } else if (m_shrunkAtMs.contains(key)
+                   && QDateTime::currentMSecsSinceEpoch() - m_shrunkAtMs.value(key) > 3000) {
+            // The wait keeps large covers from pushing each other out
+            // endlessly when more are on screen than fit the budget.
+            load(key);
+        }
+    }
 
     const QString scaleKey = key + QLatin1Char('|') + QString::number(size);
     const auto cached = m_scaled.constFind(scaleKey);
@@ -399,27 +452,17 @@ void ArtworkCache::applyDecodedArtwork(const QString &key, const QString &source
     const QPixmap pixmap = QPixmap::fromImage(image);
 
     const bool isNewKey = !m_artwork.contains(key);
-    m_artwork.insert(key, pixmap);
+    m_shrunkAtMs.remove(key);
+    setCover(key, pixmap);
     m_accessCounts[key]++;
-
-    for (auto it = m_scaled.begin(); it != m_scaled.end();) {
-        if (it.key().startsWith(key + QLatin1Char('|')))
-            it = m_scaled.erase(it);
-        else
-            ++it;
-    }
-    for (auto it = m_scaledImages.begin(); it != m_scaledImages.end();) {
-        if (it.key().startsWith(key + QLatin1Char('|')))
-            it = m_scaledImages.erase(it);
-        else
-            ++it;
-    }
+    removeScaled(key, 0);
     for (auto it = variants.constBegin(); it != variants.constEnd(); ++it)
         m_scaledImages.insert(key + QLatin1Char('|') + QString::number(it.key()),
                               it.value());
     while (m_scaledImages.size() > 600)
         m_scaledImages.remove(m_scaledImages.begin().key());
     qDebug() << "Artwork loaded:" << key << sourceUrl;
+    shrinkOldCovers();
     emit artworkReady(key);
 
     if (isNewKey) {
@@ -439,19 +482,9 @@ void ArtworkCache::applyDecodedArtwork(const QString &key, const QString &source
             }
             const QString evict = m_artworkOrder.takeAt(victimIndex);
             m_accessCounts.remove(evict);
-            m_artwork.remove(evict);
-            for (auto it = m_scaled.begin(); it != m_scaled.end();) {
-                if (it.key().startsWith(evict + QLatin1Char('|')))
-                    it = m_scaled.erase(it);
-                else
-                    ++it;
-            }
-            for (auto it = m_scaledImages.begin(); it != m_scaledImages.end();) {
-                if (it.key().startsWith(evict + QLatin1Char('|')))
-                    it = m_scaledImages.erase(it);
-                else
-                    ++it;
-            }
+            setCover(evict, {});
+            m_shrunkAtMs.remove(evict);
+            removeScaled(evict, 0);
             for (auto it = m_requested.begin(); it != m_requested.end();) {
                 if ((*it).startsWith(evict + QLatin1Char('|')))
                     it = m_requested.erase(it);

@@ -189,6 +189,8 @@ add_library(moodify_core STATIC
     src/widgets/TrackTableModel.h
     src/widgets/TrackTableView.cpp
     src/widgets/TrackTableView.h
+    src/widgets/LyricsBackdrop.cpp
+    src/widgets/LyricsBackdrop.h
     src/widgets/WaveLoader.cpp
     src/widgets/WaveLoader.h
     src/widgets/ElideLabel.h

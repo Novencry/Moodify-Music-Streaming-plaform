@@ -28,6 +28,7 @@
 #include "UserProfile.h"
 
 #include <QContextMenuEvent>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QLabel>
 #include <QKeySequenceEdit>
@@ -607,6 +608,40 @@ private slots:
         }
         QVERIFY2(difference <= 1, qPrintable(QString::number(difference))); // 1 is rounding
         QSettings().remove(QStringLiteral("moodify/lyrica/enabled"));
+    }
+
+    void coversStayWithinTheirBudget()
+    {
+        constexpr int kCovers = 80; // 80 MB at full size
+        ArtworkCache &cache = *ArtworkCache::instance();
+        const QString dir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
+                            + QStringLiteral("/artwork/");
+        const auto key = [](int i) { return QStringLiteral("budget-%1").arg(i); };
+        const auto url = [](int i) { return QStringLiteral("https://covers.invalid/%1.jpg").arg(i); };
+        // On disk already, so nothing is downloaded.
+        for (int i = 0; i < kCovers; ++i) {
+            QImage image(512, 512, QImage::Format_RGB32);
+            image.fill(QColor::fromHsv(i * 4, 200, 200));
+            const QByteArray name = (key(i) + QLatin1Char('|') + url(i)).toUtf8();
+            QVERIFY(image.save(dir + QString::fromLatin1(
+                QCryptographicHash::hash(name, QCryptographicHash::Sha1).toHex()) + QStringLiteral(".png")));
+        }
+        for (int i = 0; i < kCovers; ++i) {
+            cache.requestArtwork(key(i), url(i));
+            QTRY_VERIFY(!cache.artworkImageFor(key(i)).isNull());
+        }
+        QVERIFY(cache.fullSizeBytes() > 0);
+        QVERIFY(cache.fullSizeBytes() <= 40 * 1024 * 1024);
+        // None went back to a placeholder, and the newest is still whole.
+        for (int i = 0; i < kCovers; ++i)
+            QVERIFY(cache.artworkImageFor(key(i)).width() >= 160);
+        QCOMPARE(cache.artworkImageFor(key(kCovers - 1)).width(), 512);
+        // An old one shrank, and is whole again once shown large.
+        QCOMPARE(cache.artworkImageFor(key(0)).width(), 160);
+        QVERIFY(!cache.artworkFor(key(0), 512).isNull());
+        QTRY_VERIFY_WITH_TIMEOUT((cache.artworkFor(key(0), 512),
+                                  cache.artworkImageFor(key(0)).width() == 512), 6000);
+        QVERIFY(cache.fullSizeBytes() <= 40 * 1024 * 1024);
     }
 
     void creditsNameEveryArtist()

@@ -6,6 +6,7 @@
 
 #include "ArtworkCache.h"
 #include "CoverWidget.h"
+#include "LyricsBackdrop.h"
 #include "LyricsPage.h"
 #include "PlayerController.h"
 #include "Theme.h"
@@ -16,14 +17,11 @@
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
-#include <QLinearGradient>
 #include <QPainter>
-#include <QRadialGradient>
 #include <QResizeEvent>
 #include <QShowEvent>
 #include <QHideEvent>
 #include <QSignalBlocker>
-#include <QThreadPool>
 #include <QMouseEvent>
 #include <QSlider>
 #include <QStyle>
@@ -279,23 +277,9 @@ FullscreenPlayer::FullscreenPlayer(moodify::AppContext &context, QWidget *parent
         else
             m_chromeTimer->start();
     });
-    m_blobTimer = new QTimer(this);
-    m_blobTimer->setInterval(50);
-    connect(m_blobTimer, &QTimer::timeout, this, [this] {
-        m_blobSeconds += m_blobTimer->interval() / 1000.0;
-        update();
-    });
-    m_bgFadeAnim = new QVariantAnimation(this);
-    m_bgFadeAnim->setStartValue(0.0);
-    m_bgFadeAnim->setEndValue(1.0);
     // Android's player background crossfades over 1000 ms.
-    m_bgFadeAnim->setDuration(1000);
-    m_bgFadeAnim->setEasingCurve(Theme::easeOutQuint());
-    connect(m_bgFadeAnim, &QVariantAnimation::valueChanged, this,
-            [this](const QVariant &value) {
-                m_bgFade = value.toReal();
-                update();
-            });
+    m_backdrop = new LyricsBackdrop(this, 1000);
+    setAttribute(Qt::WA_OpaquePaintEvent);
 
     PlayerController *player = &m_context.playerController;
     followNowPlaying(m_context, this,
@@ -309,10 +293,6 @@ FullscreenPlayer::FullscreenPlayer(moodify::AppContext &context, QWidget *parent
     m_smoothTimer = new QTimer(this);
     m_smoothTimer->setInterval(33);
     connect(m_smoothTimer, &QTimer::timeout, this, &FullscreenPlayer::smoothTick);
-    m_bgDebounce = new QTimer(this);
-    m_bgDebounce->setSingleShot(true);
-    m_bgDebounce->setInterval(120);
-    connect(m_bgDebounce, &QTimer::timeout, this, [this] { refreshBackground(); });
     // Not started here: updateSmoothTimer() runs it only while this
     // (usually hidden, lazy-singleton) view is shown and playing.
     connect(player, &PlayerController::volumeChanged, this,
@@ -351,7 +331,7 @@ FullscreenPlayer::FullscreenPlayer(moodify::AppContext &context, QWidget *parent
             [this](const QString &key) {
                 if (!m_track.coverKey.isEmpty() && ArtworkCache::keyFor(m_track) == key) {
                     m_cover->setCover(m_track.coverKey, m_track.color1, m_track.color2);
-                    refreshBackground();
+                    m_backdrop->refresh();
                 }
             });
 
@@ -417,6 +397,7 @@ void FullscreenPlayer::updateTrack(const Track &track)
 {
     m_track = track;
     ensureDisplayData(m_track);
+    m_backdrop->setTrack(m_track);
     m_cover->setCover(m_track.coverKey, m_track.color1, m_track.color2);
     // The blur-64 cover shadow re-renders offscreen on every frame of
     // the 320 ms cover fade; disable it until the fade settles.
@@ -446,7 +427,7 @@ void FullscreenPlayer::updateTrack(const Track &track)
     }
     m_elapsed->setText(QStringLiteral("0:00"));
     m_total->setText(formatDuration(m_track.durationSec));
-    refreshBackground();
+    m_backdrop->refresh();
 }
 
 void FullscreenPlayer::updatePlayback(bool playing)
@@ -471,7 +452,7 @@ void FullscreenPlayer::updatePlayback(bool playing)
     if (!playing)
         smoothTick(); // final sync to the last reported position
     updateSmoothTimer();
-    updateBlobTimer();
+    updateBackdropMotion();
 }
 
 void FullscreenPlayer::updateSmoothTimer()
@@ -502,17 +483,16 @@ void FullscreenPlayer::showEvent(QShowEvent *event)
     setDisplayAwake(true);
     smoothTick(); // sync slider/labels to the current position
     updateSmoothTimer();
-    updateBlobTimer();
+    updateBackdropMotion();
     pokeChrome();
-    refreshBackground();
+    m_backdrop->refresh();
 }
 
 void FullscreenPlayer::hideEvent(QHideEvent *event)
 {
     setDisplayAwake(false);
     m_smoothTimer->stop();
-    if (m_blobTimer)
-        m_blobTimer->stop();
+    m_backdrop->release();
     if (m_chromeTimer)
         m_chromeTimer->stop();
     setChromeOpacity(1.0);
@@ -575,18 +555,9 @@ void FullscreenPlayer::setChromeOpacity(qreal opacity)
     anim->start();
 }
 
-void FullscreenPlayer::updateBlobTimer()
+void FullscreenPlayer::updateBackdropMotion()
 {
-    if (!m_blobTimer)
-        return;
-    // As on LyricsPage: no 20 fps repaints while paused (the
-    // glows continue from where they stopped).
-    const bool want = isVisible() && m_playing;
-    if (want && !m_blobTimer->isActive()) {
-        m_blobTimer->start();
-    } else if (!want && m_blobTimer->isActive()) {
-        m_blobTimer->stop();
-    }
+    m_backdrop->setMoving(isVisible() && m_playing);
 }
 
 void FullscreenPlayer::updatePosition(int position, int duration)
@@ -681,86 +652,10 @@ void FullscreenPlayer::updateRepeat(int mode)
                                                : QStringLiteral("Enable repeat"));
 }
 
-void FullscreenPlayer::refreshBackground()
-{
-    QSize backdropSize = size();
-    if (backdropSize.isEmpty())
-        backdropSize = QSize(640, 480);
-    if (qMax(backdropSize.width(), backdropSize.height()) > 480)
-        backdropSize.scale(480, 480, Qt::KeepAspectRatio);
-    const quint64 generation = ++m_bgGeneration;
-    const QImage art = Theme::coverFor(m_track, 320).toImage();
-
-    // Blurred artwork with baked shade, generated off the UI thread
-    // (Theme::artworkBackdrop). The drifting colour blobs are painted
-    // live in paintEvent; on a track change the new backdrop crossfades
-    // over the old one with a faint scale settle (ivLyrics hand-off).
-    QThreadPool::globalInstance()->start([art, backdropSize, generation, this] {
-        const QImage full = Theme::artworkBackdrop(art, backdropSize);
-        QMetaObject::invokeMethod(
-            this,
-            [this, generation, full] {
-                if (generation != m_bgGeneration)
-                    return;
-                if (full.isNull()) {
-                    m_backgroundFull = QPixmap();
-                    m_backgroundPrevious = QPixmap();
-                    m_bgFade = 1.0;
-                } else {
-                    m_backgroundPrevious = m_backgroundFull;
-                    m_backgroundFull = QPixmap::fromImage(full);
-                    m_bgFade = m_backgroundPrevious.isNull() ? 1.0 : 0.0;
-                    if (!m_backgroundPrevious.isNull() && m_bgFadeAnim)
-                        m_bgFadeAnim->start();
-                }
-                update();
-            },
-            Qt::QueuedConnection);
-    });
-}
-
 void FullscreenPlayer::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
-    painter.setRenderHint(QPainter::SmoothPixmapTransform);
-
-    auto drawBackdrop = [&painter, this](const QPixmap &pixmap, qreal scale, qreal opacity) {
-        if (pixmap.isNull() || opacity <= 0.0)
-            return;
-        const qreal growX = rect().width() * (scale - 1.0) / 2.0;
-        const qreal growY = rect().height() * (scale - 1.0) / 2.0;
-        const QRectF target = QRectF(rect()).adjusted(-growX, -growY, growX, growY);
-        painter.setOpacity(opacity);
-        painter.drawPixmap(target, pixmap, QRectF(QPointF(0, 0), pixmap.size()));
-        painter.setOpacity(1.0);
-    };
-
-    if (!m_backgroundFull.isNull()) {
-        // Gradient + vignette overlays are baked into the backdrop.
-        if (!m_backgroundPrevious.isNull() && m_bgFade < 1.0) {
-            drawBackdrop(m_backgroundPrevious, 1.0, 1.0);
-            drawBackdrop(m_backgroundFull, 1.06 + 0.04 * m_bgFade, m_bgFade);
-        } else {
-            drawBackdrop(m_backgroundFull, 1.10, 1.0);
-        }
-    } else {
-        const QColor base = m_track.color1.isValid() ? m_track.color1.darker(230)
-                                                     : QColor("#221E27");
-        painter.fillRect(rect(), base);
-        QLinearGradient gradient(0, 0, 0, height());
-        gradient.setColorAt(0.0, QColor(0, 0, 0, 105));
-        gradient.setColorAt(0.55, QColor(0, 0, 0, 80));
-        gradient.setColorAt(1.0, QColor(0, 0, 0, 165));
-        painter.fillRect(rect(), gradient);
-
-        QRadialGradient vignette(rect().center(), qMax(width(), height()) * 0.75);
-        vignette.setColorAt(0.55, QColor(0, 0, 0, 0));
-        vignette.setColorAt(1.0, QColor(0, 0, 0, 140));
-        painter.fillRect(rect(), vignette);
-    }
-
-    Theme::paintBackdropBlobs(painter, rect(), m_track.color1, m_track.color2,
-                              m_blobSeconds);
+    m_backdrop->paint(painter);
 }
 
 void FullscreenPlayer::resizeEvent(QResizeEvent *event)
@@ -771,12 +666,7 @@ void FullscreenPlayer::resizeEvent(QResizeEvent *event)
         const int side = qBound(150, qMin(width() / 5, height() - 500), 400);
         m_cover->setFixedSize(side, side);
     }
-    if (m_bgDebounce)
-        m_bgDebounce->start();
-
-
-
-
+    m_backdrop->refreshSoon();
 }
 
 bool FullscreenPlayer::eventFilter(QObject *watched, QEvent *event)

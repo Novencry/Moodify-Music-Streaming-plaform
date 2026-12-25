@@ -8,6 +8,7 @@
 #include "CoverWidget.h"
 #include "LyricsClient.h"
 #include "LyricaClient.h"
+#include "LyricsBackdrop.h"
 #include "PlayerController.h"
 #include "SampleData.h"
 #include "Theme.h"
@@ -18,12 +19,10 @@
 #include <QKeyEvent>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QLinearGradient>
 #include <QMetaObject>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPropertyAnimation>
-#include <QRadialGradient>
 #include <QRegularExpression>
 #include <QResizeEvent>
 #include <QScrollArea>
@@ -31,7 +30,6 @@
 #include <QScrollBar>
 #include <QShowEvent>
 #include <QHideEvent>
-#include <QThreadPool>
 #include <QTimer>
 #include <QToolButton>
 #include <QVariantAnimation>
@@ -153,29 +151,11 @@ LyricsPage::LyricsPage(moodify::AppContext &context, QWidget *parent, bool embed
     m_header->setVisible(!m_embedded);
     root->addWidget(m_header);
 
-    // Backdrop plumbing (page mode): colour-blob drift timer, artwork
-    // regeneration debounce, and the track-change crossfade.
-    m_blobTimer = new QTimer(this);
-    m_blobTimer->setInterval(50);
-    connect(m_blobTimer, &QTimer::timeout, this, [this] {
-        m_blobSeconds += m_blobTimer->interval() / 1000.0;
-        update();
-    });
-    m_bgDebounce = new QTimer(this);
-    m_bgDebounce->setSingleShot(true);
-    m_bgDebounce->setInterval(120);
-    connect(m_bgDebounce, &QTimer::timeout, this, [this] { refreshBackground(); });
-    m_bgFadeAnim = new QVariantAnimation(this);
-    m_bgFadeAnim->setStartValue(0.0);
-    m_bgFadeAnim->setEndValue(1.0);
-    // Android's lyrics screen crossfades its artwork backdrop over 700 ms.
-    m_bgFadeAnim->setDuration(700);
-    m_bgFadeAnim->setEasingCurve(Theme::easeOutQuint());
-    connect(m_bgFadeAnim, &QVariantAnimation::valueChanged, this,
-            [this](const QVariant &value) {
-                m_bgFade = value.toReal();
-                update();
-            });
+    if (!m_embedded) {
+        // Android's lyrics screen crossfades its artwork backdrop over 700 ms.
+        m_backdrop = new LyricsBackdrop(this, 700);
+        setAttribute(Qt::WA_OpaquePaintEvent);
+    }
 
     m_scroll = new QScrollArea(this);
     m_scroll->setWidgetResizable(true);
@@ -247,7 +227,7 @@ LyricsPage::LyricsPage(moodify::AppContext &context, QWidget *parent, bool embed
              if (playing)
                  m_positionClock.restart();
              updateWordTimer();
-             updateBlobTimer();
+             updateBackdropMotion();
          },
          [this](int positionMs, int) {
              m_basePositionMs = positionMs;
@@ -324,8 +304,8 @@ LyricsPage::LyricsPage(moodify::AppContext &context, QWidget *parent, bool embed
                     if (m_coverThumb)
                         m_coverThumb->setCover(m_track.coverKey, m_track.color1,
                                                 m_track.color2);
-                    if (!m_embedded)
-                        refreshBackground();
+                    if (m_backdrop)
+                        m_backdrop->refresh();
                 }
             });
 
@@ -373,11 +353,9 @@ void LyricsPage::setTrack(const Track &track)
 
     if (m_coverThumb)
         m_coverThumb->setCover(track.coverKey, track.color1, track.color2);
-    if (!m_embedded) {
-        // The blurred-artwork backdrop + drifting colour blobs replace
-        // the old flat pastel fill (see paintEvent/refreshBackground).
-        if (m_bgDebounce)
-            m_bgDebounce->start();
+    if (m_backdrop) {
+        m_backdrop->setTrack(track);
+        m_backdrop->refreshSoon();
     }
 
     m_scroll->verticalScrollBar()->setValue(0);

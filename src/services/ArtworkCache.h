@@ -9,6 +9,7 @@
 #include <QPixmap>
 #include <QPointer>
 #include <QSet>
+#include <QStringList>
 #include <QThreadPool>
 #include <QVector>
 
@@ -51,6 +52,9 @@ public:
 
     QImage artworkImageFor(const QString &key) const;
 
+    // Bytes held by covers larger than card size; kept under a budget.
+    qint64 fullSizeBytes() const { return m_fullSizeBytes; }
+
     static QString keyFor(const Track &track);
 
 signals:
@@ -59,6 +63,10 @@ signals:
 
 private:
     explicit ArtworkCache(QObject *parent = nullptr);
+    void load(const QString &key);
+    void setCover(const QString &key, const QPixmap &pixmap);
+    void removeScaled(const QString &key, int largerThan);
+    void shrinkOldCovers();
     void fetch(const QString &key, const QString &url, const QString &requestKey);
     // Persistent disk cache (CacheLocation/artwork, one PNG per
     // cover+URL hash): often-seen covers survive restarts instead
@@ -81,6 +89,12 @@ private:
     // search-preparation and other global-pool work on slow machines.
     QThreadPool m_decodePool;
     QHash<QString, QPixmap> m_artwork;
+    // Covers kept larger than card size, least recently shown large first.
+    // Over the budget they shrink to card size, and load again from disk
+    // when shown large.
+    QStringList m_fullSize;
+    qint64 m_fullSizeBytes = 0;
+    QHash<QString, qint64> m_shrunkAtMs;
     QHash<QString, QPixmap> m_scaled;
     // Worker-thread pre-scaled square QImages ("key|size") for the
     // common paint sizes, generated during decode so artworkFor()

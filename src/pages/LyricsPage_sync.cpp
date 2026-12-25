@@ -1,6 +1,7 @@
 #include "LyricsPage.h"
 #include "LyricsPage_p.h"
 
+#include "LyricsBackdrop.h"
 #include "Theme.h"
 #include "WaveLoader.h"
 
@@ -41,8 +42,8 @@ void LyricsPage::resizeEvent(QResizeEvent *event)
         m_activeLine = -1;
         updateActiveLine(estimatedPositionMs());
     }
-    if (!m_embedded && m_bgDebounce)
-        m_bgDebounce->start();
+    if (m_backdrop)
+        m_backdrop->refreshSoon();
 }
 
 void LyricsPage::updateActiveLine(int positionMs)

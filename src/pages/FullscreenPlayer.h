@@ -8,6 +8,7 @@
 #include <QWidget>
 
 class CoverWidget;
+class LyricsBackdrop;
 class LyricsPage;
 class QLabel;
 class QMouseEvent;
@@ -61,9 +62,8 @@ private:
     void updateVolume(int volume, bool muted);
     void updateShuffle(bool enabled);
     void updateRepeat(int mode);
-    void refreshBackground();
     void updateSmoothTimer();
-    void updateBlobTimer();
+    void updateBackdropMotion();
     // Inhibits Windows display sleep while fullscreen is visible.
     void setDisplayAwake(bool awake);
     // ivLyrics-style idle chrome: transport/top bar fade out after a
@@ -73,21 +73,12 @@ private:
 
     moodify::AppContext &m_context;
     Track m_track;
-    QPixmap m_backgroundFull;
-    QPixmap m_backgroundPrevious;
-    qreal m_bgFade = 1.0;
-    QVariantAnimation *m_bgFadeAnim = nullptr;
+    LyricsBackdrop *m_backdrop = nullptr;
     QVariantAnimation *m_chromeAnim = nullptr;
     QTimer *m_chromeTimer = nullptr;
-    QTimer *m_blobTimer = nullptr;
-    // Moves only together with a full repaint: a child repainting on its
-    // own would otherwise show the glows elsewhere than the page around it.
-    qreal m_blobSeconds = 0.0;
     bool m_chromeVisible = true;
     QVector<QWidget *> m_chromeWidgets;
     QVector<QGraphicsOpacityEffect *> m_chromeEffects;
-    quint64 m_bgGeneration = 0;
-    QTimer *m_bgDebounce = nullptr;
     CoverWidget *m_cover = nullptr;
     QLabel *m_title = nullptr;
     QLabel *m_artist = nullptr;
