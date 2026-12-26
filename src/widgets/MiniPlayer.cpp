@@ -242,6 +242,10 @@ void MiniPlayer::showAnimated()
 void MiniPlayer::paintEvent(QPaintEvent *event)
 {
     QPainter painter(this);
+    if (Theme::minimal()) {
+        painter.fillRect(rect(), Theme::menuSurface());
+        return;
+    }
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setRenderHint(QPainter::SmoothPixmapTransform);
     // Android glass bar: blurred artwork behind a translucent tint with

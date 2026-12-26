@@ -437,6 +437,11 @@ QColor minimalRowFill(bool hovered, bool selected)
     return QColor(255, 255, 255, selected ? 36 : hovered ? 20 : 0);
 }
 
+QColor menuSurface()
+{
+    return detail::kMinimalRaised;
+}
+
 int corner(int regular)
 {
     if (!s_minimal)

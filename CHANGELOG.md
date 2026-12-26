@@ -37,6 +37,11 @@ every theme.
   switch is gone: the player bar's Queue button and "Open queue" show the
   queue, and the same button or its X leads back.
 - **Player bar**: the heart sits beside the song title.
+- **Flat menus and dialogs in Minimal**: the profile, notification and create
+  menus are plain lists on one solid color, without blur, gradients or icon
+  badges. Dialogs, the profile page, the equalizer and the mini player follow,
+  and outlined buttons have round ends. On playlist pages Save, Start radio and
+  Download are icons with a tooltip, so they are no longer cut off.
 - **Settings that cannot do anything are off**: pop-ups while announcements
   are off, silent notifications while pop-ups are off, the lyrics server's
   options while it is off, and Send crash reports in a build with no address

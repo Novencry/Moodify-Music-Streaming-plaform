@@ -39,6 +39,7 @@ void clearLayout(QLayout *layout)
     }
 }
 
+constexpr int kSideBySideWidth = 580;
 constexpr qint64 kMonthSecs = 30LL * 24 * 60 * 60;
 
 void addCard(moodify::AppContext &context, QHBoxLayout *row, const CardData &data, QWidget *parent)
@@ -98,6 +99,7 @@ ProfilePage::ProfilePage(moodify::AppContext &context, QWidget *parent)
     tag->setStyleSheet(QStringLiteral("color:%1; letter-spacing:1px;")
                            .arg(Theme::panelMuted(tag).name()));
     auto *name = new QLabel(header);
+    name->setObjectName(QStringLiteral("PageTitle"));
     name->setFont(Theme::font(46, QFont::Black));
     auto *bio = new QLabel(header);
     bio->setObjectName(QStringLiteral("MutedLabel"));
@@ -129,9 +131,11 @@ ProfilePage::ProfilePage(moodify::AppContext &context, QWidget *parent)
     identity->addWidget(bio);
     identity->addWidget(stats);
     identity->addSpacing(10);
-    identity->addWidget(editButton);
-    identity->addSpacing(6);
-    identity->addWidget(wrappedButton);
+    m_headerButtons = new QBoxLayout(QBoxLayout::TopToBottom);
+    m_headerButtons->addWidget(editButton);
+    m_headerButtons->addWidget(wrappedButton);
+    m_headerButtons->addStretch(1);
+    identity->addLayout(m_headerButtons);
     identity->addStretch(1);
 
     headerLayout->addWidget(avatar);
@@ -149,6 +153,7 @@ ProfilePage::ProfilePage(moodify::AppContext &context, QWidget *parent)
 
     auto *tracksCard = new QFrame(tracksSection);
     tracksCard->setObjectName(QStringLiteral("Card"));
+    tracksCard->setProperty("plainList", true);
     m_topTracksLayout = new QVBoxLayout(tracksCard);
     m_topTracksLayout->setContentsMargins(12, 8, 12, 8);
     m_topTracksLayout->setSpacing(0);
@@ -223,6 +228,32 @@ void ProfilePage::showEvent(QShowEvent *event)
     refresh();
 }
 
+void ProfilePage::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    arrange();
+}
+
+void ProfilePage::changeEvent(QEvent *event)
+{
+    QWidget::changeEvent(event);
+    if (event->type() == QEvent::StyleChange)
+        arrange();
+}
+
+// Minimal puts the header buttons side by side where they fit, and drops the
+// frame around the top tracks along with its padding.
+void ProfilePage::arrange()
+{
+    if (!m_headerButtons || !m_topTracksLayout)
+        return;
+    const bool minimal = Theme::minimal();
+    m_headerButtons->setDirection(minimal && width() >= kSideBySideWidth
+                                      ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+    m_headerButtons->setSpacing(minimal ? 8 : 10);
+    m_topTracksLayout->setContentsMargins(minimal ? 0 : 12, 8, minimal ? 0 : 12, 8);
+}
+
 void ProfilePage::refresh()
 {
     refreshHeader();
@@ -280,7 +311,8 @@ void ProfilePage::rebuildTopTracks()
                            "this month will appear here."),
             m_topTracksLayout->parentWidget());
         empty->setObjectName(QStringLiteral("MutedLabel"));
-        empty->setContentsMargins(12, 10, 12, 10);
+        const int inset = Theme::minimal() ? 0 : 12;
+        empty->setContentsMargins(inset, 10, inset, 10);
         m_topTracksLayout->addWidget(empty);
         return;
     }

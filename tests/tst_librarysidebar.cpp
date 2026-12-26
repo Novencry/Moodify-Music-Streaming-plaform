@@ -746,6 +746,49 @@ private slots:
         player.toggleMute();
     }
 
+    // The profile, notification and create menus are one solid fill in Minimal.
+    void minimalMenusAreFlat()
+    {
+        QSettings().setValue(QStringLiteral("moodify/settings/developerMode"), true);
+        MainWindow window(*m_context);
+        window.resize(1200, 800);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+        // The colors down the empty right margin of a button's menu.
+        const auto marginColors = [&window](const QString &tooltip) {
+            QSet<QRgb> colors;
+            for (QToolButton *button : window.findChildren<QToolButton *>()) {
+                if (button->toolTip() != tooltip || !button->isVisible())
+                    continue;
+                button->click();
+                QWidget *menu = QApplication::activePopupWidget();
+                if (!menu)
+                    return colors;
+                const QImage image = menu->grab().toImage();
+                for (int y = 20; y < image.height() - 20; ++y)
+                    colors.insert(image.pixel(image.width() - 3, y));
+                menu->close();
+                QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+                break;
+            }
+            return colors;
+        };
+        const QStringList menus{QStringLiteral("You"), QStringLiteral("Notifications"),
+                                QStringLiteral("Create playlist or folder")};
+        for (const QString &menu : menus)
+            QVERIFY2(marginColors(menu).size() > 1, qPrintable(menu));
+
+        const auto restore = qScopeGuard([] {
+            Theme::setMinimal(false);
+            QSettings().remove(QStringLiteral("moodify/settings/developerMode"));
+        });
+        Theme::setMinimal(true);
+        QTest::qWait(400);
+        for (const QString &menu : menus)
+            QCOMPARE(marginColors(menu), QSet<QRgb>{Theme::menuSurface().rgb()});
+    }
+
     void minimalThemeSwitchesLive()
     {
         QSettings settings;

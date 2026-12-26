@@ -7,6 +7,7 @@
 class AvatarWidget;
 class QLabel;
 class QHBoxLayout;
+class QBoxLayout;
 class QShowEvent;
 class QVBoxLayout;
 
@@ -40,6 +41,8 @@ signals:
 
 protected:
     void showEvent(QShowEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
+    void changeEvent(QEvent *event) override;
 
 private:
     void refreshHeader();
@@ -48,12 +51,15 @@ private:
     void rebuildPlaylists();
     void editProfile();
 
+    void arrange();
+
     moodify::AppContext &m_context;
     AvatarWidget *m_avatar = nullptr;
     QLabel *m_tagLabel = nullptr;
     QLabel *m_nameLabel = nullptr;
     QLabel *m_statsLabel = nullptr;
     QLabel *m_bioLabel = nullptr;
+    QBoxLayout *m_headerButtons = nullptr;
     QVBoxLayout *m_topTracksLayout = nullptr;
     QWidget *m_topArtistsSection = nullptr;
     QHBoxLayout *m_topArtistsRow = nullptr;

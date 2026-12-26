@@ -79,6 +79,8 @@ void setMinimal(bool on);
 void loadMinimal();
 // Row highlight of the Minimal theme: nothing at rest.
 QColor minimalRowFill(bool hovered, bool selected);
+// Solid fill of a pop-up menu or floating card in the Minimal theme.
+QColor menuSurface();
 // The corner radius to paint: Minimal tightens every rounded shape.
 int corner(int regular);
 // Glyph on the player's round play button (white in Minimal, accent otherwise).

@@ -53,6 +53,7 @@ QFrame#Card, QFrame#EqCard {
     border-radius: 8px;
 }
 QFrame#Card:hover { background: @raised; }
+QFrame#Card[plainList="true"], QFrame#Card[plainList="true"]:hover { background: transparent; }
 QFrame#SettingRow {
     background: transparent;
     border: none;
@@ -88,14 +89,25 @@ QPushButton[chip="true"] {
 }
 QPushButton[chip="true"]:hover { background-color: @hover; color: @text; }
 QPushButton[chip="true"]:checked { background-color: @text; color: @base; }
-QPushButton#OutlinePill, QFrame#EqCard QPushButton#OutlinePill,
-QPushButton#ModalCancel {
+/* The same radius limit squares an outlined pill at 18 px. */
+QPushButton#OutlinePill, QFrame#EqCard QPushButton#OutlinePill, QDialog QPushButton {
     background: transparent;
     border: 1px solid #7C7C7C;
+    border-radius: 15px;
+    color: @text;
+}
+QPushButton#OutlinePill[iconOnly="true"] {
+    border-color: transparent;
+    padding: 10px;
+}
+QDialog QPushButton:disabled { border-color: @line; color: #6A6A6A; }
+QPushButton#ModalCancel {
+    background: transparent;
+    border: 1px solid transparent;
     color: @text;
 }
 QPushButton#OutlinePill:hover, QFrame#EqCard QPushButton#OutlinePill:hover,
-QPushButton#ModalCancel:hover {
+QDialog QPushButton:hover, QPushButton#ModalCancel:hover {
     background: transparent;
     border-color: @text;
 }
@@ -120,9 +132,15 @@ QFrame#ModalCard, QDialog, QMessageBox {
     background: @raised;
     border: 1px solid transparent;
 }
-QFrame#ModalCard QLineEdit, QDialog QLineEdit {
+QFrame#ModalCard QLineEdit, QDialog QLineEdit, QDialog QTextEdit {
     background: @hover;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding: 8px 12px;
 }
+QLineEdit, QTextEdit { selection-background-color: #5E5E5E; selection-color: @text; }
+QProgressBar { background: @hover; border: none; border-radius: 2px; }
+QProgressBar::chunk { background: @text; border-radius: 2px; }
 QFrame#ContentCard QHeaderView::section {
     background: transparent;
     color: @muted;

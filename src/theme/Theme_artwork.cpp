@@ -1,4 +1,5 @@
 #include "Theme.h"
+#include "Theme_p.h"
 
 #include "ArtworkCache.h"
 #include "Track.h"
@@ -288,7 +289,8 @@ QPixmap avatar(const QString &name, const QColor &color1, const QColor &color2, 
 {
     static QHash<QString, QPixmap> cache;
     const QString cacheKey = name + QLatin1Char('|') + color1.name() + QLatin1Char('|')
-        + color2.name() + QLatin1Char('|') + QString::number(size);
+        + color2.name() + QLatin1Char('|') + QString::number(size)
+        + (minimal() ? QStringLiteral("|flat") : QString());
     const auto cached = cache.constFind(cacheKey);
     if (cached != cache.constEnd())
         return cached.value();
@@ -297,15 +299,19 @@ QPixmap avatar(const QString &name, const QColor &color1, const QColor &color2, 
     pixmap.fill(Qt::transparent);
     QPainter painter(&pixmap);
     painter.setRenderHint(QPainter::Antialiasing);
-    QRadialGradient gradient(QPointF(size * 0.3, size * 0.25), size * 0.9);
-    gradient.setColorAt(0.0, color1.lighter(115));
-    gradient.setColorAt(1.0, color2.darker(130));
-    painter.setBrush(gradient);
+    if (minimal()) {
+        painter.setBrush(detail::kMinimalHover);
+    } else {
+        QRadialGradient gradient(QPointF(size * 0.3, size * 0.25), size * 0.9);
+        gradient.setColorAt(0.0, color1.lighter(115));
+        gradient.setColorAt(1.0, color2.darker(130));
+        painter.setBrush(gradient);
+    }
     painter.setPen(Qt::NoPen);
     painter.drawEllipse(QRectF(0, 0, size, size));
 
     const QString text = initials(name);
-    QFont f = font(qMax(10, int(size * 0.34)), QFont::Black);
+    QFont f = font(qMax(10, int(size * 0.34)), minimal() ? QFont::DemiBold : QFont::Black);
     painter.setFont(f);
     painter.setPen(QColor(255, 255, 255, 235));
     painter.drawText(QRectF(0, 0, size, size), Qt::AlignCenter, text);

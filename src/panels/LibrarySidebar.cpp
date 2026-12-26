@@ -509,7 +509,7 @@ void LibrarySidebar::showCreateMenu(QWidget *anchor)
     const QLayoutItem *lastRow =
         popover->layout()->itemAt(popover->layout()->count() - 2);
     const int popoverHeight = lastRow->geometry().bottom() + 1
-        + popover->layout()->contentsMargins().bottom() + 4;
+        + popover->layout()->contentsMargins().bottom() + (Theme::minimal() ? 0 : 4);
     popover->setFixedSize(Theme::scaled(300), popoverHeight);
 
     QPoint pos = anchor->mapToGlobal(QPoint(0, anchor->height() + 8));
@@ -524,7 +524,7 @@ void LibrarySidebar::showCreateMenu(QWidget *anchor)
     const bool opensUpward = pos.y() < anchor->mapToGlobal(QPoint(0, 0)).y();
     // Capture what's behind the popover (before it shows) and blur it for
     // the frosted-glass backdrop.
-    if (QScreen *screen = QGuiApplication::screenAt(pos)) {
+    if (QScreen *screen = Theme::minimal() ? nullptr : QGuiApplication::screenAt(pos)) {
         const qreal dpr = screen->devicePixelRatio();
         const QPixmap shot = screen->grabWindow(
             0, int(pos.x() * dpr), int(pos.y() * dpr),

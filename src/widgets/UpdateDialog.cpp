@@ -69,9 +69,10 @@ UpdateDialog::UpdateDialog(QWidget *parent)
     progressLayout->setContentsMargins(0, 0, 0, 0);
     progressLayout->setSpacing(6);
     m_progress = new QProgressBar(m_progressWidget);
-    m_progress->setFixedHeight(12);
+    m_progress->setFixedHeight(Theme::minimal() ? 4 : 12);
     m_progress->setTextVisible(false);
-    m_progress->setStyleSheet(QStringLiteral(
+    if (!Theme::minimal())
+        m_progress->setStyleSheet(QStringLiteral(
                                   "QProgressBar { background: rgba(255, 255, 255, 18);"
                                   " border: 1px solid rgba(255, 255, 255, 36);"
                                   " border-radius: 6px; }"

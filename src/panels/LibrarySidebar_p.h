@@ -4,6 +4,7 @@
 // app-facing API: the sidebar owns every instance.
 
 #include "ArtworkCache.h"
+#include "FlatMenu.h"
 #include "Theme.h"
 
 #include <QColor>
@@ -155,9 +156,11 @@ public:
     {
         setCursor(Qt::PointingHandCursor);
         setMouseTracking(true);
-        setFixedHeight(Theme::scaled(subtitle.isEmpty() ? 44 : 52));
+        setFixedHeight(Theme::minimal() ? FlatMenu::rowHeight(!subtitle.isEmpty())
+                                        : Theme::scaled(subtitle.isEmpty() ? 44 : 52));
         setAccessibleName(title);
-        m_icon = Theme::iconPixmap(iconName, iconColor, 17);
+        m_icon = Theme::minimal() ? FlatMenu::icon(iconName)
+                                  : Theme::iconPixmap(iconName, iconColor, 17);
     }
 
     std::function<void()> onActivated;
@@ -168,6 +171,10 @@ protected:
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        if (Theme::minimal()) {
+            FlatMenu::paintRow(painter, rect(), {m_icon, m_title, m_subtitle, {}, false, m_hover});
+            return;
+        }
 
         const bool dark = Theme::darkMode();
         if (m_hover) {
@@ -303,6 +310,12 @@ public:
         m_layout = new QVBoxLayout(this);
         m_layout->setContentsMargins(8, 8, 8, 8);
         m_layout->setSpacing(2);
+        if (Theme::minimal()) {
+            m_layout->setContentsMargins(FlatMenu::kMargin, FlatMenu::kMargin,
+                                         FlatMenu::kMargin, FlatMenu::kMargin);
+            m_layout->setSpacing(0);
+            return;
+        }
 
         auto *header = new QWidget(this);
         header->setFixedHeight(34);
@@ -391,6 +404,10 @@ protected:
         QPainter painter(this);
         if (!painter.isActive())
             return;
+        if (Theme::minimal()) {
+            FlatMenu::paintSurface(painter, rect());
+            return;
+        }
         painter.setRenderHint(QPainter::Antialiasing);
         QPainterPath path;
         path.addRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), Theme::corner(kCreateMenuRadius),

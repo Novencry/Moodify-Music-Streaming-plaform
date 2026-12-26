@@ -35,6 +35,7 @@
 #include <QRadialGradient>
 #include <QRandomGenerator>
 #include <QSignalBlocker>
+#include <QStyle>
 #include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -58,6 +59,33 @@ QColor mixColor(const QColor &a, const QColor &b, qreal t)
     return QColor(int(a.red() + (b.red() - a.red()) * t),
                   int(a.green() + (b.green() - a.green()) * t),
                   int(a.blue() + (b.blue() - a.blue()) * t));
+}
+
+void setIconOnly(QPushButton *button, bool iconOnly)
+{
+    button->setProperty("iconOnly", iconOnly);
+    button->style()->unpolish(button);
+    button->style()->polish(button);
+}
+
+void showAsPill(QPushButton *button, const QString &icon, const QString &label)
+{
+    const int size = button->style()->pixelMetric(QStyle::PM_ButtonIconSize);
+    button->setText(label);
+    button->setIcon(icon.isEmpty() ? QIcon() : Theme::icon(icon, Theme::green(), 14));
+    button->setIconSize(QSize(size, size));
+    setIconOnly(button, false);
+}
+
+// The Minimal toolbar: the label moves to the accessible name, and green
+// marks an action that is on.
+void showAsIcon(QPushButton *button, const QString &icon, const QString &label, bool on)
+{
+    button->setText(QString());
+    button->setAccessibleName(label);
+    button->setIcon(Theme::icon(icon, on ? Theme::green() : Theme::muted(), 20));
+    button->setIconSize(QSize(20, 20));
+    setIconOnly(button, true);
 }
 
 class PlaylistHeader : public QWidget
@@ -477,9 +505,12 @@ void PlaylistPage::refreshSaveButton()
     const QSignalBlocker blocker(m_saveButton);
     const bool saved = isSavedToLibrary();
     m_saveButton->setChecked(saved);
-    m_saveButton->setText(saved ? QStringLiteral("Saved") : QStringLiteral("Save"));
-    m_saveButton->setIcon(saved ? Theme::icon(QStringLiteral("check"), Theme::green(), 14)
-                                : QIcon());
+    const QString label = saved ? QStringLiteral("Saved") : QStringLiteral("Save");
+    if (Theme::minimal())
+        showAsIcon(m_saveButton, saved ? QStringLiteral("check") : QStringLiteral("plus"), label,
+                   saved);
+    else
+        showAsPill(m_saveButton, saved ? QStringLiteral("check") : QString(), label);
     m_saveButton->setToolTip(m_libraryKind.isEmpty()
                                  ? QStringLiteral("Save")
                                  : saved ? QStringLiteral("Remove from Your Library")
@@ -510,6 +541,27 @@ void PlaylistPage::hideSaveButton()
         m_saveButton->hide();
 }
 
+void PlaylistPage::refreshRadioButton()
+{
+    if (!m_radioButton)
+        return;
+    const QString label = QStringLiteral("Start radio");
+    if (Theme::minimal())
+        showAsIcon(m_radioButton, QStringLiteral("radio"), label, false);
+    else
+        showAsPill(m_radioButton, QStringLiteral("radio"), label);
+}
+
+void PlaylistPage::changeEvent(QEvent *event)
+{
+    QWidget::changeEvent(event);
+    if (event->type() == QEvent::StyleChange) {
+        refreshSaveButton();
+        refreshRadioButton();
+        refreshDownloadButton();
+    }
+}
+
 void PlaylistPage::refreshDownloadButton()
 {
     if (!m_downloadButton)
@@ -523,11 +575,13 @@ void PlaylistPage::refreshDownloadButton()
     }
     const QSignalBlocker blocker(m_downloadButton);
     m_downloadButton->setChecked(allDownloaded);
-    m_downloadButton->setText(allDownloaded ? QStringLiteral("Downloaded")
-                                            : QStringLiteral("Download"));
-    m_downloadButton->setIcon(Theme::icon(allDownloaded ? QStringLiteral("check")
-                                                        : QStringLiteral("download"),
-                                          Theme::green(), 14));
+    const QString label = allDownloaded ? QStringLiteral("Downloaded")
+                                        : QStringLiteral("Download");
+    if (Theme::minimal())
+        showAsIcon(m_downloadButton, QStringLiteral("download"), label, allDownloaded);
+    else
+        showAsPill(m_downloadButton,
+                   allDownloaded ? QStringLiteral("check") : QStringLiteral("download"), label);
     m_downloadButton->setEnabled(!m_tracks.isEmpty());
     m_downloadButton->setToolTip(allDownloaded
                                      ? tr("Remove the downloaded copies of these tracks")
@@ -614,16 +668,16 @@ void PlaylistPage::setup(const QString &badge, const QString &title, const QStri
     saveButton->setCheckable(true);
     saveButton->setCursor(Qt::PointingHandCursor);
 
-    auto *radioButton = new QPushButton(QStringLiteral("Start radio"), toolbar);
+    auto *radioButton = new QPushButton(toolbar);
     radioButton->setObjectName(QStringLiteral("OutlinePill"));
-    radioButton->setIcon(Theme::icon(QStringLiteral("radio"), Theme::green(), 14));
     radioButton->setCursor(Qt::PointingHandCursor);
     radioButton->setToolTip(tr("Play a radio station seeded from this page")); // i18n
+    m_radioButton = radioButton;
+    refreshRadioButton();
 
     auto *downloadButton = new QPushButton(QStringLiteral("Download"), toolbar);
     downloadButton->setObjectName(QStringLiteral("OutlinePill"));
     downloadButton->setCheckable(true);
-    downloadButton->setIcon(Theme::icon(QStringLiteral("download"), Theme::green(), 14));
     downloadButton->setCursor(Qt::PointingHandCursor);
     m_downloadButton = downloadButton;
 

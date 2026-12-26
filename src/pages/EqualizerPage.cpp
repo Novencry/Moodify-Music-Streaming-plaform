@@ -299,6 +299,8 @@ protected:
     // the bands like the reference equalizers.
     QColor bandColor(int i, bool faded) const
     {
+        if (Theme::minimal())
+            return faded ? Theme::muted() : Theme::text();
         const double t = Player::kBandCount > 1
                              ? double(i) / (Player::kBandCount - 1)
                              : 0.0;
@@ -407,9 +409,12 @@ protected:
         QLinearGradient bgGrad(bg.topLeft(), bg.bottomLeft());
         bgGrad.setColorAt(0.0, QColor(255, 255, 255, 16));
         bgGrad.setColorAt(1.0, QColor(0, 0, 0, 52));
-        painter.setPen(hasFocus() ? QPen(accent, 1.5) : QPen(QColor(255, 255, 255, 30), 1.0));
-        painter.setBrush(bgGrad);
-        painter.drawRoundedRect(bg, 14.0, 14.0);
+        const bool flat = Theme::minimal();
+        if (!flat) {
+            painter.setPen(hasFocus() ? QPen(accent, 1.5) : QPen(QColor(255, 255, 255, 30), 1.0));
+            painter.setBrush(bgGrad);
+            painter.drawRoundedRect(bg, 14.0, 14.0);
+        }
 
         painter.save();
         QPainterPath clip;
@@ -418,7 +423,7 @@ protected:
 
         // Vertical gridlines (one per band).
         painter.setPen(QPen(QColor(255, 255, 255, 22), 1.0));
-        for (int i = 0; i < Player::kBandCount; ++i) {
+        for (int i = 0; !flat && i < Player::kBandCount; ++i) {
             const qreal x = bandX(i);
             painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
         }
@@ -480,11 +485,13 @@ protected:
             eqPoints.append(QPointF(bandX(i), gainY(m_gains[i])));
         const QPainterPath curve = smoothCurve(eqPoints);
         if (enabled) {
-            QColor glow = accent;
-            glow.setAlpha(44);
-            painter.setPen(QPen(glow, 6.0));
-            painter.setBrush(Qt::NoBrush);
-            painter.drawPath(curve);
+            if (!flat) {
+                QColor glow = accent;
+                glow.setAlpha(44);
+                painter.setPen(QPen(glow, 6.0));
+                painter.setBrush(Qt::NoBrush);
+                painter.drawPath(curve);
+            }
             painter.setPen(QPen(accent, 2.5));
         } else {
             painter.setPen(QPen(QColor(255, 255, 255, 105), 2.0));
@@ -512,9 +519,10 @@ protected:
                 fill.setAlpha(165);
             if (i == m_dragBand)
                 fill = fill.lighter(118);
-            painter.setPen(QPen(active ? QColor(255, 255, 255, 235)
-                                       : QColor(255, 255, 255, 195),
-                                active ? 2.0 : 1.5));
+            painter.setPen(flat ? QPen(Qt::NoPen)
+                                : QPen(active ? QColor(255, 255, 255, 235)
+                                              : QColor(255, 255, 255, 195),
+                                       active ? 2.0 : 1.5));
             painter.setBrush(fill);
             painter.drawEllipse(center, radius, radius);
         }
@@ -528,7 +536,7 @@ protected:
                                            : QStringLiteral("%1 dB").arg(int(db));
             const int textW = fm.horizontalAdvance(text);
             QRectF textRect(plot.left() - 10 - textW, y - 9, textW, 18);
-            if (db == 0.0) {
+            if (db == 0.0 && !flat) {
                 const QRectF box = textRect.adjusted(-6, -1, 6, 1);
                 painter.setPen(QPen(QColor(255, 255, 255, 60), 1.0));
                 painter.setBrush(QColor(255, 255, 255, 18));
@@ -557,8 +565,8 @@ protected:
         }
         const bool preampActive = m_dragPreamp || m_hoverPreamp;
         const qreal handleR = preampActive ? 9.5 : 8.0;
-        painter.setPen(QPen(QColor(255, 255, 255, 220), 1.5));
-        painter.setBrush(enabled ? accent : QColor(150, 150, 158));
+        painter.setPen(flat ? QPen(Qt::NoPen) : QPen(QColor(255, 255, 255, 220), 1.5));
+        painter.setBrush(flat ? bandColor(0, !enabled) : enabled ? accent : QColor(150, 150, 158));
         painter.drawEllipse(QPointF(px, handleY), handleR, handleR);
 
         // Column title (top) and value (on the frequency-label row).
@@ -609,9 +617,14 @@ protected:
         if (y < int(plot.top()) + 2)
             y = int(anchor.y()) + 14;
         const QRectF bubble(x, y, w, h);
-        painter.setPen(QPen(QColor(255, 255, 255, 70), 1.0));
-        painter.setBrush(QColor(10, 10, 14, 218));
-        painter.drawRoundedRect(bubble, 9.0, 9.0);
+        if (Theme::minimal()) {
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(Theme::menuSurface());
+        } else {
+            painter.setPen(QPen(QColor(255, 255, 255, 70), 1.0));
+            painter.setBrush(QColor(10, 10, 14, 218));
+        }
+        painter.drawRoundedRect(bubble, Theme::corner(9), Theme::corner(9));
         painter.setPen(Qt::white);
         painter.setBrush(Qt::NoBrush);
         painter.drawText(bubble, Qt::AlignCenter, text);

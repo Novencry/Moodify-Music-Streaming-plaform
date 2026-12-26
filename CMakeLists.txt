@@ -195,6 +195,7 @@ add_library(moodify_core STATIC
     src/widgets/WaveLoader.h
     src/widgets/ElideLabel.h
     src/widgets/TwoLineText.h
+    src/widgets/FlatMenu.h
     src/widgets/WrapLayout.h
 
     # Shell panels

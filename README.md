@@ -162,6 +162,7 @@ Newest first, in two groups. Full detail, split into Added, Changed and Fixed, i
 
 ## 2026-12-25: Minimal theme, a Settings audit and readable lyrics (branch `azu-minimal`)
 - **Minimal theme:** black, flat and quiet, modelled on the Spotify desktop page (Settings, Developer mode).
+- **Flat menus and dialogs:** in Minimal, the profile, notification and create menus, dialogs, profile page, equalizer and mini player are plain and solid.
 - **Now playing panel:** cover, About the artist, Credits and the next song; the queue opens from the player bar.
 - **Settings:** every control traced to what it does. Font size, sleep timer, ListenBrainz token check, "Check now", theme and shortcuts fixed; controls that cannot do anything are off.
 - **Fixes:** lyrics that faded away late in long songs, lyrics readable on white covers, no boxes behind lyric lines, sharp player bar icons, search filters that wrap, no more em dashes in the app.

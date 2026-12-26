@@ -52,6 +52,8 @@ private:
     void refreshSaveButton();
     void toggleLibrarySave();
     void refreshDownloadButton();
+    void refreshRadioButton();
+    void changeEvent(QEvent *event) override;
     void toggleDownloads();
     // Drops hidden tracks and banned artists (taste feedback) from lists.
     QVector<Track> filteredTracks(const QVector<Track> &tracks) const;
@@ -65,6 +67,7 @@ private:
     QWidget *m_header = nullptr;
     QPushButton *m_saveButton = nullptr;
     QPushButton *m_downloadButton = nullptr;
+    QPushButton *m_radioButton = nullptr;
     QString m_libraryKind;
     QString m_libraryId;
     QString m_libraryTitle;

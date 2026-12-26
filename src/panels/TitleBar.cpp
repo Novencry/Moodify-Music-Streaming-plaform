@@ -1,6 +1,7 @@
 #include "TitleBar.h"
 
 #include "AvatarWidget.h"
+#include "FlatMenu.h"
 #include "Theme.h"
 
 #include <QAction>
@@ -105,9 +106,15 @@ public:
     {
         setCursor(Qt::PointingHandCursor);
         setMouseTracking(true);
-        setFixedHeight(subtitle.isEmpty() && trailing.isEmpty() ? Theme::scaled(42) : Theme::scaled(54));
         setAccessibleName(title);
-        m_icon = Theme::iconPixmap(iconName, iconColor, 17);
+        const bool oneLine = subtitle.isEmpty() && trailing.isEmpty();
+        if (Theme::minimal()) {
+            setFixedHeight(FlatMenu::rowHeight(!oneLine));
+            m_icon = FlatMenu::icon(iconName);
+        } else {
+            setFixedHeight(Theme::scaled(oneLine ? 42 : 54));
+            m_icon = Theme::iconPixmap(iconName, iconColor, 17);
+        }
     }
 
     std::function<void()> onActivated;
@@ -118,6 +125,11 @@ protected:
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        if (Theme::minimal()) {
+            FlatMenu::paintRow(painter, rect(),
+                               {m_icon, m_title, m_subtitle, m_trailing, m_unread, m_hover});
+            return;
+        }
 
         const bool dark = Theme::darkMode();
         if (m_pressed || m_hover) {
@@ -241,8 +253,9 @@ public:
         setAttribute(Qt::WA_DeleteOnClose);
 
         m_layout = new QVBoxLayout(this);
-        m_layout->setContentsMargins(8, 8, 8, 8);
-        m_layout->setSpacing(2);
+        const int margin = Theme::minimal() ? FlatMenu::kMargin : 8;
+        m_layout->setContentsMargins(margin, margin, margin, margin);
+        m_layout->setSpacing(Theme::minimal() ? 0 : 2);
     }
 
     QVBoxLayout *layout() const { return m_layout; }
@@ -286,6 +299,10 @@ protected:
         QPainter painter(this);
         if (!painter.isActive())
             return;
+        if (Theme::minimal()) {
+            FlatMenu::paintSurface(painter, rect());
+            return;
+        }
         painter.setRenderHint(QPainter::Antialiasing);
         QPainterPath path;
         path.addRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), Theme::corner(kGlassMenuRadius),
@@ -544,7 +561,7 @@ void TitleBar::showGlassPopup(QToolButton *anchor, QWidget *popup)
     // Capture what's behind the popover (before it shows) and blur it
     // for the frosted-glass backdrop.
     auto *glass = static_cast<GlassMenuPopup *>(popup);
-    if (QScreen *screen = QGuiApplication::screenAt(pos)) {
+    if (QScreen *screen = Theme::minimal() ? nullptr : QGuiApplication::screenAt(pos)) {
         const qreal dpr = screen->devicePixelRatio();
         const QPixmap shot = screen->grabWindow(
             0, int(pos.x() * dpr), int(pos.y() * dpr),
@@ -578,7 +595,9 @@ void TitleBar::buildProfileMenu()
         return;
 
     auto *popup = new GlassMenuPopup;
-    popup->setFixedWidth(248);
+    const bool flat = Theme::minimal();
+    const int width = flat ? 200 : 248;
+    popup->setFixedWidth(width);
     QVBoxLayout *layout = popup->layout();
 
     // Header: avatar + account name (the identity ProfilePage and the
@@ -599,7 +618,15 @@ void TitleBar::buildProfileMenu()
     name->setFont(Theme::font(14, QFont::DemiBold));
     name->setStyleSheet(QStringLiteral("color:%1;").arg(
         (Theme::darkMode() ? Theme::text() : QColor(0x1D, 0x1D, 0x1F)).name()));
-    headerLayout->addWidget(avatar);
+    if (flat) {
+        avatar->hide();
+        headerLayout->setContentsMargins(12, 4, 12, 4);
+        name->setFont(Theme::font(13, QFont::DemiBold));
+        name->setText(QFontMetrics(name->font())
+                          .elidedText(profileName, Qt::ElideRight, Theme::scaled(width) - 40));
+    } else {
+        headerLayout->addWidget(avatar);
+    }
     headerLayout->addWidget(name);
     headerLayout->addStretch(1);
     layout->addWidget(header);
@@ -615,10 +642,11 @@ void TitleBar::buildProfileMenu()
             });
         });
     };
-    const auto addRow = [this, popup, layout, &closeThen](const QString &icon,
+    const auto addRow = [this, popup, layout, flat, &closeThen](const QString &icon,
                                                           const QColor &iconColor,
                                                           const QString &entry) {
-        auto *row = new MenuRow(icon, iconColor, entry, QString(), QString(), false, popup);
+        auto *row = new MenuRow(flat ? QString() : icon, iconColor, entry, QString(), QString(),
+                                false, popup);
         row->onActivated = closeThen([this, entry] { emit profileActionRequested(entry); });
         layout->addWidget(row);
     };
@@ -629,10 +657,10 @@ void TitleBar::buildProfileMenu()
     popup->addDivider();
     addRow(QStringLiteral("power"), Theme::accent(), QStringLiteral("Log out"));
 
-    popup->resize(248, 480);
+    popup->resize(width, 480);
     popup->layout()->activate();
     const int popupHeight = popup->layout()->sizeHint().height();
-    popup->setFixedSize(Theme::scaled(248), popupHeight);
+    popup->setFixedSize(Theme::scaled(width), popupHeight);
 
     showGlassPopup(profile, popup);
 }
@@ -660,14 +688,14 @@ void TitleBar::buildNotificationsMenu()
     auto *header = new QWidget(popup);
     header->setFixedHeight(36);
     auto *headerLayout = new QHBoxLayout(header);
-    headerLayout->setContentsMargins(8, 2, 2, 2);
+    headerLayout->setContentsMargins(Theme::minimal() ? 12 : 8, 2, 2, 2);
     headerLayout->setSpacing(8);
     auto *title = new QLabel(QStringLiteral("Notifications"), header);
     title->setFont(Theme::font(15, QFont::DemiBold));
     title->setStyleSheet(QStringLiteral("color:%1;").arg(
         (Theme::darkMode() ? Theme::text() : QColor(0x1D, 0x1D, 0x1F)).name()));
     headerLayout->addWidget(title);
-    if (m_unreadCount > 0) {
+    if (m_unreadCount > 0 && !Theme::minimal()) {
         auto *pill = new QLabel(QString::number(m_unreadCount), header);
         pill->setObjectName(QStringLiteral("Badge"));
         headerLayout->addWidget(pill);
@@ -681,6 +709,7 @@ void TitleBar::buildNotificationsMenu()
     closeBtn->setFixedSize(28, 28);
     closeBtn->setCursor(Qt::PointingHandCursor);
     connect(closeBtn, &QToolButton::clicked, popup, [popup] { popup->close(); });
+    closeBtn->setHidden(Theme::minimal());
     headerLayout->addWidget(closeBtn);
     layout->addWidget(header);
     popup->addDivider();
@@ -730,8 +759,13 @@ void TitleBar::buildNotificationsMenu()
         // divider between groups, inside a scroll area.
         auto *content = new QWidget;
         auto *contentLayout = new QVBoxLayout(content);
-        contentLayout->setContentsMargins(4, 4, 4, 4);
-        contentLayout->setSpacing(2);
+        if (Theme::minimal()) {
+            contentLayout->setContentsMargins(0, 0, 0, 0);
+            contentLayout->setSpacing(0);
+        } else {
+            contentLayout->setContentsMargins(4, 4, 4, 4);
+            contentLayout->setSpacing(2);
+        }
 
         const moodify::NotificationCategory order[] = {
             moodify::NotificationCategory::NewRelease,
@@ -747,7 +781,7 @@ void TitleBar::buildNotificationsMenu()
             }
             if (group.isEmpty())
                 continue;
-            if (!firstGroup)
+            if (!firstGroup && !Theme::minimal())
                 contentLayout->addWidget(makeMenuDivider(content));
             firstGroup = false;
 
@@ -787,7 +821,8 @@ void TitleBar::buildNotificationsMenu()
 
     if (m_unreadCount > 0) {
         popup->addDivider();
-        auto *row = new MenuRow(QStringLiteral("check"), Theme::muted(),
+        auto *row = new MenuRow(Theme::minimal() ? QString() : QStringLiteral("check"),
+                                Theme::muted(),
                                 QStringLiteral("Mark all as read"), QString(), QString(),
                                 false, popup);
         row->onActivated = closeThen([this] { emit markAllNotificationsRead(); });

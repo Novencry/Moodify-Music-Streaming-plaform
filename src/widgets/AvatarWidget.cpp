@@ -60,12 +60,14 @@ void AvatarWidget::paintEvent(QPaintEvent *)
     }
 
     // Frosted-glass gloss over the avatar.
-    QRadialGradient gloss(QPointF(circle.center().x() - side * 0.18,
-                                  circle.center().y() - side * 0.28),
-                          side * 0.55);
-    gloss.setColorAt(0.0, QColor(255, 255, 255, 42));
-    gloss.setColorAt(1.0, QColor(255, 255, 255, 0));
-    painter.fillRect(circle, gloss);
+    if (!Theme::minimal()) {
+        QRadialGradient gloss(QPointF(circle.center().x() - side * 0.18,
+                                      circle.center().y() - side * 0.28),
+                              side * 0.55);
+        gloss.setColorAt(0.0, QColor(255, 255, 255, 42));
+        gloss.setColorAt(1.0, QColor(255, 255, 255, 0));
+        painter.fillRect(circle, gloss);
+    }
 
     if (m_hover) {
         painter.fillRect(circle, QColor(0, 0, 0, 150));
@@ -74,6 +76,8 @@ void AvatarWidget::paintEvent(QPaintEvent *)
         painter.drawText(circle, Qt::AlignCenter, QStringLiteral("Choose photo"));
     }
     painter.restore();
+    if (Theme::minimal())
+        return;
 
     painter.setBrush(Qt::NoBrush);
     painter.setPen(QPen(QColor(255, 255, 255, 40), 1));
