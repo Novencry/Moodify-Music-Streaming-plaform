@@ -228,7 +228,7 @@ private slots:
             sidebar.resize(300, 800);
             sidebar.show();
             dropBefore(sidebar, QStringLiteral("Charlie"), QStringLiteral("Alpha"));
-            QCOMPARE(titles(sidebar).mid(2),
+            QCOMPARE(titles(sidebar).mid(1),
                      (QStringList{QStringLiteral("Charlie"), QStringLiteral("Alpha"), QStringLiteral("Bravo")}));
             // Moving while a search hides the rest leaves the rest alone.
             auto *search = sidebar.findChild<QLineEdit *>(QStringLiteral("SidebarSearch"));
@@ -238,7 +238,7 @@ private slots:
         }
         m_library->createPlaylist(QStringLiteral("Delta"));
         LibrarySidebar reopened(*m_context);
-        QCOMPARE(titles(reopened).mid(2),
+        QCOMPARE(titles(reopened).mid(1),
                  (QStringList{QStringLiteral("Alpha"), QStringLiteral("Charlie"), QStringLiteral("Bravo"),
                               QStringLiteral("Delta")}));
     }
@@ -257,15 +257,15 @@ private slots:
             QVERIFY(!titles(sidebar).contains(QStringLiteral("Filed"))); // folder closed
             // Dropping the last entry first does not put it above the pins.
             dropBefore(sidebar, QStringLiteral("Loose"), titles(sidebar).first());
-            QCOMPARE(titles(sidebar).indexOf(QStringLiteral("Loose")), 2);
+            QCOMPARE(titles(sidebar).indexOf(QStringLiteral("Loose")), 1);
             togglePin(sidebar, QStringLiteral("Loose"));
             QCOMPARE(titles(sidebar).indexOf(QStringLiteral("Loose")), 0);
-            togglePin(sidebar, QStringLiteral("DJ Mix"));
-            QVERIFY(titles(sidebar).indexOf(QStringLiteral("DJ Mix")) >= 2);
+            togglePin(sidebar, QStringLiteral("Liked Songs"));
+            QVERIFY(titles(sidebar).indexOf(QStringLiteral("Liked Songs")) >= 1);
         }
         LibrarySidebar reopened(*m_context);
         QCOMPARE(titles(reopened).first(), QStringLiteral("Loose"));
-        QVERIFY(titles(reopened).indexOf(QStringLiteral("DJ Mix")) >= 2);
+        QVERIFY(titles(reopened).indexOf(QStringLiteral("Liked Songs")) >= 1);
     }
 
     void podcastsAndDownloadsStayOutOfTheWay()
@@ -371,7 +371,7 @@ private slots:
         QCOMPARE(LibraryOrder().rank(remote), order.rank(remote));
     }
 
-    void djMixPlaysSuggestions()
+    void djButtonPlaysTheirMusic()
     {
         MainWindow window(*m_context);
         window.resize(1300, 900);
@@ -398,12 +398,11 @@ private slots:
             return true;
         });
         auto *sidebar = window.findChild<LibrarySidebar *>();
-        QListWidget *view = list(*sidebar);
-        const auto click = [&] {
-            QListWidgetItem *item = view->item(int(titles(*sidebar).indexOf(QStringLiteral("DJ Mix"))));
-            QVERIFY(item);
-            QTest::mouseClick(view->viewport(), Qt::LeftButton, {}, view->visualItemRect(item).center());
-        };
+        for (const QString &title : titles(*sidebar))
+            QVERIFY2(!title.contains(QLatin1String("DJ")), "the DJ is not a library entry");
+        auto *button = sidebar->findChild<QPushButton *>(QStringLiteral("SidebarDj"));
+        QVERIFY(button && button->isVisible());
+        const auto click = [button] { QTest::mouseClick(button, Qt::LeftButton); };
         click();
         const QVector<Track> first = played;
         QTest::qWait(QApplication::doubleClickInterval() + 50);
@@ -414,15 +413,13 @@ private slots:
             return std::count_if(mix.begin(), mix.end(),
                                  [&](const Track &track) { return suggested.contains(track); });
         };
-        // The rest of the 50 are chart hits, when a chart has loaded.
         QVERIFY(suggestedIn(first) >= 20);
         QVERIFY(suggestedIn(played) >= 20);
         for (const Track &track : m_context->sampleData.tracks())
             QVERIFY2(!first.contains(track), qPrintable(track.title));
         QVERIFY2(first != played, "a second click is a new order");
         const QList<PlaylistPage *> pages = window.findChildren<PlaylistPage *>();
-        QVERIFY(std::any_of(pages.begin(), pages.end(),
-                            [](const PlaylistPage *page) { return page->isVisible(); }));
+        QVERIFY2(pages.isEmpty(), "it plays without opening a playlist");
     }
 
     // Switched in the open window: flat while on, the backdrop back when off.

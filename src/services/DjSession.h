@@ -44,10 +44,10 @@ struct DjSessionInputs {
 // gathered personalization inputs. Pure and deterministic given inputs.
 QVector<DjSet> buildDjSets(const DjSessionInputs &inputs, int maxSets = 6, int tracksPerSet = 4);
 
-// The library's "DJ Mix": songs from every DJ theme plus `suggested` (the
-// stored recommendation mixes), each once, in random order.
-QVector<Track> buildDjMix(const DjSessionInputs &inputs, const QVector<Track> &suggested,
-                          QRandomGenerator &random, int limit = 50);
+// What the DJ button plays: songs from every DJ theme plus `suggested` (most
+// played and stored recommendations), each once, in random order.
+QVector<Track> buildDjQueue(const DjSessionInputs &inputs, const QVector<Track> &suggested,
+                            QRandomGenerator &random, int limit = 50);
 
 // Spoken intro line for a set, grounded in the user's actual stats
 // (play counts, top artist, time/date, profile name) with variety.

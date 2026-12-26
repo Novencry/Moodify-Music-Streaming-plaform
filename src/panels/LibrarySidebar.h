@@ -61,7 +61,7 @@ signals:
     void openAlbumRequested(int albumId);
     void openLikedSongsRequested();
     void openDownloadedRequested();
-    void playDjMixRequested();
+    void playDjRequested();
     void openPodcastsRequested();
     void openSpotifyLikedSongsRequested();
     void openSpotifyPlaylistRequested(const QString &playlistId);
@@ -138,7 +138,7 @@ protected:
 
     QVector<ItemData> m_items;
     moodify::LibraryOrder m_order;
-    QElapsedTimer m_djMixClock;
+    QElapsedTimer m_djClock;
     bool m_collapsed = false;
     bool m_youtubeAvailable = false;
     bool m_spotifyLikedAvailable = false;

@@ -1,6 +1,7 @@
 #include "AppContext.h"
 #include "ArtworkCache.h"
 #include "Backend.h"
+#include "HomePage.h"
 #include "LocalLibrary.h"
 #include "MainWindow.h"
 #include "Navigation.h"
@@ -20,8 +21,8 @@
 
 using namespace moodify;
 
-// This fork has no DJ button: Home must not show one, and a session saved by
-// an earlier version must not come back without a way to leave it.
+// The DJ button is in the library: Home must not show one, and a session saved
+// by an earlier version must not come back without a way to leave it.
 class TestDjSession : public QObject
 {
     Q_OBJECT
@@ -72,7 +73,9 @@ private slots:
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         QVERIFY(!QSettings().contains(key));
-        for (const QPushButton *button : window.findChildren<QPushButton *>())
+        const auto *home = window.findChild<HomePage *>();
+        QVERIFY(home);
+        for (const QPushButton *button : home->findChildren<QPushButton *>())
             QVERIFY(button->text() != QLatin1String("DJ"));
     }
 };

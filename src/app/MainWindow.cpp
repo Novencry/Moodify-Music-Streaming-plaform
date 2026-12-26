@@ -522,7 +522,7 @@ moodify::DjSessionInputs MainWindow::djSessionInputs() const
     return inputs;
 }
 
-void MainWindow::playDjMix()
+void MainWindow::playDj()
 {
     stopDjSession();
     m_djInputs = moodify::gatherPersonalizationInputs(m_context);
@@ -531,22 +531,26 @@ void MainWindow::playDjMix()
     // The built-in demo catalog is not a suggestion; the stored mixes fall
     // back to it while there is little listening to go by.
     inputs.personal.catalogTracks.clear();
+    inputs.chartTracks.clear(); // popular, not theirs
     const QVector<Track> demo = m_context.sampleData.tracks();
     QVector<Track> suggested;
+    for (const auto &most : {inputs.personal.topTracks30d, inputs.personal.topTracksAllTime}) {
+        for (const moodify::TopTrack &entry : most.mid(0, 25))
+            suggested.append(entry.track);
+    }
     for (const moodify::SmartPlaylist &playlist : m_context.localLibrary.smartPlaylists()) {
         if (playlist.kind == QLatin1String("discover-weekly") || playlist.kind == QLatin1String("daily-mix"))
             suggested += playlist.tracks;
     }
     suggested.removeIf([&demo](const Track &track) { return demo.contains(track); });
-    const QVector<Track> mix =
-        moodify::buildDjMix(inputs, suggested, *QRandomGenerator::global());
-    if (mix.isEmpty()) {
+    const QVector<Track> songs =
+        moodify::buildDjQueue(inputs, suggested, *QRandomGenerator::global());
+    if (songs.isEmpty()) {
         emit m_context.playerController.noticeShown(
             tr("DJ: play some songs first so I can learn your taste"));
         return;
     }
-    emit m_context.navigation.openTracksRequested(tr("DJ Mix"), mix);
-    m_context.playerController.playTrack(mix.first(), mix, 0);
+    m_context.playerController.playTrack(songs.first(), songs, 0);
 }
 
 void MainWindow::stopDjSession()
@@ -1444,7 +1448,7 @@ void MainWindow::connectSignals()
     connect(m_sidebar, &LibrarySidebar::openPlaylistRequested, this, &MainWindow::openPlaylist);
     connect(m_sidebar, &LibrarySidebar::openLikedSongsRequested, this,
             &MainWindow::openLikedSongs);
-    connect(m_sidebar, &LibrarySidebar::playDjMixRequested, this, &MainWindow::playDjMix);
+    connect(m_sidebar, &LibrarySidebar::playDjRequested, this, &MainWindow::playDj);
     connect(m_sidebar, &LibrarySidebar::openDownloadedRequested, this,
             &MainWindow::openDownloaded);
     connect(m_sidebar, &LibrarySidebar::openPodcastsRequested, this,

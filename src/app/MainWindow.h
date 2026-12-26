@@ -142,8 +142,8 @@ private:
     // toggleDjSession() starts it or hard-resets to the next set. No button
     // calls it in this fork; it is kept so upstream merges stay clean.
     void toggleDjSession();
-    // The library's "DJ Mix": plays a new shuffled mix of suggestions.
-    void playDjMix();
+    // The DJ button: plays random songs from what the user listens to.
+    void playDj();
     moodify::DjSessionInputs djSessionInputs() const;
     void startDjSession();
     void stopDjSession();

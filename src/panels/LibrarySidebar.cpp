@@ -134,6 +134,22 @@ LibrarySidebar::LibrarySidebar(moodify::AppContext &context, QWidget *parent)
     contentLayout->addLayout(m_chipsLayout);
     relayoutChips();
 
+    const auto playDj = [this] {
+        // The second click of a double-click does not start over.
+        if (!m_djClock.isValid() || m_djClock.elapsed() > QApplication::doubleClickInterval())
+            emit playDjRequested();
+        m_djClock.start();
+    };
+    auto *djButton = new QPushButton(
+        Theme::icon(QStringLiteral("play"), Theme::panelText(m_content), 16), tr("DJ"), m_content);
+    djButton->setObjectName(QStringLiteral("SidebarDj"));
+    djButton->setProperty("chip", true);
+    djButton->setCursor(Qt::PointingHandCursor);
+    djButton->setFixedHeight(Theme::scaled(32));
+    djButton->setToolTip(tr("Play random songs picked from your listening"));
+    connect(djButton, &QPushButton::clicked, this, playDj);
+    contentLayout->addWidget(djButton);
+
     auto *searchRow = new QHBoxLayout;
     searchRow->setSpacing(6);
     m_search = new QLineEdit(m_content);
@@ -202,12 +218,19 @@ LibrarySidebar::LibrarySidebar(moodify::AppContext &context, QWidget *parent)
     railAdd->setObjectName(QStringLiteral("IconButton"));
     railAdd->setIcon(Theme::icon(QStringLiteral("plus"), Theme::panelMuted(railAdd), 18));
     railAdd->setCheckable(true);
+    auto *railDj = new QToolButton(m_rail);
+    railDj->setObjectName(QStringLiteral("IconButton"));
+    railDj->setIcon(Theme::icon(QStringLiteral("play"), Theme::panelMuted(railDj), 18));
+    railDj->setToolTip(djButton->toolTip());
+    railDj->setAccessibleName(djButton->text());
+    connect(railDj, &QToolButton::clicked, this, playDj);
     auto *railExpand = new QToolButton(m_rail);
     railExpand->setObjectName(QStringLiteral("IconButton"));
     railExpand->setIcon(Theme::icon(QStringLiteral("chevron-right"), Theme::panelMuted(railExpand), 16));
     railExpand->setToolTip(tr("Expand Your Library"));
     railLayout->addWidget(railLibrary, 0, Qt::AlignHCenter);
     railLayout->addWidget(railAdd, 0, Qt::AlignHCenter);
+    railLayout->addWidget(railDj, 0, Qt::AlignHCenter);
     railLayout->addStretch(1);
     railLayout->addWidget(railExpand, 0, Qt::AlignHCenter);
     m_rail->hide();
@@ -240,12 +263,6 @@ LibrarySidebar::LibrarySidebar(moodify::AppContext &context, QWidget *parent)
             emit openLikedSongsRequested();
         else if (kind == QLatin1String("downloaded"))
             emit openDownloadedRequested();
-        else if (kind == QLatin1String("dj-mix")) {
-            // The second click of a double-click is not another mix.
-            if (!m_djMixClock.isValid() || m_djMixClock.elapsed() > QApplication::doubleClickInterval())
-                emit playDjMixRequested();
-            m_djMixClock.start();
-        }
         else if (kind == QLatin1String("podcasts"))
             emit openPodcastsRequested();
         else if (kind == QLatin1String("spotify-liked"))
@@ -368,9 +385,6 @@ void LibrarySidebar::populateItems()
     m_items.append({QStringLiteral("Liked Songs"), QStringLiteral("Playlist"),
                     QStringLiteral("Liked Songs"), QColor("#1DB954"), QColor("#14532D"),
                     QStringLiteral("liked"), -1, true, false});
-    m_items.append({tr("DJ Mix"), tr("New suggestions every time"),
-                    QStringLiteral("DJ Mix"), QColor("#DB2777"), QColor("#4C1D95"),
-                    QStringLiteral("dj-mix"), -1, true, false});
 }
 
 void LibrarySidebar::relayoutChips()
@@ -654,7 +668,6 @@ void LibrarySidebar::rebuildList()
 
 
         kinds << QStringLiteral("playlist") << QStringLiteral("liked")
-              << QStringLiteral("dj-mix")
               << QStringLiteral("spotify-liked") << QStringLiteral("spotify")
               << QStringLiteral("youtube-liked")
               << QStringLiteral("saved-playlist") << QStringLiteral("local-playlist")

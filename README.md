@@ -46,9 +46,8 @@ required for most features.
   the highest streamed quality. **Local tag editing** for MP3/FLAC files.
 - **Accessibility**: font scaling, a high-contrast theme, screen-reader
   announcements, and a customizable keyboard-shortcuts editor.
-- **DJ Mix**: an entry in Your Library that plays up to 50 songs picked
-  from your listening (favorites, throwbacks, deep dives, new finds,
-  chart hits) in a new random order on every click.
+- **DJ button** in Your Library: plays up to 50 random songs picked from
+  your most played and your recommendations, new on every click.
 - **Free Spotify-style plumbing, no paid services**: yt-dlp streams
   the best audio your quality setting allows into the local cache
   (the next three queued tracks prefetch silently), and Automatic
@@ -166,7 +165,8 @@ Newest first, in two groups. Full detail, split into Added, Changed and Fixed, i
 - **Now playing panel:** cover, About the artist, Credits and the next song; the queue opens from the player bar.
 - **Settings:** every control traced to what it does. Font size, sleep timer, ListenBrainz token check, "Check now", theme and shortcuts fixed; controls that cannot do anything are off.
 - **Fixes:** lyrics that faded away late in long songs, lyrics readable on white covers, no boxes behind lyric lines, sharp player bar icons, search filters that wrap, no more em dashes in the app.
-- **Lighter:** the lyrics background is drawn once and reused, and full-size covers share a 16 MB memory budget.
+- **DJ:** a button in Your Library, no longer a "DJ Mix" entry or page.
+- **Lighter:** a song is no longer decoded into memory whole (about 23 MB a minute); the lyrics background is drawn once and reused, and full-size covers share a 16 MB memory budget.
 - **Removed:** the Smart playlists row on Home.
 - **Checked:** 40/40 app tests, 109/109 bot tests, screenshots at 100% and 150% font size. **Not tested by hand:** sign-ins, bot buttons, sound.
 

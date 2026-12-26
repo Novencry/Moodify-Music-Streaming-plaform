@@ -46,6 +46,11 @@ every theme.
   pixel instead of 30 times a second, on every page. The moving lyrics
   background is drawn once and reused, five times a second. In a test window
   Home settles under 1% of one core and the lyrics page at about 7%.
+- **DJ is a button**, not a library entry: it plays random songs from your most
+  played and your recommendations without opening a playlist. Chart hits you
+  have not played are no longer in it.
+- **Songs are not decoded into memory whole**: about 23 MB a minute, held for
+  the length of the song. Moodify now keeps one second ahead.
 - **Less memory for covers**: full-size covers share a 16 MB budget. Older ones
   shrink to card size and load again when shown large, and a cover no longer
   keeps a second card-size copy. 200 covers take about 45 MB.
