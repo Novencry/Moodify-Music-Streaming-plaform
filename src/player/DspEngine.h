@@ -12,6 +12,8 @@
 
 class QAudioSink;
 class QIODevice;
+class QLocalServer;
+class QLocalSocket;
 class QProcess;
 class QThread;
 class QTimer;
@@ -73,7 +75,7 @@ public:
     struct Start {
         quint16 generation = 0;
         QString program;
-        QStringList args;
+        QStringList args; // without an output; the engine adds its own
         QAudioDevice device;
         qint64 baseMs = 0;
         qint64 durationHintMs = 0;
@@ -120,6 +122,10 @@ private:
 
     QThread *m_thread = nullptr;
     QProcess *m_ffmpeg = nullptr;
+    // ffmpeg writes here instead of to stdout: QProcess buffers stdout without
+    // a limit, which held every song decoded in full (23 MB a minute).
+    QLocalServer *m_server = nullptr;
+    QLocalSocket *m_decoded = nullptr;
     QAudioSink *m_sink = nullptr;
     QIODevice *m_sinkIo = nullptr;
     QTimer *m_pumpTimer = nullptr;

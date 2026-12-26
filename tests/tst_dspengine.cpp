@@ -8,6 +8,11 @@
 #include "DspEngine.h"
 #include "Player.h"
 
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#include <psapi.h>
+#endif
+
 using namespace moodify;
 
 class TestDspEngine : public QObject {
@@ -17,6 +22,7 @@ private slots:
     void initTestCase();
     void keepsFeedingWhileUiThreadIsBlocked();
     void drainsAndReportsFinished();
+    void holdsOnlyASecondOfAudio();
 
 private:
     DspEngine::Start startFor(quint16 generation) const;
@@ -50,7 +56,7 @@ DspEngine::Start TestDspEngine::startFor(quint16 generation) const
     start.args = {QStringLiteral("-nostdin"), QStringLiteral("-i"), m_tone,
                   QStringLiteral("-f"), QStringLiteral("f32le"), QStringLiteral("-ac"),
                   QStringLiteral("2"), QStringLiteral("-ar"),
-                  QString::number(DspEngine::kSampleRate), QStringLiteral("pipe:1")};
+                  QString::number(DspEngine::kSampleRate)};
     start.device = QMediaDevices::defaultAudioOutput();
     return start;
 }
@@ -90,6 +96,39 @@ void TestDspEngine::drainsAndReportsFinished()
     QCOMPARE(finished.at(0).at(1).toString(), QString());
     QVERIFY(engine->framesPlayed(3) >= DspEngine::kSampleRate * 29 / 10);
     engine->shutdown();
+}
+
+// Decoding runs far ahead of playback; the decoded song must not pile up here.
+void TestDspEngine::holdsOnlyASecondOfAudio()
+{
+#ifndef Q_OS_WIN
+    QSKIP("reads the process size from Windows");
+#else
+    const auto megabytes = [] {
+        PROCESS_MEMORY_COUNTERS_EX counters{};
+        GetProcessMemoryInfo(GetCurrentProcess(),
+                             reinterpret_cast<PROCESS_MEMORY_COUNTERS *>(&counters), sizeof counters);
+        return int(counters.PrivateUsage / (1024 * 1024));
+    };
+    DspEngine *engine = DspEngine::create();
+    DspMix mix;
+    mix.gain = 0.0f;
+    engine->setMix(mix);
+    DspEngine::Start start = startFor(4);
+    start.args = {QStringLiteral("-nostdin"), QStringLiteral("-f"), QStringLiteral("lavfi"),
+                  QStringLiteral("-i"), QStringLiteral("sine=frequency=440:duration=600"),
+                  QStringLiteral("-f"), QStringLiteral("f32le"), QStringLiteral("-ac"),
+                  QStringLiteral("2"), QStringLiteral("-ar"),
+                  QString::number(DspEngine::kSampleRate)};
+    engine->start(start);
+    QTRY_VERIFY_WITH_TIMEOUT(engine->framesPlayed(4) > 0, 10000);
+    const int before = megabytes();
+    QTest::qWait(3000); // enough to decode the ten minutes, 220 MB
+    const int grown = megabytes() - before;
+    QVERIFY2(grown < 20, qPrintable(QStringLiteral("grew %1 MB").arg(grown)));
+    QVERIFY(engine->framesPlayed(4) > DspEngine::kSampleRate * 2);
+    engine->shutdown();
+#endif
 }
 
 QTEST_GUILESS_MAIN(TestDspEngine)

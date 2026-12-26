@@ -123,7 +123,7 @@ void Player::startDspPipeline(const QString &path, qint64 startMs, bool paused) 
         args << QStringLiteral("-af") << filters.join(QStringLiteral(","));
     args << QStringLiteral("-f")
          << QStringLiteral("f32le") << QStringLiteral("-ac") << QString::number(kDspChannels)
-         << QStringLiteral("-ar") << QString::number(kDspSampleRate) << QStringLiteral("pipe:1");
+         << QStringLiteral("-ar") << QString::number(kDspSampleRate);
 
     DspEngine::Start start;
     start.generation = m_dspGeneration;

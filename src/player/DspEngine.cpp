@@ -6,11 +6,14 @@
 #include <QAudioSink>
 #include <QDateTime>
 #include <QIODevice>
+#include <QLocalServer>
+#include <QLocalSocket>
 #include <QMutexLocker>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QThread>
 #include <QTimer>
+#include <QUuid>
 
 #include <algorithm>
 #include <cmath>
@@ -19,6 +22,7 @@ namespace moodify {
 namespace {
 
 constexpr double kPi = 3.14159265358979323846;
+constexpr qint64 kDecodedAhead = DspEngine::kSampleRate * DspEngine::kBytesPerFrame; // 1 s
 constexpr quint64 kFramesMask = (quint64(1) << 48) - 1;
 
 quint64 packProgress(quint16 generation, qint64 frames)
@@ -199,8 +203,21 @@ void DspEngine::startOnThread(const Start &start)
             emit durationProbed(generation, m_durationMs);
         }
     });
-    connect(m_ffmpeg, &QProcess::readyReadStandardOutput, this, &DspEngine::pump);
+    m_server = new QLocalServer(this);
+    m_server->setSocketOptions(QLocalServer::UserAccessOption);
+    connect(m_server, &QLocalServer::newConnection, this, [this] {
+        if (m_decoded)
+            return;
+        m_decoded = m_server->nextPendingConnection();
+        m_decoded->setReadBufferSize(kDecodedAhead);
+        connect(m_decoded, &QLocalSocket::readyRead, this, &DspEngine::pump);
+    });
+    if (!m_server->listen(QStringLiteral("moodify-audio-") + QUuid::createUuid().toString(QUuid::WithoutBraces)))
+        qWarning() << "Audio pipe failed:" << m_server->errorString();
     connect(m_ffmpeg, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+        // A short clip can be decoded before its connection was announced.
+        if (!m_decoded)
+            m_server->waitForNewConnection(0);
         m_eof = true;
         if (status == QProcess::NormalExit && code == 0)
             return;
@@ -216,7 +233,12 @@ void DspEngine::startOnThread(const Start &start)
         m_eof = true;
         m_error = tr("Could not start ffmpeg: %1").arg(m_ffmpeg->errorString());
     });
-    m_ffmpeg->start(start.program, start.args);
+#ifdef Q_OS_WIN
+    const QString output = m_server->fullServerName();
+#else
+    const QString output = QStringLiteral("unix:") + m_server->fullServerName();
+#endif
+    m_ffmpeg->start(start.program, start.args + QStringList{QStringLiteral("-y"), output});
     // Spawned from a background Moodify the decode child would be
     // EcoQoS-throttled and starve the pump.
     disablePowerThrottlingForProcess(m_ffmpeg->processId());
@@ -243,6 +265,18 @@ void DspEngine::stopOnThread()
             connect(dying, &QProcess::finished, dying, &QObject::deleteLater);
             dying->kill();
         }
+    }
+    if (m_decoded) {
+        m_decoded->disconnect(this);
+        m_decoded->abort();
+        m_decoded->deleteLater();
+        m_decoded = nullptr;
+    }
+    if (m_server) {
+        m_server->disconnect(this);
+        m_server->close();
+        m_server->deleteLater();
+        m_server = nullptr;
     }
     if (m_sink) {
         m_sink->disconnect(this);
@@ -280,8 +314,8 @@ void DspEngine::pump()
             chunk = m_remainder.left(take);
             m_remainder.remove(0, take);
         }
-        if (m_ffmpeg && chunk.size() < alignedFree) {
-            const QByteArray fresh = m_ffmpeg->read(alignedFree - chunk.size());
+        if (m_decoded && chunk.size() < alignedFree) {
+            const QByteArray fresh = m_decoded->read(alignedFree - chunk.size());
             if (!fresh.isEmpty())
                 chunk.append(fresh);
         }
@@ -344,7 +378,9 @@ void DspEngine::pump()
         }
     }
 
-    if (m_eof && m_remainder.isEmpty() && (!m_ffmpeg || m_ffmpeg->bytesAvailable() == 0)
+    if (m_eof && m_remainder.isEmpty() && (!m_decoded
+            || (m_decoded->state() == QLocalSocket::UnconnectedState
+                && m_decoded->bytesAvailable() == 0))
         && m_sink->bytesFree() >= m_sink->bufferSize() - kBytesPerFrame * 8) {
         const quint16 generation = m_generation;
         const QString error = m_error;
